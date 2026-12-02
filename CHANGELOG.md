@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-02
+
 ### Added
 - Project memory bank (`memory-bank/`) and workspace agent rules (`AGENTS.md`) capturing specifications, modular animation design, system architecture, and phased roadmap.
 - Dual-licensing documentation: GPL-3.0 for source code (`LICENSE`, with user-output clarification in `README.md`) and CC0 1.0 Universal for built-in assets (`ASSETS_LICENSE.md`).
