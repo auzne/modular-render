@@ -7,10 +7,10 @@
 - [x] Verify full solution build, unit tests, and Godot 4.7 `.NET` headless startup.
 - [x] Set up GitHub Actions CI workflow (`.github/workflows/ci.yml`: Linux & Windows build + unit tests, plus cached Linux headless Godot 4.7.2 `.NET` smoke test).
 
-## Phase 1: Core Modular Animation Engine & Node Graph MVP
-- Implement `ModularRender.Core` data structures & solvers (`ModularAnimation`, unified `.mranim`/`.mrpack` pack manifest & loader, `CompatibilityGraph`, command-based Undo/Redo-ready `SceneFlowGraph`, `TransitionResolver`, shortest-path `AutoConnector` over simple paths, and `CompiledTrack`) with comprehensive unit tests.
-- Implement `ICharacterRigAdapter` using **glTF 2.0 + Godot `SkeletonProfileHumanoid`** with a minimal test humanoid + 3–4 sample modular animations (e.g., `idle`, `walk`, `run`, `sit`).
-- Build the Godot 4 **3D Viewport + Scene Flow Graph Editor** (`GraphEdit`):
+## Phase 1: Core Modular Animation Engine & Node Graph MVP *(In Progress)*
+- [x] Implement `ModularRender.Core` data structures & solvers (`ModularAnimation`, unified `.mranim`/`.mrpack` pack manifest & loader, `CompatibilityGraph`, command-based Undo/Redo-ready `SceneFlowGraph`, `TransitionResolver`, shortest-path & seeded random-bridge `AutoConnector` over simple paths, and `CompiledTrack`) with comprehensive unit tests.
+- [ ] Implement `ICharacterRigAdapter` using **glTF 2.0 + Godot `SkeletonProfileHumanoid`** with a minimal test humanoid + 3–4 sample modular animations (e.g., `idle`, `walk`, `run`, `sit`).
+- [ ] Build the Godot 4 **3D Viewport + Scene Flow Graph Editor** (`GraphEdit`):
   - Drag/drop or spawn animations (including initial **Animation Compatibility Map** integration), connect nodes, validate `group_id`/`parent_groups`/stances, and auto-bridge incompatible links via shortest-path.
   - Built-in per-node parameters: `speed`, `loop_count`/duration, `neutral_point_override`, `blend_seconds`, `mirror`, and motion mode (`root_motion` vs. `in_place` on path), plus Undo/Redo history for graph edits.
   - Live real-time playback of compiled modular chains.

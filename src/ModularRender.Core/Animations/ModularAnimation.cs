@@ -153,7 +153,7 @@ public sealed record ModularAnimation
             errors.Add($"{fieldName} clip duration_seconds must be a finite value > 0 when specified.");
     }
 
-    private static void ValidateIdentifier(string? value, string fieldName, List<string> errors)
+    internal static void ValidateIdentifier(string? value, string fieldName, List<string> errors)
     {
         if (string.IsNullOrWhiteSpace(value))
         {

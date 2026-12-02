@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Phase 1 `ModularRender.Core` animation engine & unit tests (26/26 passing):
+  - Unified `.mranim`/`.mrpack` pack manifest (`AnimationPackManifest`), ZIP/directory bundle loader & writer with path-traversal protection (`AnimationPackLoader`), and pack/group/tag catalog (`AnimationLibrary`).
+  - Global `CompatibilityGraph` indexing shared groups (with stance-mismatch warnings), `parent_groups`, `entry_stance`/`exit_stance`, dedicated bridge animation detection, and group-level compatibility map summaries.
+  - Simple-path `AutoConnector` supporting Dijkstra shortest-path and deterministic seeded `RandomBridge` modes with `max_hops` bounds, tag filters, and cycle/meandering prevention.
+  - Command-driven Undo/Redo subsystem (`IEditCommand`, `CompositeCommand`, `CommandHistory`) and serializable `SceneFlowGraph` with built-in per-node parameters (`speed`, `loop_count`, `duration_seconds`, `neutral_point_override`, `blend_seconds_override`, `mirror`, `motion_mode_override`) and atomic `ExpandBridgeCommand`.
+  - Deterministic `TransitionResolver` and `SceneGraphCompiler` producing `CompiledTrack` timelines (intra-group neutral-point phase alignment, cross-group `enter`/`exit`/reversed-`enter` playback, live auto-bridging, soft overrides, blend clamping, diagnostics, and explicit-time `Evaluate(t)` sampling).
 - `PackId`, `LocalId`, pack-qualified `Id`, `DisplayName`, `Tags`, and structural `Validate()` checks on `ModularAnimation`, plus hybrid clip duration metadata (`AnimationClipRef.DurationSeconds` + `IClipMetadataProvider`) with expanded unit test coverage.
 - Audio input/codec and `VideoPixelFormat` (`Rgba8`/`RgbaHalf`) options on `VideoExportSettings`.
 - Cross-platform repository hygiene files (`.gitattributes`, `.editorconfig`) and centralized C# analyzer/build settings in `Directory.Build.props`.

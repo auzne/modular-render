@@ -1,0 +1,108 @@
+using System.Text.Json.Serialization;
+using ModularRender.Core.Animations;
+
+namespace ModularRender.Core.Packs;
+
+/// <summary>
+/// Unified manifest format for both single-animation (<c>.mranim</c>) and multi-animation (<c>.mrpack</c>) bundles,
+/// as well as loose built-in asset pack directories.
+/// </summary>
+public sealed record AnimationPackManifest
+{
+    public const int CurrentSchemaVersion = 1;
+
+    [JsonPropertyName("schema_version")]
+    public int SchemaVersion { get; init; } = CurrentSchemaVersion;
+
+    [JsonPropertyName("pack_id")]
+    public required string PackId { get; init; }
+
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    [JsonPropertyName("version")]
+    public string Version { get; init; } = "1.0.0";
+
+    [JsonPropertyName("author")]
+    public string? Author { get; init; }
+
+    [JsonPropertyName("license")]
+    public string? License { get; init; }
+
+    [JsonPropertyName("description")]
+    public string? Description { get; init; }
+
+    [JsonPropertyName("thumbnail")]
+    public string? Thumbnail { get; init; }
+
+    [JsonPropertyName("animations")]
+    public IReadOnlyList<ModularAnimation> Animations { get; init; } = [];
+
+    /// <summary>
+    /// Returns all animations in this pack with <see cref="ModularAnimation.PackId"/> populated from <see cref="PackId"/>
+    /// when omitted on individual animation entries.
+    /// </summary>
+    public IReadOnlyList<ModularAnimation> GetNormalizedAnimations()
+    {
+        if (Animations is null || Animations.Count == 0)
+            return [];
+
+        var normalized = new List<ModularAnimation>(Animations.Count);
+        foreach (var animation in Animations)
+        {
+            normalized.Add(string.IsNullOrWhiteSpace(animation.PackId)
+                ? animation with { PackId = PackId }
+                : animation);
+        }
+
+        return normalized;
+    }
+
+    /// <summary>
+    /// Validates structural invariants of the pack manifest and all contained modular animations.
+    /// </summary>
+    public IReadOnlyList<string> Validate()
+    {
+        var errors = new List<string>();
+
+        if (SchemaVersion < 1)
+            errors.Add("manifest schema_version must be >= 1.");
+
+        ModularAnimation.ValidateIdentifier(PackId, "pack_id", errors);
+
+        if (string.IsNullOrWhiteSpace(Name))
+            errors.Add("manifest name must not be empty.");
+
+        if (string.IsNullOrWhiteSpace(Version))
+            errors.Add("manifest version must not be empty.");
+
+        if (Animations is null || Animations.Count == 0)
+        {
+            errors.Add("manifest animations must contain at least one animation.");
+            return errors;
+        }
+
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < Animations.Count; i++)
+        {
+            var raw = Animations[i];
+            if (!string.IsNullOrWhiteSpace(raw.PackId) &&
+                !string.Equals(raw.PackId, PackId, StringComparison.Ordinal))
+            {
+                errors.Add($"animations[{i}] has pack_id '{raw.PackId}' which does not match manifest pack_id '{PackId}'.");
+            }
+
+            var normalized = string.IsNullOrWhiteSpace(raw.PackId)
+                ? raw with { PackId = PackId }
+                : raw;
+
+            foreach (var animError in normalized.Validate())
+                errors.Add($"animations[{i}] ({normalized.LocalId}): {animError}");
+
+            if (!seenIds.Add(normalized.Id))
+                errors.Add($"Duplicate animation id '{normalized.Id}' in pack '{PackId}'.");
+        }
+
+        return errors;
+    }
+}

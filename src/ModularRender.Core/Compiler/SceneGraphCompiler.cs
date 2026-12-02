@@ -1,0 +1,662 @@
+using ModularRender.Core.Abstractions;
+using ModularRender.Core.Animations;
+using ModularRender.Core.Graph;
+using ModularRender.Core.Packs;
+using ModularRender.Core.SceneGraph;
+
+namespace ModularRender.Core.Compiler;
+
+/// <summary>
+/// Options controlling how <see cref="SceneGraphCompiler"/> compiles a <see cref="SceneFlowGraph"/>.
+/// </summary>
+public sealed record CompileOptions
+{
+    public bool PlayInitialEnterClip { get; init; }
+    public bool PlayFinalExitClip { get; init; }
+    public SmartBridgeConfig DefaultBridgeConfig { get; init; } = new();
+}
+
+/// <summary>
+/// Compiles a character's <see cref="SceneFlowGraph"/> into a deterministic <see cref="CompiledTrack"/>
+/// by validating links, auto-bridging incompatible animations via <see cref="AutoConnector"/>,
+/// resolving intra-group neutral-point switches and cross-group <c>enter</c>/<c>exit</c> transitions,
+/// and calculating exact segment and crossfade timestamps.
+/// </summary>
+public static class SceneGraphCompiler
+{
+    public static CompiledTrack Compile(
+        SceneFlowGraph graph,
+        AnimationLibrary library,
+        CompatibilityGraph? compatibilityGraph = null,
+        IClipMetadataProvider? clipMetadataProvider = null,
+        CompileOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(library);
+
+        options ??= new CompileOptions();
+        var diagnostics = new List<CompileDiagnostic>();
+
+        if (graph.Nodes.Count == 0)
+        {
+            return new CompiledTrack
+            {
+                GraphId = graph.GraphId,
+                TotalDuration = 0f
+            };
+        }
+
+        compatibilityGraph ??= CompatibilityGraph.Build(library);
+
+        var entryNodeId = ResolveEntryNodeId(graph, diagnostics);
+        if (entryNodeId is null)
+            return BuildErrorTrack(graph.GraphId, diagnostics);
+
+        var authoredChain = TraverseLinearChain(graph, entryNodeId, diagnostics);
+        if (diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
+            return BuildErrorTrack(graph.GraphId, diagnostics);
+
+        // Validate authored nodes exist in library and have valid parameters.
+        var authoredAnimations = new Dictionary<string, ModularAnimation>(StringComparer.Ordinal);
+        foreach (var step in authoredChain)
+        {
+            if (!library.TryGetAnimation(step.Node.AnimationId, out var animation) || animation is null)
+            {
+                diagnostics.Add(new CompileDiagnostic(
+                    DiagnosticSeverity.Error,
+                    "MISSING_ANIMATION",
+                    $"Node '{step.Node.NodeId}' references unknown animation '{step.Node.AnimationId}'.",
+                    NodeId: step.Node.NodeId));
+                continue;
+            }
+
+            authoredAnimations[step.Node.NodeId] = animation;
+
+            foreach (var paramError in step.Node.Parameters.Validate())
+            {
+                diagnostics.Add(new CompileDiagnostic(
+                    DiagnosticSeverity.Error,
+                    "INVALID_NODE_PARAMETERS",
+                    $"Node '{step.Node.NodeId}' has invalid parameters: {paramError}",
+                    NodeId: step.Node.NodeId));
+            }
+
+            if (step.IncomingLink?.BlendSecondsOverride is float linkBlend &&
+                (!float.IsFinite(linkBlend) || linkBlend < 0f))
+            {
+                diagnostics.Add(new CompileDiagnostic(
+                    DiagnosticSeverity.Error,
+                    "INVALID_LINK_BLEND",
+                    $"Link '{step.IncomingLink.LinkId}' has invalid blend_seconds_override: {linkBlend}.",
+                    LinkId: step.IncomingLink.LinkId));
+            }
+        }
+
+        if (diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
+            return BuildErrorTrack(graph.GraphId, diagnostics);
+
+        // Expand incompatible links using AutoConnector (or soft override).
+        var resolvedBridges = new List<ResolvedBridgeInfo>();
+        var executionChain = ExpandChainWithBridges(
+            authoredChain,
+            authoredAnimations,
+            library,
+            compatibilityGraph,
+            options,
+            resolvedBridges,
+            diagnostics);
+
+        if (diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
+            return BuildErrorTrack(graph.GraphId, diagnostics, resolvedBridges);
+
+        // Compile segments and crossfades with exact deterministic timestamps.
+        var segments = new List<CompiledSegment>();
+        var crossfades = new List<CompiledCrossfade>();
+
+        var cursorTime = 0f;
+        float? previousExitPhase = null;
+
+        for (var i = 0; i < executionChain.Count; i++)
+        {
+            var current = executionChain[i];
+            var next = i + 1 < executionChain.Count ? executionChain[i + 1] : null;
+            var anim = current.Animation;
+            var parameters = current.Node.Parameters;
+            var effectiveMotionMode = parameters.MotionModeOverride ?? anim.MotionMode;
+
+            var incomingTransition = current.IncomingTransition;
+            var outgoingTransition = next?.IncomingTransition;
+            var isIntraGroupEntry = incomingTransition?.Kind == TransitionKind.IntraGroupSwitch;
+            var isIntraGroupExit = outgoingTransition?.Kind == TransitionKind.IntraGroupSwitch;
+
+            var shouldPlayEnter =
+                (i == 0 && options.PlayInitialEnterClip && anim.Enter is not null) ||
+                (i > 0 && !isIntraGroupEntry && anim.Enter is not null);
+
+            var incomingBlendApplied = false;
+            var mainStartPhase = 0f;
+
+            // 1. Enter Phase
+            if (shouldPlayEnter && anim.Enter is not null)
+            {
+                if (!TryResolveClipDuration(
+                        clipMetadataProvider,
+                        anim.Enter,
+                        current.Node.NodeId,
+                        $"{anim.Id} (enter)",
+                        diagnostics,
+                        out var enterRawDuration))
+                {
+                    return BuildErrorTrack(graph.GraphId, diagnostics, resolvedBridges);
+                }
+
+                var enterDuration = enterRawDuration / parameters.Speed;
+                var enterStart = cursorTime;
+
+                if (i > 0 && incomingTransition is not null && segments.Count > 0)
+                {
+                    var prevSegment = segments[^1];
+                    var requestedBlend = TransitionResolver.ResolveBlendSeconds(incomingTransition.SourceLink, parameters, anim);
+                    var clampedBlend = ClampBlend(requestedBlend, prevSegment.Duration, enterDuration, current.Node.NodeId, incomingTransition.SourceLink?.LinkId, diagnostics);
+
+                    enterStart = cursorTime - clampedBlend;
+                    if (clampedBlend > 0f)
+                    {
+                        crossfades.Add(new CompiledCrossfade(
+                            FromSegmentIndex: prevSegment.SegmentIndex,
+                            ToSegmentIndex: segments.Count,
+                            StartTime: enterStart,
+                            EndTime: cursorTime,
+                            TransitionKind: incomingTransition.Kind));
+                    }
+
+                    incomingBlendApplied = true;
+                }
+
+                var enterEnd = enterStart + enterDuration;
+                segments.Add(new CompiledSegment
+                {
+                    SegmentIndex = segments.Count,
+                    SourceNodeId = current.Node.NodeId,
+                    IsBridgeSegment = current.IsBridge,
+                    AnimationId = anim.Id,
+                    GroupId = anim.GroupId,
+                    Role = ClipRole.Enter,
+                    Clip = anim.Enter,
+                    ClipRawDurationSeconds = enterRawDuration,
+                    StartTime = enterStart,
+                    EndTime = enterEnd,
+                    Speed = parameters.Speed,
+                    Reversed = false,
+                    Loop = false,
+                    Mirror = parameters.Mirror,
+                    MotionMode = effectiveMotionMode,
+                    StartNormalizedTime = 0f,
+                    ExitNormalizedPhase = 1f
+                });
+
+                cursorTime = enterEnd;
+                mainStartPhase = 0f;
+            }
+            else
+            {
+                mainStartPhase = TransitionResolver.SelectDirectEntryPhase(
+                    anim,
+                    parameters,
+                    sourceExitPhase: i > 0 ? previousExitPhase : null,
+                    isIntraGroupSwitch: isIntraGroupEntry);
+            }
+
+            // 2. Main Phase
+            if (!TryResolveClipDuration(
+                    clipMetadataProvider,
+                    anim.Main,
+                    current.Node.NodeId,
+                    $"{anim.Id} (main)",
+                    diagnostics,
+                    out var mainRawDuration))
+            {
+                return BuildErrorTrack(graph.GraphId, diagnostics, resolvedBridges);
+            }
+
+            var willPlayFinalExit = i == executionChain.Count - 1 &&
+                                    options.PlayFinalExitClip &&
+                                    (anim.Exit is not null || anim.Enter is not null);
+            var alignExitToNeutralPoint = next is not null || willPlayFinalExit;
+
+            var timing = TransitionResolver.ComputeMainPlayback(
+                anim,
+                parameters,
+                mainRawDuration,
+                mainStartPhase,
+                alignExitToNeutralPoint);
+
+            var mainStart = cursorTime;
+            if (i > 0 && !incomingBlendApplied && incomingTransition is not null && segments.Count > 0)
+            {
+                var prevSegment = segments[^1];
+                var requestedBlend = TransitionResolver.ResolveBlendSeconds(incomingTransition.SourceLink, parameters, anim);
+                var clampedBlend = ClampBlend(requestedBlend, prevSegment.Duration, timing.DurationSeconds, current.Node.NodeId, incomingTransition.SourceLink?.LinkId, diagnostics);
+
+                mainStart = cursorTime - clampedBlend;
+                if (clampedBlend > 0f)
+                {
+                    crossfades.Add(new CompiledCrossfade(
+                        FromSegmentIndex: prevSegment.SegmentIndex,
+                        ToSegmentIndex: segments.Count,
+                        StartTime: mainStart,
+                        EndTime: cursorTime,
+                        TransitionKind: incomingTransition.Kind));
+                }
+            }
+
+            var mainEnd = mainStart + timing.DurationSeconds;
+            segments.Add(new CompiledSegment
+            {
+                SegmentIndex = segments.Count,
+                SourceNodeId = current.Node.NodeId,
+                IsBridgeSegment = current.IsBridge,
+                AnimationId = anim.Id,
+                GroupId = anim.GroupId,
+                Role = ClipRole.Main,
+                Clip = anim.Main,
+                ClipRawDurationSeconds = mainRawDuration,
+                StartTime = mainStart,
+                EndTime = mainEnd,
+                Speed = parameters.Speed,
+                Reversed = false,
+                Loop = anim.Loop,
+                Mirror = parameters.Mirror,
+                MotionMode = effectiveMotionMode,
+                StartNormalizedTime = timing.StartNormalizedPhase,
+                ExitNormalizedPhase = timing.ExitNormalizedPhase
+            });
+
+            cursorTime = mainEnd;
+            previousExitPhase = timing.ExitNormalizedPhase;
+
+            // 3. Exit Phase
+            var shouldPlayExit = (next is not null && !isIntraGroupExit) || willPlayFinalExit;
+            if (shouldPlayExit)
+            {
+                AnimationClipRef? exitClip = null;
+                var reversed = false;
+                var role = ClipRole.Exit;
+
+                if (anim.Exit is not null)
+                {
+                    exitClip = anim.Exit;
+                }
+                else if (anim.Enter is not null)
+                {
+                    exitClip = anim.Enter;
+                    reversed = true;
+                    role = ClipRole.ReversedEnterExit;
+                }
+
+                if (exitClip is not null)
+                {
+                    if (!TryResolveClipDuration(
+                            clipMetadataProvider,
+                            exitClip,
+                            current.Node.NodeId,
+                            $"{anim.Id} ({(reversed ? "reversed enter as exit" : "exit")})",
+                            diagnostics,
+                            out var exitRawDuration))
+                    {
+                        return BuildErrorTrack(graph.GraphId, diagnostics, resolvedBridges);
+                    }
+
+                    var exitDuration = exitRawDuration / parameters.Speed;
+                    var exitStart = cursorTime;
+                    var exitEnd = exitStart + exitDuration;
+
+                    segments.Add(new CompiledSegment
+                    {
+                        SegmentIndex = segments.Count,
+                        SourceNodeId = current.Node.NodeId,
+                        IsBridgeSegment = current.IsBridge,
+                        AnimationId = anim.Id,
+                        GroupId = anim.GroupId,
+                        Role = role,
+                        Clip = exitClip,
+                        ClipRawDurationSeconds = exitRawDuration,
+                        StartTime = exitStart,
+                        EndTime = exitEnd,
+                        Speed = parameters.Speed,
+                        Reversed = reversed,
+                        Loop = false,
+                        Mirror = parameters.Mirror,
+                        MotionMode = effectiveMotionMode,
+                        StartNormalizedTime = reversed ? 1f : 0f,
+                        ExitNormalizedPhase = reversed ? 0f : 1f
+                    });
+
+                    cursorTime = exitEnd;
+                    previousExitPhase = reversed ? 0f : 1f;
+                }
+            }
+        }
+
+        return new CompiledTrack
+        {
+            GraphId = graph.GraphId,
+            TotalDuration = cursorTime,
+            Segments = segments,
+            Crossfades = crossfades,
+            ResolvedBridges = resolvedBridges,
+            Diagnostics = diagnostics
+        };
+    }
+
+    private static string? ResolveEntryNodeId(SceneFlowGraph graph, List<CompileDiagnostic> diagnostics)
+    {
+        if (graph.EntryNodeId is not null)
+        {
+            if (graph.Nodes.ContainsKey(graph.EntryNodeId))
+                return graph.EntryNodeId;
+
+            diagnostics.Add(new CompileDiagnostic(
+                DiagnosticSeverity.Error,
+                "MISSING_ENTRY_NODE",
+                $"Entry node '{graph.EntryNodeId}' does not exist in graph '{graph.GraphId}'.",
+                NodeId: graph.EntryNodeId));
+            return null;
+        }
+
+        var rootNodes = graph.Nodes.Values
+            .Where(node => graph.GetIncomingLinks(node.NodeId).Count == 0)
+            .OrderBy(node => node.NodeId, StringComparer.Ordinal)
+            .ToArray();
+
+        if (rootNodes.Length == 1)
+            return rootNodes[0].NodeId;
+
+        if (rootNodes.Length == 0)
+        {
+            diagnostics.Add(new CompileDiagnostic(
+                DiagnosticSeverity.Error,
+                "GRAPH_CYCLE",
+                $"Graph '{graph.GraphId}' has no entry node and no root node with zero incoming links (cycle detected)."));
+            return null;
+        }
+
+        diagnostics.Add(new CompileDiagnostic(
+            DiagnosticSeverity.Error,
+            "AMBIGUOUS_ENTRY_NODE",
+            $"Graph '{graph.GraphId}' has {rootNodes.Length} root nodes ({string.Join(", ", rootNodes.Select(n => n.NodeId))}). Set EntryNodeId explicitly."));
+        return null;
+    }
+
+    private static List<AuthoredChainStep> TraverseLinearChain(
+        SceneFlowGraph graph,
+        string entryNodeId,
+        List<CompileDiagnostic> diagnostics)
+    {
+        var steps = new List<AuthoredChainStep>();
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        string? currentId = entryNodeId;
+        SceneFlowLink? incomingLink = null;
+
+        while (currentId is not null)
+        {
+            if (!visited.Add(currentId))
+            {
+                diagnostics.Add(new CompileDiagnostic(
+                    DiagnosticSeverity.Error,
+                    "GRAPH_CYCLE",
+                    $"Cycle detected in SceneFlowGraph '{graph.GraphId}' revisiting node '{currentId}'.",
+                    NodeId: currentId,
+                    LinkId: incomingLink?.LinkId));
+                break;
+            }
+
+            var node = graph.Nodes[currentId];
+            steps.Add(new AuthoredChainStep(node, incomingLink));
+
+            var outgoing = graph.GetOutgoingLinks(currentId);
+            if (outgoing.Count == 0)
+                break;
+
+            if (outgoing.Count > 1)
+            {
+                diagnostics.Add(new CompileDiagnostic(
+                    DiagnosticSeverity.Error,
+                    "AMBIGUOUS_BRANCH",
+                    $"Node '{currentId}' has {outgoing.Count} outgoing links; linear chain compilation expects at most 1.",
+                    NodeId: currentId));
+                break;
+            }
+
+            incomingLink = outgoing[0];
+            currentId = incomingLink.ToNodeId;
+        }
+
+        return steps;
+    }
+
+    private static List<ExecutionStep> ExpandChainWithBridges(
+        List<AuthoredChainStep> authoredChain,
+        Dictionary<string, ModularAnimation> authoredAnimations,
+        AnimationLibrary library,
+        CompatibilityGraph compatibilityGraph,
+        CompileOptions options,
+        List<ResolvedBridgeInfo> resolvedBridges,
+        List<CompileDiagnostic> diagnostics)
+    {
+        var result = new List<ExecutionStep>(authoredChain.Count);
+
+        for (var i = 0; i < authoredChain.Count; i++)
+        {
+            var authored = authoredChain[i];
+            var anim = authoredAnimations[authored.Node.NodeId];
+
+            if (i == 0)
+            {
+                result.Add(new ExecutionStep(authored.Node, anim, IsBridge: false, IncomingTransition: null));
+                continue;
+            }
+
+            var prevStep = result[^1];
+            var link = authored.IncomingLink!;
+
+            if (compatibilityGraph.TryGetDirectEdge(prevStep.Animation.Id, anim.Id, out var directEdge) &&
+                directEdge is not null)
+            {
+                if (directEdge.HasStanceMismatchWarning)
+                {
+                    diagnostics.Add(new CompileDiagnostic(
+                        DiagnosticSeverity.Warning,
+                        "STANCE_MISMATCH",
+                        $"Intra-group transition from '{prevStep.Animation.Id}' (exit_stance='{prevStep.Animation.EffectiveExitStance}') to '{anim.Id}' (entry_stance='{anim.EntryStance}') shares group '{anim.GroupId}' but has mismatched stances.",
+                        NodeId: authored.Node.NodeId,
+                        LinkId: link.LinkId));
+                }
+
+                var kind = directEdge.IsIntraGroup
+                    ? TransitionKind.IntraGroupSwitch
+                    : TransitionKind.CrossGroupTransition;
+
+                result.Add(new ExecutionStep(
+                    authored.Node,
+                    anim,
+                    IsBridge: false,
+                    IncomingTransition: new StepTransition(kind, link)));
+                continue;
+            }
+
+            if (link.AllowSoftOverride)
+            {
+                diagnostics.Add(new CompileDiagnostic(
+                    DiagnosticSeverity.Warning,
+                    "SOFT_OVERRIDE_TRANSITION",
+                    $"Link '{link.LinkId}' forces an incompatible cross-group transition from '{prevStep.Animation.Id}' to '{anim.Id}' via AllowSoftOverride.",
+                    NodeId: authored.Node.NodeId,
+                    LinkId: link.LinkId));
+
+                result.Add(new ExecutionStep(
+                    authored.Node,
+                    anim,
+                    IsBridge: false,
+                    IncomingTransition: new StepTransition(TransitionKind.SoftOverrideTransition, link)));
+                continue;
+            }
+
+            var bridgeConfig = link.BridgeConfig ?? options.DefaultBridgeConfig;
+            if (!bridgeConfig.Enabled)
+            {
+                diagnostics.Add(new CompileDiagnostic(
+                    DiagnosticSeverity.Error,
+                    "INCOMPATIBLE_LINK",
+                    $"Link '{link.LinkId}' from '{prevStep.Animation.Id}' to '{anim.Id}' is incompatible and auto-bridging is disabled.",
+                    NodeId: authored.Node.NodeId,
+                    LinkId: link.LinkId));
+                continue;
+            }
+
+            var bridgeResult = AutoConnector.FindPath(
+                compatibilityGraph,
+                prevStep.Animation.Id,
+                anim.Id,
+                bridgeConfig.ToAutoConnectOptions());
+
+            if (!bridgeResult.IsSuccess)
+            {
+                diagnostics.Add(new CompileDiagnostic(
+                    DiagnosticSeverity.Error,
+                    "INCOMPATIBLE_LINK",
+                    $"Link '{link.LinkId}' from '{prevStep.Animation.Id}' to '{anim.Id}' could not be bridged: {bridgeResult.FailureReason}",
+                    NodeId: authored.Node.NodeId,
+                    LinkId: link.LinkId));
+                continue;
+            }
+
+            resolvedBridges.Add(new ResolvedBridgeInfo(
+                LinkId: link.LinkId,
+                FromNodeId: link.FromNodeId,
+                ToNodeId: link.ToNodeId,
+                IntermediateAnimationIds: bridgeResult.IntermediateAnimationIds,
+                Mode: bridgeConfig.Mode,
+                Seed: bridgeConfig.Seed));
+
+            diagnostics.Add(new CompileDiagnostic(
+                DiagnosticSeverity.Info,
+                "AUTO_BRIDGED",
+                $"Auto-connected link '{link.LinkId}' ({prevStep.Animation.Id} -> {anim.Id}) via [{string.Join(" -> ", bridgeResult.IntermediateAnimationIds)}].",
+                NodeId: authored.Node.NodeId,
+                LinkId: link.LinkId));
+
+            // Insert each bridge step and then the authored target step using the edges from bridgeResult.
+            for (var b = 0; b < bridgeResult.IntermediateAnimationIds.Count; b++)
+            {
+                var bridgeAnimId = bridgeResult.IntermediateAnimationIds[b];
+                var bridgeAnim = library.GetAnimation(bridgeAnimId);
+                var edge = bridgeResult.Edges[b];
+
+                if (edge.HasStanceMismatchWarning)
+                {
+                    diagnostics.Add(new CompileDiagnostic(
+                        DiagnosticSeverity.Warning,
+                        "STANCE_MISMATCH",
+                        $"Auto-bridged intra-group transition '{edge.SourceId}' -> '{edge.TargetId}' has mismatched stances.",
+                        LinkId: link.LinkId));
+                }
+
+                var bridgeNode = new SceneFlowNode
+                {
+                    NodeId = $"bridge:{link.LinkId}:{b}",
+                    AnimationId = bridgeAnimId,
+                    Label = bridgeAnim.EffectiveDisplayName
+                };
+
+                var bridgeKind = edge.IsIntraGroup
+                    ? TransitionKind.IntraGroupSwitch
+                    : TransitionKind.CrossGroupTransition;
+
+                result.Add(new ExecutionStep(
+                    bridgeNode,
+                    bridgeAnim,
+                    IsBridge: true,
+                    IncomingTransition: new StepTransition(bridgeKind, SourceLink: null)));
+            }
+
+            var finalEdge = bridgeResult.Edges[^1];
+            var finalKind = finalEdge.IsIntraGroup
+                ? TransitionKind.IntraGroupSwitch
+                : TransitionKind.CrossGroupTransition;
+
+            result.Add(new ExecutionStep(
+                authored.Node,
+                anim,
+                IsBridge: false,
+                IncomingTransition: new StepTransition(finalKind, link)));
+        }
+
+        return result;
+    }
+
+    private static bool TryResolveClipDuration(
+        IClipMetadataProvider? provider,
+        AnimationClipRef clipRef,
+        string nodeId,
+        string label,
+        List<CompileDiagnostic> diagnostics,
+        out float durationSeconds)
+    {
+        if (provider.TryResolveDurationSeconds(clipRef, out durationSeconds))
+            return true;
+
+        diagnostics.Add(new CompileDiagnostic(
+            DiagnosticSeverity.Error,
+            "MISSING_CLIP_DURATION",
+            $"Could not resolve clip duration for {label} ('{clipRef.File}' / '{clipRef.Clip}'). Provide cached duration_seconds or an IClipMetadataProvider.",
+            NodeId: nodeId));
+        return false;
+    }
+
+    private static float ClampBlend(
+        float requestedBlend,
+        float prevDuration,
+        float nextDuration,
+        string nodeId,
+        string? linkId,
+        List<CompileDiagnostic> diagnostics)
+    {
+        var maxAllowed = MathF.Min(prevDuration, nextDuration);
+        if (requestedBlend <= maxAllowed)
+            return requestedBlend;
+
+        diagnostics.Add(new CompileDiagnostic(
+            DiagnosticSeverity.Warning,
+            "BLEND_CLAMPED",
+            $"Requested blend ({requestedBlend:0.###}s) exceeded adjacent segment duration ({maxAllowed:0.###}s) and was clamped.",
+            NodeId: nodeId,
+            LinkId: linkId));
+
+        return MathF.Max(0f, maxAllowed);
+    }
+
+    private static CompiledTrack BuildErrorTrack(
+        string graphId,
+        List<CompileDiagnostic> diagnostics,
+        List<ResolvedBridgeInfo>? resolvedBridges = null)
+    {
+        return new CompiledTrack
+        {
+            GraphId = graphId,
+            TotalDuration = 0f,
+            ResolvedBridges = resolvedBridges ?? [],
+            Diagnostics = diagnostics
+        };
+    }
+
+    private sealed record AuthoredChainStep(SceneFlowNode Node, SceneFlowLink? IncomingLink);
+
+    private sealed record StepTransition(TransitionKind Kind, SceneFlowLink? SourceLink);
+
+    private sealed record ExecutionStep(
+        SceneFlowNode Node,
+        ModularAnimation Animation,
+        bool IsBridge,
+        StepTransition? IncomingTransition);
+}
