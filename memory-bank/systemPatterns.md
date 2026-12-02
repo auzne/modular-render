@@ -19,7 +19,7 @@ modular-render/
 ├── AGENTS.md                       # Project memory & workflow rules
 ├── memory-bank/                    # Persistent project context
 ├── src/
-│   ├── ModularRender.Core/         # Pure C# (.NET 8): animation schema, graph solver, timeline model, serializer
+│   ├── ModularRender.Core/         # Pure C# (.NET 10): animation schema, compatibility graph, solver, packaging, serializer
 │   ├── ModularRender.Core.Tests/   # xUnit tests for transitions, neutral points, validation, serialization
 │   ├── ModularRender.App/          # Godot 4 (.NET) project: viewport, Node Graph UI, Timeline UI, runtime playback
 │   └── native/                     # C++ GDExtension modules (FFmpeg encoder, EXR/high-bit-depth I/O, future render bridges)
@@ -30,19 +30,23 @@ modular-render/
 
 ## Core Subsystems
 
-### 1. Animation Graph Compiler (`ModularRender.Core`)
-- Takes a user's visual **Node Graph** (linked modular animation nodes, loop counts/durations, per-node neutral-point overrides, blend overrides, motion paths).
-- Validates transitions (`group_id`, `parent_groups`, `entry_stance`/`exit_stance`).
-- Compiles the graph into a deterministic **Compiled Animation Track** (resolved sequence of `enter`, `main`, `exit`, and crossfade segments with exact timestamps) that can be scrubbed cleanly on the Timeline!
+### 1. Animation Compatibility Graph, Auto-Connector & Compiler (`ModularRender.Core`)
+- **Animation Compatibility Graph**: Automatically indexes every loaded pack's `group_id`, `parent_groups`, and `entry_stance`/`exit_stance` into a directed transition map.
+- **Smart Auto-Connector**: Resolves incompatible links in a character's Scene Flow Graph using BFS/Dijkstra shortest-path search or a **seeded Random Bridge** (default live smart bridge with reroll, `max_hops`/tag constraints, deterministic seed for scrubbing/export, and an **"Expand into Nodes"** action).
+- **Graph Compiler**: Takes a character's **Scene Flow Graph** (nodes, built-in/custom parameters like `speed`/`mirror`/neutral-point overrides, motion paths, resolved bridges) and compiles it into a deterministic **Compiled Animation Track** (resolved sequence of `enter`, `main`, `exit`, and crossfade segments with exact timestamps) for the Timeline.
+- **Unified Portable Packaging**:
+  - **`.mranim` / `.mrpack`**: Unified ZIP archive (`manifest.json` + `.glb` clips + optional thumbnail) where `.mranim` is a single-animation `.mrpack`.
+  - **`.mrender` Project File**: ZIP container (`project.json` + assets) that references built-in packs by ID + version while embedding custom imported assets by default, with an optional **"Save Self-Contained (Bundle All Assets)"** export mode.
 
 ### 2. Node Graph + Timeline Hybrid (`ModularRender.App`)
-- **Node Graph Panel** (Godot `GraphEdit`/`GraphNode`): Per-character visual authoring of modular animation chains, transition overrides, and parameters.
+- **Scene Flow Graph Panel** (Godot `GraphEdit`/`GraphNode`): Per-character visual authoring of modular animation chains, per-node parameters, smart bridges (with expand/reroll), and transition overrides.
+- **Animation Compatibility Map / Spawner**: Visual browser over the global Animation Compatibility Graph to explore valid group connections and spawn animation nodes into the Scene Flow Graph.
 - **Timeline Panel**: Multi-track sequencer synchronizing:
-  - Character tracks (displaying compiled animation blocks from each character's Node Graph)
+  - Character tracks (displaying compiled animation blocks from each character's Scene Flow Graph)
   - Camera tracks (cuts, smooth paths, FOV/DOF keyframes)
   - Lighting & Environment tracks (sun angle, presets, stylized vs. PBR look)
   - Audio tracks (dialogue, music, SFX)
-- **3D Viewport**: Interactive camera, transform/path gizmos, live real-time PBR/stylized preview.
+- **3D Viewport**: Interactive camera, transform/path gizmos, live real-time PBR/stylized preview, plus Phase 3–4 **Contact IK** (height/prop contact adjustments) and deterministic cached **Hair/SpringBone Simulation** (model-defined spring bones + software solver).
 
 ### 3. Rendering & Export Pipeline (3 Modes)
 - **Lightweight / Stylized Mode**: Built-in toon/cel, flat/low-poly, and outline shaders on Godot 4's Compatibility (OpenGL) / Mobile paths so scenes run fast on lower-end hardware and fit anime/stylized workflows.

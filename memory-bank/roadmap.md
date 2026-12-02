@@ -8,30 +8,37 @@
 - [ ] *(Optional)* Set up CI workflow (Linux & Windows build/test) when remote repository is ready.
 
 ## Phase 1: Core Modular Animation Engine & Node Graph MVP
-- Implement `ModularRender.Core` data structures (`ModularAnimation`, `AnimationPack`, `AnimationGraph`, `TransitionResolver`, `CompiledTrack`) with comprehensive unit tests.
+- Implement `ModularRender.Core` data structures & solvers (`ModularAnimation`, unified `.mranim`/`.mrpack` pack manifest & loader, `CompatibilityGraph`, `SceneFlowGraph`, `TransitionResolver`, shortest-path `AutoConnector`, and `CompiledTrack`) with comprehensive unit tests.
 - Implement `ICharacterRigAdapter` using **glTF 2.0 + Godot `SkeletonProfileHumanoid`** with a minimal test humanoid + 3–4 sample modular animations (e.g., `idle`, `walk`, `run`, `sit`).
-- Build the Godot 4 **3D Viewport + Node Graph Editor** (`GraphEdit`):
-  - Drag/drop modular animations, connect nodes, validate `group_id`/`parent_groups`/stances.
-  - Per-node overrides for neutral point, loop count/duration, blend time, and motion mode (`root_motion` vs. `in_place` on path).
+- Build the Godot 4 **3D Viewport + Scene Flow Graph Editor** (`GraphEdit`):
+  - Drag/drop or spawn animations (including initial **Animation Compatibility Map** integration), connect nodes, validate `group_id`/`parent_groups`/stances, and auto-bridge incompatible links via shortest-path.
+  - Built-in per-node parameters: `speed`, `loop_count`/duration, `neutral_point_override`, `blend_seconds`, `mirror`, and motion mode (`root_motion` vs. `in_place` on path).
   - Live real-time playback of compiled modular chains.
 
-## Phase 2: Timeline Hybrid, Scene Staging & Video/Image Export
-- Build the **Timeline Sequencer** synchronized with compiled Node Graphs:
+## Phase 2: Timeline Hybrid, Smart Bridges, Packaging & Video/Image Export
+- Build the **Timeline Sequencer** synchronized with compiled Scene Flow Graphs:
   - Multi-character tracks, Camera track (cuts & paths), Lighting/Environment presets (**Lightweight/Stylized** toon/low-poly mode + **Real-Time PBR** mode), and Audio track.
-- Save/Load engine-agnostic project files (`.mrender`).
+- Upgrade the **Auto-Connector** with **Seeded Random Bridge** mode (default live smart bridge with seed/reroll, `max_hops`/tag constraints, deterministic export, and **"Expand into Nodes"**) and interactive visual **Animation Compatibility Map** browser/spawner.
+- Add **Creator-Defined Animation Parameters** (typed `float`/`bool`/`enum` controls auto-generated on nodes).
+- Save/Load portable **`.mrender`** ZIP project files (referencing built-in packs by ID+version while embedding custom assets by default, plus a **"Save Self-Contained / Bundle All"** option) and drag-and-drop **`.mranim`/`.mrpack`** import/export.
 - Implement **Deterministic Renderer & Export**:
   - `PNG` and `EXR` image sequence export.
   - `MP4`, `WebM`, and `MKV` video export via `IVideoEncoder` (FFmpeg CLI raw-frame piping).
 - Package first alpha builds for **Linux and Windows**.
 
-## Phase 3: Layering, Usability & Built-In Content Library
+## Phase 3: Layering, Usability, Secondary Motion & Built-In Content Library
 - Add **Upper-Body & Facial Animation Layering** (e.g., waving, talking, head look-at while walking).
+- Add optional **Height / Contact IK Adjustments** (`SkeletonModifier3D` / `SkeletonIK3D` for world-space contacts like seats, props, and uneven surfaces on top of automatic humanoid retargeting).
 - Build a curated library of built-in CC0 modular animation packs & character models.
-- Add Undo/Redo history, asset browser with live previews, and creator tools to author/validate new modular animation packs inside the app.
-- Re-evaluate **VRM** adoption/support based on real-world rigging and facial animation needs.
+- Add Undo/Redo history, asset browser with live previews, and creator tools to author/validate/export `.mranim`/`.mrpack` bundles inside the app.
+- Re-evaluate **VRM** adoption/support alongside **Hair / Secondary-Motion Simulation** (model-defined SpringBone metadata & colliders + software solver with deterministic bake/cache for scrubbing & export).
 
 ## Phase 4: Extensibility, Offline Rendering & Ecosystem
-- Local import wizard for custom user characters (`glTF`/`VRM`) and animation packs (`.mrpack`).
+- Local import wizard for custom user characters (`glTF`/`VRM`) and animation bundles (`.mranim`/`.mrpack`).
+- Refine **Contact IK** and **Hair Simulation** caching across offline rendering workflows.
 - **Offline Photorealistic Render Bridge** (e.g., headless Blender Cycles integration using exported scene/animation data).
 - **3D Scene & Animation Export** (`glTF`, `USD`, `FBX`) for Blender, Unreal, Unity, etc.
 - Community marketplace/repository integration (pack discovery, versioning, checksum verification) and macOS builds.
+
+## Excluded / Out of Scope
+- **Object Deformation** (e.g., couches/beds deforming under character weight) — intentionally discarded to keep scope focused and deterministic.

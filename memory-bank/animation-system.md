@@ -21,9 +21,27 @@ Animations are authored as self-contained modular units combining animation clip
 | `enter` | `ClipRef?` | Optional transition clip played when entering from a parent animation's exited/neutral state (`enter` -> `main`). If empty, transitions directly to `main` at its `neutral_point` (using crossfade blend). |
 | `exit` | `ClipRef?` | Optional transition clip played when leaving `main` toward a child animation in a different group. If empty and `enter` exists, `enter` is played in reverse. If both are empty, blends out from the nearest `neutral_point`. |
 
+### Per-Node Parameters (Scene Flow Graph)
+- **Built-in Universal Parameters (Phase 1)**: Available on every animation node in a scene — `speed` (playback multiplier), `loop_count` / `duration`, `neutral_point_override`, `blend_seconds`, and `mirror` (flip left/right).
+- **Creator-Defined Custom Parameters (Phase 2/3)**: Optional typed parameter declarations (`parameters` array: `float` slider with min/max/default, `bool` toggle, or `enum` choice) defined in the animation metadata to drive blend spaces or blendshapes. The Node Graph UI auto-generates controls for these without scripting.
+
 ### Future Extension Fields (Phase 2+)
+- `parameters`: Creator-defined parameter schema (`float`, `bool`, `enum`).
 - `layer_mask`: Body mask (`full_body`, `upper_body`, `head_face`, `left_arm`, `right_arm`) for layered animations (e.g., waving or talking while walking).
-- `tags`: Search/filter tags for the asset browser and future community marketplace.
+- `tags`: Search/filter tags (also usable to constrain auto-connector / random bridge paths, e.g., `"casual"`, `"dramatic"`).
+
+## Compatibility Graph & Smart Auto-Connector
+
+1. **Animation Compatibility Graph**:
+   - Built automatically in `ModularRender.Core` from all loaded packs' `group_id`, `parent_groups`, and `entry_stance` / `exit_stance` metadata.
+   - Distinct from a character's **Scene Flow Graph**; viewable interactively in the UI to inspect connections, debug custom packs, and spawn animations directly into a scene.
+2. **Incompatible Node Auto-Connector (Shortest-Path & Random Bridge)**:
+   - When connecting two animations that are not directly compatible (e.g., `walk` -> `sit`), `ModularRender.Core` queries the Compatibility Graph to bridge them automatically (e.g., `walk` -> `stop` -> `rotate` -> `sit`).
+   - Supports **Shortest-Path** mode and a **Random Bridge** mode (defaulting to a smart live bridge with a deterministic `seed`, **Reroll** button, `max_hops` / tag constraints, and optional *"reroll on live loop"* for preview while remaining deterministic during timeline scrubbing and video export).
+   - Any live smart bridge can optionally be **Expanded into Nodes** to bake the generated intermediate animations into explicit editable nodes in the Scene Flow Graph.
+
+## Portable Bundle Format (`.mranim` / `.mrpack`)
+- Unified ZIP-based container format: a single-animation `.mranim` bundle uses the exact same internal manifest layout as a multi-animation `.mrpack` (`manifest.json` + `.glb` clip files + optional preview thumbnail), simplifying local import/export and future community marketplace sharing.
 
 ## Transition Resolution Rules
 
