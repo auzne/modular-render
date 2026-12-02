@@ -1,5 +1,11 @@
 namespace ModularRender.Core.Abstractions;
 
+public enum VideoPixelFormat
+{
+    Rgba8,
+    RgbaHalf
+}
+
 public sealed record VideoExportSettings(
     string OutputPath,
     int Width,
@@ -7,7 +13,10 @@ public sealed record VideoExportSettings(
     int FramesPerSecond,
     string ContainerFormat = "mp4",
     string VideoCodec = "libx264",
-    int Crf = 18
+    int Crf = 18,
+    VideoPixelFormat PixelFormat = VideoPixelFormat.Rgba8,
+    string? AudioInputPath = null,
+    string AudioCodec = "aac"
 );
 
 /// <summary>

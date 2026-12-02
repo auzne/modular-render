@@ -8,17 +8,17 @@
 - [ ] *(Optional)* Set up CI workflow (Linux & Windows build/test) when remote repository is ready.
 
 ## Phase 1: Core Modular Animation Engine & Node Graph MVP
-- Implement `ModularRender.Core` data structures & solvers (`ModularAnimation`, unified `.mranim`/`.mrpack` pack manifest & loader, `CompatibilityGraph`, `SceneFlowGraph`, `TransitionResolver`, shortest-path `AutoConnector`, and `CompiledTrack`) with comprehensive unit tests.
+- Implement `ModularRender.Core` data structures & solvers (`ModularAnimation`, unified `.mranim`/`.mrpack` pack manifest & loader, `CompatibilityGraph`, command-based Undo/Redo-ready `SceneFlowGraph`, `TransitionResolver`, shortest-path `AutoConnector` over simple paths, and `CompiledTrack`) with comprehensive unit tests.
 - Implement `ICharacterRigAdapter` using **glTF 2.0 + Godot `SkeletonProfileHumanoid`** with a minimal test humanoid + 3–4 sample modular animations (e.g., `idle`, `walk`, `run`, `sit`).
 - Build the Godot 4 **3D Viewport + Scene Flow Graph Editor** (`GraphEdit`):
   - Drag/drop or spawn animations (including initial **Animation Compatibility Map** integration), connect nodes, validate `group_id`/`parent_groups`/stances, and auto-bridge incompatible links via shortest-path.
-  - Built-in per-node parameters: `speed`, `loop_count`/duration, `neutral_point_override`, `blend_seconds`, `mirror`, and motion mode (`root_motion` vs. `in_place` on path).
+  - Built-in per-node parameters: `speed`, `loop_count`/duration, `neutral_point_override`, `blend_seconds`, `mirror`, and motion mode (`root_motion` vs. `in_place` on path), plus Undo/Redo history for graph edits.
   - Live real-time playback of compiled modular chains.
 
 ## Phase 2: Timeline Hybrid, Smart Bridges, Packaging & Video/Image Export
-- Build the **Timeline Sequencer** synchronized with compiled Scene Flow Graphs:
-  - Multi-character tracks, Camera track (cuts & paths), Lighting/Environment presets (**Lightweight/Stylized** toon/low-poly mode + **Real-Time PBR** mode), and Audio track.
-- Upgrade the **Auto-Connector** with **Seeded Random Bridge** mode (default live smart bridge with seed/reroll, `max_hops`/tag constraints, deterministic export, and **"Expand into Nodes"**) and interactive visual **Animation Compatibility Map** browser/spawner.
+- Build the **Timeline Sequencer** synchronized with compiled Scene Flow Graphs (with shared Undo/Redo command history):
+  - Multi-character tracks, Camera track (cuts & paths), Lighting/Environment presets (instant runtime **Lightweight/Stylized** toon/low-poly ↔ **Real-Time PBR** switching; OpenGL backend low priority), and Audio track.
+- Upgrade the **Auto-Connector** with **Seeded Random Bridge** mode (default live smart bridge over simple paths with seed/reroll, user-configurable **`max_hops` node parameter defaulting to `3`**, tag constraints, deterministic export, and **"Expand into Nodes"**) and interactive visual **Animation Compatibility Map** browser/spawner.
 - Add **Creator-Defined Animation Parameters** (typed `float`/`bool`/`enum` controls auto-generated on nodes).
 - Save/Load portable **`.mrender`** ZIP project files (referencing built-in packs by ID+version while embedding custom assets by default, plus a **"Save Self-Contained / Bundle All"** option) and drag-and-drop **`.mranim`/`.mrpack`** import/export.
 - Implement **Deterministic Renderer & Export**:
@@ -30,7 +30,7 @@
 - Add **Upper-Body & Facial Animation Layering** (e.g., waving, talking, head look-at while walking).
 - Add optional **Height / Contact IK Adjustments** (`SkeletonModifier3D` / `SkeletonIK3D` for world-space contacts like seats, props, and uneven surfaces on top of automatic humanoid retargeting).
 - Build a curated library of built-in CC0 modular animation packs & character models.
-- Add Undo/Redo history, asset browser with live previews, and creator tools to author/validate/export `.mranim`/`.mrpack` bundles inside the app.
+- Add asset browser with live previews, and creator tools to author/validate/export `.mranim`/`.mrpack` bundles inside the app.
 - Re-evaluate **VRM** adoption/support alongside **Hair / Secondary-Motion Simulation** (model-defined SpringBone metadata & colliders + software solver with deterministic bake/cache for scrubbing & export).
 
 ## Phase 4: Extensibility, Offline Rendering & Ecosystem

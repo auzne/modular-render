@@ -33,9 +33,9 @@ An open-source, cross-platform 3D rendering and scene-creation studio featuring 
 ## Development Setup
 1. Install **.NET SDK 10+** and **Godot 4.7+ (.NET build)**.
 2. Install **FFmpeg** (used for video export in Phase 2+).
-3. Build and test the core library:
+3. Open `src/ModularRender.App/project.godot` in **Godot 4 (.NET)** once so Godot registers its local `GodotSharp/Tools/nupkgs` NuGet source *(or pass `--source <path-to-GodotSharp/Tools/nupkgs>` to `dotnet restore` if building from CLI before opening Godot)*.
+4. Build and test the solution:
    ```bash
    dotnet build ModularRender.sln
    dotnet test ModularRender.sln
    ```
-4. Open `src/ModularRender.App/project.godot` in **Godot 4 (.NET)**.

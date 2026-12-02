@@ -3,5 +3,10 @@
     <Version>0.1.0</Version>
     <Authors>modular-render contributors</Authors>
     <Product>Modular Render</Product>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest</AnalysisLevel>
   </PropertyGroup>
 </Project>

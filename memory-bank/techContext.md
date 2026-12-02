@@ -14,8 +14,8 @@
   - **Initial**: **glTF 2.0 (`.glb`/`.gltf`) + Godot `SkeletonProfileHumanoid`** (compatible with Mixamo, Blender Rigify, and standard humanoid rigs).
   - **Evolution Note**: Keep the character/rig import & retargeting layer abstracted (`ICharacterRigAdapter`) so the project can adopt or pivot to **VRM** later if VRM proves to be a better fit (e.g., for standardized blendshapes, spring physics, or community models).
 - **Rendering Strategy (3 Versatile Modes)**:
-  - **Lightweight / Stylized Mode**: Toon, low-poly, and anime/VRM-friendly NPR shaders running smoothly on modest/integrated GPUs (Godot 4 Compatibility/OpenGL & Mobile renderers).
-  - **Real-Time PBR Mode**: Game-engine quality real-time viewport preview and fast video/sequence export (Godot 4 Forward+ Vulkan PBR).
+  - **Lightweight / Stylized Mode**: Toon, low-poly, and anime/VRM-friendly NPR shaders & low-overhead lighting presets switchable **instantly at runtime** inside Godot 4 Forward+ (Vulkan). *(Optional OpenGL Compatibility backend toggle via `--rendering-method` is low priority compared to Vulkan runtime presets.)*
+  - **Real-Time PBR Mode**: Game-engine quality real-time viewport preview and fast video/sequence export (Godot 4 Forward+ Vulkan PBR, switchable live with Stylized presets).
   - **Offline Photorealistic Mode (Future)**: Engine-agnostic scene format designed to support an optional offline path-tracing bridge (e.g., headless Blender Cycles or C++ path-tracer) for cinematic renders.
 - **Target Outputs & Export Pipeline**:
   - **Initial**:

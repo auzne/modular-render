@@ -9,6 +9,7 @@
    - Future evolution: Add or pivot to **VRM** without changing the animation graph or timeline systems.
 3. **Pack-Based Content Architecture**: Built-in animations and characters use the exact same package manifest structure as future user-imported assets and community marketplace packs.
 4. **Deterministic Playback & Export**: Timeline evaluation is driven by explicit time (`t` in seconds / fixed frame index) rather than frame-rate-dependent delta accumulation, ensuring reproducible scrubbing, real-time preview, and frame-accurate offline video/image-sequence rendering.
+5. **Command-Driven Editing (Undo/Redo from Day 1)**: Model all `SceneFlowGraph` and `Timeline` mutations as reversible commands (or immutable snapshots) in `ModularRender.Core` starting in Phase 1 so Undo/Redo is rock-solid across the entire application.
 
 ## Proposed Repository Structure
 
@@ -32,7 +33,7 @@ modular-render/
 
 ### 1. Animation Compatibility Graph, Auto-Connector & Compiler (`ModularRender.Core`)
 - **Animation Compatibility Graph**: Automatically indexes every loaded pack's `group_id`, `parent_groups`, and `entry_stance`/`exit_stance` into a directed transition map.
-- **Smart Auto-Connector**: Resolves incompatible links in a character's Scene Flow Graph using BFS/Dijkstra shortest-path search or a **seeded Random Bridge** (default live smart bridge with reroll, `max_hops`/tag constraints, deterministic seed for scrubbing/export, and an **"Expand into Nodes"** action).
+- **Smart Auto-Connector**: Resolves incompatible links in a character's Scene Flow Graph using BFS/Dijkstra shortest-path search or a **seeded Random Bridge** (default live smart bridge searching simple paths only, with reroll, tag constraints, a user-configurable **`max_hops` parameter defaulting to `3`**, deterministic seed for scrubbing/export, and an **"Expand into Nodes"** action). Stance/state routing stays separate from 3D spatial orientation alignment.
 - **Graph Compiler**: Takes a character's **Scene Flow Graph** (nodes, built-in/custom parameters like `speed`/`mirror`/neutral-point overrides, motion paths, resolved bridges) and compiles it into a deterministic **Compiled Animation Track** (resolved sequence of `enter`, `main`, `exit`, and crossfade segments with exact timestamps) for the Timeline.
 - **Unified Portable Packaging**:
   - **`.mranim` / `.mrpack`**: Unified ZIP archive (`manifest.json` + `.glb` clips + optional thumbnail) where `.mranim` is a single-animation `.mrpack`.
@@ -49,8 +50,7 @@ modular-render/
 - **3D Viewport**: Interactive camera, transform/path gizmos, live real-time PBR/stylized preview, plus Phase 3–4 **Contact IK** (height/prop contact adjustments) and deterministic cached **Hair/SpringBone Simulation** (model-defined spring bones + software solver).
 
 ### 3. Rendering & Export Pipeline (3 Modes)
-- **Lightweight / Stylized Mode**: Built-in toon/cel, flat/low-poly, and outline shaders on Godot 4's Compatibility (OpenGL) / Mobile paths so scenes run fast on lower-end hardware and fit anime/stylized workflows.
-- **Real-Time PBR Mode**: Godot 4 Forward+ (Vulkan) PBR lighting, GI, reflections, and post-processing for fast high-quality previews and renders.
+- **Instant Runtime Preset Switching (Vulkan Forward+)**: Switch live between **Lightweight / Stylized Mode** (built-in toon/cel, flat/low-poly, outline shaders, low-overhead lighting) and **Real-Time PBR Mode** (full PBR lighting, GI, reflections, post-processing) without restarting the app. *(Optional `--rendering-method gl_compatibility` OpenGL fallback is low priority.)*
 - **Deterministic Frame Capture**: Steps the compiled timeline frame-by-frame at target FPS (e.g., 24/30/60) in either Lightweight/Stylized or Real-Time PBR mode, rendering into:
   - Image sequences: `PNG` (8/16-bit) and `EXR` (HDR linear) natively via Godot 4 (`Image.SavePng()` / `Image.SaveExr()`).
   - Video containers: `MP4` (H.264/H.265), `WebM` (VP9/AV1), `MKV` via an `IVideoEncoder` abstraction backed initially by **FFmpeg CLI raw-frame piping (`stdin`)** (optionally extensible with a C++ `libav` GDExtension backend later).

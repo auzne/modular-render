@@ -9,7 +9,8 @@ Animations are authored as self-contained modular units combining animation clip
 | :--- | :--- | :--- |
 | `group_id` | `string` | Logical group identifier (e.g., `locomotion`, `chair_sit`). Animations in the same group can switch directly between each other without playing `enter`/`exit` transitions (ideal for variants like `walk` <-> `run`). |
 | `animation_id` | `string` | Unique identifier within the group (e.g., `walk_normal`, `run_fast`). |
-| `id` | `string` | Composite unique ID: `<group_id>:<animation_id>` (or `<pack_id>/<group_id>:<animation_id>` once external/community packs are supported). |
+| `display_name` | `string?` | Optional human-readable label for UI nodes (defaults to `animation_id`). |
+| `id` | `string` | Composite unique ID: `<group_id>:<animation_id>` (pack-scoped qualification pending decision). |
 | `main` | `ClipRef` | Core animation clip (e.g., walk cycle). |
 | `loop` | `bool` | Whether `main` loops (`true` for walk/idle) or plays once (`false` for jump/open-door). |
 | `motion_mode` | `enum` | `root_motion` (animation drives character displacement/rotation) or `in_place` (character follows a user-defined path/transform). |
@@ -37,7 +38,10 @@ Animations are authored as self-contained modular units combining animation clip
    - Distinct from a character's **Scene Flow Graph**; viewable interactively in the UI to inspect connections, debug custom packs, and spawn animations directly into a scene.
 2. **Incompatible Node Auto-Connector (Shortest-Path & Random Bridge)**:
    - When connecting two animations that are not directly compatible (e.g., `walk` -> `sit`), `ModularRender.Core` queries the Compatibility Graph to bridge them automatically (e.g., `walk` -> `stop` -> `rotate` -> `sit`).
-   - Supports **Shortest-Path** mode and a **Random Bridge** mode (defaulting to a smart live bridge with a deterministic `seed`, **Reroll** button, `max_hops` / tag constraints, and optional *"reroll on live loop"* for preview while remaining deterministic during timeline scrubbing and video export).
+   - Supports **Shortest-Path** mode and a **Random Bridge** mode (defaulting to a smart live bridge with a deterministic `seed`, **Reroll** button, tag constraints, a user-configurable **`max_hops` node parameter** defaulting to `3`, and optional *"reroll on live loop"* for preview while remaining deterministic during timeline scrubbing and video export).
+   - **Cycle Prevention**: Auto-connector searches strictly over **simple paths** (no revisiting the same group/animation within a single bridge) bounded by `max_hops`.
+   - **Transition-Only / Bridge Animations**: One-shot animations with `loop: false`, `enter: null`, `exit: null`, and `entry_stance != exit_stance` (e.g., `stand_to_sit`) act as first-class bridges in the Compatibility Graph.
+   - **State vs. Spatial Separation**: The Compatibility Graph solves stance/group state routing; spatial alignment/facing (such as rotating toward a chair or prop) is handled separately so graph pathfinding stays geometry-independent.
    - Any live smart bridge can optionally be **Expanded into Nodes** to bake the generated intermediate animations into explicit editable nodes in the Scene Flow Graph.
 
 ## Portable Bundle Format (`.mranim` / `.mrpack`)

@@ -21,6 +21,7 @@
   - Backlog / Low-priority: Object deformation (couches/beds via deterministic contact-zone blendshapes/shaders + character weight).
 
 ## Immediate Next Steps (Phase 1)
-1. Implement `ModularRender.Core` animation graph & compiler (unified `.mranim`/`.mrpack` manifest & loader, `CompatibilityGraph`, `SceneFlowGraph`, `TransitionResolver`, shortest-path `AutoConnector`, built-in per-node parameters, and `CompiledTrack`) with comprehensive unit tests.
+- Pending confirmation before Phase 1: cross-pack same-group behavior (`1.1`) and clip duration metadata strategy (`1.2`).
+1. Implement `ModularRender.Core` animation graph & compiler (unified `.mranim`/`.mrpack` manifest & loader, `CompatibilityGraph`, command-based Undo/Redo-ready `SceneFlowGraph`, `TransitionResolver`, shortest-path `AutoConnector` over simple paths, built-in per-node parameters, and `CompiledTrack`) with comprehensive unit tests.
 2. Implement `ICharacterRigAdapter` (`glTF 2.0 + SkeletonProfileHumanoid`) and create/add a minimal CC0 test humanoid + sample modular animations.
-3. Build the interactive Scene Flow Graph (`GraphEdit`), initial Animation Compatibility Map spawner, and live 3D viewport playback inside `ModularRender.App`.
+3. Build the interactive Scene Flow Graph (`GraphEdit`) with Undo/Redo, initial Animation Compatibility Map spawner, and live 3D viewport playback inside `ModularRender.App`.
