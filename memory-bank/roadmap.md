@@ -9,7 +9,7 @@
 
 ## Phase 1: Core Modular Animation Engine & Node Graph MVP *(In Progress)*
 - [x] Implement `ModularRender.Core` data structures & solvers (`ModularAnimation`, unified `.mranim`/`.mrpack` pack manifest & loader, `CompatibilityGraph`, command-based Undo/Redo-ready `SceneFlowGraph`, `TransitionResolver`, shortest-path & seeded random-bridge `AutoConnector` over simple paths, and `CompiledTrack`) with comprehensive unit tests.
-- [ ] Implement `ICharacterRigAdapter` using **glTF 2.0 + Godot `SkeletonProfileHumanoid`** with a minimal test humanoid + 3–4 sample modular animations (e.g., `idle`, `walk`, `run`, `sit`).
+- [x] Implement `ICharacterRigAdapter` using **glTF 2.0 + Godot `SkeletonProfileHumanoid`** with a minimal test humanoid + sample modular animations (`assets/builtin-packs/starter-humanoid/`: `stand_relaxed`, `walk_casual`, `run_energetic`, `stand_to_sit`, `sit_to_stand`, `sit_idle`, `wave_hello`) and deterministic `CompiledTrackPlayer`.
 - [ ] Build the Godot 4 **3D Viewport + Scene Flow Graph Editor** (`GraphEdit`):
   - Drag/drop or spawn animations (including initial **Animation Compatibility Map** integration), connect nodes, validate `group_id`/`parent_groups`/stances, and auto-bridge incompatible links via shortest-path.
   - Built-in per-node parameters: `speed`, `loop_count`/duration, `neutral_point_override`, `blend_seconds`, `mirror`, and motion mode (`root_motion` vs. `in_place` on path), plus Undo/Redo history for graph edits.

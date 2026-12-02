@@ -1,0 +1,219 @@
+{
+  "schema_version": 1,
+  "pack_id": "builtin_starter",
+  "name": "Starter Humanoid Pack",
+  "version": "1.0.0",
+  "author": "modular-render contributors",
+  "license": "CC0-1.0",
+  "description": "Minimal CC0 humanoid mannequin and modular animation set demonstrating intra-group switches, enter/exit transitions, reversed-enter exits, and stance bridges.",
+  "animations": [
+    {
+      "schema_version": 1,
+      "group_id": "idle",
+      "animation_id": "stand_relaxed",
+      "display_name": "Stand (Relaxed)",
+      "loop": true,
+      "motion_mode": "in_place",
+      "main": {
+        "file": "clips/stand_relaxed.glb",
+        "clip": "StandRelaxed",
+        "duration_seconds": 2.0
+      },
+      "neutral_points": [
+        0.0
+      ],
+      "default_blend_seconds": 0.15,
+      "parent_groups": [
+        "locomotion",
+        "emote",
+        "bridge.sit_to_stand"
+      ],
+      "entry_stance": "standing",
+      "exit_stance": "standing",
+      "tags": [
+        "casual",
+        "idle"
+      ]
+    },
+    {
+      "schema_version": 1,
+      "group_id": "locomotion",
+      "animation_id": "walk_casual",
+      "display_name": "Walk (Casual)",
+      "loop": true,
+      "motion_mode": "root_motion",
+      "main": {
+        "file": "clips/walk_casual.glb",
+        "clip": "WalkCasual",
+        "duration_seconds": 1.2
+      },
+      "enter": {
+        "file": "clips/walk_start.glb",
+        "clip": "WalkStart",
+        "duration_seconds": 0.4
+      },
+      "exit": {
+        "file": "clips/walk_stop.glb",
+        "clip": "WalkStop",
+        "duration_seconds": 0.45
+      },
+      "neutral_points": [
+        0.0,
+        0.5
+      ],
+      "default_blend_seconds": 0.15,
+      "parent_groups": [
+        "idle"
+      ],
+      "entry_stance": "standing",
+      "exit_stance": "standing",
+      "tags": [
+        "casual",
+        "locomotion"
+      ]
+    },
+    {
+      "schema_version": 1,
+      "group_id": "locomotion",
+      "animation_id": "run_energetic",
+      "display_name": "Run (Energetic)",
+      "loop": true,
+      "motion_mode": "root_motion",
+      "main": {
+        "file": "clips/run_energetic.glb",
+        "clip": "RunEnergetic",
+        "duration_seconds": 0.75
+      },
+      "enter": {
+        "file": "clips/run_start.glb",
+        "clip": "RunStart",
+        "duration_seconds": 0.35
+      },
+      "neutral_points": [
+        0.0,
+        0.5
+      ],
+      "default_blend_seconds": 0.15,
+      "parent_groups": [
+        "idle"
+      ],
+      "entry_stance": "standing",
+      "exit_stance": "standing",
+      "tags": [
+        "energetic",
+        "locomotion"
+      ]
+    },
+    {
+      "schema_version": 1,
+      "group_id": "bridge.stand_to_sit",
+      "animation_id": "stand_to_sit",
+      "display_name": "Stand to Sit",
+      "loop": false,
+      "motion_mode": "in_place",
+      "main": {
+        "file": "clips/stand_to_sit.glb",
+        "clip": "StandToSit",
+        "duration_seconds": 0.7
+      },
+      "neutral_points": [
+        0.0
+      ],
+      "default_blend_seconds": 0.12,
+      "parent_groups": [
+        "idle",
+        "locomotion"
+      ],
+      "entry_stance": "standing",
+      "exit_stance": "sitting",
+      "tags": [
+        "bridge",
+        "casual"
+      ]
+    },
+    {
+      "schema_version": 1,
+      "group_id": "bridge.sit_to_stand",
+      "animation_id": "sit_to_stand",
+      "display_name": "Sit to Stand",
+      "loop": false,
+      "motion_mode": "in_place",
+      "main": {
+        "file": "clips/sit_to_stand.glb",
+        "clip": "SitToStand",
+        "duration_seconds": 0.7
+      },
+      "neutral_points": [
+        0.0
+      ],
+      "default_blend_seconds": 0.12,
+      "parent_groups": [
+        "chair_sit"
+      ],
+      "entry_stance": "sitting",
+      "exit_stance": "standing",
+      "tags": [
+        "bridge",
+        "casual"
+      ]
+    },
+    {
+      "schema_version": 1,
+      "group_id": "chair_sit",
+      "animation_id": "sit_idle",
+      "display_name": "Sit (Idle)",
+      "loop": true,
+      "motion_mode": "in_place",
+      "main": {
+        "file": "clips/sit_idle.glb",
+        "clip": "SitIdle",
+        "duration_seconds": 2.2
+      },
+      "enter": {
+        "file": "clips/sit_settle.glb",
+        "clip": "SitSettle",
+        "duration_seconds": 0.35
+      },
+      "neutral_points": [
+        0.0
+      ],
+      "default_blend_seconds": 0.15,
+      "parent_groups": [
+        "bridge.stand_to_sit"
+      ],
+      "entry_stance": "sitting",
+      "exit_stance": "sitting",
+      "tags": [
+        "casual",
+        "seated"
+      ]
+    },
+    {
+      "schema_version": 1,
+      "group_id": "emote",
+      "animation_id": "wave_hello",
+      "display_name": "Wave Hello",
+      "loop": false,
+      "motion_mode": "in_place",
+      "main": {
+        "file": "clips/wave_hello.glb",
+        "clip": "WaveHello",
+        "duration_seconds": 1.4
+      },
+      "neutral_points": [
+        0.0
+      ],
+      "default_blend_seconds": 0.15,
+      "parent_groups": [
+        "idle"
+      ],
+      "entry_stance": "standing",
+      "exit_stance": "standing",
+      "tags": [
+        "casual",
+        "friendly",
+        "emote"
+      ]
+    }
+  ]
+}
