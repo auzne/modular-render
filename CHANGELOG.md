@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- `DisplayName`, `Tags`, and structural `Validate()` checks on `ModularAnimation` with expanded unit test coverage.
+- `PackId`, `LocalId`, pack-qualified `Id`, `DisplayName`, `Tags`, and structural `Validate()` checks on `ModularAnimation`, plus hybrid clip duration metadata (`AnimationClipRef.DurationSeconds` + `IClipMetadataProvider`) with expanded unit test coverage.
 - Audio input/codec and `VideoPixelFormat` (`Rgba8`/`RgbaHalf`) options on `VideoExportSettings`.
 - Cross-platform repository hygiene files (`.gitattributes`, `.editorconfig`) and centralized C# analyzer/build settings in `Directory.Build.props`.
 - Default `WorldEnvironment` (procedural sky + ambient lighting), `own_world_3d`, directional shadows, and reference studio floor in `MainWorkspace.tscn`.

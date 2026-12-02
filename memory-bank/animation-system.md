@@ -7,11 +7,12 @@ Animations are authored as self-contained modular units combining animation clip
 
 | Field | Type | Description |
 | :--- | :--- | :--- |
-| `group_id` | `string` | Logical group identifier (e.g., `locomotion`, `chair_sit`). Animations in the same group can switch directly between each other without playing `enter`/`exit` transitions (ideal for variants like `walk` <-> `run`). |
+| `pack_id` | `string?` | Owning pack identifier (e.g., `builtin`, `parkour_pack`). |
+| `group_id` | `string` | Logical **shared global group** identifier (e.g., `locomotion`, `chair_sit`). Animations sharing the same `group_id` — even across different packs — can switch directly via `neutral_points` without `enter`/`exit` transitions (with a UI warning if stances mismatch; creators wanting isolated groups can namespace `group_id`, e.g. `parkour.vault`). |
 | `animation_id` | `string` | Unique identifier within the group (e.g., `walk_normal`, `run_fast`). |
 | `display_name` | `string?` | Optional human-readable label for UI nodes (defaults to `animation_id`). |
-| `id` | `string` | Composite unique ID: `<group_id>:<animation_id>` (pack-scoped qualification pending decision). |
-| `main` | `ClipRef` | Core animation clip (e.g., walk cycle). |
+| `id` | `string` | Pack-qualified unique ID: `<pack_id>/<group_id>:<animation_id>` (falls back to `LocalId` `<group_id>:<animation_id>` when `pack_id` is absent). |
+| `main` | `ClipRef` | Core animation clip (`file`, `clip`, and optional cached `duration_seconds` with runtime `IClipMetadataProvider` fallback). |
 | `loop` | `bool` | Whether `main` loops (`true` for walk/idle) or plays once (`false` for jump/open-door). |
 | `motion_mode` | `enum` | `root_motion` (animation drives character displacement/rotation) or `in_place` (character follows a user-defined path/transform). |
 | `neutral_points` | `float[]` | One or more normalized timestamps in `[0.0, 1.0]` within `main` representing optimal phase points for fast intra-group switching (e.g., `[0.0, 0.5]` for left/right foot passing). Users can override the active neutral point per node in the scene graph. |
@@ -69,18 +70,21 @@ When **Node A** transitions to **Node B**:
 ```json
 {
   "schema_version": 1,
+  "pack_id": "builtin",
   "group_id": "locomotion",
   "animation_id": "walk_casual",
-  "id": "locomotion:walk_casual",
+  "display_name": "Casual Walk",
+  "id": "builtin/locomotion:walk_casual",
   "loop": true,
   "motion_mode": "root_motion",
-  "main": { "file": "clips/walk_casual.glb", "clip": "WalkCasual" },
-  "enter": { "file": "clips/walk_start.glb", "clip": "WalkStart" },
-  "exit": { "file": "clips/walk_stop.glb", "clip": "WalkStop" },
+  "main": { "file": "clips/walk_casual.glb", "clip": "WalkCasual", "duration_seconds": 1.2 },
+  "enter": { "file": "clips/walk_start.glb", "clip": "WalkStart", "duration_seconds": 0.4 },
+  "exit": { "file": "clips/walk_stop.glb", "clip": "WalkStop", "duration_seconds": 0.45 },
   "neutral_points": [0.0, 0.5],
   "default_blend_seconds": 0.15,
   "parent_groups": ["idle", "turn"],
   "entry_stance": "standing",
-  "exit_stance": "standing"
+  "exit_stance": "standing",
+  "tags": ["casual", "everyday"]
 }
 ```

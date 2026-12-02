@@ -4,6 +4,8 @@ namespace ModularRender.Core.Animations;
 
 /// <summary>
 /// Engine-agnostic definition of a modular animation unit.
+/// Unique identity is pack-qualified (&lt;pack_id&gt;/&lt;group_id&gt;:&lt;animation_id&gt;) while
+/// <see cref="GroupId"/> participates in shared global groups across packs.
 /// </summary>
 public sealed record ModularAnimation
 {
@@ -11,6 +13,9 @@ public sealed record ModularAnimation
 
     [JsonPropertyName("schema_version")]
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
+
+    [JsonPropertyName("pack_id")]
+    public string? PackId { get; init; }
 
     [JsonPropertyName("group_id")]
     public required string GroupId { get; init; }
@@ -22,10 +27,17 @@ public sealed record ModularAnimation
     public string? DisplayName { get; init; }
 
     /// <summary>
-    /// Composite identifier within a pack: "&lt;group_id&gt;:&lt;animation_id&gt;".
+    /// Local identifier within a pack: "&lt;group_id&gt;:&lt;animation_id&gt;".
+    /// </summary>
+    [JsonIgnore]
+    public string LocalId => $"{GroupId}:{AnimationId}";
+
+    /// <summary>
+    /// Pack-qualified unique identifier ("&lt;pack_id&gt;/&lt;group_id&gt;:&lt;animation_id&gt;") when <see cref="PackId"/> is set;
+    /// otherwise falls back to <see cref="LocalId"/>.
     /// </summary>
     [JsonPropertyName("id")]
-    public string Id => $"{GroupId}:{AnimationId}";
+    public string Id => string.IsNullOrWhiteSpace(PackId) ? LocalId : $"{PackId}/{LocalId}";
 
     /// <summary>
     /// Human-readable label for UI nodes; falls back to <see cref="AnimationId"/>.
@@ -93,19 +105,17 @@ public sealed record ModularAnimation
         if (SchemaVersion < 1)
             errors.Add("schema_version must be >= 1.");
 
+        if (PackId is not null)
+            ValidateIdentifier(PackId, "pack_id", errors);
+
         ValidateIdentifier(GroupId, "group_id", errors);
         ValidateIdentifier(AnimationId, "animation_id", errors);
 
-        if (Main is null || string.IsNullOrWhiteSpace(Main.File) || string.IsNullOrWhiteSpace(Main.Clip))
-            errors.Add("main clip must specify non-empty file and clip names.");
+        ValidateClipRef(Main, "main", required: true, errors);
+        ValidateClipRef(Enter, "enter", required: false, errors);
+        ValidateClipRef(Exit, "exit", required: false, errors);
 
-        if (Enter is not null && (string.IsNullOrWhiteSpace(Enter.File) || string.IsNullOrWhiteSpace(Enter.Clip)))
-            errors.Add("enter clip, when provided, must specify non-empty file and clip names.");
-
-        if (Exit is not null && (string.IsNullOrWhiteSpace(Exit.File) || string.IsNullOrWhiteSpace(Exit.Clip)))
-            errors.Add("exit clip, when provided, must specify non-empty file and clip names.");
-
-        if (DefaultBlendSeconds < 0f || float.IsNaN(DefaultBlendSeconds) || float.IsInfinity(DefaultBlendSeconds))
+        if (DefaultBlendSeconds < 0f || !float.IsFinite(DefaultBlendSeconds))
             errors.Add("default_blend_seconds must be a finite value >= 0.");
 
         if (NeutralPoints is null || NeutralPoints.Count == 0)
@@ -117,7 +127,7 @@ public sealed record ModularAnimation
             var seen = new HashSet<float>();
             foreach (var point in NeutralPoints)
             {
-                if (float.IsNaN(point) || point < 0f || point > 1f)
+                if (!float.IsFinite(point) || point < 0f || point > 1f)
                     errors.Add($"neutral_points contains out-of-range value: {point} (expected [0.0, 1.0]).");
                 else if (!seen.Add(point))
                     errors.Add($"neutral_points contains duplicate value: {point}.");
@@ -125,6 +135,22 @@ public sealed record ModularAnimation
         }
 
         return errors;
+    }
+
+    private static void ValidateClipRef(AnimationClipRef? clipRef, string fieldName, bool required, List<string> errors)
+    {
+        if (clipRef is null)
+        {
+            if (required)
+                errors.Add($"{fieldName} clip must specify non-empty file and clip names.");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(clipRef.File) || string.IsNullOrWhiteSpace(clipRef.Clip))
+            errors.Add($"{fieldName} clip{(required ? "" : ", when provided,")} must specify non-empty file and clip names.");
+
+        if (clipRef.DurationSeconds is float duration && (!float.IsFinite(duration) || duration <= 0f))
+            errors.Add($"{fieldName} clip duration_seconds must be a finite value > 0 when specified.");
     }
 
     private static void ValidateIdentifier(string? value, string fieldName, List<string> errors)
