@@ -10,6 +10,7 @@
 3. **Pack-Based Content Architecture**: Built-in animations and characters use the exact same package manifest structure as future user-imported assets and community marketplace packs.
 4. **Deterministic Playback & Export**: Timeline evaluation is driven by explicit time (`t` in seconds / fixed frame index) rather than frame-rate-dependent delta accumulation, ensuring reproducible scrubbing, real-time preview, and frame-accurate offline video/image-sequence rendering.
 5. **Command-Driven Editing (Undo/Redo from Day 1)**: Model all `SceneFlowGraph` and `Timeline` mutations as reversible commands (or immutable snapshots) in `ModularRender.Core` starting in Phase 1 so Undo/Redo is rock-solid across the entire application.
+6. **Cross-Platform / macOS-Friendly Habits**: Even while prioritizing Linux & Windows in Phases 1–2, always use `Path.Combine`/`user://`, Godot's `CommandOrControl` shortcuts, and PATH/user-configured `ffmpeg` discovery so adding experimental macOS (`arm64`) CI & builds in Phase 3 requires minimal rework.
 
 ## Proposed Repository Structure
 

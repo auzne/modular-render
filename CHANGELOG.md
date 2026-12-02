@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Expanded project specifications and roadmap (`memory-bank/`) to include built-in & creator-defined animation parameters, global Animation Compatibility Graph, shortest-path & seeded Random Bridge Auto-Connector (simple-path cycle prevention, configurable `max_hops` node parameter defaulting to `3`, and "Expand into Nodes"), command-based Undo/Redo starting in Phase 1, instant runtime Stylized ↔ PBR preset switching (OpenGL Compatibility low priority), unified ZIP `.mranim`/`.mrpack` bundles, hybrid `.mrender` project packaging, Phase 3–4 Contact IK height adjustments, model-defined + software-simulated hair physics, and a low-priority backlog item for deterministic object deformation.
 - Added Godot `.NET` local NuGet source setup note to `README.md`.
+- Documented staged macOS support plan in `memory-bank/roadmap.md` and `memory-bank/systemPatterns.md` (macOS-friendly cross-platform habits in Phases 1–2, experimental `macos-latest` CI & unsigned `arm64` build in Phase 3, full support in Phase 4).
 
 ## [0.1.0] - 2026-12-02
 

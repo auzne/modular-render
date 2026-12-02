@@ -32,13 +32,14 @@
 - Build a curated library of built-in CC0 modular animation packs & character models.
 - Add asset browser with live previews, and creator tools to author/validate/export `.mranim`/`.mrpack` bundles inside the app.
 - Re-evaluate **VRM** adoption/support alongside **Hair / Secondary-Motion Simulation** (model-defined SpringBone metadata & colliders + software solver with deterministic bake/cache for scrubbing & export).
+- Add **Experimental macOS Support**: enable `macos-latest` in GitHub Actions CI and ship experimental unsigned Apple Silicon (`arm64`) builds for community testing once the Phase 2 Linux/Windows alpha stabilizes.
 
 ## Phase 4: Extensibility, Offline Rendering & Ecosystem
 - Local import wizard for custom user characters (`glTF`/`VRM`) and animation bundles (`.mranim`/`.mrpack`).
 - Refine **Contact IK** and **Hair Simulation** caching across offline rendering workflows.
 - **Offline Photorealistic Render Bridge** (e.g., headless Blender Cycles integration using exported scene/animation data).
 - **3D Scene & Animation Export** (`glTF`, `USD`, `FBX`) for Blender, Unreal, Unity, etc.
-- Community marketplace/repository integration (pack discovery, versioning, checksum verification) and macOS builds.
+- Community marketplace/repository integration (pack discovery, versioning, checksum verification) and full macOS support (promoted from Phase 3 experimental builds).
 
 ## Backlog / Low-Priority Future Ideas
 - **Object Deformation** (e.g., couches/beds deforming under character weight) — low priority; if implemented later, favor deterministic contact-zone blendshapes or vertex-displacement shaders driven by character proximity + optional `weight` metadata rather than non-deterministic soft-body physics.
