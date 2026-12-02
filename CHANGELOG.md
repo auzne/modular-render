@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
-- Expanded project specifications and roadmap (`memory-bank/`) to include built-in & creator-defined animation parameters, global Animation Compatibility Graph, shortest-path & seeded Random Bridge Auto-Connector (with "Expand into Nodes"), unified ZIP `.mranim`/`.mrpack` bundles, hybrid `.mrender` project packaging (built-in references vs. self-contained bundle option), Phase 3–4 Contact IK height adjustments, and model-defined + software-simulated hair physics.
+- Expanded project specifications and roadmap (`memory-bank/`) to include built-in & creator-defined animation parameters, global Animation Compatibility Graph, shortest-path & seeded Random Bridge Auto-Connector (with "Expand into Nodes"), unified ZIP `.mranim`/`.mrpack` bundles, hybrid `.mrender` project packaging (built-in references vs. self-contained bundle option), Phase 3–4 Contact IK height adjustments, model-defined + software-simulated hair physics, and a low-priority backlog item for deterministic object deformation.
 
 ## [0.1.0] - 2026-12-02
 

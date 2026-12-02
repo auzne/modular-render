@@ -18,7 +18,7 @@
   - Global **Animation Compatibility Graph** (visual browser/spawner) + **Auto-Connector** (shortest-path in Phase 1; default live **seeded Random Bridge** with optional **"Expand into Nodes"** in Phase 2).
   - Unified ZIP packaging: `.mranim`/`.mrpack` animation bundles and `.mrender` project files (references built-in packs by default + optional "Save Self-Contained / Bundle All").
   - Phase 1: Full-body clips with Root Motion + In-Place-on-Path; Phase 3–4: Upper-body/facial layering, optional Contact IK (height adjustments), and model-defined + software-simulated hair physics (SpringBone).
-  - Explicitly excluded: Object deformation (couches/beds/character weight).
+  - Backlog / Low-priority: Object deformation (couches/beds via deterministic contact-zone blendshapes/shaders + character weight).
 
 ## Immediate Next Steps (Phase 1)
 1. Implement `ModularRender.Core` animation graph & compiler (unified `.mranim`/`.mrpack` manifest & loader, `CompatibilityGraph`, `SceneFlowGraph`, `TransitionResolver`, shortest-path `AutoConnector`, built-in per-node parameters, and `CompiledTrack`) with comprehensive unit tests.

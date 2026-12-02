@@ -40,5 +40,5 @@
 - **3D Scene & Animation Export** (`glTF`, `USD`, `FBX`) for Blender, Unreal, Unity, etc.
 - Community marketplace/repository integration (pack discovery, versioning, checksum verification) and macOS builds.
 
-## Excluded / Out of Scope
-- **Object Deformation** (e.g., couches/beds deforming under character weight) — intentionally discarded to keep scope focused and deterministic.
+## Backlog / Low-Priority Future Ideas
+- **Object Deformation** (e.g., couches/beds deforming under character weight) — low priority; if implemented later, favor deterministic contact-zone blendshapes or vertex-displacement shaders driven by character proximity + optional `weight` metadata rather than non-deterministic soft-body physics.
