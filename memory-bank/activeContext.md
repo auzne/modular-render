@@ -1,7 +1,7 @@
 # Active Context
 
 ## Current Stage
-**Phase 0 Complete** — Toolchain verified, repository scaffolded, solution builds with 0 warnings/errors, unit tests pass (3/3), `godot-mono` headless smoke test verified (`MainWorkspace.cs` loading `ModularRender.Core`), `CHANGELOG.md` initialized (Keep a Changelog 1.0.0), and initial Phase 0 commits created. Paused awaiting user go-ahead before starting **Phase 1**.
+**Phase 0 Complete** — Toolchain verified, repository scaffolded, solution builds with 0 warnings/errors, unit tests pass (3/3), `godot-mono` headless smoke test verified (`MainWorkspace.cs` loading `ModularRender.Core`), `CHANGELOG.md` initialized (Keep a Changelog 1.1.0), and initial Phase 0 commits created. Paused awaiting user go-ahead before starting **Phase 1**.
 
 ## Completed Specifications
 - **Engine & Languages**: Godot 4 (.NET) with **C#** primary + **C++ (GDExtension)** for native/heavy modules (no GDScript).
