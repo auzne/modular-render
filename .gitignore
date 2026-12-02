@@ -1,0 +1,42 @@
+# Godot 4 specific ignores
+.godot/
+*.translation
+export_presets.cfg
+
+# .NET / C# build artifacts
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.sln.docstates
+TestResults/
+coverage/
+
+# C++ / GDExtension build artifacts
+build/
+.sconsign.dblite
+*.o
+*.obj
+*.os
+*.so
+*.dll
+*.dylib
+*.a
+*.lib
+*.pdb
+*.exp
+
+# IDE & Editor files
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
