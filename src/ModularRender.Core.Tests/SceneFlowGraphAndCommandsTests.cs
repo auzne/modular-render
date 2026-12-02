@@ -1,3 +1,4 @@
+using System;
 using ModularRender.Core.Animations;
 using ModularRender.Core.Commands;
 using ModularRender.Core.Graph;

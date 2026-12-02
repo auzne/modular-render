@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using ModularRender.Core.Abstractions;
 using ModularRender.Core.Animations;
 using ModularRender.Core.Compiler;

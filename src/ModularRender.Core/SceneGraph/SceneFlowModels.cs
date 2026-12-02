@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Text.Json.Serialization;
 using ModularRender.Core.Animations;
 using ModularRender.Core.Graph;

@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using ModularRender.Core.Commands;
 
 namespace ModularRender.Core.SceneGraph;

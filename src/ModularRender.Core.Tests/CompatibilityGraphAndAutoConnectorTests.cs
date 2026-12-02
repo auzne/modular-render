@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using ModularRender.Core.Animations;
 using ModularRender.Core.Graph;
 using Xunit;
