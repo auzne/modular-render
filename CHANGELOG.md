@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Audio input/codec and `VideoPixelFormat` (`Rgba8`/`RgbaHalf`) options on `VideoExportSettings`.
 - Cross-platform repository hygiene files (`.gitattributes`, `.editorconfig`) and centralized C# analyzer/build settings in `Directory.Build.props`.
 - Default `WorldEnvironment` (procedural sky + ambient lighting), `own_world_3d`, directional shadows, and reference studio floor in `MainWorkspace.tscn`.
+- GitHub Actions CI workflow (`.github/workflows/ci.yml`) building `ModularRender.sln` and running unit tests on Linux & Windows, plus a cached Linux headless Godot 4.7.2 `.NET` smoke test.
 
 ### Changed
 - Expanded project specifications and roadmap (`memory-bank/`) to include built-in & creator-defined animation parameters, global Animation Compatibility Graph, shortest-path & seeded Random Bridge Auto-Connector (simple-path cycle prevention, configurable `max_hops` node parameter defaulting to `3`, and "Expand into Nodes"), command-based Undo/Redo starting in Phase 1, instant runtime Stylized ↔ PBR preset switching (OpenGL Compatibility low priority), unified ZIP `.mranim`/`.mrpack` bundles, hybrid `.mrender` project packaging, Phase 3–4 Contact IK height adjustments, model-defined + software-simulated hair physics, and a low-priority backlog item for deterministic object deformation.

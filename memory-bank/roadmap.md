@@ -5,7 +5,7 @@
 - [x] Add `ASSETS_LICENSE.md` (**CC0 1.0**) and user-output license clarification in `README.md`.
 - [x] Scaffold repository structure (`ModularRender.sln`, `ModularRender.Core`, `ModularRender.Core.Tests`, `ModularRender.App`, `src/native/`, `assets/builtin-packs/`, `docs/`).
 - [x] Verify full solution build, unit tests, and Godot 4.7 `.NET` headless startup.
-- [ ] *(Optional)* Set up CI workflow (Linux & Windows build/test) when remote repository is ready.
+- [x] Set up GitHub Actions CI workflow (`.github/workflows/ci.yml`: Linux & Windows build + unit tests, plus cached Linux headless Godot 4.7.2 `.NET` smoke test).
 
 ## Phase 1: Core Modular Animation Engine & Node Graph MVP
 - Implement `ModularRender.Core` data structures & solvers (`ModularAnimation`, unified `.mranim`/`.mrpack` pack manifest & loader, `CompatibilityGraph`, command-based Undo/Redo-ready `SceneFlowGraph`, `TransitionResolver`, shortest-path `AutoConnector` over simple paths, and `CompiledTrack`) with comprehensive unit tests.
