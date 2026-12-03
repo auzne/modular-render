@@ -17,6 +17,7 @@ Use the `memory-bank/` directory in this repository to record and recall project
 3. Do not make major architectural or technology decisions unilaterally; propose options and confirm with the user first.
 4. Make clean, logical git commits as changes and milestones are completed.
 5. Keep `CHANGELOG.md` (following Keep a Changelog 1.1.0 format) updated under `[Unreleased]` for notable changes.
+6. Create an annotated git tag (e.g., `v0.6.0`) whenever bumping a major or minor SemVer release.
 
 ## Model Selection Guidance (Advise-Only, Token-Conscious)
 Do not automatically escalate subagent model tiers on your own. Default to **`Gemini 4 Neon (High)`** for nearly all work to conserve token budget, and only recommend switching to **`Gemini 4 Carbon`** (via `/model`) when it is genuinely required:
