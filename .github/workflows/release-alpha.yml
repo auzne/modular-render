@@ -261,11 +261,29 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          prerelease: true
-          generate_release_notes: true
-          files: |
-            release-assets/*.tar.gz
-            release-assets/*.zip
+      - name: Create GitHub Release (Immutable-Release Safe)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if IS_DRAFT="$(gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' 2>/dev/null)"; then
+            if [ "$IS_DRAFT" = "true" ]; then
+              gh release upload "$TAG_NAME" release-assets/*.tar.gz release-assets/*.zip \
+                --repo "$GITHUB_REPOSITORY" --clobber
+              gh release edit "$TAG_NAME" \
+                --repo "$GITHUB_REPOSITORY" \
+                --draft=false \
+                --prerelease
+            else
+              echo "ERROR: Release '$TAG_NAME' is already published and immutable. Create a new tag to publish updated assets." >&2
+              exit 1
+            fi
+          else
+            # gh release create natively creates a draft, uploads all assets, then publishes atomically (immutable-release safe)
+            gh release create "$TAG_NAME" release-assets/*.tar.gz release-assets/*.zip \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$TAG_NAME" \
+              --prerelease \
+              --generate-notes
+          fi
