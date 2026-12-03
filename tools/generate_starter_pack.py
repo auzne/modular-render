@@ -627,6 +627,24 @@ def generate_starter_pack(pack_root: Path) -> None:
                 "entry_stance": "standing",
                 "exit_stance": "standing",
                 "tags": ["casual", "idle"],
+                "parameters": [
+                    {
+                        "name": "posture",
+                        "display_name": "Posture",
+                        "type": "enum",
+                        "options": ["relaxed", "neutral", "proud"],
+                        "default_enum": "relaxed",
+                    },
+                    {
+                        "name": "head_turn",
+                        "display_name": "Head Turn",
+                        "type": "float",
+                        "min": -25.0,
+                        "max": 25.0,
+                        "step": 1.0,
+                        "default_float": 0.0,
+                    },
+                ],
             },
             {
                 "schema_version": 1,
@@ -645,6 +663,26 @@ def generate_starter_pack(pack_root: Path) -> None:
                 "entry_stance": "standing",
                 "exit_stance": "standing",
                 "tags": ["casual", "locomotion"],
+                "parameters": [
+                    {
+                        "name": "pose_intensity",
+                        "display_name": "Stride Intensity",
+                        "type": "float",
+                        "min": 0.5,
+                        "max": 1.5,
+                        "step": 0.05,
+                        "default_float": 1.0,
+                    },
+                    {
+                        "name": "torso_lean",
+                        "display_name": "Torso Lean",
+                        "type": "float",
+                        "min": -15.0,
+                        "max": 20.0,
+                        "step": 1.0,
+                        "default_float": 0.0,
+                    },
+                ],
             },
             {
                 "schema_version": 1,
@@ -662,6 +700,26 @@ def generate_starter_pack(pack_root: Path) -> None:
                 "entry_stance": "standing",
                 "exit_stance": "standing",
                 "tags": ["energetic", "locomotion"],
+                "parameters": [
+                    {
+                        "name": "pose_intensity",
+                        "display_name": "Run Intensity",
+                        "type": "float",
+                        "min": 0.6,
+                        "max": 1.5,
+                        "step": 0.05,
+                        "default_float": 1.0,
+                    },
+                    {
+                        "name": "torso_lean",
+                        "display_name": "Torso Lean",
+                        "type": "float",
+                        "min": -10.0,
+                        "max": 25.0,
+                        "step": 1.0,
+                        "default_float": 0.0,
+                    },
+                ],
             },
             {
                 "schema_version": 1,
@@ -708,6 +766,24 @@ def generate_starter_pack(pack_root: Path) -> None:
                 "entry_stance": "sitting",
                 "exit_stance": "sitting",
                 "tags": ["casual", "seated"],
+                "parameters": [
+                    {
+                        "name": "posture",
+                        "display_name": "Seated Posture",
+                        "type": "enum",
+                        "options": ["relaxed", "upright", "slouched"],
+                        "default_enum": "relaxed",
+                    },
+                    {
+                        "name": "head_turn",
+                        "display_name": "Head Turn",
+                        "type": "float",
+                        "min": -30.0,
+                        "max": 30.0,
+                        "step": 1.0,
+                        "default_float": 0.0,
+                    },
+                ],
             },
             {
                 "schema_version": 1,
@@ -723,6 +799,23 @@ def generate_starter_pack(pack_root: Path) -> None:
                 "entry_stance": "standing",
                 "exit_stance": "standing",
                 "tags": ["casual", "friendly", "emote"],
+                "parameters": [
+                    {
+                        "name": "enthusiastic",
+                        "display_name": "Enthusiastic",
+                        "type": "bool",
+                        "default_bool": False,
+                    },
+                    {
+                        "name": "pose_intensity",
+                        "display_name": "Wave Amplitude",
+                        "type": "float",
+                        "min": 0.5,
+                        "max": 1.6,
+                        "step": 0.05,
+                        "default_float": 1.0,
+                    },
+                ],
             },
         ],
     }

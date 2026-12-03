@@ -223,7 +223,7 @@ public sealed class RemoveLinkCommand : IEditCommand
 public sealed class UpdateLinkCommand : IEditCommand
 {
     private readonly SceneFlowGraph _graph;
-    private readonly SceneFlowLink _updatedLink;
+    private SceneFlowLink _updatedLink;
     private SceneFlowLink? _previousLink;
 
     public UpdateLinkCommand(SceneFlowGraph graph, SceneFlowLink updatedLink)
@@ -236,13 +236,27 @@ public sealed class UpdateLinkCommand : IEditCommand
 
     public void Execute()
     {
-        _previousLink = _graph.UpdateLink(_updatedLink);
+        var prev = _graph.UpdateLink(_updatedLink);
+        _previousLink ??= prev;
     }
 
     public void Undo()
     {
         if (_previousLink is not null)
             _graph.UpdateLink(_previousLink);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdateLinkCommand other &&
+            ReferenceEquals(_graph, other._graph) &&
+            string.Equals(_updatedLink.LinkId, other._updatedLink.LinkId, StringComparison.Ordinal))
+        {
+            _updatedLink = other._updatedLink;
+            return true;
+        }
+
+        return false;
     }
 }
 

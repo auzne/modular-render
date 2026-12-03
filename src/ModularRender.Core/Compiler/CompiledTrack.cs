@@ -48,6 +48,9 @@ public sealed record ResolvedBridgeInfo(
 /// </summary>
 public sealed record CompiledSegment
 {
+    private static readonly IReadOnlyDictionary<string, ParameterValue> EmptyParameters =
+        new Dictionary<string, ParameterValue>(StringComparer.Ordinal);
+
     public required int SegmentIndex { get; init; }
     public required string SourceNodeId { get; init; }
     public bool IsBridgeSegment { get; init; }
@@ -67,6 +70,7 @@ public sealed record CompiledSegment
     public float? RootVelocityMetersPerSecond { get; init; }
     public float StartNormalizedTime { get; init; }
     public float ExitNormalizedPhase { get; init; }
+    public IReadOnlyDictionary<string, ParameterValue> ResolvedParameters { get; init; } = EmptyParameters;
 
     public float Duration => EndTime - StartTime;
 
@@ -136,7 +140,57 @@ public sealed record TrackSample(
     float TimeSeconds,
     SegmentSample? Primary,
     SegmentSample? Secondary,
-    float BlendWeight);
+    float BlendWeight)
+{
+    /// <summary>
+    /// Evaluates a creator-defined <c>float</c> parameter at this timestamp, smoothly interpolating
+    /// across active crossfades when present on one or both segments.
+    /// </summary>
+    public float EvaluateFloatParameter(string name, float defaultValue = 0f)
+    {
+        if (Primary is null)
+            return defaultValue;
+
+        var valA = Primary.Segment.ResolvedParameters.TryGetValue(name, out var pA) && pA.Type == AnimationParameterType.Float
+            ? pA.FloatValue
+            : defaultValue;
+
+        if (Secondary is null || BlendWeight <= 0f)
+            return valA;
+
+        var valB = Secondary.Segment.ResolvedParameters.TryGetValue(name, out var pB) && pB.Type == AnimationParameterType.Float
+            ? pB.FloatValue
+            : defaultValue;
+
+        return valA + ((valB - valA) * Math.Clamp(BlendWeight, 0f, 1f));
+    }
+
+    public bool EvaluateBoolParameter(string name, bool defaultValue = false)
+    {
+        var dominant = Secondary is not null && BlendWeight >= 0.5f - 1e-5f ? Secondary : Primary;
+        if (dominant is not null &&
+            dominant.Segment.ResolvedParameters.TryGetValue(name, out var p) &&
+            p.Type == AnimationParameterType.Bool)
+        {
+            return p.BoolValue;
+        }
+
+        return defaultValue;
+    }
+
+    public string? EvaluateEnumParameter(string name, string? defaultValue = null)
+    {
+        var dominant = Secondary is not null && BlendWeight >= 0.5f - 1e-5f ? Secondary : Primary;
+        if (dominant is not null &&
+            dominant.Segment.ResolvedParameters.TryGetValue(name, out var p) &&
+            p.Type == AnimationParameterType.Enum)
+        {
+            return p.EnumValue;
+        }
+
+        return defaultValue;
+    }
+}
 
 /// <summary>
 /// Deterministic compiled output of a character's <see cref="SceneGraph.SceneFlowGraph"/>

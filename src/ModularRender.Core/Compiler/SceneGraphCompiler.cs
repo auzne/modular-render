@@ -97,6 +97,8 @@ public static class SceneGraphCompiler
                     NodeId: step.Node.NodeId));
             }
 
+            ValidateCustomParametersAgainstSchema(step.Node, animation, diagnostics);
+
             if (step.IncomingLink?.BlendSecondsOverride is float linkBlend &&
                 (!float.IsFinite(linkBlend) || linkBlend < 0f))
             {
@@ -140,6 +142,7 @@ public static class SceneGraphCompiler
             var anim = current.Animation;
             var parameters = current.Node.Parameters;
             var effectiveMotionMode = parameters.MotionModeOverride ?? anim.MotionMode;
+            var resolvedCustomParams = BuildResolvedParameters(anim, parameters);
 
             var incomingTransition = current.IncomingTransition;
             var outgoingTransition = next?.IncomingTransition;
@@ -214,7 +217,8 @@ public static class SceneGraphCompiler
                     MotionMode = effectiveMotionMode,
                     RootVelocityMetersPerSecond = anim.RootVelocityMetersPerSecond,
                     StartNormalizedTime = 0f,
-                    ExitNormalizedPhase = 1f
+                    ExitNormalizedPhase = 1f,
+                    ResolvedParameters = resolvedCustomParams
                 });
 
                 cursorTime = enterEnd;
@@ -296,7 +300,8 @@ public static class SceneGraphCompiler
                 MotionMode = effectiveMotionMode,
                 RootVelocityMetersPerSecond = anim.RootVelocityMetersPerSecond,
                 StartNormalizedTime = timing.StartNormalizedPhase,
-                ExitNormalizedPhase = timing.ExitNormalizedPhase
+                ExitNormalizedPhase = timing.ExitNormalizedPhase,
+                ResolvedParameters = resolvedCustomParams
             });
 
             cursorTime = mainEnd;
@@ -359,7 +364,8 @@ public static class SceneGraphCompiler
                         MotionMode = effectiveMotionMode,
                         RootVelocityMetersPerSecond = anim.RootVelocityMetersPerSecond,
                         StartNormalizedTime = reversed ? 1f : 0f,
-                        ExitNormalizedPhase = reversed ? 0f : 1f
+                        ExitNormalizedPhase = reversed ? 0f : 1f,
+                        ResolvedParameters = resolvedCustomParams
                     });
 
                     cursorTime = exitEnd;
@@ -665,6 +671,58 @@ public static class SceneGraphCompiler
             LinkId: linkId));
 
         return MathF.Max(0f, maxAllowed);
+    }
+
+    private static void ValidateCustomParametersAgainstSchema(
+        SceneFlowNode node,
+        ModularAnimation animation,
+        List<CompileDiagnostic> diagnostics)
+    {
+        if (node.Parameters.CustomParameters is not { Count: > 0 } custom)
+            return;
+
+        var schemaByName = animation.Parameters.ToDictionary(p => p.Name, p => p, StringComparer.Ordinal);
+        foreach (var (key, value) in custom.OrderBy(k => k.Key, StringComparer.Ordinal))
+        {
+            if (!schemaByName.TryGetValue(key, out var def))
+            {
+                diagnostics.Add(new CompileDiagnostic(
+                    DiagnosticSeverity.Warning,
+                    "UNKNOWN_CUSTOM_PARAMETER",
+                    $"Node '{node.NodeId}' sets undeclared custom parameter '{key}' on animation '{animation.Id}'.",
+                    NodeId: node.NodeId));
+                continue;
+            }
+
+            if (!def.ValidateValue(value, out var err))
+            {
+                diagnostics.Add(new CompileDiagnostic(
+                    DiagnosticSeverity.Error,
+                    "INVALID_CUSTOM_PARAMETER",
+                    $"Node '{node.NodeId}' has invalid custom parameter: {err}",
+                    NodeId: node.NodeId));
+            }
+        }
+    }
+
+    private static Dictionary<string, ParameterValue> BuildResolvedParameters(
+        ModularAnimation animation,
+        NodeParameters nodeParameters)
+    {
+        var resolved = new Dictionary<string, ParameterValue>(StringComparer.Ordinal);
+        foreach (var def in animation.Parameters)
+            resolved[def.Name] = def.GetDefaultValue();
+
+        if (nodeParameters.CustomParameters is { Count: > 0 } custom)
+        {
+            foreach (var (key, val) in custom)
+            {
+                if (resolved.ContainsKey(key))
+                    resolved[key] = val;
+            }
+        }
+
+        return resolved;
     }
 
     private static CompiledTrack BuildErrorTrack(

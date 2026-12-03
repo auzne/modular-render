@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
@@ -85,6 +86,13 @@ public sealed record ModularAnimation
     public IReadOnlyList<string> Tags { get; init; } = [];
 
     /// <summary>
+    /// Optional creator-defined typed custom parameter schemas (<c>float</c>, <c>bool</c>, <c>enum</c>)
+    /// for driving blend spaces, procedural posture tweaks, or blendshapes without scripting.
+    /// </summary>
+    [JsonPropertyName("parameters")]
+    public IReadOnlyList<AnimationParameterDefinition> Parameters { get; init; } = [];
+
+    /// <summary>
     /// Optional forward root velocity hint (meters/second) at 1.0x speed for deterministic root-motion
     /// preview or synthesized displacement when clips are authored in-place.
     /// </summary>
@@ -143,6 +151,18 @@ public sealed record ModularAnimation
                     errors.Add($"neutral_points contains out-of-range value: {point} (expected [0.0, 1.0]).");
                 else if (!seen.Add(point))
                     errors.Add($"neutral_points contains duplicate value: {point}.");
+            }
+        }
+
+        if (Parameters is { Count: > 0 })
+        {
+            var seenParamNames = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var param in Parameters)
+            {
+                if (!string.IsNullOrWhiteSpace(param.Name) && !seenParamNames.Add(param.Name))
+                    errors.Add($"parameters contains duplicate parameter name '{param.Name}'.");
+
+                errors.AddRange(param.Validate());
             }
         }
 
