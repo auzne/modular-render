@@ -291,6 +291,117 @@ public static class AnimationPackLoader
         }
     }
 
+    /// <summary>
+    /// Collects all asset files referenced by <paramref name="manifest"/> (clips, thumbnail, plus any
+    /// <paramref name="extraRelativeFiles"/> such as character rigs) via <paramref name="resolver"/>
+    /// and writes a portable <c>.mrpack</c> or <c>.mranim</c> ZIP archive.
+    /// </summary>
+    public static IReadOnlyList<string> ExportPackFromResolver(
+        AnimationPackManifest manifest,
+        IPackAssetResolver resolver,
+        Stream outputStream,
+        IReadOnlyList<string>? extraRelativeFiles = null)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        ArgumentNullException.ThrowIfNull(resolver);
+        ArgumentNullException.ThrowIfNull(outputStream);
+
+        var payloads = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        var missingFiles = new List<string>();
+        var packId = manifest.PackId;
+
+        void CollectFile(string? relativePath)
+        {
+            if (string.IsNullOrWhiteSpace(relativePath) || HasPathTraversal(relativePath) || Path.IsPathRooted(relativePath))
+                return;
+
+            var normalized = NormalizeRelativePath(relativePath);
+            if (string.IsNullOrEmpty(normalized) || payloads.ContainsKey(normalized))
+                return;
+
+            if (resolver.TryReadBytes(packId, normalized, out var data))
+                payloads[normalized] = data;
+            else
+                missingFiles.Add(normalized);
+        }
+
+        foreach (var anim in manifest.GetNormalizedAnimations())
+        {
+            CollectFile(anim.Main.File);
+            CollectFile(anim.Enter?.File);
+            CollectFile(anim.Exit?.File);
+        }
+
+        CollectFile(manifest.Thumbnail);
+
+        if (extraRelativeFiles is not null)
+        {
+            foreach (var extra in extraRelativeFiles)
+                CollectFile(extra);
+        }
+
+        SaveToArchive(manifest, outputStream, payloads);
+        return missingFiles;
+    }
+
+    /// <summary>
+    /// Exports a single <see cref="ModularAnimation"/> as a portable single-animation <c>.mranim</c> bundle
+    /// using the unified pack manifest layout.
+    /// </summary>
+    public static IReadOnlyList<string> ExportSingleAnimation(
+        ModularAnimation animation,
+        IPackAssetResolver resolver,
+        string outputArchivePath,
+        string? exportPackId = null,
+        string? author = null,
+        string? license = null)
+    {
+        ArgumentNullException.ThrowIfNull(animation);
+        ArgumentNullException.ThrowIfNull(resolver);
+        ArgumentException.ThrowIfNullOrWhiteSpace(outputArchivePath);
+
+        var sourcePackId = animation.PackId;
+        var targetPackId = string.IsNullOrWhiteSpace(exportPackId)
+            ? (string.IsNullOrWhiteSpace(sourcePackId) ? $"mranim_{animation.AnimationId}" : $"{sourcePackId}_{animation.AnimationId}")
+            : exportPackId;
+
+        var manifest = new AnimationPackManifest
+        {
+            PackId = targetPackId,
+            Name = animation.EffectiveDisplayName,
+            Version = "1.0.0",
+            Author = author,
+            License = license,
+            Description = $"Single-animation portable bundle exported from '{animation.Id}'.",
+            Animations = [animation with { PackId = targetPackId }]
+        };
+
+        var payloads = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        var missingFiles = new List<string>();
+
+        void CollectFromSource(AnimationClipRef? clip)
+        {
+            if (clip is null || string.IsNullOrWhiteSpace(clip.File) || HasPathTraversal(clip.File) || Path.IsPathRooted(clip.File))
+                return;
+
+            var normalized = NormalizeRelativePath(clip.File);
+            if (string.IsNullOrEmpty(normalized) || payloads.ContainsKey(normalized))
+                return;
+
+            if (resolver.TryReadBytes(sourcePackId, normalized, out var data))
+                payloads[normalized] = data;
+            else
+                missingFiles.Add(normalized);
+        }
+
+        CollectFromSource(animation.Main);
+        CollectFromSource(animation.Enter);
+        CollectFromSource(animation.Exit);
+
+        SaveToArchive(manifest, outputArchivePath, payloads);
+        return missingFiles;
+    }
+
     private static void ValidateRelativeAssetPaths(
         AnimationPackManifest manifest,
         IReadOnlyList<ModularAnimation> animations,

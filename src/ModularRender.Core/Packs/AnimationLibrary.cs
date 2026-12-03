@@ -52,6 +52,23 @@ public sealed class AnimationLibrary
     }
 
     /// <summary>
+    /// Registers a pack manifest, replacing any previously registered pack with the same <c>pack_id</c>.
+    /// Useful for live <c>.mranim</c>/<c>.mrpack</c> re-imports in the editor.
+    /// </summary>
+    public bool RegisterOrReplacePack(AnimationPackManifest manifest)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+
+        var errors = manifest.Validate();
+        if (errors.Count > 0)
+            throw new ArgumentException($"Invalid pack manifest '{manifest.PackId}': {string.Join("; ", errors)}", nameof(manifest));
+
+        var replaced = UnregisterPack(manifest.PackId);
+        RegisterPack(manifest);
+        return replaced;
+    }
+
+    /// <summary>
     /// Removes a previously registered pack and all of its animations.
     /// </summary>
     public bool UnregisterPack(string packId)

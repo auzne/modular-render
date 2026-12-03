@@ -1,0 +1,618 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using ModularRender.Core.Packs;
+using ModularRender.Core.Timeline;
+
+namespace ModularRender.Core.Packaging;
+
+/// <summary>
+/// Controls how assets and animation packs are bundled when saving a portable <c>.mrender</c> ZIP project.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ProjectBundleMode
+{
+    /// <summary>
+    /// Default mode: references built-in packs by ID + version while embedding custom imported packs
+    /// and loose external character/audio assets inside the <c>.mrender</c> archive.
+    /// </summary>
+    [JsonStringEnumMemberName("reference_builtins_embed_custom")]
+    ReferenceBuiltinsEmbedCustom,
+
+    /// <summary>
+    /// Self-contained archival mode: embeds every referenced pack (including built-in packs) and
+    /// external asset inside the <c>.mrender</c> archive for standalone portability.
+    /// </summary>
+    [JsonStringEnumMemberName("self_contained_bundle_all")]
+    SelfContainedBundleAll
+}
+
+/// <summary>
+/// Metadata describing an animation/character pack referenced by a <c>.mrender</c> project.
+/// </summary>
+public sealed record ProjectPackReference
+{
+    [JsonPropertyName("pack_id")]
+    public required string PackId { get; init; }
+
+    [JsonPropertyName("version")]
+    public string Version { get; init; } = "1.0.0";
+
+    [JsonPropertyName("is_builtin")]
+    public bool IsBuiltin { get; init; }
+
+    [JsonPropertyName("embedded_archive_path")]
+    public string? EmbeddedArchivePath { get; init; }
+}
+
+/// <summary>
+/// Metadata mapping a standalone project-referenced asset path to its embedded ZIP entry inside <c>.mrender</c>.
+/// </summary>
+public sealed record EmbeddedAssetRecord
+{
+    [JsonPropertyName("original_path")]
+    public required string OriginalPath { get; init; }
+
+    [JsonPropertyName("archive_entry_path")]
+    public required string ArchiveEntryPath { get; init; }
+
+    [JsonPropertyName("asset_kind")]
+    public required string AssetKind { get; init; }
+}
+
+/// <summary>
+/// Root package metadata stored as <c>package_manifest.json</c> inside every <c>.mrender</c> ZIP archive.
+/// </summary>
+public sealed record ProjectPackageManifest
+{
+    public const int CurrentSchemaVersion = 1;
+
+    [JsonPropertyName("schema_version")]
+    public int SchemaVersion { get; init; } = CurrentSchemaVersion;
+
+    [JsonPropertyName("format")]
+    public string Format { get; init; } = "mrender";
+
+    [JsonPropertyName("bundle_mode")]
+    public ProjectBundleMode BundleMode { get; init; } = ProjectBundleMode.ReferenceBuiltinsEmbedCustom;
+
+    [JsonPropertyName("saved_utc")]
+    public DateTimeOffset SavedUtc { get; init; } = DateTimeOffset.UtcNow;
+
+    [JsonPropertyName("pack_references")]
+    public IReadOnlyList<ProjectPackReference> PackReferences { get; init; } = [];
+
+    [JsonPropertyName("embedded_assets")]
+    public IReadOnlyList<EmbeddedAssetRecord> EmbeddedAssets { get; init; } = [];
+}
+
+/// <summary>
+/// Summary returned by <see cref="ProjectPackager.SaveToArchive(SceneProject, string, AnimationLibrary, IPackAssetResolver, ProjectSaveOptions?)"/>.
+/// </summary>
+public sealed record ProjectSaveResult
+{
+    public required string OutputPath { get; init; }
+    public required ProjectBundleMode BundleMode { get; init; }
+    public required ProjectPackageManifest PackageManifest { get; init; }
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+}
+
+/// <summary>
+/// Options controlling <c>.mrender</c> project saving.
+/// </summary>
+public sealed record ProjectSaveOptions
+{
+    public ProjectBundleMode BundleMode { get; init; } = ProjectBundleMode.ReferenceBuiltinsEmbedCustom;
+    public IReadOnlySet<string>? BuiltinPackIds { get; init; }
+}
+
+/// <summary>
+/// Result returned when opening a <c>.mrender</c> ZIP project archive.
+/// </summary>
+public sealed record ProjectLoadResult
+{
+    public SceneProject? Project { get; init; }
+    public ProjectPackageManifest? PackageManifest { get; init; }
+    public string? SourcePath { get; init; }
+    public IReadOnlyList<string> LoadedEmbeddedPackIds { get; init; } = [];
+    public IReadOnlyDictionary<string, string> ExtractedAssetPaths { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+    public IReadOnlyList<string> Errors { get; init; } = [];
+
+    public bool IsSuccess => Project is not null && Errors.Count == 0;
+}
+
+/// <summary>
+/// Saves and loads portable <c>.mrender</c> ZIP project containers (<c>package_manifest.json</c>,
+/// <c>project.json</c>, optional embedded <c>packs/&lt;pack_id&gt;.mrpack</c> archives, and custom assets)
+/// with path-traversal protection and seamless built-in vs. self-contained bundling.
+/// </summary>
+public static class ProjectPackager
+{
+    public const string FileExtension = ".mrender";
+    public const string ProjectJsonEntryName = "project.json";
+    public const string PackageManifestEntryName = "package_manifest.json";
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    };
+
+    public static ProjectSaveResult SaveToArchive(
+        SceneProject project,
+        string outputArchivePath,
+        AnimationLibrary library,
+        IPackAssetResolver assetResolver,
+        ProjectSaveOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentException.ThrowIfNullOrWhiteSpace(outputArchivePath);
+        ArgumentNullException.ThrowIfNull(library);
+        ArgumentNullException.ThrowIfNull(assetResolver);
+
+        var parentDir = Path.GetDirectoryName(outputArchivePath);
+        if (!string.IsNullOrEmpty(parentDir))
+            Directory.CreateDirectory(parentDir);
+
+        using var fileStream = File.Create(outputArchivePath);
+        return SaveToArchive(project, fileStream, outputArchivePath, library, assetResolver, options);
+    }
+
+    public static ProjectSaveResult SaveToArchive(
+        SceneProject project,
+        Stream outputStream,
+        string outputLabel,
+        AnimationLibrary library,
+        IPackAssetResolver assetResolver,
+        ProjectSaveOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(outputStream);
+        ArgumentNullException.ThrowIfNull(library);
+        ArgumentNullException.ThrowIfNull(assetResolver);
+
+        options ??= new ProjectSaveOptions();
+        var warnings = new List<string>();
+        var referencedPackIds = CollectReferencedPackIds(project, library);
+        var packReferences = new List<ProjectPackReference>(referencedPackIds.Count);
+        var embeddedAssets = new List<EmbeddedAssetRecord>();
+
+        using var archive = new ZipArchive(outputStream, ZipArchiveMode.Create, leaveOpen: true);
+
+        // 1. Write project.json
+        var projectEntry = archive.CreateEntry(ProjectJsonEntryName, CompressionLevel.Optimal);
+        using (var writer = new StreamWriter(projectEntry.Open()))
+            writer.Write(project.ToJson());
+
+        // 2. Reference built-in packs or embed packs according to BundleMode
+        foreach (var packId in referencedPackIds.OrderBy(id => id, StringComparer.Ordinal))
+        {
+            var isBuiltin = IsBuiltinPack(packId, options.BuiltinPackIds);
+            var hasManifest = library.Packs.TryGetValue(packId, out var manifest) && manifest is not null;
+            var version = manifest?.Version ?? "1.0.0";
+            var shouldEmbedPack = options.BundleMode == ProjectBundleMode.SelfContainedBundleAll || !isBuiltin;
+
+            string? embeddedEntryPath = null;
+            if (shouldEmbedPack)
+            {
+                if (hasManifest && manifest is not null)
+                {
+                    var extraPackFiles = project.CharacterTracks
+                        .Where(ct => string.Equals(ct.PackId, packId, StringComparison.Ordinal) &&
+                                     !string.IsNullOrWhiteSpace(ct.CharacterAssetPath) &&
+                                     !Path.IsPathRooted(ct.CharacterAssetPath))
+                        .Select(ct => ct.CharacterAssetPath)
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToArray();
+
+                    embeddedEntryPath = $"packs/{SanitizeArchiveFileName(packId)}{AnimationPackLoader.PackExtension}";
+                    var packEntry = archive.CreateEntry(embeddedEntryPath, CompressionLevel.NoCompression);
+                    using var packEntryStream = packEntry.Open();
+                    var missing = AnimationPackLoader.ExportPackFromResolver(manifest, assetResolver, packEntryStream, extraPackFiles);
+                    foreach (var miss in missing)
+                        warnings.Add($"Pack '{packId}' referenced missing file '{miss}' while bundling.");
+                }
+                else
+                {
+                    warnings.Add($"Pack '{packId}' is referenced by the project but has no registered AnimationPackManifest to embed.");
+                }
+            }
+
+            packReferences.Add(new ProjectPackReference
+            {
+                PackId = packId,
+                Version = version,
+                IsBuiltin = isBuiltin,
+                EmbeddedArchivePath = embeddedEntryPath
+            });
+        }
+
+        // 3. Embed standalone external character rigs and audio files referenced by absolute/loose paths
+        var embeddedByOriginal = new HashSet<string>(StringComparer.Ordinal);
+        var assetCounter = 1;
+
+        void TryEmbedExternalFile(string? assetPath, string assetKind)
+        {
+            if (string.IsNullOrWhiteSpace(assetPath) || !embeddedByOriginal.Add(assetPath))
+                return;
+
+            if (!File.Exists(assetPath))
+                return;
+
+            var safeFileName = SanitizeArchiveFileName(Path.GetFileName(assetPath));
+            var entryPath = $"assets/{assetKind}/{assetCounter++:000}_{safeFileName}";
+            var entry = archive.CreateEntry(entryPath, CompressionLevel.Optimal);
+            using var entryStream = entry.Open();
+            var bytes = File.ReadAllBytes(assetPath);
+            entryStream.Write(bytes, 0, bytes.Length);
+
+            embeddedAssets.Add(new EmbeddedAssetRecord
+            {
+                OriginalPath = assetPath,
+                ArchiveEntryPath = entryPath,
+                AssetKind = assetKind
+            });
+        }
+
+        foreach (var charTrack in project.CharacterTracks)
+        {
+            if (Path.IsPathRooted(charTrack.CharacterAssetPath) || string.IsNullOrWhiteSpace(charTrack.PackId))
+                TryEmbedExternalFile(charTrack.CharacterAssetPath, "characters");
+        }
+
+        foreach (var audioTrack in project.AudioTracks)
+        {
+            foreach (var clip in audioTrack.Clips)
+                TryEmbedExternalFile(clip.AssetPath, "audio");
+        }
+
+        // 4. Write package_manifest.json
+        var pkgManifest = new ProjectPackageManifest
+        {
+            BundleMode = options.BundleMode,
+            SavedUtc = DateTimeOffset.UtcNow,
+            PackReferences = packReferences,
+            EmbeddedAssets = embeddedAssets
+        };
+
+        var manifestEntry = archive.CreateEntry(PackageManifestEntryName, CompressionLevel.Optimal);
+        using (var writer = new StreamWriter(manifestEntry.Open()))
+            writer.Write(JsonSerializer.Serialize(pkgManifest, JsonOptions));
+
+        return new ProjectSaveResult
+        {
+            OutputPath = outputLabel,
+            BundleMode = options.BundleMode,
+            PackageManifest = pkgManifest,
+            Warnings = warnings
+        };
+    }
+
+    public static ProjectLoadResult LoadFromArchive(
+        string archivePath,
+        AnimationLibrary library,
+        MultiPackAssetResolver assetResolver,
+        string? extractionCacheRoot = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(archivePath);
+        ArgumentNullException.ThrowIfNull(library);
+        ArgumentNullException.ThrowIfNull(assetResolver);
+
+        if (!File.Exists(archivePath))
+        {
+            return new ProjectLoadResult
+            {
+                SourcePath = archivePath,
+                Errors = [$"Project archive does not exist: '{archivePath}'."]
+            };
+        }
+
+        try
+        {
+            using var stream = File.OpenRead(archivePath);
+            return LoadFromArchive(stream, archivePath, library, assetResolver, extractionCacheRoot);
+        }
+        catch (InvalidDataException ex)
+        {
+            return new ProjectLoadResult
+            {
+                SourcePath = archivePath,
+                Errors = [$"Invalid .mrender ZIP archive '{archivePath}': {ex.Message}"]
+            };
+        }
+    }
+
+    public static ProjectLoadResult LoadFromArchive(
+        Stream archiveStream,
+        string? sourceLabel,
+        AnimationLibrary library,
+        MultiPackAssetResolver assetResolver,
+        string? extractionCacheRoot = null)
+    {
+        ArgumentNullException.ThrowIfNull(archiveStream);
+        ArgumentNullException.ThrowIfNull(library);
+        ArgumentNullException.ThrowIfNull(assetResolver);
+
+        ZipArchive archive;
+        try
+        {
+            archive = new ZipArchive(archiveStream, ZipArchiveMode.Read, leaveOpen: true);
+        }
+        catch (InvalidDataException ex)
+        {
+            return new ProjectLoadResult
+            {
+                SourcePath = sourceLabel,
+                Errors = [$"Invalid .mrender ZIP archive: {ex.Message}"]
+            };
+        }
+
+        var errors = new List<string>();
+        var warnings = new List<string>();
+        var loadedEmbeddedPacks = new List<string>();
+        var extractedAssets = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        using (archive)
+        {
+            var entryMap = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in archive.Entries)
+            {
+                if (HasPathTraversal(entry.FullName))
+                {
+                    errors.Add($"Archive contains unsafe path traversal entry '{entry.FullName}'.");
+                    continue;
+                }
+
+                var normalized = NormalizeRelativePath(entry.FullName);
+                if (!string.IsNullOrEmpty(normalized))
+                    entryMap[normalized] = entry;
+            }
+
+            if (errors.Count > 0)
+            {
+                return new ProjectLoadResult
+                {
+                    SourcePath = sourceLabel,
+                    Errors = errors
+                };
+            }
+
+            if (!entryMap.TryGetValue(ProjectJsonEntryName, out var projectEntry))
+            {
+                return new ProjectLoadResult
+                {
+                    SourcePath = sourceLabel,
+                    Errors = [$"Project archive is missing '{ProjectJsonEntryName}'."]
+                };
+            }
+
+            SceneProject project;
+            try
+            {
+                using var reader = new StreamReader(projectEntry.Open());
+                project = SceneProject.FromJson(reader.ReadToEnd());
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException or ArgumentException)
+            {
+                return new ProjectLoadResult
+                {
+                    SourcePath = sourceLabel,
+                    Errors = [$"Failed to deserialize '{ProjectJsonEntryName}': {ex.Message}"]
+                };
+            }
+
+            ProjectPackageManifest? pkgManifest = null;
+            if (entryMap.TryGetValue(PackageManifestEntryName, out var pkgManifestEntry))
+            {
+                try
+                {
+                    using var reader = new StreamReader(pkgManifestEntry.Open());
+                    pkgManifest = JsonSerializer.Deserialize<ProjectPackageManifest>(reader.ReadToEnd(), JsonOptions);
+                }
+                catch (JsonException ex)
+                {
+                    warnings.Add($"Failed to parse '{PackageManifestEntryName}'; continuing with project.json only ({ex.Message}).");
+                }
+            }
+
+            var cacheBase = Path.Combine(
+                string.IsNullOrWhiteSpace(extractionCacheRoot)
+                    ? Path.Combine(assetResolver.ArchiveCacheRoot, "mrender-projects")
+                    : Path.GetFullPath(extractionCacheRoot),
+                SanitizeArchiveFileName(project.ProjectId));
+
+            // 1. Resolve referenced and embedded packs
+            if (pkgManifest is not null)
+            {
+                foreach (var packRef in pkgManifest.PackReferences)
+                {
+                    if (library.Packs.TryGetValue(packRef.PackId, out var installedManifest))
+                    {
+                        if (!string.Equals(installedManifest.Version, packRef.Version, StringComparison.Ordinal))
+                        {
+                            warnings.Add(
+                                $"Pack '{packRef.PackId}' version mismatch: project saved with v{packRef.Version}, installed is v{installedManifest.Version}.");
+                        }
+
+                        continue;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(packRef.EmbeddedArchivePath))
+                    {
+                        var normPackPath = NormalizeRelativePath(packRef.EmbeddedArchivePath);
+                        if (!HasPathTraversal(packRef.EmbeddedArchivePath) &&
+                            entryMap.TryGetValue(normPackPath, out var embeddedPackEntry))
+                        {
+                            var extractedPackFile = Path.Combine(cacheBase, "packs", $"{SanitizeArchiveFileName(packRef.PackId)}.mrpack");
+                            Directory.CreateDirectory(Path.GetDirectoryName(extractedPackFile)!);
+
+                            using (var src = embeddedPackEntry.Open())
+                            using (var dst = File.Create(extractedPackFile))
+                                src.CopyTo(dst);
+
+                            var packResult = AnimationPackLoader.LoadFromArchive(extractedPackFile, verifyReferencedFiles: true);
+                            if (packResult.IsSuccess && packResult.Manifest is not null)
+                            {
+                                library.RegisterOrReplacePack(packResult.Manifest);
+                                assetResolver.RegisterArchivePack(packResult.Manifest.PackId, extractedPackFile);
+                                loadedEmbeddedPacks.Add(packResult.Manifest.PackId);
+                                foreach (var w in packResult.Warnings)
+                                    warnings.Add($"[Embedded pack '{packRef.PackId}'] {w}");
+                            }
+                            else
+                            {
+                                warnings.Add($"Failed to load embedded pack '{packRef.PackId}': {string.Join("; ", packResult.Errors)}");
+                            }
+                        }
+                        else
+                        {
+                            warnings.Add($"Embedded pack archive '{packRef.EmbeddedArchivePath}' for '{packRef.PackId}' was not found inside .mrender.");
+                        }
+                    }
+                    else
+                    {
+                        warnings.Add(
+                            $"Referenced {(packRef.IsBuiltin ? "built-in " : "")}pack '{packRef.PackId}' (v{packRef.Version}) is not installed and was not embedded.");
+                    }
+                }
+
+                // 2. Extract any standalone embedded custom character/audio files and remap paths cleanly
+                foreach (var assetRec in pkgManifest.EmbeddedAssets)
+                {
+                    if (HasPathTraversal(assetRec.ArchiveEntryPath))
+                        continue;
+
+                    var normAssetPath = NormalizeRelativePath(assetRec.ArchiveEntryPath);
+                    if (!entryMap.TryGetValue(normAssetPath, out var assetEntry))
+                        continue;
+
+                    var extractedFile = Path.GetFullPath(Path.Combine(cacheBase, normAssetPath));
+                    var relCheck = Path.GetRelativePath(cacheBase, extractedFile);
+                    if (relCheck.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relCheck))
+                        continue;
+
+                    Directory.CreateDirectory(Path.GetDirectoryName(extractedFile)!);
+                    using (var src = assetEntry.Open())
+                    using (var dst = File.Create(extractedFile))
+                        src.CopyTo(dst);
+
+                    extractedAssets[assetRec.OriginalPath] = extractedFile;
+                }
+
+                // Remap character/audio paths whose original external paths don't exist locally to extracted paths
+                if (extractedAssets.Count > 0)
+                    RemapMissingExternalPaths(project, extractedAssets);
+            }
+
+            return new ProjectLoadResult
+            {
+                Project = project,
+                PackageManifest = pkgManifest,
+                SourcePath = sourceLabel,
+                LoadedEmbeddedPackIds = loadedEmbeddedPacks,
+                ExtractedAssetPaths = extractedAssets,
+                Warnings = warnings,
+                Errors = errors
+            };
+        }
+    }
+
+    private static void RemapMissingExternalPaths(SceneProject project, Dictionary<string, string> extractedAssets)
+    {
+        foreach (var ct in project.CharacterTracks.ToArray())
+        {
+            if (!File.Exists(ct.CharacterAssetPath) &&
+                extractedAssets.TryGetValue(ct.CharacterAssetPath, out var extracted))
+            {
+                project.UpdateCharacterTrack(ct with { CharacterAssetPath = extracted });
+            }
+        }
+
+        foreach (var at in project.AudioTracks.ToArray())
+        {
+            foreach (var clip in at.Clips.ToArray())
+            {
+                if (!File.Exists(clip.AssetPath) &&
+                    extractedAssets.TryGetValue(clip.AssetPath, out var extracted))
+                {
+                    project.UpdateAudioClip(at.TrackId, clip with { AssetPath = extracted });
+                }
+            }
+        }
+    }
+
+    private static HashSet<string> CollectReferencedPackIds(SceneProject project, AnimationLibrary library)
+    {
+        var packIds = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var ct in project.CharacterTracks)
+        {
+            if (!string.IsNullOrWhiteSpace(ct.PackId))
+                packIds.Add(ct.PackId);
+        }
+
+        foreach (var graph in project.CharacterGraphs.Values)
+        {
+            foreach (var node in graph.Nodes.Values)
+            {
+                if (library.TryGetAnimation(node.AnimationId, out var anim) &&
+                    anim is not null &&
+                    !string.IsNullOrWhiteSpace(anim.PackId))
+                {
+                    packIds.Add(anim.PackId);
+                }
+                else
+                {
+                    var slashIdx = node.AnimationId.IndexOf('/');
+                    if (slashIdx > 0)
+                        packIds.Add(node.AnimationId[..slashIdx]);
+                }
+            }
+        }
+
+        return packIds;
+    }
+
+    private static bool IsBuiltinPack(string packId, IReadOnlySet<string>? explicitBuiltins)
+    {
+        if (explicitBuiltins is not null)
+            return explicitBuiltins.Contains(packId);
+
+        return packId.StartsWith("builtin", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string SanitizeArchiveFileName(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return "item";
+
+        Span<char> buf = stackalloc char[raw.Length];
+        for (var i = 0; i < raw.Length; i++)
+        {
+            var ch = raw[i];
+            buf[i] = char.IsLetterOrDigit(ch) || ch is '.' or '-' or '_' ? ch : '_';
+        }
+
+        return new string(buf);
+    }
+
+    private static string NormalizeRelativePath(string path)
+    {
+        var normalized = path.Replace('\\', '/').Trim();
+        while (normalized.StartsWith("./", StringComparison.Ordinal))
+            normalized = normalized[2..];
+        return normalized.TrimStart('/');
+    }
+
+    private static bool HasPathTraversal(string path)
+    {
+        var segments = path.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segments.Any(segment => segment == "..");
+    }
+}
