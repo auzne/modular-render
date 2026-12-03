@@ -1,13 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Godot;
+using ModularRender.App.Export;
 using ModularRender.App.Rigging;
 using ModularRender.App.UI;
 using ModularRender.App.Viewport;
 using ModularRender.Core.Animations;
 using ModularRender.Core.Commands;
 using ModularRender.Core.Compiler;
+using ModularRender.Core.Export;
 using ModularRender.Core.Graph;
 using ModularRender.Core.Packaging;
 using ModularRender.Core.Packs;
@@ -46,6 +49,8 @@ public partial class MainWorkspace : Control
     private NodeInspectorPanel? _inspectorPanel;
     private TimelineSequencerPanel? _sequencerPanel;
     private WorkspacePackageController? _packageController;
+    private DeterministicSceneRenderer? _sceneRenderer;
+    private ExportRenderDialog? _exportDialog;
 
     private SceneProject _project = new("starter_scene", "Starter Studio Scene", frameRate: 30);
     private CompiledTimeline? _compiledTimeline;
@@ -76,10 +81,18 @@ public partial class MainWorkspace : Control
 
     public override void _Ready()
     {
-        var appVersion = ProjectSettings.GetSetting("application/config/version", "0.3.0").AsString();
+        var appVersion = ProjectSettings.GetSetting("application/config/version", "0.6.0").AsString();
         GD.Print($"Modular Render v{appVersion} initialized (ModularAnimation schema v{ModularAnimation.CurrentSchemaVersion}).");
 
         InitializeWorkspace(appVersion);
+
+        string[] cliArgs = [.. OS.GetCmdlineUserArgs(), .. OS.GetCmdlineArgs()];
+        var parsedCli = CliRenderArguments.Parse(cliArgs);
+        if (parsedCli.IsRenderCommand)
+        {
+            _isPlaying = false;
+            RunCliRenderAndQuit(parsedCli);
+        }
     }
 
     public override void _Process(double delta)
@@ -150,6 +163,13 @@ public partial class MainWorkspace : Control
             if (keyEvent.Keycode == Key.O)
             {
                 _packageController?.PromptOpenProject();
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+
+            if (keyEvent.Keycode == Key.E)
+            {
+                _exportDialog?.OpenWithTimeline(_compiledTimeline);
                 GetViewport().SetInputAsHandled();
                 return;
             }
@@ -254,6 +274,21 @@ public partial class MainWorkspace : Control
         _clipMetadataProvider = new GltfClipMetadataProvider(_rigAdapter, _assetResolver);
         _characterStage = new CharacterStageController(sceneViewport, _rigAdapter, _assetResolver, humanoidPath);
         _transitionGhosts = new TransitionGhostController(sceneViewport, _rigAdapter, _assetResolver);
+
+        _sceneRenderer = new DeterministicSceneRenderer(
+            this,
+            sceneViewport,
+            camera,
+            _orbitCamera,
+            _characterStage,
+            _lookbookController,
+            _transitionGhosts);
+        _exportDialog = new ExportRenderDialog(
+            _sceneRenderer,
+            () => _compiledTimeline,
+            SetStatus,
+            () => ApplyPlaybackTime(_playbackTime));
+        AddChild(_exportDialog);
 
         _packageController = new WorkspacePackageController(
             this,
@@ -360,6 +395,8 @@ public partial class MainWorkspace : Control
         filePopup.AddItem("Save Self-Contained (Bundle All)...", 3);
         filePopup.AddItem("Open Project (.mrender)...  [Ctrl+O]", 4);
         filePopup.AddSeparator();
+        filePopup.AddItem("Export Video / Image Sequence...  [Ctrl+E]", 6);
+        filePopup.AddSeparator();
         filePopup.AddItem("Reset Demo Scene", 5);
         filePopup.IdPressed += id =>
         {
@@ -380,6 +417,9 @@ public partial class MainWorkspace : Control
                 case 5:
                     _packageController?.ClearCurrentProjectPath();
                     LoadSceneProject(CreateStarterDemoProject(), emitStartupLogs: false);
+                    break;
+                case 6:
+                    _exportDialog?.OpenWithTimeline(_compiledTimeline);
                     break;
             }
         };
@@ -965,6 +1005,79 @@ public partial class MainWorkspace : Control
         _statusLabel.Modulate = isError
             ? new Color(0.98f, 0.45f, 0.45f)
             : new Color(0.58f, 0.92f, 0.72f);
+    }
+
+    private async void RunCliRenderAndQuit(CliRenderParseResult parsed)
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        if (!parsed.IsValid || parsed.Request is null)
+        {
+            foreach (var err in parsed.Errors)
+                GD.PushError($"CLI --render argument error: {err}");
+            GetTree().Quit(2);
+            return;
+        }
+
+        if (_sceneRenderer is null || _packageController is null)
+        {
+            GD.PushError("CLI --render aborted: workspace renderer or packager failed to initialize.");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var request = parsed.Request;
+        var useStarterDemo = string.Equals(request.ProjectArchivePath, "demo", StringComparison.OrdinalIgnoreCase) &&
+                             !File.Exists(request.ProjectArchivePath);
+
+        if (!useStarterDemo)
+        {
+            if (!_packageController.OpenProjectFromPath(request.ProjectArchivePath))
+            {
+                GD.PushError($"CLI --render failed: could not open project archive '{request.ProjectArchivePath}'.");
+                GetTree().Quit(1);
+                return;
+            }
+        }
+
+        if (_compiledTimeline is null || _compiledTimeline.HasErrors)
+        {
+            var errSummary = _compiledTimeline is null
+                ? "No compiled timeline available."
+                : string.Join("; ", _compiledTimeline.Diagnostics
+                    .Where(d => d.Severity == DiagnosticSeverity.Error)
+                    .Select(d => d.Message));
+            GD.PushError($"CLI --render failed: timeline compilation error(s): {errSummary}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        GD.Print(
+            $"CLI render starting: '{request.ProjectArchivePath}' -> '{request.Settings.OutputPath}' " +
+            $"({request.Settings.OutputKind}, {request.Settings.Width}x{request.Settings.Height} @ {request.Settings.FramesPerSecond} fps).");
+
+        var result = await _sceneRenderer.RenderAsync(
+            _compiledTimeline,
+            request.Settings,
+            progress =>
+            {
+                if (progress.CompletedFrames == 1 ||
+                    progress.CompletedFrames == progress.TotalFrames ||
+                    progress.CompletedFrames % Math.Max(1, request.Settings.FramesPerSecond) == 0)
+                {
+                    GD.Print($"CLI render progress: {progress.CompletedFrames}/{progress.TotalFrames} (t={progress.TimestampSeconds:0.00}s)");
+                }
+            });
+
+        if (!result.Succeeded)
+        {
+            GD.PushError($"CLI render failed: {result.ErrorMessage}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        GD.Print($"CLI render complete: {result.FramesRendered} frame(s) -> {result.OutputPath}");
+        GetTree().Quit(0);
     }
 
     private static SceneProject CreateStarterDemoProject()

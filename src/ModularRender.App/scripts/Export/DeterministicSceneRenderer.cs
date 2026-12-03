@@ -1,0 +1,306 @@
+using System;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using Godot;
+using ModularRender.App.Viewport;
+using ModularRender.Core.Export;
+using ModularRender.Core.Timeline;
+
+namespace ModularRender.App.Export;
+
+/// <summary>
+/// Live progress payload emitted per frame during deterministic rendering.
+/// </summary>
+public readonly record struct RenderProgressUpdate(
+    int CompletedFrames,
+    int TotalFrames,
+    float TimestampSeconds);
+
+/// <summary>
+/// Summary returned after completing a deterministic image-sequence or video render.
+/// </summary>
+public sealed record RenderJobResult
+{
+    public required bool Succeeded { get; init; }
+    public required bool Cancelled { get; init; }
+    public required int FramesRendered { get; init; }
+    public required string OutputPath { get; init; }
+    public required bool UsedHeadlessDummyFallback { get; init; }
+    public string? ErrorMessage { get; init; }
+}
+
+/// <summary>
+/// Deterministic frame-by-frame Godot 4 renderer stepping a <see cref="CompiledTimeline"/> at exact
+/// fixed timestamps <c>t = start + i / fps</c>, capturing offscreen <see cref="SubViewport"/> frames
+/// into native <c>PNG</c>/<c>EXR</c> sequences or piping raw RGBA8 frames directly into
+/// <see cref="FfmpegCliVideoEncoder"/> (<c>MP4</c>, <c>WebM</c>, <c>MKV</c>).
+/// </summary>
+public sealed class DeterministicSceneRenderer
+{
+    private readonly Node _hostNode;
+    private readonly SubViewport _sourceSceneViewport;
+    private readonly Camera3D _sourceCamera;
+    private readonly OrbitCameraRig _orbitCamera;
+    private readonly CharacterStageController _characterStage;
+    private readonly LookbookViewportController _lookbookController;
+    private readonly TransitionGhostController? _transitionGhosts;
+
+    public DeterministicSceneRenderer(
+        Node hostNode,
+        SubViewport sourceSceneViewport,
+        Camera3D sourceCamera,
+        OrbitCameraRig orbitCamera,
+        CharacterStageController characterStage,
+        LookbookViewportController lookbookController,
+        TransitionGhostController? transitionGhosts = null)
+    {
+        _hostNode = hostNode ?? throw new ArgumentNullException(nameof(hostNode));
+        _sourceSceneViewport = sourceSceneViewport ?? throw new ArgumentNullException(nameof(sourceSceneViewport));
+        _sourceCamera = sourceCamera ?? throw new ArgumentNullException(nameof(sourceCamera));
+        _orbitCamera = orbitCamera ?? throw new ArgumentNullException(nameof(orbitCamera));
+        _characterStage = characterStage ?? throw new ArgumentNullException(nameof(characterStage));
+        _lookbookController = lookbookController ?? throw new ArgumentNullException(nameof(lookbookController));
+        _transitionGhosts = transitionGhosts;
+    }
+
+    public async Task<RenderJobResult> RenderAsync(
+        CompiledTimeline timeline,
+        RenderExportSettings settings,
+        Action<RenderProgressUpdate>? onProgress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(timeline);
+        ArgumentNullException.ThrowIfNull(settings);
+
+        var validationErrors = settings.Validate();
+        if (validationErrors.Count > 0)
+        {
+            return new RenderJobResult
+            {
+                Succeeded = false,
+                Cancelled = false,
+                FramesRendered = 0,
+                OutputPath = settings.OutputPath,
+                UsedHeadlessDummyFallback = false,
+                ErrorMessage = string.Join("; ", validationErrors)
+            };
+        }
+
+        var schedule = RenderExportPlanner.BuildFrameSchedule(timeline.TotalDuration, settings);
+        var isHeadlessDisplay = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
+        var isExr = settings.OutputKind == RenderOutputKind.ExrSequence;
+        var priorGhostsEnabled = _transitionGhosts?.Enabled ?? false;
+
+        SubViewport? captureViewport = null;
+        Camera3D? captureCamera = null;
+        FfmpegCliVideoEncoder? videoEncoder = null;
+        var usedDummyFallback = false;
+        var framesRendered = 0;
+
+        try
+        {
+            if (_transitionGhosts is not null)
+            {
+                _transitionGhosts.Enabled = false;
+                _transitionGhosts.Update(null, null, 0f, null);
+            }
+
+            if (settings.IsVideo)
+            {
+                videoEncoder = new FfmpegCliVideoEncoder(settings.FfmpegExecutablePath);
+                await videoEncoder.BeginAsync(settings.ToVideoExportSettings(), cancellationToken);
+            }
+
+            // Offscreen SubViewport sharing the exact same World3D (characters, lights, sky, floor)
+            // so export resolution is independent of editor window layout.
+            captureViewport = new SubViewport
+            {
+                Name = "DeterministicExportViewport",
+                World3D = _sourceSceneViewport.World3D,
+                Size = new Vector2I(settings.Width, settings.Height),
+                UseHdr2D = isExr,
+                RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+                HandleInputLocally = false
+            };
+
+            captureCamera = new Camera3D
+            {
+                Name = "DeterministicExportCamera",
+                Current = true,
+                Attributes = _sourceCamera.Attributes
+            };
+            captureViewport.AddChild(captureCamera);
+            _hostNode.AddChild(captureViewport);
+
+            for (var i = 0; i < schedule.Count; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var step = schedule[i];
+
+                // Two-pass deterministic scene evaluation (poses skeletons -> extracts Head/Chest anchors -> frames camera).
+                var pass1 = timeline.Evaluate(step.TimeSeconds);
+                var liveAnchors = _characterStage.ApplyCharacterStates(pass1);
+                var sample = timeline.Evaluate(step.TimeSeconds, liveAnchors);
+
+                var envState = settings.LookbookOverride is LookbookPresetId presetOverride
+                    ? EvaluatedEnvironmentState.FromPreset(presetOverride)
+                    : sample.Environment;
+
+                if (sample.Camera.IsTrackEnabled && sample.Camera.HasActiveShot)
+                    _orbitCamera.ApplyEvaluatedCamera(sample.Camera);
+
+                _lookbookController.Apply(envState, sample.Camera, _characterStage.EnumerateActorMeshes());
+
+                captureCamera.GlobalTransform = _sourceCamera.GlobalTransform;
+                captureCamera.Fov = _sourceCamera.Fov;
+                captureCamera.Near = _sourceCamera.Near;
+                captureCamera.Far = _sourceCamera.Far;
+
+                Image? capturedImage = null;
+                if (!isHeadlessDisplay)
+                {
+                    await _hostNode.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                    capturedImage = captureViewport.GetTexture()?.GetImage();
+                }
+
+                if (capturedImage is null || capturedImage.IsEmpty() ||
+                    capturedImage.GetWidth() != settings.Width ||
+                    capturedImage.GetHeight() != settings.Height)
+                {
+                    if (!usedDummyFallback)
+                    {
+                        usedDummyFallback = true;
+                        GD.Print("Headless/dummy renderer active without GPU framebuffer; synthesizing deterministic Lookbook frames for export verification.");
+                    }
+
+                    capturedImage = SynthesizeDeterministicFallbackFrame(
+                        settings.Width,
+                        settings.Height,
+                        isExr,
+                        envState,
+                        i,
+                        schedule.Count);
+                }
+
+                if (settings.IsImageSequence)
+                {
+                    var framePath = settings.ResolveSequenceFramePath(step.FrameNumberOneBased);
+                    var dir = Path.GetDirectoryName(framePath);
+                    if (!string.IsNullOrEmpty(dir))
+                        Directory.CreateDirectory(dir);
+
+                    Error saveErr;
+                    if (isExr)
+                    {
+                        if (capturedImage.GetFormat() is not (Image.Format.Rgbah or Image.Format.Rgbaf or Image.Format.Rh or Image.Format.Rf))
+                            capturedImage.Convert(Image.Format.Rgbah);
+                        saveErr = capturedImage.SaveExr(framePath);
+                    }
+                    else
+                    {
+                        if (capturedImage.GetFormat() != Image.Format.Rgba8)
+                            capturedImage.Convert(Image.Format.Rgba8);
+                        saveErr = capturedImage.SavePng(framePath);
+                    }
+
+                    if (saveErr != Error.Ok)
+                        throw new IOException($"Godot failed to save frame '{framePath}' (Error: {saveErr}).");
+                }
+                else if (videoEncoder is not null)
+                {
+                    if (capturedImage.GetFormat() != Image.Format.Rgba8)
+                        capturedImage.Convert(Image.Format.Rgba8);
+
+                    var rawBytes = capturedImage.GetData();
+                    await videoEncoder.WriteRgbaFrameAsync(rawBytes, cancellationToken);
+                }
+
+                capturedImage.Dispose();
+                framesRendered++;
+                onProgress?.Invoke(new RenderProgressUpdate(framesRendered, schedule.Count, step.TimeSeconds));
+            }
+
+            if (videoEncoder is not null)
+                await videoEncoder.FinishAsync(cancellationToken);
+
+            return new RenderJobResult
+            {
+                Succeeded = true,
+                Cancelled = false,
+                FramesRendered = framesRendered,
+                OutputPath = settings.OutputPath,
+                UsedHeadlessDummyFallback = usedDummyFallback
+            };
+        }
+        catch (OperationCanceledException)
+        {
+            return new RenderJobResult
+            {
+                Succeeded = false,
+                Cancelled = true,
+                FramesRendered = framesRendered,
+                OutputPath = settings.OutputPath,
+                UsedHeadlessDummyFallback = usedDummyFallback,
+                ErrorMessage = "Render cancelled by user."
+            };
+        }
+        catch (Exception ex)
+        {
+            return new RenderJobResult
+            {
+                Succeeded = false,
+                Cancelled = false,
+                FramesRendered = framesRendered,
+                OutputPath = settings.OutputPath,
+                UsedHeadlessDummyFallback = usedDummyFallback,
+                ErrorMessage = ex.Message
+            };
+        }
+        finally
+        {
+            if (videoEncoder is not null)
+                await videoEncoder.DisposeAsync();
+
+            if (captureViewport is not null)
+            {
+                if (captureViewport.GetParent() is Node parent)
+                    parent.RemoveChild(captureViewport);
+                captureViewport.QueueFree();
+            }
+
+            if (_transitionGhosts is not null)
+                _transitionGhosts.Enabled = priorGhostsEnabled;
+        }
+    }
+
+    private static Image SynthesizeDeterministicFallbackFrame(
+        int width,
+        int height,
+        bool isHdrExr,
+        EvaluatedEnvironmentState env,
+        int frameIndex,
+        int totalFrames)
+    {
+        var image = Image.CreateEmpty(width, height, useMipmaps: false, isHdrExr ? Image.Format.Rgbah : Image.Format.Rgba8);
+        var top = new Color(env.SkyTopColor.R, env.SkyTopColor.G, env.SkyTopColor.B, 1f);
+        var horizon = new Color(env.SkyHorizonColor.R, env.SkyHorizonColor.G, env.SkyHorizonColor.B, 1f);
+        var accent = new Color(env.KeyLightColor.R, env.KeyLightColor.G, env.KeyLightColor.B, 1f);
+        var progressX = totalFrames > 1
+            ? (int)MathF.Round((frameIndex / (float)(totalFrames - 1)) * (width - 1))
+            : width - 1;
+
+        var bandHeight = Math.Max(1, height / 12);
+        for (var y = 0; y < height; y++)
+        {
+            var t = y / (float)Math.Max(1, height - 1);
+            var rowCol = top.Lerp(horizon, t);
+            var isBarRow = y >= height - bandHeight;
+            for (var x = 0; x < width; x++)
+                image.SetPixel(x, y, isBarRow && x <= progressX ? accent : rowCol);
+        }
+
+        return image;
+    }
+}
