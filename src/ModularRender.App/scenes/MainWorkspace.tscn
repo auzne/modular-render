@@ -52,7 +52,7 @@ text = "Modular Render — Workspace Shell (Node Graph + Timeline Hybrid)"
 [node name="MainVSplit" type="VSplitContainer" parent="RootVBox"]
 layout_mode = 2
 size_flags_vertical = 3
-split_offset = 610
+split_offset = 535
 
 [node name="TopHSplit" type="HSplitContainer" parent="RootVBox/MainVSplit"]
 layout_mode = 2

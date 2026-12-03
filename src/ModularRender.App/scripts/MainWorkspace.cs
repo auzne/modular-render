@@ -1,49 +1,77 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using ModularRender.App.Rigging;
 using ModularRender.App.UI;
 using ModularRender.App.Viewport;
 using ModularRender.Core.Animations;
+using ModularRender.Core.Commands;
 using ModularRender.Core.Compiler;
 using ModularRender.Core.Graph;
 using ModularRender.Core.Packs;
 using ModularRender.Core.SceneGraph;
+using ModularRender.Core.Timeline;
 using CoreAnimationLibrary = ModularRender.Core.Packs.AnimationLibrary;
 
 namespace ModularRender.App;
 
 public partial class MainWorkspace : Control
 {
+    private static readonly SceneColor[] CharacterAccentPalette =
+    [
+        new(0.84f, 0.88f, 0.95f),
+        new(0.46f, 0.78f, 0.96f),
+        new(0.95f, 0.64f, 0.44f),
+        new(0.56f, 0.90f, 0.68f),
+        new(0.88f, 0.62f, 0.94f)
+    ];
+
     private readonly GltfHumanoidRigAdapter _rigAdapter = new();
     private readonly CoreAnimationLibrary _animationLibrary = new();
     private readonly MultiPackAssetResolver _assetResolver = new();
+    private readonly CommandHistory _commandHistory = new();
+    private readonly Dictionary<LookbookPresetId, Button> _lookbookButtons = [];
 
+    private CompatibilityGraph? _compatibilityGraph;
+    private GltfClipMetadataProvider? _clipMetadataProvider;
     private OrbitCameraRig? _orbitCamera;
+    private CharacterStageController? _characterStage;
+    private LookbookViewportController? _lookbookController;
     private AnimationGraphController? _graphController;
     private CompatibilityMapPanel? _compatibilityPanel;
     private NodeInspectorPanel? _inspectorPanel;
-    private CompiledTrackPlayer? _trackPlayer;
+    private TimelineSequencerPanel? _sequencerPanel;
+
+    private SceneProject _project = new("starter_scene", "Starter Studio Scene", frameRate: 30);
+    private CompiledTimeline? _compiledTimeline;
+    private string? _activeCharacterTrackId;
+
+    private LookbookPresetId _lastPbrPreset = LookbookPresetId.SoftStudioPbr;
+    private LookbookPresetId _lastStylizedPreset = LookbookPresetId.AnimeCelInkOutlines;
+    private bool _pilotFreeOrbit;
+    private int _addedActorCounter = 3;
 
     private Button? _undoButton;
     private Button? _redoButton;
+    private Button? _tierFlipButton;
     private Label? _statusLabel;
     private Button? _playPauseButton;
     private CheckBox? _loopCheck;
+    private Button? _cameraModeButton;
     private HSlider? _scrubSlider;
     private Label? _timeLabel;
-    private Label? _activeSegmentLabel;
-    private HBoxContainer? _compiledStripContainer;
-    private Label? _diagnosticsLabel;
+    private Label? _activeReadoutLabel;
 
     private float _playbackTime;
     private bool _isPlaying = true;
     private bool _loopPlayback = true;
     private bool _suppressScrubSignal;
+    private bool _isRebuildingProjectState;
 
     public override void _Ready()
     {
-        var appVersion = ProjectSettings.GetSetting("application/config/version", "0.2.0").AsString();
+        var appVersion = ProjectSettings.GetSetting("application/config/version", "0.3.0").AsString();
         GD.Print($"Modular Render v{appVersion} initialized (ModularAnimation schema v{ModularAnimation.CurrentSchemaVersion}).");
 
         InitializeWorkspace(appVersion);
@@ -51,19 +79,19 @@ public partial class MainWorkspace : Control
 
     public override void _Process(double delta)
     {
-        if (!_isPlaying || _trackPlayer?.CurrentTrack is not { TotalDuration: > 0f } track)
+        if (!_isPlaying || _compiledTimeline is not { TotalDuration: > 0f } timeline)
             return;
 
         _playbackTime += (float)delta;
-        if (_playbackTime > track.TotalDuration)
+        if (_playbackTime > timeline.TotalDuration)
         {
             if (_loopPlayback)
             {
-                _playbackTime %= track.TotalDuration;
+                _playbackTime %= timeline.TotalDuration;
             }
             else
             {
-                _playbackTime = track.TotalDuration;
+                _playbackTime = timeline.TotalDuration;
                 _isPlaying = false;
                 UpdateTransportUi();
             }
@@ -101,9 +129,17 @@ public partial class MainWorkspace : Control
             }
         }
 
-        if (keyEvent.Keycode == Key.Space && GetViewport().GuiGetFocusOwner() is not (LineEdit or TextEdit))
+        if (GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
+            return;
+
+        if (keyEvent.Keycode == Key.Space)
         {
             TogglePlayPause();
+            GetViewport().SetInputAsHandled();
+        }
+        else if (keyEvent.Keycode == Key.C)
+        {
+            ToggleViewportCameraPilot();
             GetViewport().SetInputAsHandled();
         }
     }
@@ -115,31 +151,53 @@ public partial class MainWorkspace : Control
         var viewportPanel = GetNode<PanelContainer>("RootVBox/MainVSplit/TopHSplit/ViewportPanel");
         var viewportContainer = GetNode<SubViewportContainer>("RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer");
         var sceneViewport = GetNode<SubViewport>("RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport");
+        var worldEnvironment = GetNode<WorldEnvironment>("RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport/WorldEnvironment");
         var camera = GetNode<Camera3D>("RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport/Camera3D");
+        var keyLight = GetNode<DirectionalLight3D>("RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport/DirectionalLight3D");
+        var referenceFloor = GetNode<MeshInstance3D>("RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport/ReferenceFloor");
         var nodeGraph = GetNode<GraphEdit>("RootVBox/MainVSplit/TopHSplit/NodeGraph");
         var timelinePanel = GetNode<PanelContainer>("RootVBox/MainVSplit/TimelinePanel");
 
-        // 1. Setup 3D Orbit Camera on ViewportContainer
+        // 1. Setup 3D Orbit + Director Camera Rig & Lookbook Studio Controller
         _orbitCamera = new OrbitCameraRig(camera);
+        _orbitCamera.ManualInteractionStarted += () =>
+        {
+            if (!_pilotFreeOrbit)
+            {
+                _orbitCamera.SyncFromCamera();
+                _pilotFreeOrbit = true;
+                UpdateCameraModeButton();
+                _sequencerPanel?.SetCameraFollowToggleVisual(false);
+            }
+        };
+
         viewportContainer.FocusMode = FocusModeEnum.Click;
         viewportContainer.GuiInput += @event => _orbitCamera.HandleViewportGuiInput(@event);
 
+        _lookbookController = new LookbookViewportController(
+            sceneViewport,
+            worldEnvironment,
+            camera,
+            keyLight,
+            referenceFloor);
+
         // 2. Wrap ViewportContainer + Transport Bar inside ViewportPanel
         viewportPanel.RemoveChild(viewportContainer);
-        var viewportVBox = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var viewportVBox = new VBoxContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
         viewportPanel.AddChild(viewportVBox);
         viewportContainer.SizeFlagsVertical = SizeFlags.ExpandFill;
         viewportContainer.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         viewportVBox.AddChild(viewportContainer);
         viewportVBox.AddChild(BuildTransportBar());
 
-        // 3. Build Top Toolbar
+        // 3. Build Top Toolbar (Undo/Redo + 1-Click Stylized <-> PBR Lookbook Studio Presets)
         BuildTopToolbar(topBar, appVersion);
 
-        // 4. Build Compiled Track Preview Dock inside TimelinePanel
-        BuildTimelinePreviewDock(timelinePanel);
-
-        // 5. Load Built-in Starter Humanoid Pack + Character Rig
+        // 4. Load Built-in Starter Humanoid Pack
         var starterPackDir = BuiltinPackLocator.FindStarterPackDirectory();
         var humanoidPath = BuiltinPackLocator.FindStarterHumanoidPath();
         if (starterPackDir is null || humanoidPath is null)
@@ -160,38 +218,35 @@ public partial class MainWorkspace : Control
 
         _animationLibrary.RegisterPack(loadResult.Manifest);
         _assetResolver.RegisterDirectoryPack(loadResult.Manifest.PackId, starterPackDir);
-        var compatibilityGraph = CompatibilityGraph.Build(_animationLibrary);
+        _compatibilityGraph = CompatibilityGraph.Build(_animationLibrary);
+        _clipMetadataProvider = new GltfClipMetadataProvider(_rigAdapter, _assetResolver);
+        _characterStage = new CharacterStageController(sceneViewport, _rigAdapter, _assetResolver, humanoidPath);
 
-        var loadedRig = _rigAdapter.LoadCharacter(humanoidPath);
-        sceneViewport.AddChild(loadedRig.RootNode);
-
-        GD.Print(
-            $"Loaded character '{loadedRig.BoneMapping.CharacterName}' via {_rigAdapter.FormatName}: " +
-            $"{loadedRig.BoneMapping.MappedBones.Count}/{loadedRig.BoneMapping.AllSkeletonBones.Count} bones mapped " +
-            $"(valid humanoid: {loadedRig.BoneMapping.IsValidHumanoid}).");
-
-        // 6. Setup Graph Controller, Compatibility Map Spawner, and Node Inspector around GraphEdit
-        var clipProvider = new GltfClipMetadataProvider(_rigAdapter, _assetResolver);
-        _graphController = new AnimationGraphController(nodeGraph, _animationLibrary, compatibilityGraph, clipProvider);
-        _trackPlayer = new CompiledTrackPlayer(loadedRig, _rigAdapter, _assetResolver);
+        // 5. Setup Graph Controller, Compatibility Map Spawner, and Node Inspector around GraphEdit
+        _graphController = new AnimationGraphController(
+            nodeGraph,
+            _animationLibrary,
+            _compatibilityGraph,
+            _clipMetadataProvider,
+            _commandHistory);
 
         topHSplit.RemoveChild(nodeGraph);
         var editorOuterSplit = new HSplitContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
-            SplitOffsets = [265]
+            SplitOffsets = [255]
         };
         topHSplit.AddChild(editorOuterSplit);
 
-        _compatibilityPanel = new CompatibilityMapPanel(_animationLibrary, compatibilityGraph, _graphController);
+        _compatibilityPanel = new CompatibilityMapPanel(_animationLibrary, _compatibilityGraph, _graphController);
         editorOuterSplit.AddChild(_compatibilityPanel);
 
         var graphAndInspectorSplit = new HSplitContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
-            SplitOffsets = [520]
+            SplitOffsets = [500]
         };
         editorOuterSplit.AddChild(graphAndInspectorSplit);
 
@@ -202,12 +257,35 @@ public partial class MainWorkspace : Control
         _inspectorPanel = new NodeInspectorPanel(_animationLibrary, _graphController);
         graphAndInspectorSplit.AddChild(_inspectorPanel);
 
-        _graphController.TrackCompiled += OnTrackCompiled;
-        _graphController.History.HistoryChanged += (_, _) => UpdateUndoRedoButtons();
+        // 6. Replace Phase 1 Preview Strip with Interactive Multi-Track Timeline Sequencer
+        foreach (var child in timelinePanel.GetChildren())
+        {
+            timelinePanel.RemoveChild(child);
+            child.QueueFree();
+        }
 
-        // 7. Load initial starter demo graph
-        _graphController.LoadGraph(CreateStarterDemoGraph());
-        UpdateUndoRedoButtons();
+        _sequencerPanel = new TimelineSequencerPanel(
+            _animationLibrary,
+            _commandHistory,
+            CaptureViewportCameraState);
+        _sequencerPanel.ScrubRequested += ScrubToTime;
+        _sequencerPanel.ActiveCharacterChanged += SwitchActiveCharacter;
+        _sequencerPanel.GraphNodeFocusRequested += (_, nodeId) => _graphController.SelectNode(nodeId);
+        _sequencerPanel.AddCharacterRequested += SpawnNewCharacterTrack;
+        _sequencerPanel.CameraFollowChanged += enabled =>
+        {
+            _pilotFreeOrbit = !enabled;
+            if (_pilotFreeOrbit)
+                _orbitCamera.SyncFromCamera();
+            UpdateCameraModeButton();
+            ApplyPlaybackTime(_playbackTime);
+        };
+        timelinePanel.AddChild(_sequencerPanel);
+
+        _commandHistory.HistoryChanged += (_, _) => OnHistoryOrProjectMutated();
+
+        // 7. Load initial multi-character + Director Assist + Lookbook demo SceneProject
+        LoadSceneProject(CreateStarterDemoProject(), emitStartupLogs: true);
     }
 
     private void BuildTopToolbar(PanelContainer topBar, string appVersion)
@@ -223,7 +301,7 @@ public partial class MainWorkspace : Control
 
         row.AddChild(new Label
         {
-            Text = $"Modular Render v{appVersion}  |",
+            Text = $"Modular Render v{appVersion} |",
             Modulate = new Color(0.90f, 0.96f, 1.0f)
         });
 
@@ -236,10 +314,11 @@ public partial class MainWorkspace : Control
         row.AddChild(_redoButton);
 
         var resetDemoBtn = new Button { Text = "Reset Demo" };
-        resetDemoBtn.Pressed += () => _graphController?.LoadGraph(CreateStarterDemoGraph());
+        resetDemoBtn.Pressed += () => LoadSceneProject(CreateStarterDemoProject(), emitStartupLogs: false);
         row.AddChild(resetDemoBtn);
 
-        var toggleMapBtn = new Button { Text = "Toggle Map" };
+        var toggleMapBtn = new Button { Text = "Map" };
+        toggleMapBtn.TooltipText = "Show/hide Compatibility Map spawner";
         toggleMapBtn.Pressed += () =>
         {
             if (_compatibilityPanel is not null)
@@ -247,24 +326,23 @@ public partial class MainWorkspace : Control
         };
         row.AddChild(toggleMapBtn);
 
-        var rootMotionCheck = new CheckBox
-        {
-            Text = "Root Motion Preview",
-            ButtonPressed = true
-        };
-        rootMotionCheck.Toggled += enabled =>
-        {
-            if (_trackPlayer is not null)
-            {
-                _trackPlayer.EnableRootMotionPreview = enabled;
-                ApplyPlaybackTime(_playbackTime);
-            }
-        };
-        row.AddChild(rootMotionCheck);
+        row.AddChild(new VSeparator());
 
-        var resetCamBtn = new Button { Text = "Reset View (F)" };
-        resetCamBtn.Pressed += () => _orbitCamera?.ResetView();
-        row.AddChild(resetCamBtn);
+        // Instant Stylized <-> Real-Time PBR toggle + 5 1-Click Lookbook Studio Presets
+        _tierFlipButton = new Button
+        {
+            Text = "Tier: PBR <-> Stylized",
+            TooltipText = "Instant runtime switch between Real-Time PBR and Lightweight/Stylized shading"
+        };
+        _tierFlipButton.Pressed += FlipRenderTier;
+        row.AddChild(_tierFlipButton);
+
+        _lookbookButtons.Clear();
+        AddLookbookQuickButton(row, LookbookPresetId.SoftStudioPbr, "Studio PBR");
+        AddLookbookQuickButton(row, LookbookPresetId.GoldenHourRim, "Golden Hour");
+        AddLookbookQuickButton(row, LookbookPresetId.HighContrastNoir, "Noir");
+        AddLookbookQuickButton(row, LookbookPresetId.AnimeCelInkOutlines, "Anime Cel");
+        AddLookbookQuickButton(row, LookbookPresetId.ClayMannequin, "Clay");
 
         _statusLabel = new Label
         {
@@ -274,6 +352,20 @@ public partial class MainWorkspace : Control
             ClipText = true
         };
         row.AddChild(_statusLabel);
+    }
+
+    private void AddLookbookQuickButton(HBoxContainer parent, LookbookPresetId preset, string shortLabel)
+    {
+        var def = LookbookPresetCatalog.Get(preset);
+        var btn = new Button
+        {
+            Text = shortLabel,
+            ToggleMode = true,
+            TooltipText = $"{def.DisplayName} ({def.Tier}): {def.ShortSummary}"
+        };
+        btn.Pressed += () => ApplyLookbookQuickPreset(preset);
+        parent.AddChild(btn);
+        _lookbookButtons[preset] = btn;
     }
 
     private Control BuildTransportBar()
@@ -291,16 +383,34 @@ public partial class MainWorkspace : Control
 
         var restartBtn = new Button { Text = "|<" };
         restartBtn.TooltipText = "Restart playback at 0.00s";
-        restartBtn.Pressed += () =>
-        {
-            _playbackTime = 0f;
-            ApplyPlaybackTime(0f);
-        };
+        restartBtn.Pressed += () => ScrubToTime(0f);
         controlsRow.AddChild(restartBtn);
 
         _loopCheck = new CheckBox { Text = "Loop", ButtonPressed = _loopPlayback };
         _loopCheck.Toggled += enabled => _loopPlayback = enabled;
         controlsRow.AddChild(_loopCheck);
+
+        _cameraModeButton = new Button
+        {
+            Text = "Cam: Director (C)",
+            TooltipText = "Click or press C to toggle between Timeline Director Camera and Free Viewport Orbit (or right-drag in viewport)"
+        };
+        _cameraModeButton.Pressed += ToggleViewportCameraPilot;
+        controlsRow.AddChild(_cameraModeButton);
+
+        var resetOrbitBtn = new Button
+        {
+            Text = "Reset Orbit (F)",
+            TooltipText = "Switch to Free Orbit and reset framing"
+        };
+        resetOrbitBtn.Pressed += () =>
+        {
+            _pilotFreeOrbit = true;
+            _orbitCamera?.ResetView();
+            UpdateCameraModeButton();
+            _sequencerPanel?.SetCameraFollowToggleVisual(false);
+        };
+        controlsRow.AddChild(resetOrbitBtn);
 
         _scrubSlider = new HSlider
         {
@@ -314,213 +424,337 @@ public partial class MainWorkspace : Control
             if (_suppressScrubSignal)
                 return;
 
-            _playbackTime = (float)value;
-            ApplyPlaybackTime(_playbackTime);
+            ScrubToTime((float)value);
         };
         controlsRow.AddChild(_scrubSlider);
 
-        _timeLabel = new Label { Text = "0.00s / 0.00s", CustomMinimumSize = new Vector2(105, 0) };
+        _timeLabel = new Label { Text = "0.00s / 0.00s", CustomMinimumSize = new Vector2(108, 0) };
         controlsRow.AddChild(_timeLabel);
 
-        _activeSegmentLabel = new Label
+        _activeReadoutLabel = new Label
         {
             Text = "Ready",
             Modulate = new Color(0.75f, 0.86f, 0.94f),
             ClipText = true
         };
-        vbox.AddChild(_activeSegmentLabel);
+        vbox.AddChild(_activeReadoutLabel);
 
         return panel;
     }
 
-    private void BuildTimelinePreviewDock(PanelContainer timelinePanel)
+    private void LoadSceneProject(SceneProject project, bool emitStartupLogs)
     {
-        foreach (var child in timelinePanel.GetChildren())
-        {
-            timelinePanel.RemoveChild(child);
-            child.QueueFree();
-        }
+        _project = project;
+        _activeCharacterTrackId = _project.CharacterTracks.FirstOrDefault()?.TrackId;
+        _pilotFreeOrbit = false;
+        _playbackTime = 0f;
+        _addedActorCounter = _project.CharacterTracks.Count + 1;
 
-        var vbox = new VBoxContainer
-        {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsVertical = SizeFlags.ExpandFill
-        };
-        timelinePanel.AddChild(vbox);
-
-        vbox.AddChild(new Label
-        {
-            Text = "Compiled Track Preview (Click any segment to scrub | Full Multi-Track Timeline in Phase 2)",
-            Modulate = new Color(0.84f, 0.90f, 0.96f)
-        });
-
-        _compiledStripContainer = new HBoxContainer
-        {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(0, 52)
-        };
-        vbox.AddChild(_compiledStripContainer);
-
-        _diagnosticsLabel = new Label
-        {
-            Text = "Diagnostics: none",
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = new Color(0.74f, 0.80f, 0.86f)
-        };
-        vbox.AddChild(_diagnosticsLabel);
+        _commandHistory.Clear();
+        RebuildAndSyncAll(emitStartupLogs);
+        UpdateUndoRedoButtons();
     }
 
-    private void OnTrackCompiled(CompiledTrack track)
+    private void OnHistoryOrProjectMutated()
     {
-        if (track.HasErrors)
-        {
-            var firstError = track.Diagnostics.FirstOrDefault(d => d.Severity == DiagnosticSeverity.Error);
-            SetStatus($"Compile Error: {firstError?.Message ?? "Invalid graph"}", isError: true);
-            _trackPlayer?.SetTrack(null);
-            RebuildCompiledStrip(track);
+        if (_isRebuildingProjectState)
             return;
-        }
 
-        _trackPlayer?.SetTrack(track);
-        _playbackTime = track.TotalDuration > 0f
-            ? Mathf.Clamp(_playbackTime, 0f, track.TotalDuration)
-            : 0f;
-
-        if (_scrubSlider is not null)
-        {
-            _suppressScrubSignal = true;
-            _scrubSlider.MaxValue = Math.Max(0.01, track.TotalDuration);
-            _scrubSlider.Value = _playbackTime;
-            _suppressScrubSignal = false;
-        }
-
-        SetStatus(
-            $"Compiled: {track.Segments.Count} seg, {track.Crossfades.Count} fade(s), " +
-            $"{track.ResolvedBridges.Count} bridge(s), {track.TotalDuration:0.00}s",
-            isError: false);
-
-        RebuildCompiledStrip(track);
-        ApplyPlaybackTime(_playbackTime);
-
-        GD.Print(
-            $"SceneFlowGraph compiled: {track.Segments.Count} segments, {track.Crossfades.Count} crossfades, " +
-            $"{track.ResolvedBridges.Count} auto-bridge(s), duration={track.TotalDuration:0.00}s.");
+        RebuildAndSyncAll(emitStartupLogs: false);
+        UpdateUndoRedoButtons();
     }
 
-    private void RebuildCompiledStrip(CompiledTrack track)
+    private void RebuildAndSyncAll(bool emitStartupLogs)
     {
-        if (_compiledStripContainer is null || _diagnosticsLabel is null)
+        if (_characterStage is null || _graphController is null || _sequencerPanel is null)
             return;
 
-        foreach (var child in _compiledStripContainer.GetChildren())
+        _isRebuildingProjectState = true;
+        try
         {
-            _compiledStripContainer.RemoveChild(child);
-            child.QueueFree();
-        }
+            // Ensure active character track ID remains valid after Undo/Redo of character additions/removals.
+            if (_activeCharacterTrackId is null || _project.TryGetCharacterTrack(_activeCharacterTrackId) is null)
+                _activeCharacterTrackId = _project.CharacterTracks.FirstOrDefault()?.TrackId;
 
-        if (track.Segments.Count == 0)
-        {
-            _compiledStripContainer.AddChild(new Label
+            if (_activeCharacterTrackId is not null)
             {
-                Text = track.HasErrors ? "Fix graph errors to compile track." : "Add animation nodes to build a track.",
-                SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            });
-        }
-        else
-        {
-            foreach (var seg in track.Segments)
-            {
-                var shortName = _animationLibrary.TryGetAnimation(seg.AnimationId, out var anim) && anim is not null
-                    ? anim.EffectiveDisplayName
-                    : seg.AnimationId;
-
-                var roleTag = seg.Role switch
-                {
-                    ClipRole.Enter => "Enter",
-                    ClipRole.Exit => "Exit",
-                    ClipRole.ReversedEnterExit => "RevExit",
-                    _ => seg.IsBridgeSegment ? "Bridge" : "Main"
-                };
-
-                var segBtn = new Button
-                {
-                    Text = $"{shortName}\n[{roleTag} {seg.Duration:0.00}s]",
-                    TooltipText = $"{seg.AnimationId} ({roleTag})\n{seg.StartTime:0.00}s -> {seg.EndTime:0.00}s | speed={seg.Speed:0.00}x | mirror={seg.Mirror}",
-                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                    SizeFlagsStretchRatio = MathF.Max(0.15f, seg.Duration),
-                    ClipText = true,
-                    Modulate = GetSegmentTint(seg)
-                };
-
-                var targetTime = seg.StartTime;
-                segBtn.Pressed += () =>
-                {
-                    _playbackTime = targetTime;
-                    ApplyPlaybackTime(targetTime);
-                };
-                _compiledStripContainer.AddChild(segBtn);
+                var activeGraph = _project.GetGraphForTrack(_activeCharacterTrackId);
+                if (!ReferenceEquals(_graphController.Graph, activeGraph))
+                    _graphController.BindGraph(activeGraph, clearHistory: false);
             }
-        }
 
-        if (track.Diagnostics.Count == 0)
-        {
-            _diagnosticsLabel.Text = "Diagnostics: OK (0 warnings, 0 errors)";
-            _diagnosticsLabel.Modulate = new Color(0.55f, 0.86f, 0.68f);
+            _compiledTimeline = TimelineCompiler.Compile(
+                _project,
+                _animationLibrary,
+                _compatibilityGraph,
+                _clipMetadataProvider);
+
+            _characterStage.SyncTracks(_project, _compiledTimeline);
+
+            if (emitStartupLogs && _activeCharacterTrackId is not null)
+            {
+                if (_characterStage.TryGetRig(_activeCharacterTrackId) is LoadedCharacterRig rig)
+                {
+                    GD.Print(
+                        $"Loaded character '{rig.BoneMapping.CharacterName}' via {_rigAdapter.FormatName}: " +
+                        $"{rig.BoneMapping.MappedBones.Count}/{rig.BoneMapping.AllSkeletonBones.Count} bones mapped " +
+                        $"(valid humanoid: {rig.BoneMapping.IsValidHumanoid}).");
+                }
+
+                var firstTrack = _compiledTimeline.CharacterTracks.FirstOrDefault()?.CompiledGraphTrack;
+                if (firstTrack is not null)
+                {
+                    GD.Print(
+                        $"SceneFlowGraph compiled: {firstTrack.Segments.Count} segments, {firstTrack.Crossfades.Count} crossfades, " +
+                        $"{firstTrack.ResolvedBridges.Count} auto-bridge(s), duration={firstTrack.TotalDuration:0.00}s.");
+                }
+
+                GD.Print(
+                    $"Timeline compiled: {_compiledTimeline.CharacterTracks.Count} character track(s), " +
+                    $"{_compiledTimeline.CameraTrack.Shots.Count} camera shot(s), " +
+                    $"lookbook={_project.EnvironmentTrack.DefaultPreset}, duration={_compiledTimeline.TotalDuration:0.00}s.");
+            }
+
+            _playbackTime = _compiledTimeline.TotalDuration > 0f
+                ? Mathf.Clamp(_playbackTime, 0f, _compiledTimeline.TotalDuration)
+                : 0f;
+
+            if (_scrubSlider is not null)
+            {
+                _suppressScrubSignal = true;
+                _scrubSlider.MaxValue = Math.Max(0.01, _compiledTimeline.TotalDuration);
+                _scrubSlider.Value = _playbackTime;
+                _suppressScrubSignal = false;
+            }
+
+            _sequencerPanel.BindTimeline(_project, _compiledTimeline, _activeCharacterTrackId);
+            UpdateLookbookToolbarVisuals(_project.EnvironmentTrack.DefaultPreset);
+            UpdateCameraModeButton();
+
+            if (_compiledTimeline.HasErrors)
+            {
+                var firstErr = _compiledTimeline.Diagnostics.FirstOrDefault(d => d.Severity == DiagnosticSeverity.Error);
+                SetStatus($"Error: {firstErr?.Message ?? "Invalid timeline"}", isError: true);
+            }
+            else
+            {
+                var presetDef = LookbookPresetCatalog.Get(_project.EnvironmentTrack.DefaultPreset);
+                SetStatus(
+                    $"{_compiledTimeline.CharacterTracks.Count} Actor(s) | " +
+                    $"{_compiledTimeline.CameraTrack.Shots.Count} Shot(s) | " +
+                    $"{presetDef.DisplayName} [{presetDef.Tier}] | {_compiledTimeline.TotalDuration:0.00}s",
+                    isError: false);
+            }
+
+            ApplyPlaybackTime(_playbackTime);
         }
+        finally
+        {
+            _isRebuildingProjectState = false;
+        }
+    }
+
+    private void SwitchActiveCharacter(string characterTrackId)
+    {
+        if (_graphController is null || _project.TryGetCharacterTrack(characterTrackId) is null)
+            return;
+
+        _activeCharacterTrackId = characterTrackId;
+        var graph = _project.GetGraphForTrack(characterTrackId);
+        _graphController.BindGraph(graph, clearHistory: false);
+        ApplyPlaybackTime(_playbackTime);
+    }
+
+    private void SpawnNewCharacterTrack()
+    {
+        var idx = _addedActorCounter++;
+        var trackId = $"char_actor_{idx}";
+        var graphId = $"graph_actor_{idx}";
+
+        // Place new actors in an alternating studio arc so they never overlap existing characters.
+        var existingCount = _project.CharacterTracks.Count;
+        var side = existingCount % 2 == 0 ? -1f : 1f;
+        var ring = (existingCount + 1) / 2;
+        var pos = new SceneVec3(side * 1.15f * ring, 0f, -0.4f * ring);
+        var yaw = side < 0f ? 20f : -20f;
+        var tint = CharacterAccentPalette[existingCount % CharacterAccentPalette.Length];
+
+        var newGraph = new SceneFlowGraph(graphId);
+        newGraph.AddNode(new SceneFlowNode
+        {
+            NodeId = "n_stand",
+            AnimationId = "builtin_starter/idle:stand_relaxed",
+            Label = "Relaxed Stand",
+            Position = new GraphPosition(40f, 110f),
+            Parameters = new NodeParameters { DurationSeconds = 1.4f }
+        });
+        newGraph.AddNode(new SceneFlowNode
+        {
+            NodeId = "n_wave",
+            AnimationId = "builtin_starter/emote:wave_hello",
+            Label = "Wave Hello",
+            Position = new GraphPosition(310f, 110f)
+        });
+        newGraph.AddLink(new SceneFlowLink { LinkId = "l_init", FromNodeId = "n_stand", ToNodeId = "n_wave" });
+        newGraph.SetEntryNode("n_stand");
+
+        var newTrack = new CharacterTrack
+        {
+            TrackId = trackId,
+            DisplayName = $"Actor {idx}",
+            GraphId = graphId,
+            StartOffsetSeconds = MathF.Round(_playbackTime, 2),
+            InitialTransform = new SceneTransform(pos, yawDegrees: yaw, scale: 1.0f),
+            TintColor = tint
+        };
+
+        _activeCharacterTrackId = trackId;
+        _commandHistory.Execute(new AddCharacterTrackCommand(_project, newTrack, newGraph), allowMerge: false);
+    }
+
+    private void ApplyLookbookQuickPreset(LookbookPresetId preset)
+    {
+        var def = LookbookPresetCatalog.Get(preset);
+        if (def.Tier == RenderTier.Stylized)
+            _lastStylizedPreset = preset;
+        else if (def.Tier == RenderTier.RealTimePbr)
+            _lastPbrPreset = preset;
+
+        if (_project.EnvironmentTrack.DefaultPreset != preset)
+            _commandHistory.Execute(new SetDefaultLookbookPresetCommand(_project, preset), allowMerge: false);
         else
+            UpdateLookbookToolbarVisuals(preset);
+    }
+
+    private void FlipRenderTier()
+    {
+        var currentDef = LookbookPresetCatalog.Get(_project.EnvironmentTrack.DefaultPreset);
+        var target = currentDef.Tier == RenderTier.Stylized ? _lastPbrPreset : _lastStylizedPreset;
+        ApplyLookbookQuickPreset(target);
+    }
+
+    private void UpdateLookbookToolbarVisuals(LookbookPresetId activeDefaultPreset)
+    {
+        foreach (var (preset, btn) in _lookbookButtons)
+            btn.ButtonPressed = preset == activeDefaultPreset;
+
+        if (_tierFlipButton is not null)
         {
-            _diagnosticsLabel.Text = string.Join(
-                "  |  ",
-                track.Diagnostics.Take(3).Select(d => $"[{d.Severity}:{d.Code}] {d.Message}"));
-            _diagnosticsLabel.Modulate = track.HasErrors
-                ? new Color(0.98f, 0.48f, 0.48f)
-                : new Color(0.96f, 0.82f, 0.42f);
+            var def = LookbookPresetCatalog.Get(activeDefaultPreset);
+            _tierFlipButton.Text = def.Tier == RenderTier.Stylized
+                ? "Mode: Stylized -> PBR"
+                : "Mode: PBR -> Stylized";
         }
+    }
+
+    private void ScrubToTime(float timeSeconds)
+    {
+        var maxDur = _compiledTimeline?.TotalDuration ?? 0f;
+        _playbackTime = maxDur > 0f ? Mathf.Clamp(timeSeconds, 0f, maxDur) : 0f;
+        ApplyPlaybackTime(_playbackTime);
     }
 
     private void ApplyPlaybackTime(float timeSeconds)
     {
-        var track = _trackPlayer?.CurrentTrack;
-        var sample = _trackPlayer?.ApplyTime(timeSeconds);
+        if (_compiledTimeline is null || _characterStage is null || _lookbookController is null)
+            return;
+
+        // Pass 1: Evaluate character tracks and pose all 3D skeletons to extract exact world Head/Chest bone anchors.
+        var initialSample = _compiledTimeline.Evaluate(timeSeconds);
+        var liveBoneAnchors = _characterStage.ApplyCharacterStates(initialSample);
+
+        // Pass 2: Evaluate full scene with live Head/Chest bone anchors so Director Assist cameras track animated poses!
+        var sample = _compiledTimeline.Evaluate(timeSeconds, liveBoneAnchors);
+
+        if (!_pilotFreeOrbit && sample.Camera.IsTrackEnabled && sample.Camera.HasActiveShot)
+            _orbitCamera?.ApplyEvaluatedCamera(sample.Camera);
+
+        _lookbookController.Apply(sample.Environment, sample.Camera, _characterStage.EnumerateActorMeshes());
 
         if (_scrubSlider is not null)
         {
             _suppressScrubSignal = true;
-            _scrubSlider.Value = timeSeconds;
+            _scrubSlider.Value = sample.TimeSeconds;
             _suppressScrubSignal = false;
         }
 
         if (_timeLabel is not null)
-        {
-            var total = track?.TotalDuration ?? 0f;
-            _timeLabel.Text = $"{timeSeconds:0.00}s / {total:0.00}s";
-        }
+            _timeLabel.Text = $"{sample.TimeSeconds:0.00}s / {_compiledTimeline.TotalDuration:0.00}s";
 
-        if (_activeSegmentLabel is not null)
+        _sequencerPanel?.SetPlayheadTime(sample.TimeSeconds, sample.FrameIndex);
+        UpdateActiveReadout(sample);
+    }
+
+    private void UpdateActiveReadout(TimelineEvaluationSample sample)
+    {
+        if (_activeReadoutLabel is null)
+            return;
+
+        var charSummary = "No active character";
+        if (_activeCharacterTrackId is not null &&
+            sample.CharactersByTrackId.TryGetValue(_activeCharacterTrackId, out var charState))
         {
-            if (sample?.Primary is null)
+            if (charState.PoseSample?.Primary is SegmentSample primary)
             {
-                _activeSegmentLabel.Text = "No active segment";
-            }
-            else if (sample.Secondary is not null)
-            {
-                _activeSegmentLabel.Text =
-                    $"Crossfade ({sample.BlendWeight * 100f:0}%): " +
-                    $"{sample.Primary.Segment.Clip.Clip} [{sample.Primary.Segment.Role}] -> " +
-                    $"{sample.Secondary.Segment.Clip.Clip} [{sample.Secondary.Segment.Role}]";
+                charSummary = charState.PoseSample.Secondary is SegmentSample secondary
+                    ? $"{charState.DisplayName}: Crossfade ({charState.PoseSample.BlendWeight * 100f:0}%) {primary.Segment.Clip.Clip} -> {secondary.Segment.Clip.Clip}"
+                    : $"{charState.DisplayName}: {primary.Segment.Clip.Clip} [{primary.Segment.Role}]";
             }
             else
             {
-                var seg = sample.Primary.Segment;
-                var mirrorTag = seg.Mirror ? " [Mirror]" : string.Empty;
-                _activeSegmentLabel.Text =
-                    $"Active: {seg.Clip.Clip} [{seg.Role}{mirrorTag}] " +
-                    $"(clip {sample.Primary.LocalClipTimeSeconds:0.00}s / {seg.ClipRawDurationSeconds:0.00}s)";
+                charSummary = $"{charState.DisplayName}: Standby";
             }
         }
+
+        var camSummary = _pilotFreeOrbit || !sample.Camera.IsTrackEnabled
+            ? "Cam: Free Orbit"
+            : sample.Camera.HasActiveShot && sample.Camera.Preset is DirectorShotPreset preset
+                ? $"Cam: {CameraShot.GetPresetDisplayName(preset)} [{sample.Camera.TargetBone}]"
+                : "Cam: Unassigned";
+
+        var envDef = LookbookPresetCatalog.Get(sample.Environment.ActivePreset);
+        var audioTag = sample.ActiveAudioClips.Count > 0
+            ? $" | Audio: {sample.ActiveAudioClips.Count} active"
+            : string.Empty;
+
+        _activeReadoutLabel.Text = $"{charSummary}  |  {camSummary}  |  Look: {envDef.DisplayName}{audioTag}";
+    }
+
+    private void ToggleViewportCameraPilot()
+    {
+        _pilotFreeOrbit = !_pilotFreeOrbit;
+        if (_pilotFreeOrbit)
+        {
+            _orbitCamera?.SyncFromCamera();
+        }
+        else
+        {
+            if (!_project.CameraTrack.Enabled)
+                _commandHistory.Execute(new SetCameraTrackEnabledCommand(_project, true), allowMerge: false);
+            ApplyPlaybackTime(_playbackTime);
+        }
+
+        UpdateCameraModeButton();
+        _sequencerPanel?.SetCameraFollowToggleVisual(!_pilotFreeOrbit && _project.CameraTrack.Enabled);
+    }
+
+    private void UpdateCameraModeButton()
+    {
+        if (_cameraModeButton is null)
+            return;
+
+        var followingDirector = !_pilotFreeOrbit && _project.CameraTrack.Enabled;
+        _cameraModeButton.Text = followingDirector ? "Cam: Director (C)" : "Cam: Free Orbit (C)";
+    }
+
+    private (SceneVec3 Position, SceneVec3 Target, float FovDegrees) CaptureViewportCameraState()
+    {
+        if (_orbitCamera is null)
+            return (new SceneVec3(0f, 1.6f, 4.0f), new SceneVec3(0f, 1.1f, 0f), 50f);
+
+        var p = _orbitCamera.Camera.GlobalPosition;
+        var t = _orbitCamera.Target;
+        return (new SceneVec3(p.X, p.Y, p.Z), new SceneVec3(t.X, t.Y, t.Z), _orbitCamera.Camera.Fov);
     }
 
     private void TogglePlayPause()
@@ -537,23 +771,19 @@ public partial class MainWorkspace : Control
 
     private void UpdateUndoRedoButtons()
     {
-        if (_graphController is null)
-            return;
-
-        var history = _graphController.History;
         if (_undoButton is not null)
         {
-            _undoButton.Disabled = !history.CanUndo;
-            _undoButton.TooltipText = history.CanUndo
-                ? $"Undo: {history.UndoDescription} (Ctrl/Cmd+Z)"
+            _undoButton.Disabled = !_commandHistory.CanUndo;
+            _undoButton.TooltipText = _commandHistory.CanUndo
+                ? $"Undo: {_commandHistory.UndoDescription} (Ctrl/Cmd+Z)"
                 : "Nothing to undo";
         }
 
         if (_redoButton is not null)
         {
-            _redoButton.Disabled = !history.CanRedo;
-            _redoButton.TooltipText = history.CanRedo
-                ? $"Redo: {history.RedoDescription} (Ctrl/Cmd+Y)"
+            _redoButton.Disabled = !_commandHistory.CanRedo;
+            _redoButton.TooltipText = _commandHistory.CanRedo
+                ? $"Redo: {_commandHistory.RedoDescription} (Ctrl/Cmd+Y)"
                 : "Nothing to redo";
         }
     }
@@ -569,54 +799,168 @@ public partial class MainWorkspace : Control
             : new Color(0.58f, 0.92f, 0.72f);
     }
 
-    private static Color GetSegmentTint(CompiledSegment segment)
+    private static SceneProject CreateStarterDemoProject()
     {
-        if (segment.IsBridgeSegment)
-            return new Color(0.84f, 0.68f, 1.0f);
+        var project = new SceneProject("starter_scene", "Starter Hybrid Studio", frameRate: 30);
 
-        return segment.Role switch
-        {
-            ClipRole.Enter => new Color(0.62f, 0.86f, 1.0f),
-            ClipRole.Exit or ClipRole.ReversedEnterExit => new Color(1.0f, 0.80f, 0.56f),
-            _ => new Color(0.64f, 0.94f, 0.76f)
-        };
-    }
-
-    private static SceneFlowGraph CreateStarterDemoGraph()
-    {
-        var demoGraph = new SceneFlowGraph("starter_demo");
-        demoGraph.AddNode(new SceneFlowNode
+        // Character 1: Lead (auto-bridged Stand -> Walk -> Run -> [stand_to_sit] -> Sit)
+        var leadGraph = new SceneFlowGraph("graph_lead");
+        leadGraph.AddNode(new SceneFlowNode
         {
             NodeId = "n_stand",
             AnimationId = "builtin_starter/idle:stand_relaxed",
             Position = new GraphPosition(40, 110),
             Parameters = new NodeParameters { DurationSeconds = 1.2f }
         });
-        demoGraph.AddNode(new SceneFlowNode
+        leadGraph.AddNode(new SceneFlowNode
         {
             NodeId = "n_walk",
             AnimationId = "builtin_starter/locomotion:walk_casual",
             Position = new GraphPosition(310, 110),
             Parameters = new NodeParameters { LoopCount = 1 }
         });
-        demoGraph.AddNode(new SceneFlowNode
+        leadGraph.AddNode(new SceneFlowNode
         {
             NodeId = "n_run",
             AnimationId = "builtin_starter/locomotion:run_energetic",
             Position = new GraphPosition(580, 110),
             Parameters = new NodeParameters { LoopCount = 2 }
         });
-        demoGraph.AddNode(new SceneFlowNode
+        leadGraph.AddNode(new SceneFlowNode
         {
             NodeId = "n_sit",
             AnimationId = "builtin_starter/chair_sit:sit_idle",
             Position = new GraphPosition(850, 110),
-            Parameters = new NodeParameters { DurationSeconds = 1.5f }
+            Parameters = new NodeParameters { DurationSeconds = 1.6f }
         });
-        demoGraph.AddLink(new SceneFlowLink { LinkId = "l1", FromNodeId = "n_stand", ToNodeId = "n_walk" });
-        demoGraph.AddLink(new SceneFlowLink { LinkId = "l2", FromNodeId = "n_walk", ToNodeId = "n_run" });
-        demoGraph.AddLink(new SceneFlowLink { LinkId = "l3", FromNodeId = "n_run", ToNodeId = "n_sit" });
-        demoGraph.SetEntryNode("n_stand");
-        return demoGraph;
+        leadGraph.AddLink(new SceneFlowLink { LinkId = "l1", FromNodeId = "n_stand", ToNodeId = "n_walk" });
+        leadGraph.AddLink(new SceneFlowLink { LinkId = "l2", FromNodeId = "n_walk", ToNodeId = "n_run" });
+        leadGraph.AddLink(new SceneFlowLink { LinkId = "l3", FromNodeId = "n_run", ToNodeId = "n_sit" });
+        leadGraph.SetEntryNode("n_stand");
+
+        project.AddCharacterTrack(
+            new CharacterTrack
+            {
+                TrackId = "char_lead",
+                DisplayName = "Lead",
+                GraphId = "graph_lead",
+                StartOffsetSeconds = 0.0f,
+                InitialTransform = new SceneTransform(new SceneVec3(-0.45f, 0f, -1.6f), yawDegrees: 0f, scale: 1.0f),
+                TintColor = CharacterAccentPalette[0]
+            },
+            leadGraph);
+
+        // Character 2: Partner (offset start + greeting wave -> casual walk)
+        var partnerGraph = new SceneFlowGraph("graph_partner");
+        partnerGraph.AddNode(new SceneFlowNode
+        {
+            NodeId = "p_stand",
+            AnimationId = "builtin_starter/idle:stand_relaxed",
+            Position = new GraphPosition(40, 110),
+            Parameters = new NodeParameters { DurationSeconds = 1.0f }
+        });
+        partnerGraph.AddNode(new SceneFlowNode
+        {
+            NodeId = "p_wave",
+            AnimationId = "builtin_starter/emote:wave_hello",
+            Position = new GraphPosition(310, 110)
+        });
+        partnerGraph.AddNode(new SceneFlowNode
+        {
+            NodeId = "p_walk",
+            AnimationId = "builtin_starter/locomotion:walk_casual",
+            Position = new GraphPosition(580, 110),
+            Parameters = new NodeParameters { LoopCount = 2 }
+        });
+        partnerGraph.AddLink(new SceneFlowLink { LinkId = "pl1", FromNodeId = "p_stand", ToNodeId = "p_wave" });
+        partnerGraph.AddLink(new SceneFlowLink { LinkId = "pl2", FromNodeId = "p_wave", ToNodeId = "p_walk" });
+        partnerGraph.SetEntryNode("p_stand");
+
+        project.AddCharacterTrack(
+            new CharacterTrack
+            {
+                TrackId = "char_partner",
+                DisplayName = "Partner",
+                GraphId = "graph_partner",
+                StartOffsetSeconds = 0.45f,
+                InitialTransform = new SceneTransform(new SceneVec3(0.95f, 0f, 1.35f), yawDegrees: -150f, scale: 1.0f),
+                TintColor = CharacterAccentPalette[1]
+            },
+            partnerGraph);
+
+        // Director Assist Camera Cuts (Wide -> Medium Tracking w/ Rule-of-Thirds -> Portrait following Head as Lead sits!)
+        project.AddCameraShot(new CameraShot
+        {
+            ShotId = "shot_1_wide",
+            Label = "Establishing Wide",
+            StartTime = 0.0f,
+            DurationSeconds = 2.2f,
+            Preset = DirectorShotPreset.EstablishingWide,
+            TargetCharacterTrackId = "char_lead",
+            TargetBone = ModularRender.Core.Abstractions.HumanoidBone.Chest
+        });
+        project.AddCameraShot(new CameraShot
+        {
+            ShotId = "shot_2_track",
+            Label = "Medium Tracking",
+            StartTime = 2.2f,
+            DurationSeconds = 3.0f,
+            Preset = DirectorShotPreset.MediumTracking,
+            TargetCharacterTrackId = "char_lead",
+            TargetBone = ModularRender.Core.Abstractions.HumanoidBone.Chest,
+            Framing = FramingRuleOfThirds.LeftThird,
+            SmoothingSeconds = 0.25f
+        });
+        project.AddCameraShot(new CameraShot
+        {
+            ShotId = "shot_3_portrait",
+            Label = "Seated Portrait",
+            StartTime = 5.2f,
+            DurationSeconds = 2.9f,
+            Preset = DirectorShotPreset.CloseUpPortrait,
+            TargetCharacterTrackId = "char_lead",
+            TargetBone = ModularRender.Core.Abstractions.HumanoidBone.Head,
+            Framing = FramingRuleOfThirds.RightThird,
+            SmoothingSeconds = 0.20f,
+            DepthOfFieldEnabled = true
+        });
+
+        // Default PBR Studio Lookbook
+        project.SetDefaultLookbookPreset(LookbookPresetId.SoftStudioPbr);
+
+        // Sample Audio Track Metadata
+        project.AddAudioTrack(new AudioTrack
+        {
+            TrackId = "audio_main",
+            Name = "Score & Foley",
+            Role = AudioBusRole.Music,
+            Volume = 0.9f,
+            Clips =
+            [
+                new AudioTrackClip
+                {
+                    ClipId = "ac_ambience",
+                    Label = "Studio Ambience",
+                    AssetPath = "audio/studio_room_tone.ogg",
+                    StartTime = 0.0f,
+                    DurationSeconds = 4.5f,
+                    FadeInSeconds = 0.4f,
+                    FadeOutSeconds = 0.6f
+                },
+                new AudioTrackClip
+                {
+                    ClipId = "ac_greeting",
+                    Label = "Greeting Cue",
+                    AssetPath = "audio/wave_greeting.wav",
+                    StartTime = 1.45f,
+                    DurationSeconds = 1.6f,
+                    FadeInSeconds = 0.1f,
+                    FadeOutSeconds = 0.2f,
+                    TargetCharacterTrackId = "char_partner"
+                }
+            ]
+        });
+
+        return project;
     }
 }

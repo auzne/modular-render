@@ -1,10 +1,13 @@
+using System;
 using Godot;
+using ModularRender.Core.Timeline;
 
 namespace ModularRender.App.Viewport;
 
 /// <summary>
-/// Interactive orbit, pan, and zoom camera controller for the 3D scene viewport.
-/// Right-mouse or middle-mouse drag orbits; Shift + drag pans; scroll wheel zooms; F resets view.
+/// Interactive orbit, pan, and zoom camera controller for the 3D scene viewport,
+/// also supporting deterministic Timeline / Director Assist camera evaluation with seamless
+/// handoff when the user manually orbits in the viewport.
 /// </summary>
 public sealed class OrbitCameraRig
 {
@@ -18,9 +21,13 @@ public sealed class OrbitCameraRig
 
     public OrbitCameraRig(Camera3D camera)
     {
-        _camera = camera;
+        _camera = camera ?? throw new ArgumentNullException(nameof(camera));
         ApplyTransform();
     }
+
+    public event Action? ManualInteractionStarted;
+
+    public Camera3D Camera => _camera;
 
     public Vector3 Target
     {
@@ -38,7 +45,52 @@ public sealed class OrbitCameraRig
         _yawRadians = 0.25f;
         _pitchRadians = 0.22f;
         _distance = 3.8f;
+        _camera.Fov = 50f;
         ApplyTransform();
+    }
+
+    /// <summary>
+    /// Applies an evaluated Timeline / Director Assist camera pose directly to the <see cref="Camera3D"/>.
+    /// </summary>
+    public void ApplyEvaluatedCamera(EvaluatedCameraState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+
+        var pos = new Vector3(state.Position.X, state.Position.Y, state.Position.Z);
+        var target = new Vector3(state.LookAtTarget.X, state.LookAtTarget.Y, state.LookAtTarget.Z);
+        if ((target - pos).LengthSquared() < 1e-6f)
+            target = pos + new Vector3(0f, 0f, -1f);
+
+        _target = target;
+        _camera.Fov = Mathf.Clamp(state.FovDegrees, 10f, 140f);
+        _camera.LookAtFromPosition(pos, target, Vector3.Up);
+
+        if (MathF.Abs(state.RollDegrees) > 0.001f)
+            _camera.RotateObjectLocal(Vector3.Forward, Mathf.DegToRad(state.RollDegrees));
+    }
+
+    /// <summary>
+    /// Synchronizes orbit spherical coordinates from the camera's current transform so switching
+    /// from Timeline Camera to Free Orbit has zero visual jump.
+    /// </summary>
+    public void SyncFromCamera(Vector3? focusTarget = null)
+    {
+        var camPos = _camera.GlobalPosition;
+        var pivot = focusTarget ?? _target;
+        var offset = camPos - pivot;
+        var dist = offset.Length();
+
+        if (dist < 0.35f)
+        {
+            pivot = camPos + (-_camera.GlobalBasis.Z * 3.0f);
+            offset = camPos - pivot;
+            dist = offset.Length();
+        }
+
+        _target = pivot;
+        _distance = Mathf.Clamp(dist, 0.6f, 24.0f);
+        _pitchRadians = Mathf.Clamp(Mathf.Asin(Mathf.Clamp(offset.Y / Mathf.Max(0.001f, dist), -0.99f, 0.99f)), -0.45f, 1.35f);
+        _yawRadians = Mathf.Atan2(offset.X, offset.Z);
     }
 
     public void HandleViewportGuiInput(InputEvent @event)
@@ -54,6 +106,7 @@ public sealed class OrbitCameraRig
                 break;
 
             case InputEventKey { Pressed: true, Echo: false, Keycode: Key.F }:
+                ManualInteractionStarted?.Invoke();
                 ResetView();
                 break;
         }
@@ -63,6 +116,9 @@ public sealed class OrbitCameraRig
     {
         if (mouseButton.ButtonIndex is MouseButton.Right or MouseButton.Middle)
         {
+            if (mouseButton.Pressed && !_dragging)
+                ManualInteractionStarted?.Invoke();
+
             _dragging = mouseButton.Pressed;
             _panning = mouseButton.ShiftPressed;
             return;
@@ -73,12 +129,14 @@ public sealed class OrbitCameraRig
 
         if (mouseButton.ButtonIndex == MouseButton.WheelUp)
         {
-            _distance = Mathf.Clamp(_distance * 0.9f, 1.2f, 18.0f);
+            ManualInteractionStarted?.Invoke();
+            _distance = Mathf.Clamp(_distance * 0.9f, 0.7f, 22.0f);
             ApplyTransform();
         }
         else if (mouseButton.ButtonIndex == MouseButton.WheelDown)
         {
-            _distance = Mathf.Clamp(_distance * 1.11f, 1.2f, 18.0f);
+            ManualInteractionStarted?.Invoke();
+            _distance = Mathf.Clamp(_distance * 1.11f, 0.7f, 22.0f);
             ApplyTransform();
         }
     }
@@ -96,7 +154,7 @@ public sealed class OrbitCameraRig
         else
         {
             _yawRadians -= rel.X * 0.007f;
-            _pitchRadians = Mathf.Clamp(_pitchRadians + rel.Y * 0.007f, -0.35f, 1.35f);
+            _pitchRadians = Mathf.Clamp(_pitchRadians + rel.Y * 0.007f, -0.45f, 1.35f);
         }
 
         ApplyTransform();

@@ -56,13 +56,18 @@ public sealed class CompiledTrackPlayer
     public CompiledTrack? CurrentTrack => _track;
     public int LastAppliedBoneCount { get; private set; }
     public bool EnableRootMotionPreview { get; set; } = true;
+    public bool ManageRootTransformInternally { get; set; } = true;
 
     public void SetTrack(CompiledTrack? track)
     {
+        if (ReferenceEquals(_track, track))
+            return;
+
         _track = track;
         LastAppliedBoneCount = 0;
         _rig.Skeleton.ResetBonePoses();
-        _rig.RootNode.Position = Vector3.Zero;
+        if (ManageRootTransformInternally)
+            _rig.RootNode.Position = Vector3.Zero;
     }
 
     /// <summary>
@@ -71,14 +76,18 @@ public sealed class CompiledTrackPlayer
     public TrackSample? ApplyTime(float timeSeconds)
     {
         if (_track is null || _track.Segments.Count == 0)
+        {
+            _rig.Skeleton.ResetBonePoses();
             return null;
+        }
 
         var sample = _track.Evaluate(timeSeconds);
         if (sample.Primary is null)
             return sample;
 
         _rig.Skeleton.ResetBonePoses();
-        UpdateDeterministicRootPosition(sample.TimeSeconds);
+        if (ManageRootTransformInternally)
+            UpdateDeterministicRootPosition(sample.TimeSeconds);
 
         var primaryClip = ResolveBoundClip(sample.Primary.Segment);
         if (primaryClip is null)

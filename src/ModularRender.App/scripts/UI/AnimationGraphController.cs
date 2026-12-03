@@ -35,7 +35,8 @@ public sealed class AnimationGraphController
         GraphEdit graphEdit,
         CoreAnimationLibrary library,
         CompatibilityGraph compatibilityGraph,
-        IClipMetadataProvider? clipMetadataProvider = null)
+        IClipMetadataProvider? clipMetadataProvider = null,
+        CommandHistory? sharedHistory = null)
     {
         _graphEdit = graphEdit ?? throw new ArgumentNullException(nameof(graphEdit));
         _library = library ?? throw new ArgumentNullException(nameof(library));
@@ -43,7 +44,7 @@ public sealed class AnimationGraphController
         _clipMetadataProvider = clipMetadataProvider;
 
         Graph = new SceneFlowGraph("character_main");
-        History = new CommandHistory();
+        History = sharedHistory ?? new CommandHistory();
 
         WireGraphEditSignals();
         History.HistoryChanged += (_, _) => OnModelChanged();
@@ -59,9 +60,26 @@ public sealed class AnimationGraphController
 
     public void LoadGraph(SceneFlowGraph newGraph)
     {
-        Graph = newGraph ?? throw new ArgumentNullException(nameof(newGraph));
-        History.Clear();
-        SelectedNodeId = Graph.EntryNodeId ?? Graph.Nodes.Keys.FirstOrDefault();
+        BindGraph(newGraph, clearHistory: true);
+    }
+
+    /// <summary>
+    /// Binds a character's <see cref="SceneFlowGraph"/> into the <see cref="GraphEdit"/> editor.
+    /// When <paramref name="clearHistory"/> is <c>false</c>, preserves the shared project <see cref="CommandHistory"/>.
+    /// </summary>
+    public void BindGraph(SceneFlowGraph newGraph, bool clearHistory = false)
+    {
+        ArgumentNullException.ThrowIfNull(newGraph);
+
+        var sameInstance = ReferenceEquals(Graph, newGraph);
+        Graph = newGraph;
+
+        if (clearHistory)
+            History.Clear();
+
+        if (!sameInstance || (SelectedNodeId is not null && !Graph.Nodes.ContainsKey(SelectedNodeId)))
+            SelectedNodeId = Graph.EntryNodeId ?? Graph.Nodes.Keys.FirstOrDefault();
+
         SyncCountersFromGraph();
         OnModelChanged();
         SelectionChanged?.Invoke(SelectedNodeId);

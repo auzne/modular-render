@@ -1,0 +1,941 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using ModularRender.Core.Abstractions;
+using ModularRender.Core.Commands;
+using ModularRender.Core.Timeline;
+
+namespace ModularRender.App.UI;
+
+public enum SequencerSelectionKind
+{
+    None,
+    CharacterTrack,
+    CameraShot,
+    EnvironmentDefault,
+    EnvironmentCue,
+    AudioClip
+}
+
+public readonly record struct SequencerSelection(
+    SequencerSelectionKind Kind,
+    string? TrackId = null,
+    string? ItemId = null);
+
+/// <summary>
+/// Context-sensitive inspector inside the Timeline Sequencer dock for editing the selected
+/// <see cref="CharacterTrack"/>, <see cref="CameraShot"/> (Director Assist &amp; manual keyframes),
+/// <see cref="EnvironmentCue"/> / Lookbook preset, or <see cref="AudioTrackClip"/> via shared <see cref="CommandHistory"/>.
+/// </summary>
+public sealed partial class SequencerInspectorPanel : PanelContainer
+{
+    private static readonly DirectorShotPreset[] PresetOrder =
+    [
+        DirectorShotPreset.EstablishingWide,
+        DirectorShotPreset.MediumTracking,
+        DirectorShotPreset.OverTheShoulder,
+        DirectorShotPreset.CloseUpPortrait,
+        DirectorShotPreset.HeroOrbit,
+        DirectorShotPreset.ManualKeyframes
+    ];
+
+    private static readonly HumanoidBone[] TargetBoneOrder =
+    [
+        HumanoidBone.Chest,
+        HumanoidBone.Head,
+        HumanoidBone.UpperChest,
+        HumanoidBone.Hips
+    ];
+
+    private static readonly LookbookPresetId[] LookbookOrder =
+    [
+        LookbookPresetId.SoftStudioPbr,
+        LookbookPresetId.GoldenHourRim,
+        LookbookPresetId.HighContrastNoir,
+        LookbookPresetId.AnimeCelInkOutlines,
+        LookbookPresetId.ClayMannequin
+    ];
+
+    private readonly CommandHistory _history;
+    private readonly Func<(SceneVec3 Position, SceneVec3 Target, float FovDegrees)> _captureViewportCamera;
+    private readonly Func<float> _getPlayheadTime;
+
+    private SceneProject? _project;
+    private SequencerSelection _selection;
+    private bool _suppressEvents;
+
+    private readonly Label _headerLabel;
+    private readonly Label _emptyLabel;
+
+    // Character section
+    private readonly VBoxContainer _charBox;
+    private readonly LineEdit _charNameEdit;
+    private readonly SpinBox _charOffsetSpin;
+    private readonly SpinBox _charPosXSpin;
+    private readonly SpinBox _charPosYSpin;
+    private readonly SpinBox _charPosZSpin;
+    private readonly SpinBox _charYawSpin;
+    private readonly SpinBox _charScaleSpin;
+    private readonly CheckBox _charLoopCheck;
+    private readonly CheckBox _charRootMotionCheck;
+    private readonly CheckBox _charVisibleCheck;
+    private readonly CheckBox _charMutedCheck;
+    private readonly Button _removeCharBtn;
+
+    // Camera shot section
+    private readonly VBoxContainer _camBox;
+    private readonly OptionButton _camPresetOption;
+    private readonly OptionButton _camTargetCharOption;
+    private readonly OptionButton _camTargetBoneOption;
+    private readonly OptionButton _camFramingOption;
+    private readonly SpinBox _camStartSpin;
+    private readonly SpinBox _camDurationSpin;
+    private readonly SpinBox _camSmoothingSpin;
+    private readonly Control _camOrbitSpeedRow;
+    private readonly SpinBox _camOrbitSpeedSpin;
+    private readonly CheckBox _camFovOverrideCheck;
+    private readonly SpinBox _camFovSpin;
+    private readonly CheckBox _camDistOverrideCheck;
+    private readonly SpinBox _camDistSpin;
+    private readonly CheckBox _camDofCheck;
+    private readonly VBoxContainer _camKeyframesBox;
+    private readonly Label _camKeyframesInfoLabel;
+    private readonly OptionButton _camKfInterpOption;
+    private readonly Button _captureKeyframeBtn;
+    private readonly Button _clearKeyframesBtn;
+    private readonly Button _deleteShotBtn;
+    private readonly List<string?> _camCharTrackIds = [];
+
+    // Environment / Lookbook section
+    private readonly VBoxContainer _envBox;
+    private readonly OptionButton _envPresetOption;
+    private readonly VBoxContainer _envCueFieldsBox;
+    private readonly SpinBox _envStartSpin;
+    private readonly SpinBox _envTransitionSpin;
+    private readonly CheckBox _envAzimuthCheck;
+    private readonly SpinBox _envAzimuthSpin;
+    private readonly CheckBox _envElevationCheck;
+    private readonly SpinBox _envElevationSpin;
+    private readonly CheckBox _envEnergyCheck;
+    private readonly SpinBox _envEnergySpin;
+    private readonly CheckBox _envExposureCheck;
+    private readonly SpinBox _envExposureSpin;
+    private readonly Button _deleteCueBtn;
+
+    // Audio clip section
+    private readonly VBoxContainer _audioBox;
+    private readonly LineEdit _audioLabelEdit;
+    private readonly LineEdit _audioPathEdit;
+    private readonly SpinBox _audioStartSpin;
+    private readonly SpinBox _audioDurationSpin;
+    private readonly SpinBox _audioTrimSpin;
+    private readonly SpinBox _audioVolumeSpin;
+    private readonly SpinBox _audioFadeInSpin;
+    private readonly SpinBox _audioFadeOutSpin;
+    private readonly OptionButton _audioTargetCharOption;
+    private readonly Button _deleteAudioClipBtn;
+    private readonly List<string?> _audioCharTrackIds = [];
+
+    public SequencerInspectorPanel(
+        CommandHistory history,
+        Func<(SceneVec3 Position, SceneVec3 Target, float FovDegrees)> captureViewportCamera,
+        Func<float> getPlayheadTime)
+    {
+        _history = history ?? throw new ArgumentNullException(nameof(history));
+        _captureViewportCamera = captureViewportCamera ?? throw new ArgumentNullException(nameof(captureViewportCamera));
+        _getPlayheadTime = getPlayheadTime ?? throw new ArgumentNullException(nameof(getPlayheadTime));
+
+        CustomMinimumSize = new Vector2(285, 0);
+        SizeFlagsVertical = SizeFlags.ExpandFill;
+
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+        };
+        AddChild(scroll);
+
+        var root = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        scroll.AddChild(root);
+
+        _headerLabel = new Label
+        {
+            Text = "Timeline Inspector",
+            Modulate = new Color(0.92f, 0.96f, 1.0f)
+        };
+        root.AddChild(_headerLabel);
+
+        _emptyLabel = new Label
+        {
+            Text = "Click any Character track, Camera shot, Lookbook cue, or Audio clip to inspect.",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Modulate = new Color(0.68f, 0.75f, 0.82f)
+        };
+        root.AddChild(_emptyLabel);
+
+        // --- Character Track UI ---
+        _charBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        root.AddChild(_charBox);
+
+        _charNameEdit = new LineEdit();
+        _charNameEdit.TextSubmitted += _ => ApplyCharacterFromUi();
+        _charNameEdit.FocusExited += ApplyCharacterFromUi;
+        _charBox.AddChild(MakeRow("Name", _charNameEdit));
+
+        _charOffsetSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
+        _charOffsetSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charBox.AddChild(MakeRow("Start Offset", _charOffsetSpin));
+
+        _charPosXSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m" };
+        _charPosXSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charBox.AddChild(MakeRow("Pos X", _charPosXSpin));
+
+        _charPosYSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.05, Suffix = "m" };
+        _charPosYSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charBox.AddChild(MakeRow("Pos Y", _charPosYSpin));
+
+        _charPosZSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m" };
+        _charPosZSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charBox.AddChild(MakeRow("Pos Z", _charPosZSpin));
+
+        _charYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _charYawSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charBox.AddChild(MakeRow("Facing Yaw", _charYawSpin));
+
+        _charScaleSpin = new SpinBox { MinValue = 0.25, MaxValue = 3.0, Step = 0.05, Value = 1.0, Suffix = "x" };
+        _charScaleSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charBox.AddChild(MakeRow("Scale", _charScaleSpin));
+
+        var charFlagsRow1 = new HBoxContainer();
+        _charLoopCheck = new CheckBox { Text = "Loop", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _charLoopCheck.Toggled += _ => ApplyCharacterFromUi();
+        _charRootMotionCheck = new CheckBox { Text = "Root Motion", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _charRootMotionCheck.Toggled += _ => ApplyCharacterFromUi();
+        charFlagsRow1.AddChild(_charLoopCheck);
+        charFlagsRow1.AddChild(_charRootMotionCheck);
+        _charBox.AddChild(charFlagsRow1);
+
+        var charFlagsRow2 = new HBoxContainer();
+        _charVisibleCheck = new CheckBox { Text = "Visible", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _charVisibleCheck.Toggled += _ => ApplyCharacterFromUi();
+        _charMutedCheck = new CheckBox { Text = "Mute Pose", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _charMutedCheck.Toggled += _ => ApplyCharacterFromUi();
+        charFlagsRow2.AddChild(_charVisibleCheck);
+        charFlagsRow2.AddChild(_charMutedCheck);
+        _charBox.AddChild(charFlagsRow2);
+
+        _removeCharBtn = new Button { Text = "Remove Character Track" };
+        _removeCharBtn.Pressed += () =>
+        {
+            if (_project is not null && _selection.TrackId is string tid && _project.CharacterTracks.Count > 1)
+            {
+                _history.Execute(new RemoveCharacterTrackCommand(_project, tid));
+                SelectionDeleted?.Invoke();
+            }
+        };
+        _charBox.AddChild(_removeCharBtn);
+
+        // --- Camera Shot UI ---
+        _camBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        root.AddChild(_camBox);
+
+        _camPresetOption = new OptionButton();
+        foreach (var p in PresetOrder)
+            _camPresetOption.AddItem(CameraShot.GetPresetDisplayName(p));
+        _camBox.AddChild(MakeRow("Preset", _camPresetOption));
+
+        _camTargetCharOption = new OptionButton();
+        _camTargetCharOption.ItemSelected += _ => ApplyCameraShotFromUi();
+        _camBox.AddChild(MakeRow("Target Actor", _camTargetCharOption));
+
+        _camTargetBoneOption = new OptionButton();
+        foreach (var b in TargetBoneOrder)
+            _camTargetBoneOption.AddItem(b.ToString());
+        _camTargetBoneOption.ItemSelected += _ => ApplyCameraShotFromUi();
+        _camBox.AddChild(MakeRow("Target Bone", _camTargetBoneOption));
+
+        _camPresetOption.ItemSelected += idx =>
+        {
+            if (_suppressEvents)
+                return;
+
+            var chosenPreset = PresetOrder[Math.Clamp((int)idx, 0, PresetOrder.Length - 1)];
+            var recBone = CameraShot.GetDefaultTargetBone(chosenPreset);
+            var boneIdx = Array.IndexOf(TargetBoneOrder, recBone);
+            if (boneIdx >= 0)
+            {
+                _suppressEvents = true;
+                _camTargetBoneOption.Selected = boneIdx;
+                _suppressEvents = false;
+            }
+
+            ApplyCameraShotFromUi();
+        };
+
+        _camFramingOption = new OptionButton();
+        _camFramingOption.AddItem("Center");
+        _camFramingOption.AddItem("Left Third");
+        _camFramingOption.AddItem("Right Third");
+        _camFramingOption.ItemSelected += _ => ApplyCameraShotFromUi();
+        _camBox.AddChild(MakeRow("Framing", _camFramingOption));
+
+        _camStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
+        _camStartSpin.ValueChanged += _ => ApplyCameraShotFromUi();
+        _camBox.AddChild(MakeRow("Start", _camStartSpin));
+
+        _camDurationSpin = new SpinBox { MinValue = 0.1, MaxValue = 60.0, Step = 0.05, Suffix = "s" };
+        _camDurationSpin.ValueChanged += _ => ApplyCameraShotFromUi();
+        _camBox.AddChild(MakeRow("Duration", _camDurationSpin));
+
+        _camSmoothingSpin = new SpinBox { MinValue = 0.0, MaxValue = 1.5, Step = 0.02, Suffix = "s" };
+        _camSmoothingSpin.ValueChanged += _ => ApplyCameraShotFromUi();
+        _camBox.AddChild(MakeRow("Smoothing", _camSmoothingSpin));
+
+        _camOrbitSpeedSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 2.0, Suffix = "deg/s" };
+        _camOrbitSpeedSpin.ValueChanged += _ => ApplyCameraShotFromUi();
+        _camOrbitSpeedRow = MakeRow("Orbit Speed", _camOrbitSpeedSpin);
+        _camBox.AddChild(_camOrbitSpeedRow);
+
+        _camFovOverrideCheck = new CheckBox { Text = "Override FOV" };
+        _camFovOverrideCheck.Toggled += _ => ApplyCameraShotFromUi();
+        _camBox.AddChild(_camFovOverrideCheck);
+
+        _camFovSpin = new SpinBox { MinValue = 15.0, MaxValue = 110.0, Step = 1.0, Value = 45.0, Suffix = "deg" };
+        _camFovSpin.ValueChanged += _ => ApplyCameraShotFromUi();
+        _camBox.AddChild(MakeRow("FOV", _camFovSpin));
+
+        _camDistOverrideCheck = new CheckBox { Text = "Override Distance" };
+        _camDistOverrideCheck.Toggled += _ => ApplyCameraShotFromUi();
+        _camBox.AddChild(_camDistOverrideCheck);
+
+        _camDistSpin = new SpinBox { MinValue = 0.4, MaxValue = 20.0, Step = 0.1, Value = 3.0, Suffix = "m" };
+        _camDistSpin.ValueChanged += _ => ApplyCameraShotFromUi();
+        _camBox.AddChild(MakeRow("Distance", _camDistSpin));
+
+        _camDofCheck = new CheckBox { Text = "Depth of Field (PBR)" };
+        _camDofCheck.Toggled += _ => ApplyCameraShotFromUi();
+        _camBox.AddChild(_camDofCheck);
+
+        _camKeyframesBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        _camKeyframesBox.AddChild(new HSeparator());
+        _camKeyframesInfoLabel = new Label
+        {
+            Text = "Keyframes: 0",
+            Modulate = new Color(0.75f, 0.88f, 0.96f)
+        };
+        _camKeyframesBox.AddChild(_camKeyframesInfoLabel);
+
+        _camKfInterpOption = new OptionButton();
+        _camKfInterpOption.AddItem("SmoothStep");
+        _camKfInterpOption.AddItem("Linear");
+        _camKfInterpOption.AddItem("Hold (Cut)");
+        _camKeyframesBox.AddChild(MakeRow("Curve", _camKfInterpOption));
+
+        _captureKeyframeBtn = new Button { Text = "+ Keyframe from Viewport" };
+        _captureKeyframeBtn.Pressed += OnCaptureCameraKeyframePressed;
+        _camKeyframesBox.AddChild(_captureKeyframeBtn);
+
+        _clearKeyframesBtn = new Button { Text = "Clear Keyframes" };
+        _clearKeyframesBtn.Pressed += OnClearCameraKeyframesPressed;
+        _camKeyframesBox.AddChild(_clearKeyframesBtn);
+        _camBox.AddChild(_camKeyframesBox);
+
+        _deleteShotBtn = new Button { Text = "Delete Camera Shot" };
+        _deleteShotBtn.Pressed += () =>
+        {
+            if (_project is not null && _selection.ItemId is string shotId)
+            {
+                _history.Execute(new RemoveCameraShotCommand(_project, shotId));
+                SelectionDeleted?.Invoke();
+            }
+        };
+        _camBox.AddChild(_deleteShotBtn);
+
+        // --- Environment / Lookbook UI ---
+        _envBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        root.AddChild(_envBox);
+
+        _envPresetOption = new OptionButton();
+        foreach (var presetId in LookbookOrder)
+        {
+            var def = LookbookPresetCatalog.Get(presetId);
+            var tierTag = def.Tier == RenderTier.Stylized ? "Stylized" : "PBR";
+            _envPresetOption.AddItem($"{def.DisplayName} [{tierTag}]");
+        }
+        _envPresetOption.ItemSelected += _ => ApplyEnvironmentFromUi();
+        _envBox.AddChild(MakeRow("Lookbook", _envPresetOption));
+
+        _envCueFieldsBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _envBox.AddChild(_envCueFieldsBox);
+
+        _envStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
+        _envStartSpin.ValueChanged += _ => ApplyEnvironmentFromUi();
+        _envCueFieldsBox.AddChild(MakeRow("Cue Start", _envStartSpin));
+
+        _envTransitionSpin = new SpinBox { MinValue = 0.0, MaxValue = 10.0, Step = 0.05, Suffix = "s" };
+        _envTransitionSpin.ValueChanged += _ => ApplyEnvironmentFromUi();
+        _envCueFieldsBox.AddChild(MakeRow("Blend Dur", _envTransitionSpin));
+
+        _envAzimuthCheck = new CheckBox { Text = "Override Sun Azimuth" };
+        _envAzimuthCheck.Toggled += _ => ApplyEnvironmentFromUi();
+        _envCueFieldsBox.AddChild(_envAzimuthCheck);
+
+        _envAzimuthSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _envAzimuthSpin.ValueChanged += _ => ApplyEnvironmentFromUi();
+        _envCueFieldsBox.AddChild(MakeRow("Azimuth", _envAzimuthSpin));
+
+        _envElevationCheck = new CheckBox { Text = "Override Sun Elevation" };
+        _envElevationCheck.Toggled += _ => ApplyEnvironmentFromUi();
+        _envCueFieldsBox.AddChild(_envElevationCheck);
+
+        _envElevationSpin = new SpinBox { MinValue = 5.0, MaxValue = 88.0, Step = 2.0, Suffix = "deg" };
+        _envElevationSpin.ValueChanged += _ => ApplyEnvironmentFromUi();
+        _envCueFieldsBox.AddChild(MakeRow("Elevation", _envElevationSpin));
+
+        _envEnergyCheck = new CheckBox { Text = "Override Key Light Energy" };
+        _envEnergyCheck.Toggled += _ => ApplyEnvironmentFromUi();
+        _envCueFieldsBox.AddChild(_envEnergyCheck);
+
+        _envEnergySpin = new SpinBox { MinValue = 0.0, MaxValue = 5.0, Step = 0.05 };
+        _envEnergySpin.ValueChanged += _ => ApplyEnvironmentFromUi();
+        _envCueFieldsBox.AddChild(MakeRow("Key Energy", _envEnergySpin));
+
+        _envExposureCheck = new CheckBox { Text = "Override Exposure" };
+        _envExposureCheck.Toggled += _ => ApplyEnvironmentFromUi();
+        _envCueFieldsBox.AddChild(_envExposureCheck);
+
+        _envExposureSpin = new SpinBox { MinValue = 0.2, MaxValue = 3.0, Step = 0.05 };
+        _envExposureSpin.ValueChanged += _ => ApplyEnvironmentFromUi();
+        _envCueFieldsBox.AddChild(MakeRow("Exposure", _envExposureSpin));
+
+        _deleteCueBtn = new Button { Text = "Delete Lookbook Cue" };
+        _deleteCueBtn.Pressed += () =>
+        {
+            if (_project is not null && _selection.ItemId is string cueId)
+            {
+                _history.Execute(new RemoveEnvironmentCueCommand(_project, cueId));
+                SelectionDeleted?.Invoke();
+            }
+        };
+        _envCueFieldsBox.AddChild(_deleteCueBtn);
+
+        // --- Audio Clip UI ---
+        _audioBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        root.AddChild(_audioBox);
+
+        _audioLabelEdit = new LineEdit();
+        _audioLabelEdit.TextSubmitted += _ => ApplyAudioClipFromUi();
+        _audioLabelEdit.FocusExited += ApplyAudioClipFromUi;
+        _audioBox.AddChild(MakeRow("Label", _audioLabelEdit));
+
+        _audioPathEdit = new LineEdit();
+        _audioPathEdit.TextSubmitted += _ => ApplyAudioClipFromUi();
+        _audioPathEdit.FocusExited += ApplyAudioClipFromUi;
+        _audioBox.AddChild(MakeRow("Asset", _audioPathEdit));
+
+        _audioStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
+        _audioStartSpin.ValueChanged += _ => ApplyAudioClipFromUi();
+        _audioBox.AddChild(MakeRow("Start", _audioStartSpin));
+
+        _audioDurationSpin = new SpinBox { MinValue = 0.1, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
+        _audioDurationSpin.ValueChanged += _ => ApplyAudioClipFromUi();
+        _audioBox.AddChild(MakeRow("Duration", _audioDurationSpin));
+
+        _audioTrimSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
+        _audioTrimSpin.ValueChanged += _ => ApplyAudioClipFromUi();
+        _audioBox.AddChild(MakeRow("Trim In", _audioTrimSpin));
+
+        _audioVolumeSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Value = 1.0 };
+        _audioVolumeSpin.ValueChanged += _ => ApplyAudioClipFromUi();
+        _audioBox.AddChild(MakeRow("Volume", _audioVolumeSpin));
+
+        _audioFadeInSpin = new SpinBox { MinValue = 0.0, MaxValue = 10.0, Step = 0.05, Suffix = "s" };
+        _audioFadeInSpin.ValueChanged += _ => ApplyAudioClipFromUi();
+        _audioBox.AddChild(MakeRow("Fade In", _audioFadeInSpin));
+
+        _audioFadeOutSpin = new SpinBox { MinValue = 0.0, MaxValue = 10.0, Step = 0.05, Suffix = "s" };
+        _audioFadeOutSpin.ValueChanged += _ => ApplyAudioClipFromUi();
+        _audioBox.AddChild(MakeRow("Fade Out", _audioFadeOutSpin));
+
+        _audioTargetCharOption = new OptionButton();
+        _audioTargetCharOption.ItemSelected += _ => ApplyAudioClipFromUi();
+        _audioBox.AddChild(MakeRow("Voice Actor", _audioTargetCharOption));
+
+        _deleteAudioClipBtn = new Button { Text = "Delete Audio Clip" };
+        _deleteAudioClipBtn.Pressed += () =>
+        {
+            if (_project is not null &&
+                _selection.TrackId is string trackId &&
+                _selection.ItemId is string clipId)
+            {
+                _history.Execute(new RemoveAudioClipCommand(_project, trackId, clipId));
+                SelectionDeleted?.Invoke();
+            }
+        };
+        _audioBox.AddChild(_deleteAudioClipBtn);
+    }
+
+    public event Action? SelectionDeleted;
+
+    public void Bind(SceneProject? project, SequencerSelection selection)
+    {
+        _project = project;
+        _selection = selection;
+        Refresh();
+    }
+
+    public void Refresh()
+    {
+        _suppressEvents = true;
+        try
+        {
+            _charBox.Visible = false;
+            _camBox.Visible = false;
+            _envBox.Visible = false;
+            _audioBox.Visible = false;
+            _emptyLabel.Visible = false;
+
+            if (_project is null || _selection.Kind == SequencerSelectionKind.None)
+            {
+                _headerLabel.Text = "Timeline Inspector";
+                _emptyLabel.Visible = true;
+                return;
+            }
+
+            switch (_selection.Kind)
+            {
+                case SequencerSelectionKind.CharacterTrack:
+                    RefreshCharacterInspector();
+                    break;
+                case SequencerSelectionKind.CameraShot:
+                    RefreshCameraShotInspector();
+                    break;
+                case SequencerSelectionKind.EnvironmentDefault:
+                case SequencerSelectionKind.EnvironmentCue:
+                    RefreshEnvironmentInspector();
+                    break;
+                case SequencerSelectionKind.AudioClip:
+                    RefreshAudioClipInspector();
+                    break;
+                default:
+                    _emptyLabel.Visible = true;
+                    break;
+            }
+        }
+        finally
+        {
+            _suppressEvents = false;
+        }
+    }
+
+    private void RefreshCharacterInspector()
+    {
+        if (_project is null || _selection.TrackId is not string tid)
+        {
+            _emptyLabel.Visible = true;
+            return;
+        }
+
+        var track = _project.TryGetCharacterTrack(tid);
+        if (track is null)
+        {
+            _emptyLabel.Visible = true;
+            return;
+        }
+
+        _headerLabel.Text = $"Character: {track.DisplayName}";
+        _charBox.Visible = true;
+
+        _charNameEdit.Text = track.DisplayName;
+        _charOffsetSpin.Value = track.StartOffsetSeconds;
+        _charPosXSpin.Value = track.InitialTransform.Position.X;
+        _charPosYSpin.Value = track.InitialTransform.Position.Y;
+        _charPosZSpin.Value = track.InitialTransform.Position.Z;
+        _charYawSpin.Value = track.InitialTransform.YawDegrees;
+        _charScaleSpin.Value = track.InitialTransform.Scale;
+        _charLoopCheck.ButtonPressed = track.LoopTrack;
+        _charRootMotionCheck.ButtonPressed = track.EnableRootMotion;
+        _charVisibleCheck.ButtonPressed = track.Visible;
+        _charMutedCheck.ButtonPressed = track.Muted;
+        _removeCharBtn.Disabled = _project.CharacterTracks.Count <= 1;
+    }
+
+    private void RefreshCameraShotInspector()
+    {
+        if (_project is null || _selection.ItemId is not string shotId)
+        {
+            _emptyLabel.Visible = true;
+            return;
+        }
+
+        var shot = _project.CameraTrack.Shots.FirstOrDefault(s => string.Equals(s.ShotId, shotId, StringComparison.Ordinal));
+        if (shot is null)
+        {
+            _emptyLabel.Visible = true;
+            return;
+        }
+
+        _headerLabel.Text = $"Camera Shot: {shot.EffectiveLabel}";
+        _camBox.Visible = true;
+
+        var presetIdx = Array.IndexOf(PresetOrder, shot.Preset);
+        _camPresetOption.Selected = presetIdx >= 0 ? presetIdx : 0;
+
+        PopulateCharacterDropdown(_camTargetCharOption, _camCharTrackIds, includeAutoLabel: "(Auto: First Visible)", shot.TargetCharacterTrackId);
+
+        var boneIdx = Array.IndexOf(TargetBoneOrder, shot.TargetBone);
+        _camTargetBoneOption.Selected = boneIdx >= 0 ? boneIdx : 0;
+
+        _camFramingOption.Selected = shot.Framing switch
+        {
+            FramingRuleOfThirds.LeftThird => 1,
+            FramingRuleOfThirds.RightThird => 2,
+            _ => 0
+        };
+
+        var isManual = shot.Preset == DirectorShotPreset.ManualKeyframes;
+        _camTargetCharOption.Disabled = isManual;
+        _camTargetBoneOption.Disabled = isManual;
+        _camFramingOption.Disabled = isManual;
+        _camSmoothingSpin.Editable = !isManual;
+        _camOrbitSpeedRow.Visible = shot.Preset == DirectorShotPreset.HeroOrbit;
+        _camKeyframesBox.Visible = isManual;
+
+        _camStartSpin.Value = shot.StartTime;
+        _camDurationSpin.Value = shot.DurationSeconds;
+        _camSmoothingSpin.Value = shot.SmoothingSeconds;
+        _camOrbitSpeedSpin.Value = shot.OrbitSpeedDegreesPerSecond;
+
+        _camFovOverrideCheck.ButtonPressed = shot.FovDegreesOverride.HasValue;
+        _camFovSpin.Value = shot.FovDegreesOverride ?? 45.0f;
+        _camFovSpin.Editable = shot.FovDegreesOverride.HasValue;
+
+        _camDistOverrideCheck.ButtonPressed = shot.DistanceOverride.HasValue;
+        _camDistSpin.Value = shot.DistanceOverride ?? 2.8f;
+        _camDistSpin.Editable = shot.DistanceOverride.HasValue;
+
+        _camDofCheck.ButtonPressed = shot.DepthOfFieldEnabled;
+        _camKeyframesInfoLabel.Text = $"Keyframes: {shot.Keyframes.Count}";
+        _clearKeyframesBtn.Disabled = shot.Keyframes.Count == 0;
+    }
+
+    private void RefreshEnvironmentInspector()
+    {
+        if (_project is null)
+        {
+            _emptyLabel.Visible = true;
+            return;
+        }
+
+        if (_selection.Kind == SequencerSelectionKind.EnvironmentDefault)
+        {
+            _headerLabel.Text = "Lookbook (Default Studio)";
+            _envBox.Visible = true;
+            _envCueFieldsBox.Visible = false;
+            var defIdx = Array.IndexOf(LookbookOrder, _project.EnvironmentTrack.DefaultPreset);
+            _envPresetOption.Selected = defIdx >= 0 ? defIdx : 0;
+            return;
+        }
+
+        var cue = _project.EnvironmentTrack.Cues.FirstOrDefault(
+            c => string.Equals(c.CueId, _selection.ItemId, StringComparison.Ordinal));
+        if (cue is null)
+        {
+            _emptyLabel.Visible = true;
+            return;
+        }
+
+        _headerLabel.Text = $"Lookbook Cue: {cue.EffectiveLabel}";
+        _envBox.Visible = true;
+        _envCueFieldsBox.Visible = true;
+
+        var presetDef = LookbookPresetCatalog.Get(cue.Preset);
+        var idx = Array.IndexOf(LookbookOrder, cue.Preset);
+        _envPresetOption.Selected = idx >= 0 ? idx : 0;
+        _envStartSpin.Value = cue.StartTime;
+        _envTransitionSpin.Value = cue.TransitionDurationSeconds;
+
+        _envAzimuthCheck.ButtonPressed = cue.SunAzimuthDegreesOverride.HasValue;
+        _envAzimuthSpin.Value = cue.SunAzimuthDegreesOverride ?? presetDef.SunAzimuthDegrees;
+        _envAzimuthSpin.Editable = cue.SunAzimuthDegreesOverride.HasValue;
+
+        _envElevationCheck.ButtonPressed = cue.SunElevationDegreesOverride.HasValue;
+        _envElevationSpin.Value = cue.SunElevationDegreesOverride ?? presetDef.SunElevationDegrees;
+        _envElevationSpin.Editable = cue.SunElevationDegreesOverride.HasValue;
+
+        _envEnergyCheck.ButtonPressed = cue.KeyLightEnergyOverride.HasValue;
+        _envEnergySpin.Value = cue.KeyLightEnergyOverride ?? presetDef.KeyLightEnergy;
+        _envEnergySpin.Editable = cue.KeyLightEnergyOverride.HasValue;
+
+        _envExposureCheck.ButtonPressed = cue.ExposureOverride.HasValue;
+        _envExposureSpin.Value = cue.ExposureOverride ?? presetDef.Exposure;
+        _envExposureSpin.Editable = cue.ExposureOverride.HasValue;
+    }
+
+    private void RefreshAudioClipInspector()
+    {
+        if (_project is null ||
+            _selection.TrackId is not string trackId ||
+            _selection.ItemId is not string clipId)
+        {
+            _emptyLabel.Visible = true;
+            return;
+        }
+
+        var track = _project.AudioTracks.FirstOrDefault(t => string.Equals(t.TrackId, trackId, StringComparison.Ordinal));
+        var clip = track?.Clips.FirstOrDefault(c => string.Equals(c.ClipId, clipId, StringComparison.Ordinal));
+        if (track is null || clip is null)
+        {
+            _emptyLabel.Visible = true;
+            return;
+        }
+
+        _headerLabel.Text = $"Audio Clip: {clip.Label}";
+        _audioBox.Visible = true;
+
+        _audioLabelEdit.Text = clip.Label;
+        _audioPathEdit.Text = clip.AssetPath;
+        _audioStartSpin.Value = clip.StartTime;
+        _audioDurationSpin.Value = clip.DurationSeconds;
+        _audioTrimSpin.Value = clip.TrimStartSeconds;
+        _audioVolumeSpin.Value = clip.Volume;
+        _audioFadeInSpin.Value = clip.FadeInSeconds;
+        _audioFadeOutSpin.Value = clip.FadeOutSeconds;
+
+        PopulateCharacterDropdown(_audioTargetCharOption, _audioCharTrackIds, includeAutoLabel: "(Global / None)", clip.TargetCharacterTrackId);
+    }
+
+    private void PopulateCharacterDropdown(
+        OptionButton dropdown,
+        List<string?> idStorage,
+        string includeAutoLabel,
+        string? selectedId)
+    {
+        dropdown.Clear();
+        idStorage.Clear();
+
+        dropdown.AddItem(includeAutoLabel);
+        idStorage.Add(null);
+
+        if (_project is null)
+            return;
+
+        var selectedIndex = 0;
+        for (var i = 0; i < _project.CharacterTracks.Count; i++)
+        {
+            var ct = _project.CharacterTracks[i];
+            dropdown.AddItem(ct.DisplayName);
+            idStorage.Add(ct.TrackId);
+            if (string.Equals(ct.TrackId, selectedId, StringComparison.Ordinal))
+                selectedIndex = i + 1;
+        }
+
+        dropdown.Selected = selectedIndex;
+    }
+
+    private void ApplyCharacterFromUi()
+    {
+        if (_suppressEvents || _project is null || _selection.TrackId is not string tid)
+            return;
+
+        var existing = _project.TryGetCharacterTrack(tid);
+        if (existing is null)
+            return;
+
+        var name = string.IsNullOrWhiteSpace(_charNameEdit.Text) ? existing.DisplayName : _charNameEdit.Text.Trim();
+        var updated = existing with
+        {
+            DisplayName = name,
+            StartOffsetSeconds = (float)_charOffsetSpin.Value,
+            InitialTransform = new SceneTransform(
+                position: new SceneVec3((float)_charPosXSpin.Value, (float)_charPosYSpin.Value, (float)_charPosZSpin.Value),
+                yawDegrees: (float)_charYawSpin.Value,
+                scale: (float)_charScaleSpin.Value),
+            LoopTrack = _charLoopCheck.ButtonPressed,
+            EnableRootMotion = _charRootMotionCheck.ButtonPressed,
+            Visible = _charVisibleCheck.ButtonPressed,
+            Muted = _charMutedCheck.ButtonPressed
+        };
+
+        if (updated != existing)
+            _history.Execute(new UpdateCharacterTrackCommand(_project, updated));
+    }
+
+    private void ApplyCameraShotFromUi()
+    {
+        if (_suppressEvents || _project is null || _selection.ItemId is not string shotId)
+            return;
+
+        var existing = _project.CameraTrack.Shots.FirstOrDefault(
+            s => string.Equals(s.ShotId, shotId, StringComparison.Ordinal));
+        if (existing is null)
+            return;
+
+        var preset = PresetOrder[Math.Clamp(_camPresetOption.Selected, 0, PresetOrder.Length - 1)];
+        var targetCharId = _camTargetCharOption.Selected >= 0 && _camTargetCharOption.Selected < _camCharTrackIds.Count
+            ? _camCharTrackIds[_camTargetCharOption.Selected]
+            : null;
+        var bone = TargetBoneOrder[Math.Clamp(_camTargetBoneOption.Selected, 0, TargetBoneOrder.Length - 1)];
+        var framing = _camFramingOption.Selected switch
+        {
+            1 => FramingRuleOfThirds.LeftThird,
+            2 => FramingRuleOfThirds.RightThird,
+            _ => FramingRuleOfThirds.Center
+        };
+
+        var updated = existing with
+        {
+            Preset = preset,
+            TargetCharacterTrackId = targetCharId,
+            TargetBone = bone,
+            Framing = framing,
+            StartTime = (float)_camStartSpin.Value,
+            DurationSeconds = (float)_camDurationSpin.Value,
+            SmoothingSeconds = (float)_camSmoothingSpin.Value,
+            OrbitSpeedDegreesPerSecond = (float)_camOrbitSpeedSpin.Value,
+            FovDegreesOverride = _camFovOverrideCheck.ButtonPressed ? (float)_camFovSpin.Value : null,
+            DistanceOverride = _camDistOverrideCheck.ButtonPressed ? (float)_camDistSpin.Value : null,
+            DepthOfFieldEnabled = _camDofCheck.ButtonPressed
+        };
+
+        if (updated != existing)
+            _history.Execute(new UpdateCameraShotCommand(_project, updated));
+    }
+
+    private void OnCaptureCameraKeyframePressed()
+    {
+        if (_project is null || _selection.ItemId is not string shotId)
+            return;
+
+        var existing = _project.CameraTrack.Shots.FirstOrDefault(
+            s => string.Equals(s.ShotId, shotId, StringComparison.Ordinal));
+        if (existing is null)
+            return;
+
+        var (pos, target, fov) = _captureViewportCamera();
+        var localTime = Math.Clamp(_getPlayheadTime() - existing.StartTime, 0f, existing.DurationSeconds);
+        var interp = _camKfInterpOption.Selected switch
+        {
+            1 => KeyframeInterpolation.Linear,
+            2 => KeyframeInterpolation.Hold,
+            _ => KeyframeInterpolation.SmoothStep
+        };
+
+        var newKf = new CameraKeyframe
+        {
+            LocalTimeSeconds = MathF.Round(localTime, 2),
+            Position = pos,
+            LookAtTarget = target,
+            FovDegrees = fov,
+            Interpolation = interp
+        };
+
+        var merged = existing.Keyframes
+            .Where(k => MathF.Abs(k.LocalTimeSeconds - newKf.LocalTimeSeconds) > 0.02f)
+            .Append(newKf)
+            .OrderBy(k => k.LocalTimeSeconds)
+            .ToArray();
+
+        _history.Execute(new UpdateCameraShotCommand(_project, existing with { Keyframes = merged }), allowMerge: false);
+    }
+
+    private void OnClearCameraKeyframesPressed()
+    {
+        if (_project is null || _selection.ItemId is not string shotId)
+            return;
+
+        var existing = _project.CameraTrack.Shots.FirstOrDefault(
+            s => string.Equals(s.ShotId, shotId, StringComparison.Ordinal));
+        if (existing is null || existing.Keyframes.Count == 0)
+            return;
+
+        _history.Execute(new UpdateCameraShotCommand(_project, existing with { Keyframes = [] }), allowMerge: false);
+    }
+
+    private void ApplyEnvironmentFromUi()
+    {
+        if (_suppressEvents || _project is null)
+            return;
+
+        var chosenPreset = LookbookOrder[Math.Clamp(_envPresetOption.Selected, 0, LookbookOrder.Length - 1)];
+        if (_selection.Kind == SequencerSelectionKind.EnvironmentDefault)
+        {
+            if (_project.EnvironmentTrack.DefaultPreset != chosenPreset)
+                _history.Execute(new SetDefaultLookbookPresetCommand(_project, chosenPreset));
+            return;
+        }
+
+        if (_selection.ItemId is not string cueId)
+            return;
+
+        var existing = _project.EnvironmentTrack.Cues.FirstOrDefault(
+            c => string.Equals(c.CueId, cueId, StringComparison.Ordinal));
+        if (existing is null)
+            return;
+
+        var updated = existing with
+        {
+            Preset = chosenPreset,
+            StartTime = (float)_envStartSpin.Value,
+            TransitionDurationSeconds = (float)_envTransitionSpin.Value,
+            SunAzimuthDegreesOverride = _envAzimuthCheck.ButtonPressed ? (float)_envAzimuthSpin.Value : null,
+            SunElevationDegreesOverride = _envElevationCheck.ButtonPressed ? (float)_envElevationSpin.Value : null,
+            KeyLightEnergyOverride = _envEnergyCheck.ButtonPressed ? (float)_envEnergySpin.Value : null,
+            ExposureOverride = _envExposureCheck.ButtonPressed ? (float)_envExposureSpin.Value : null
+        };
+
+        if (updated != existing)
+            _history.Execute(new UpdateEnvironmentCueCommand(_project, updated));
+    }
+
+    private void ApplyAudioClipFromUi()
+    {
+        if (_suppressEvents ||
+            _project is null ||
+            _selection.TrackId is not string trackId ||
+            _selection.ItemId is not string clipId)
+        {
+            return;
+        }
+
+        var track = _project.AudioTracks.FirstOrDefault(t => string.Equals(t.TrackId, trackId, StringComparison.Ordinal));
+        var existing = track?.Clips.FirstOrDefault(c => string.Equals(c.ClipId, clipId, StringComparison.Ordinal));
+        if (existing is null)
+            return;
+
+        var targetCharId = _audioTargetCharOption.Selected >= 0 && _audioTargetCharOption.Selected < _audioCharTrackIds.Count
+            ? _audioCharTrackIds[_audioTargetCharOption.Selected]
+            : null;
+
+        var updated = existing with
+        {
+            Label = string.IsNullOrWhiteSpace(_audioLabelEdit.Text) ? existing.Label : _audioLabelEdit.Text.Trim(),
+            AssetPath = string.IsNullOrWhiteSpace(_audioPathEdit.Text) ? existing.AssetPath : _audioPathEdit.Text.Trim(),
+            StartTime = (float)_audioStartSpin.Value,
+            DurationSeconds = (float)_audioDurationSpin.Value,
+            TrimStartSeconds = (float)_audioTrimSpin.Value,
+            Volume = (float)_audioVolumeSpin.Value,
+            FadeInSeconds = (float)_audioFadeInSpin.Value,
+            FadeOutSeconds = (float)_audioFadeOutSpin.Value,
+            TargetCharacterTrackId = targetCharId
+        };
+
+        if (updated != existing)
+            _history.Execute(new UpdateAudioClipCommand(_project, trackId, updated));
+    }
+
+    private static HBoxContainer MakeRow(string labelText, Control editor)
+    {
+        var row = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        row.AddChild(new Label
+        {
+            Text = labelText,
+            CustomMinimumSize = new Vector2(88, 0)
+        });
+        editor.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        row.AddChild(editor);
+        return row;
+    }
+}
