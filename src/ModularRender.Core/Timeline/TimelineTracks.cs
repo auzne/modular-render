@@ -1,0 +1,432 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json.Serialization;
+using ModularRender.Core.Abstractions;
+
+namespace ModularRender.Core.Timeline;
+
+/// <summary>
+/// Built-in "Director Assist" smart camera presets plus manual keyframed camera mode.
+/// </summary>
+public enum DirectorShotPreset
+{
+    ManualKeyframes,
+    EstablishingWide,
+    MediumTracking,
+    OverTheShoulder,
+    CloseUpPortrait,
+    HeroOrbit
+}
+
+/// <summary>
+/// Audio track role for mixing and future Phase 3 Audio-Driven Auto Lip-Sync routing.
+/// </summary>
+public enum AudioBusRole
+{
+    Dialogue,
+    Music,
+    Sfx,
+    Ambience
+}
+
+/// <summary>
+/// Per-character timeline track referencing a <see cref="SceneGraph.SceneFlowGraph"/>
+/// along with timeline start offset, loop policy, and initial 3D studio transform.
+/// </summary>
+public sealed record CharacterTrack
+{
+    [JsonPropertyName("track_id")]
+    public required string TrackId { get; init; }
+
+    [JsonPropertyName("display_name")]
+    public required string DisplayName { get; init; }
+
+    [JsonPropertyName("graph_id")]
+    public required string GraphId { get; init; }
+
+    [JsonPropertyName("character_asset_path")]
+    public string CharacterAssetPath { get; init; } = "characters/humanoid_mannequin.glb";
+
+    [JsonPropertyName("pack_id")]
+    public string? PackId { get; init; } = "builtin_starter";
+
+    [JsonPropertyName("start_offset_seconds")]
+    public float StartOffsetSeconds { get; init; }
+
+    [JsonPropertyName("loop_track")]
+    public bool LoopTrack { get; init; }
+
+    [JsonPropertyName("enable_root_motion")]
+    public bool EnableRootMotion { get; init; } = true;
+
+    [JsonPropertyName("initial_transform")]
+    public SceneTransform InitialTransform { get; init; } = SceneTransform.Identity;
+
+    [JsonPropertyName("tint_color")]
+    public SceneColor? TintColor { get; init; }
+
+    [JsonPropertyName("visible")]
+    public bool Visible { get; init; } = true;
+
+    [JsonPropertyName("muted")]
+    public bool Muted { get; init; }
+
+    public IReadOnlyList<string> Validate()
+    {
+        var errors = new List<string>();
+        if (string.IsNullOrWhiteSpace(TrackId))
+            errors.Add("CharacterTrack track_id must not be empty.");
+        if (string.IsNullOrWhiteSpace(DisplayName))
+            errors.Add($"CharacterTrack '{TrackId}' display_name must not be empty.");
+        if (string.IsNullOrWhiteSpace(GraphId))
+            errors.Add($"CharacterTrack '{TrackId}' graph_id must not be empty.");
+        if (!float.IsFinite(StartOffsetSeconds) || StartOffsetSeconds < 0f)
+            errors.Add($"CharacterTrack '{TrackId}' start_offset_seconds must be >= 0.");
+        if (!float.IsFinite(InitialTransform.Scale) || InitialTransform.Scale <= 0f)
+            errors.Add($"CharacterTrack '{TrackId}' initial_transform.scale must be > 0.");
+        return errors;
+    }
+}
+
+/// <summary>
+/// Explicit camera keyframe inside a <see cref="CameraShot"/> when <see cref="CameraShot.Preset"/>
+/// is <see cref="DirectorShotPreset.ManualKeyframes"/>.
+/// </summary>
+public sealed record CameraKeyframe
+{
+    [JsonPropertyName("local_time_seconds")]
+    public float LocalTimeSeconds { get; init; }
+
+    [JsonPropertyName("position")]
+    public SceneVec3 Position { get; init; } = new(0f, 1.6f, 4.0f);
+
+    [JsonPropertyName("look_at_target")]
+    public SceneVec3 LookAtTarget { get; init; } = new(0f, 1.1f, 0f);
+
+    [JsonPropertyName("fov_degrees")]
+    public float FovDegrees { get; init; } = 50f;
+
+    [JsonPropertyName("focus_distance")]
+    public float? FocusDistance { get; init; }
+
+    [JsonPropertyName("roll_degrees")]
+    public float RollDegrees { get; init; }
+
+    [JsonPropertyName("interpolation")]
+    public KeyframeInterpolation Interpolation { get; init; } = KeyframeInterpolation.SmoothStep;
+
+    public IReadOnlyList<string> Validate()
+    {
+        var errors = new List<string>();
+        if (!float.IsFinite(LocalTimeSeconds) || LocalTimeSeconds < 0f)
+            errors.Add("CameraKeyframe local_time_seconds must be >= 0.");
+        if (!float.IsFinite(FovDegrees) || FovDegrees < 5f || FovDegrees > 150f)
+            errors.Add("CameraKeyframe fov_degrees must be in [5, 150].");
+        if (FocusDistance is float fd && (!float.IsFinite(fd) || fd <= 0f))
+            errors.Add("CameraKeyframe focus_distance must be > 0 when specified.");
+        return errors;
+    }
+}
+
+/// <summary>
+/// A camera shot segment on the <see cref="CameraTrack"/> supporting either a "Director Assist"
+/// bone-targeted smart preset or keyframed camera interpolation.
+/// </summary>
+public sealed record CameraShot
+{
+    [JsonPropertyName("shot_id")]
+    public required string ShotId { get; init; }
+
+    [JsonPropertyName("label")]
+    public string? Label { get; init; }
+
+    [JsonPropertyName("start_time")]
+    public float StartTime { get; init; }
+
+    [JsonPropertyName("duration_seconds")]
+    public float DurationSeconds { get; init; } = 2.5f;
+
+    [JsonPropertyName("preset")]
+    public DirectorShotPreset Preset { get; init; } = DirectorShotPreset.EstablishingWide;
+
+    [JsonPropertyName("target_character_track_id")]
+    public string? TargetCharacterTrackId { get; init; }
+
+    [JsonPropertyName("target_bone")]
+    public HumanoidBone TargetBone { get; init; } = HumanoidBone.Chest;
+
+    [JsonPropertyName("framing")]
+    public FramingRuleOfThirds Framing { get; init; } = FramingRuleOfThirds.Center;
+
+    [JsonPropertyName("distance_override")]
+    public float? DistanceOverride { get; init; }
+
+    [JsonPropertyName("height_offset_override")]
+    public float? HeightOffsetOverride { get; init; }
+
+    [JsonPropertyName("fov_degrees_override")]
+    public float? FovDegreesOverride { get; init; }
+
+    [JsonPropertyName("orbit_speed_degrees_per_second")]
+    public float OrbitSpeedDegreesPerSecond { get; init; } = 28f;
+
+    [JsonPropertyName("smoothing_seconds")]
+    public float SmoothingSeconds { get; init; } = 0.22f;
+
+    [JsonPropertyName("depth_of_field_enabled")]
+    public bool DepthOfFieldEnabled { get; init; }
+
+    [JsonPropertyName("keyframes")]
+    public IReadOnlyList<CameraKeyframe> Keyframes { get; init; } = [];
+
+    [JsonIgnore]
+    public float EndTime => StartTime + DurationSeconds;
+
+    [JsonIgnore]
+    public string EffectiveLabel => string.IsNullOrWhiteSpace(Label)
+        ? GetPresetDisplayName(Preset)
+        : Label;
+
+    public static HumanoidBone GetDefaultTargetBone(DirectorShotPreset preset) => preset switch
+    {
+        DirectorShotPreset.CloseUpPortrait => HumanoidBone.Head,
+        DirectorShotPreset.OverTheShoulder => HumanoidBone.Head,
+        _ => HumanoidBone.Chest
+    };
+
+    public static string GetPresetDisplayName(DirectorShotPreset preset) => preset switch
+    {
+        DirectorShotPreset.EstablishingWide => "Establishing Wide",
+        DirectorShotPreset.MediumTracking => "Medium Tracking",
+        DirectorShotPreset.OverTheShoulder => "Over-the-Shoulder",
+        DirectorShotPreset.CloseUpPortrait => "Close-Up Portrait",
+        DirectorShotPreset.HeroOrbit => "Hero Orbit",
+        _ => "Manual Keyframes"
+    };
+
+    public IReadOnlyList<string> Validate()
+    {
+        var errors = new List<string>();
+        if (string.IsNullOrWhiteSpace(ShotId))
+            errors.Add("CameraShot shot_id must not be empty.");
+        if (!float.IsFinite(StartTime) || StartTime < 0f)
+            errors.Add($"CameraShot '{ShotId}' start_time must be >= 0.");
+        if (!float.IsFinite(DurationSeconds) || DurationSeconds <= 0f)
+            errors.Add($"CameraShot '{ShotId}' duration_seconds must be > 0.");
+        if (DistanceOverride is float dist && (!float.IsFinite(dist) || dist <= 0.1f))
+            errors.Add($"CameraShot '{ShotId}' distance_override must be > 0.1 when specified.");
+        if (FovDegreesOverride is float fov && (!float.IsFinite(fov) || fov < 5f || fov > 150f))
+            errors.Add($"CameraShot '{ShotId}' fov_degrees_override must be in [5, 150] when specified.");
+        if (!float.IsFinite(SmoothingSeconds) || SmoothingSeconds < 0f)
+            errors.Add($"CameraShot '{ShotId}' smoothing_seconds must be >= 0.");
+
+        for (var i = 0; i < Keyframes.Count; i++)
+        {
+            foreach (var kfErr in Keyframes[i].Validate())
+                errors.Add($"CameraShot '{ShotId}' keyframe[{i}]: {kfErr}");
+        }
+
+        return errors;
+    }
+}
+
+/// <summary>
+/// Scene-level camera choreography track containing ordered cuts, Director Assist smart shots,
+/// and keyframed camera sequences.
+/// </summary>
+public sealed record CameraTrack
+{
+    [JsonPropertyName("track_id")]
+    public string TrackId { get; init; } = "camera_main";
+
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; init; } = true;
+
+    [JsonPropertyName("shots")]
+    public IReadOnlyList<CameraShot> Shots { get; init; } = [];
+}
+
+/// <summary>
+/// Timed Lookbook / lighting cue on the <see cref="EnvironmentTrack"/> supporting either
+/// instant cuts (<c>TransitionDurationSeconds == 0</c>) or smooth lighting blends.
+/// </summary>
+public sealed record EnvironmentCue
+{
+    [JsonPropertyName("cue_id")]
+    public required string CueId { get; init; }
+
+    [JsonPropertyName("label")]
+    public string? Label { get; init; }
+
+    [JsonPropertyName("start_time")]
+    public float StartTime { get; init; }
+
+    [JsonPropertyName("transition_duration_seconds")]
+    public float TransitionDurationSeconds { get; init; }
+
+    [JsonPropertyName("preset")]
+    public LookbookPresetId Preset { get; init; } = LookbookPresetId.SoftStudioPbr;
+
+    [JsonPropertyName("sun_azimuth_degrees_override")]
+    public float? SunAzimuthDegreesOverride { get; init; }
+
+    [JsonPropertyName("sun_elevation_degrees_override")]
+    public float? SunElevationDegreesOverride { get; init; }
+
+    [JsonPropertyName("key_light_energy_override")]
+    public float? KeyLightEnergyOverride { get; init; }
+
+    [JsonPropertyName("exposure_override")]
+    public float? ExposureOverride { get; init; }
+
+    [JsonIgnore]
+    public string EffectiveLabel => string.IsNullOrWhiteSpace(Label)
+        ? LookbookPresetCatalog.Get(Preset).DisplayName
+        : Label;
+
+    public IReadOnlyList<string> Validate()
+    {
+        var errors = new List<string>();
+        if (string.IsNullOrWhiteSpace(CueId))
+            errors.Add("EnvironmentCue cue_id must not be empty.");
+        if (!float.IsFinite(StartTime) || StartTime < 0f)
+            errors.Add($"EnvironmentCue '{CueId}' start_time must be >= 0.");
+        if (!float.IsFinite(TransitionDurationSeconds) || TransitionDurationSeconds < 0f)
+            errors.Add($"EnvironmentCue '{CueId}' transition_duration_seconds must be >= 0.");
+        if (KeyLightEnergyOverride is float energy && (!float.IsFinite(energy) || energy < 0f))
+            errors.Add($"EnvironmentCue '{CueId}' key_light_energy_override must be >= 0 when specified.");
+        if (ExposureOverride is float exp && (!float.IsFinite(exp) || exp <= 0f))
+            errors.Add($"EnvironmentCue '{CueId}' exposure_override must be > 0 when specified.");
+        return errors;
+    }
+}
+
+/// <summary>
+/// Scene-level lighting and environment track holding the active Lookbook Studio Preset
+/// and optional timed lighting/environment cues.
+/// </summary>
+public sealed record EnvironmentTrack
+{
+    [JsonPropertyName("track_id")]
+    public string TrackId { get; init; } = "environment_main";
+
+    [JsonPropertyName("default_preset")]
+    public LookbookPresetId DefaultPreset { get; init; } = LookbookPresetId.SoftStudioPbr;
+
+    [JsonPropertyName("cues")]
+    public IReadOnlyList<EnvironmentCue> Cues { get; init; } = [];
+}
+
+/// <summary>
+/// Audio clip metadata placement on an <see cref="AudioTrack"/>.
+/// </summary>
+public sealed record AudioTrackClip
+{
+    [JsonPropertyName("clip_id")]
+    public required string ClipId { get; init; }
+
+    [JsonPropertyName("label")]
+    public required string Label { get; init; }
+
+    [JsonPropertyName("asset_path")]
+    public required string AssetPath { get; init; }
+
+    [JsonPropertyName("start_time")]
+    public float StartTime { get; init; }
+
+    [JsonPropertyName("duration_seconds")]
+    public float DurationSeconds { get; init; } = 2.0f;
+
+    [JsonPropertyName("trim_start_seconds")]
+    public float TrimStartSeconds { get; init; }
+
+    [JsonPropertyName("volume")]
+    public float Volume { get; init; } = 1.0f;
+
+    [JsonPropertyName("fade_in_seconds")]
+    public float FadeInSeconds { get; init; }
+
+    [JsonPropertyName("fade_out_seconds")]
+    public float FadeOutSeconds { get; init; }
+
+    [JsonPropertyName("target_character_track_id")]
+    public string? TargetCharacterTrackId { get; init; }
+
+    [JsonIgnore]
+    public float EndTime => StartTime + DurationSeconds;
+
+    public IReadOnlyList<string> Validate()
+    {
+        var errors = new List<string>();
+        if (string.IsNullOrWhiteSpace(ClipId))
+            errors.Add("AudioTrackClip clip_id must not be empty.");
+        if (string.IsNullOrWhiteSpace(Label))
+            errors.Add($"AudioTrackClip '{ClipId}' label must not be empty.");
+        if (string.IsNullOrWhiteSpace(AssetPath))
+            errors.Add($"AudioTrackClip '{ClipId}' asset_path must not be empty.");
+        if (!float.IsFinite(StartTime) || StartTime < 0f)
+            errors.Add($"AudioTrackClip '{ClipId}' start_time must be >= 0.");
+        if (!float.IsFinite(DurationSeconds) || DurationSeconds <= 0f)
+            errors.Add($"AudioTrackClip '{ClipId}' duration_seconds must be > 0.");
+        if (!float.IsFinite(TrimStartSeconds) || TrimStartSeconds < 0f)
+            errors.Add($"AudioTrackClip '{ClipId}' trim_start_seconds must be >= 0.");
+        if (!float.IsFinite(Volume) || Volume < 0f || Volume > 4f)
+            errors.Add($"AudioTrackClip '{ClipId}' volume must be in [0, 4].");
+        if (!float.IsFinite(FadeInSeconds) || FadeInSeconds < 0f)
+            errors.Add($"AudioTrackClip '{ClipId}' fade_in_seconds must be >= 0.");
+        if (!float.IsFinite(FadeOutSeconds) || FadeOutSeconds < 0f)
+            errors.Add($"AudioTrackClip '{ClipId}' fade_out_seconds must be >= 0.");
+        return errors;
+    }
+}
+
+/// <summary>
+/// Multi-clip audio track for dialogue, music, SFX, or ambience.
+/// </summary>
+public sealed record AudioTrack
+{
+    [JsonPropertyName("track_id")]
+    public required string TrackId { get; init; }
+
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    [JsonPropertyName("role")]
+    public AudioBusRole Role { get; init; } = AudioBusRole.Music;
+
+    [JsonPropertyName("volume")]
+    public float Volume { get; init; } = 1.0f;
+
+    [JsonPropertyName("muted")]
+    public bool Muted { get; init; }
+
+    [JsonPropertyName("solo")]
+    public bool Solo { get; init; }
+
+    [JsonPropertyName("clips")]
+    public IReadOnlyList<AudioTrackClip> Clips { get; init; } = [];
+
+    public IReadOnlyList<string> Validate()
+    {
+        var errors = new List<string>();
+        if (string.IsNullOrWhiteSpace(TrackId))
+            errors.Add("AudioTrack track_id must not be empty.");
+        if (string.IsNullOrWhiteSpace(Name))
+            errors.Add($"AudioTrack '{TrackId}' name must not be empty.");
+        if (!float.IsFinite(Volume) || Volume < 0f || Volume > 4f)
+            errors.Add($"AudioTrack '{TrackId}' volume must be in [0, 4].");
+
+        var seenClipIds = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < Clips.Count; i++)
+        {
+            var clip = Clips[i];
+            if (!string.IsNullOrWhiteSpace(clip.ClipId) && !seenClipIds.Add(clip.ClipId))
+                errors.Add($"AudioTrack '{TrackId}' contains duplicate clip_id '{clip.ClipId}'.");
+
+            foreach (var err in clip.Validate())
+                errors.Add($"AudioTrack '{TrackId}' clip[{i}]: {err}");
+        }
+
+        return errors;
+    }
+}

@@ -1,0 +1,536 @@
+using System;
+using ModularRender.Core.Commands;
+using ModularRender.Core.SceneGraph;
+
+namespace ModularRender.Core.Timeline;
+
+public sealed class UpdateProjectSettingsCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private string _newName;
+    private int _newFrameRate;
+    private float? _newDurationOverride;
+    private (string Name, int FrameRate, float? DurationOverride)? _previous;
+
+    public UpdateProjectSettingsCommand(
+        SceneProject project,
+        string newName,
+        int newFrameRate,
+        float? newDurationOverride)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(newName);
+        _newName = newName;
+        _newFrameRate = newFrameRate;
+        _newDurationOverride = newDurationOverride;
+    }
+
+    public string Description => $"Update project settings '{_newName}'";
+
+    public void Execute()
+    {
+        var prev = _project.SetProjectSettings(_newName, _newFrameRate, _newDurationOverride);
+        _previous ??= prev;
+    }
+
+    public void Undo()
+    {
+        if (_previous is var (prevName, prevFps, prevDuration))
+            _project.SetProjectSettings(prevName, prevFps, prevDuration);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdateProjectSettingsCommand other && ReferenceEquals(_project, other._project))
+        {
+            _newName = other._newName;
+            _newFrameRate = other._newFrameRate;
+            _newDurationOverride = other._newDurationOverride;
+            return true;
+        }
+
+        return false;
+    }
+}
+
+public sealed class AddCharacterTrackCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly CharacterTrack _track;
+    private readonly SceneFlowGraph _graph;
+    private readonly int? _insertIndex;
+
+    public AddCharacterTrackCommand(
+        SceneProject project,
+        CharacterTrack track,
+        SceneFlowGraph? graph = null,
+        int? insertIndex = null)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _track = track ?? throw new ArgumentNullException(nameof(track));
+        _graph = graph ?? new SceneFlowGraph(track.GraphId);
+        _insertIndex = insertIndex;
+    }
+
+    public string Description => $"Add character track '{_track.DisplayName}'";
+
+    public void Execute() => _project.AddCharacterTrack(_track, _graph, _insertIndex);
+
+    public void Undo() => _project.RemoveCharacterTrack(_track.TrackId);
+}
+
+public sealed class RemoveCharacterTrackCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _trackId;
+    private CharacterTrack? _removedTrack;
+    private SceneFlowGraph? _removedGraph;
+    private int _originalIndex;
+
+    public RemoveCharacterTrackCommand(SceneProject project, string trackId)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        _trackId = trackId;
+    }
+
+    public string Description => $"Remove character track '{_removedTrack?.DisplayName ?? _trackId}'";
+
+    public void Execute()
+    {
+        (_removedTrack, _removedGraph, _originalIndex) = _project.RemoveCharacterTrack(_trackId);
+    }
+
+    public void Undo()
+    {
+        if (_removedTrack is not null)
+            _project.AddCharacterTrack(_removedTrack, _removedGraph, _originalIndex);
+    }
+}
+
+public sealed class UpdateCharacterTrackCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private CharacterTrack _updatedTrack;
+    private CharacterTrack? _previousTrack;
+
+    public UpdateCharacterTrackCommand(SceneProject project, CharacterTrack updatedTrack)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _updatedTrack = updatedTrack ?? throw new ArgumentNullException(nameof(updatedTrack));
+    }
+
+    public string Description => $"Update character track '{_updatedTrack.DisplayName}'";
+
+    public void Execute()
+    {
+        var prev = _project.UpdateCharacterTrack(_updatedTrack);
+        _previousTrack ??= prev;
+    }
+
+    public void Undo()
+    {
+        if (_previousTrack is not null)
+            _project.UpdateCharacterTrack(_previousTrack);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdateCharacterTrackCommand other &&
+            ReferenceEquals(_project, other._project) &&
+            string.Equals(_updatedTrack.TrackId, other._updatedTrack.TrackId, StringComparison.Ordinal))
+        {
+            _updatedTrack = other._updatedTrack;
+            return true;
+        }
+
+        return false;
+    }
+}
+
+public sealed class SetCameraTrackEnabledCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly bool _enabled;
+    private bool _previousEnabled;
+
+    public SetCameraTrackEnabledCommand(SceneProject project, bool enabled)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _enabled = enabled;
+    }
+
+    public string Description => _enabled ? "Enable Camera Track" : "Switch to Free Orbit Camera";
+
+    public void Execute() => _previousEnabled = _project.SetCameraTrackEnabled(_enabled);
+
+    public void Undo() => _project.SetCameraTrackEnabled(_previousEnabled);
+}
+
+public sealed class AddCameraShotCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly CameraShot _shot;
+
+    public AddCameraShotCommand(SceneProject project, CameraShot shot)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _shot = shot ?? throw new ArgumentNullException(nameof(shot));
+    }
+
+    public string Description => $"Add camera shot '{_shot.EffectiveLabel}'";
+
+    public void Execute() => _project.AddCameraShot(_shot);
+
+    public void Undo() => _project.RemoveCameraShot(_shot.ShotId);
+}
+
+public sealed class RemoveCameraShotCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _shotId;
+    private CameraShot? _removedShot;
+
+    public RemoveCameraShotCommand(SceneProject project, string shotId)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(shotId);
+        _shotId = shotId;
+    }
+
+    public string Description => $"Remove camera shot '{_removedShot?.EffectiveLabel ?? _shotId}'";
+
+    public void Execute() => _removedShot = _project.RemoveCameraShot(_shotId);
+
+    public void Undo()
+    {
+        if (_removedShot is not null)
+            _project.AddCameraShot(_removedShot);
+    }
+}
+
+public sealed class UpdateCameraShotCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private CameraShot _updatedShot;
+    private CameraShot? _previousShot;
+
+    public UpdateCameraShotCommand(SceneProject project, CameraShot updatedShot)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _updatedShot = updatedShot ?? throw new ArgumentNullException(nameof(updatedShot));
+    }
+
+    public string Description => $"Update camera shot '{_updatedShot.EffectiveLabel}'";
+
+    public void Execute()
+    {
+        var prev = _project.UpdateCameraShot(_updatedShot);
+        _previousShot ??= prev;
+    }
+
+    public void Undo()
+    {
+        if (_previousShot is not null)
+            _project.UpdateCameraShot(_previousShot);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdateCameraShotCommand other &&
+            ReferenceEquals(_project, other._project) &&
+            string.Equals(_updatedShot.ShotId, other._updatedShot.ShotId, StringComparison.Ordinal))
+        {
+            _updatedShot = other._updatedShot;
+            return true;
+        }
+
+        return false;
+    }
+}
+
+public sealed class SetDefaultLookbookPresetCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly LookbookPresetId _newPreset;
+    private LookbookPresetId? _previousPreset;
+
+    public SetDefaultLookbookPresetCommand(SceneProject project, LookbookPresetId newPreset)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _newPreset = newPreset;
+    }
+
+    public string Description => $"Set Lookbook preset '{LookbookPresetCatalog.Get(_newPreset).DisplayName}'";
+
+    public void Execute()
+    {
+        var prev = _project.SetDefaultLookbookPreset(_newPreset);
+        _previousPreset ??= prev;
+    }
+
+    public void Undo()
+    {
+        if (_previousPreset is LookbookPresetId prev)
+            _project.SetDefaultLookbookPreset(prev);
+    }
+}
+
+public sealed class AddEnvironmentCueCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly EnvironmentCue _cue;
+
+    public AddEnvironmentCueCommand(SceneProject project, EnvironmentCue cue)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _cue = cue ?? throw new ArgumentNullException(nameof(cue));
+    }
+
+    public string Description => $"Add Lookbook cue '{_cue.EffectiveLabel}'";
+
+    public void Execute() => _project.AddEnvironmentCue(_cue);
+
+    public void Undo() => _project.RemoveEnvironmentCue(_cue.CueId);
+}
+
+public sealed class RemoveEnvironmentCueCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _cueId;
+    private EnvironmentCue? _removedCue;
+
+    public RemoveEnvironmentCueCommand(SceneProject project, string cueId)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(cueId);
+        _cueId = cueId;
+    }
+
+    public string Description => $"Remove Lookbook cue '{_removedCue?.EffectiveLabel ?? _cueId}'";
+
+    public void Execute() => _removedCue = _project.RemoveEnvironmentCue(_cueId);
+
+    public void Undo()
+    {
+        if (_removedCue is not null)
+            _project.AddEnvironmentCue(_removedCue);
+    }
+}
+
+public sealed class UpdateEnvironmentCueCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private EnvironmentCue _updatedCue;
+    private EnvironmentCue? _previousCue;
+
+    public UpdateEnvironmentCueCommand(SceneProject project, EnvironmentCue updatedCue)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _updatedCue = updatedCue ?? throw new ArgumentNullException(nameof(updatedCue));
+    }
+
+    public string Description => $"Update Lookbook cue '{_updatedCue.EffectiveLabel}'";
+
+    public void Execute()
+    {
+        var prev = _project.UpdateEnvironmentCue(_updatedCue);
+        _previousCue ??= prev;
+    }
+
+    public void Undo()
+    {
+        if (_previousCue is not null)
+            _project.UpdateEnvironmentCue(_previousCue);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdateEnvironmentCueCommand other &&
+            ReferenceEquals(_project, other._project) &&
+            string.Equals(_updatedCue.CueId, other._updatedCue.CueId, StringComparison.Ordinal))
+        {
+            _updatedCue = other._updatedCue;
+            return true;
+        }
+
+        return false;
+    }
+}
+
+public sealed class AddAudioTrackCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly AudioTrack _track;
+    private readonly int? _insertIndex;
+
+    public AddAudioTrackCommand(SceneProject project, AudioTrack track, int? insertIndex = null)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _track = track ?? throw new ArgumentNullException(nameof(track));
+        _insertIndex = insertIndex;
+    }
+
+    public string Description => $"Add audio track '{_track.Name}'";
+
+    public void Execute() => _project.AddAudioTrack(_track, _insertIndex);
+
+    public void Undo() => _project.RemoveAudioTrack(_track.TrackId);
+}
+
+public sealed class RemoveAudioTrackCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _trackId;
+    private AudioTrack? _removedTrack;
+    private int _originalIndex;
+
+    public RemoveAudioTrackCommand(SceneProject project, string trackId)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        _trackId = trackId;
+    }
+
+    public string Description => $"Remove audio track '{_removedTrack?.Name ?? _trackId}'";
+
+    public void Execute() => (_removedTrack, _originalIndex) = _project.RemoveAudioTrack(_trackId);
+
+    public void Undo()
+    {
+        if (_removedTrack is not null)
+            _project.AddAudioTrack(_removedTrack, _originalIndex);
+    }
+}
+
+public sealed class UpdateAudioTrackCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private AudioTrack _updatedTrack;
+    private AudioTrack? _previousTrack;
+
+    public UpdateAudioTrackCommand(SceneProject project, AudioTrack updatedTrack)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _updatedTrack = updatedTrack ?? throw new ArgumentNullException(nameof(updatedTrack));
+    }
+
+    public string Description => $"Update audio track '{_updatedTrack.Name}'";
+
+    public void Execute()
+    {
+        var prev = _project.UpdateAudioTrack(_updatedTrack);
+        _previousTrack ??= prev;
+    }
+
+    public void Undo()
+    {
+        if (_previousTrack is not null)
+            _project.UpdateAudioTrack(_previousTrack);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdateAudioTrackCommand other &&
+            ReferenceEquals(_project, other._project) &&
+            string.Equals(_updatedTrack.TrackId, other._updatedTrack.TrackId, StringComparison.Ordinal))
+        {
+            _updatedTrack = other._updatedTrack;
+            return true;
+        }
+
+        return false;
+    }
+}
+
+public sealed class AddAudioClipCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _audioTrackId;
+    private readonly AudioTrackClip _clip;
+
+    public AddAudioClipCommand(SceneProject project, string audioTrackId, AudioTrackClip clip)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(audioTrackId);
+        _audioTrackId = audioTrackId;
+        _clip = clip ?? throw new ArgumentNullException(nameof(clip));
+    }
+
+    public string Description => $"Add audio clip '{_clip.Label}'";
+
+    public void Execute() => _project.AddAudioClip(_audioTrackId, _clip);
+
+    public void Undo() => _project.RemoveAudioClip(_audioTrackId, _clip.ClipId);
+}
+
+public sealed class RemoveAudioClipCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _audioTrackId;
+    private readonly string _clipId;
+    private AudioTrackClip? _removedClip;
+
+    public RemoveAudioClipCommand(SceneProject project, string audioTrackId, string clipId)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(audioTrackId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(clipId);
+        _audioTrackId = audioTrackId;
+        _clipId = clipId;
+    }
+
+    public string Description => $"Remove audio clip '{_removedClip?.Label ?? _clipId}'";
+
+    public void Execute() => _removedClip = _project.RemoveAudioClip(_audioTrackId, _clipId);
+
+    public void Undo()
+    {
+        if (_removedClip is not null)
+            _project.AddAudioClip(_audioTrackId, _removedClip);
+    }
+}
+
+public sealed class UpdateAudioClipCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _audioTrackId;
+    private AudioTrackClip _updatedClip;
+    private AudioTrackClip? _previousClip;
+
+    public UpdateAudioClipCommand(SceneProject project, string audioTrackId, AudioTrackClip updatedClip)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(audioTrackId);
+        _audioTrackId = audioTrackId;
+        _updatedClip = updatedClip ?? throw new ArgumentNullException(nameof(updatedClip));
+    }
+
+    public string Description => $"Update audio clip '{_updatedClip.Label}'";
+
+    public void Execute()
+    {
+        var prev = _project.UpdateAudioClip(_audioTrackId, _updatedClip);
+        _previousClip ??= prev;
+    }
+
+    public void Undo()
+    {
+        if (_previousClip is not null)
+            _project.UpdateAudioClip(_audioTrackId, _previousClip);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdateAudioClipCommand other &&
+            ReferenceEquals(_project, other._project) &&
+            string.Equals(_audioTrackId, other._audioTrackId, StringComparison.Ordinal) &&
+            string.Equals(_updatedClip.ClipId, other._updatedClip.ClipId, StringComparison.Ordinal))
+        {
+            _updatedClip = other._updatedClip;
+            return true;
+        }
+
+        return false;
+    }
+}
