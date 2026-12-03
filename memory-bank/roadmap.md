@@ -17,20 +17,21 @@
 
 ## Phase 2: Timeline Hybrid, Smart Bridges, Packaging & Video/Image Export
 - Build the **Timeline Sequencer** synchronized with compiled Scene Flow Graphs (with shared Undo/Redo command history):
-  - Multi-character tracks, Camera track (cuts & paths), Lighting/Environment presets (instant runtime **Lightweight/Stylized** toon/low-poly ↔ **Real-Time PBR** switching; OpenGL backend low priority), and Audio track.
-- Upgrade the **Auto-Connector** with **Seeded Random Bridge** mode (default live smart bridge over simple paths with seed/reroll, user-configurable **`max_hops` node parameter defaulting to `3`**, tag constraints, deterministic export, and **"Expand into Nodes"**) and interactive visual **Animation Compatibility Map** browser/spawner.
+  - Multi-character tracks, Camera track (cuts, paths, and **"Director Assist" Smart Camera Presets** like *Establishing Wide*, *Medium Tracking*, *Over-the-Shoulder*, *Close-Up Portrait*, and *Hero Orbit* auto-targeting `Head`/`Chest` bones with smooth damping & Rule-of-Thirds framing), Lighting/Environment presets (instant runtime **Lightweight/Stylized ↔ Real-Time PBR** switching with 1-click **"Lookbook" Studio Presets**: *Anime Cel + Ink Outlines*, *Clay Mannequin*, *Soft Studio PBR*, *Golden Hour Rim*, *High-Contrast Noir*; OpenGL backend low priority), and Audio track.
+- Upgrade the **Auto-Connector** with **Seeded Random Bridge** mode (default live smart bridge over simple paths with seed/reroll, user-configurable **`max_hops` node parameter defaulting to `3`**, tag constraints, deterministic export, and **"Expand into Nodes"**), interactive visual **Animation Compatibility Map** browser/spawner, and **Transition Ghost / Onion-Skin Preview** (translucent outgoing amber + incoming cyan pose ghosts at transition points while tuning neutral points & blends).
 - Add **Creator-Defined Animation Parameters** (typed `float`/`bool`/`enum` controls auto-generated on nodes).
 - Save/Load portable **`.mrender`** ZIP project files (referencing built-in packs by ID+version while embedding custom assets by default, plus a **"Save Self-Contained / Bundle All"** option) and drag-and-drop **`.mranim`/`.mrpack`** import/export.
 - Implement **Deterministic Renderer & Export**:
   - `PNG` and `EXR` image sequence export.
   - `MP4`, `WebM`, and `MKV` video export via `IVideoEncoder` (FFmpeg CLI raw-frame piping).
+  - **Headless CLI Render Mode** (`--render <scene.mrender> --out <path> --fps <N>`) for deterministic overnight, batch, and CI rendering.
 - Package first alpha builds for **Linux and Windows**.
 
 ## Phase 3: Layering, Usability, Secondary Motion & Built-In Content Library
-- Add **Upper-Body & Facial Animation Layering** (e.g., waving, talking, head look-at while walking).
-- Add optional **Height / Contact IK Adjustments** (`SkeletonModifier3D` / `SkeletonIK3D` for world-space contacts like seats, props, and uneven surfaces on top of automatic humanoid retargeting).
+- Add **Upper-Body & Facial Animation Layering** (e.g., waving, talking, head look-at while walking) plus **Audio-Driven Auto Lip-Sync** (amplitude/viseme analysis and Rhubarb Lip Sync JSON import driving jaw/mouth blendshapes from the Timeline Audio Track).
+- Add **Prop Interaction Anchors ("Walk to Chair & Sit")** (spatial position + facing yaw markers on props that auto-steer preceding locomotion paths and yaw alignment before stance transitions) alongside optional **Height / Contact IK Adjustments** (`SkeletonModifier3D` / `SkeletonIK3D` for world-space contacts like seats, props, and uneven surfaces on top of automatic humanoid retargeting).
 - Build a curated library of built-in CC0 modular animation packs & character models.
-- Add asset browser with live previews, and creator tools to author/validate/export `.mranim`/`.mrpack` bundles inside the app.
+- Add asset browser with live previews, **Automated Pose Continuity Scoring** (`Smooth` / `Minor Pop` / `Hard Cut` bone-angle continuity badges in the Compatibility Map & validator), and creator tools to author/validate/export `.mranim`/`.mrpack` bundles inside the app.
 - Re-evaluate **VRM** adoption/support alongside **Hair / Secondary-Motion Simulation** (model-defined SpringBone metadata & colliders + software solver with deterministic bake/cache for scrubbing & export).
 - Add **Experimental macOS Support**: enable `macos-latest` in GitHub Actions CI and ship experimental unsigned Apple Silicon (`arm64`) builds for community testing once the Phase 2 Linux/Windows alpha stabilizes.
 

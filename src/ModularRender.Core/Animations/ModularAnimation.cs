@@ -85,6 +85,13 @@ public sealed record ModularAnimation
     public IReadOnlyList<string> Tags { get; init; } = [];
 
     /// <summary>
+    /// Optional forward root velocity hint (meters/second) at 1.0x speed for deterministic root-motion
+    /// preview or synthesized displacement when clips are authored in-place.
+    /// </summary>
+    [JsonPropertyName("root_velocity_mps")]
+    public float? RootVelocityMetersPerSecond { get; init; }
+
+    /// <summary>
     /// Returns <see cref="ExitStance"/> if explicitly specified; otherwise falls back to <see cref="EntryStance"/>.
     /// </summary>
     [JsonIgnore]
@@ -119,6 +126,9 @@ public sealed record ModularAnimation
 
         if (DefaultBlendSeconds < 0f || !float.IsFinite(DefaultBlendSeconds))
             errors.Add("default_blend_seconds must be a finite value >= 0.");
+
+        if (RootVelocityMetersPerSecond is float rootVel && (!float.IsFinite(rootVel) || rootVel < 0f))
+            errors.Add("root_velocity_mps must be a finite value >= 0 when specified.");
 
         if (NeutralPoints is null || NeutralPoints.Count == 0)
         {

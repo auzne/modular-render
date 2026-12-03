@@ -17,6 +17,7 @@ public partial class MainWorkspace : Control
 {
     private readonly GltfHumanoidRigAdapter _rigAdapter = new();
     private readonly CoreAnimationLibrary _animationLibrary = new();
+    private readonly MultiPackAssetResolver _assetResolver = new();
 
     private OrbitCameraRig? _orbitCamera;
     private AnimationGraphController? _graphController;
@@ -100,7 +101,7 @@ public partial class MainWorkspace : Control
             }
         }
 
-        if (keyEvent.Keycode == Key.Space && GetViewport().GuiGetFocusOwner() is not LineEdit)
+        if (keyEvent.Keycode == Key.Space && GetViewport().GuiGetFocusOwner() is not (LineEdit or TextEdit))
         {
             TogglePlayPause();
             GetViewport().SetInputAsHandled();
@@ -158,6 +159,7 @@ public partial class MainWorkspace : Control
         }
 
         _animationLibrary.RegisterPack(loadResult.Manifest);
+        _assetResolver.RegisterDirectoryPack(loadResult.Manifest.PackId, starterPackDir);
         var compatibilityGraph = CompatibilityGraph.Build(_animationLibrary);
 
         var loadedRig = _rigAdapter.LoadCharacter(humanoidPath);
@@ -169,9 +171,9 @@ public partial class MainWorkspace : Control
             $"(valid humanoid: {loadedRig.BoneMapping.IsValidHumanoid}).");
 
         // 6. Setup Graph Controller, Compatibility Map Spawner, and Node Inspector around GraphEdit
-        var clipProvider = new GltfClipMetadataProvider(_rigAdapter, starterPackDir);
+        var clipProvider = new GltfClipMetadataProvider(_rigAdapter, _assetResolver);
         _graphController = new AnimationGraphController(nodeGraph, _animationLibrary, compatibilityGraph, clipProvider);
-        _trackPlayer = new CompiledTrackPlayer(loadedRig, _rigAdapter, starterPackDir);
+        _trackPlayer = new CompiledTrackPlayer(loadedRig, _rigAdapter, _assetResolver);
 
         topHSplit.RemoveChild(nodeGraph);
         var editorOuterSplit = new HSplitContainer

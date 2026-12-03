@@ -42,6 +42,7 @@
       "display_name": "Walk (Casual)",
       "loop": true,
       "motion_mode": "root_motion",
+      "root_velocity_mps": 1.15,
       "main": {
         "file": "clips/walk_casual.glb",
         "clip": "WalkCasual",
@@ -79,6 +80,7 @@
       "display_name": "Run (Energetic)",
       "loop": true,
       "motion_mode": "root_motion",
+      "root_velocity_mps": 2.4,
       "main": {
         "file": "clips/run_energetic.glb",
         "clip": "RunEnergetic",

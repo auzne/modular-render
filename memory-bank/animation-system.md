@@ -15,6 +15,7 @@ Animations are authored as self-contained modular units combining animation clip
 | `main` | `ClipRef` | Core animation clip (`file`, `clip`, and optional cached `duration_seconds` with runtime `IClipMetadataProvider` fallback). |
 | `loop` | `bool` | Whether `main` loops (`true` for walk/idle) or plays once (`false` for jump/open-door). |
 | `motion_mode` | `enum` | `root_motion` (animation drives character displacement/rotation) or `in_place` (character follows a user-defined path/transform). |
+| `root_velocity_mps` | `float?` | Optional forward root velocity hint (meters/second at `1.0x` speed) for deterministic root-motion preview or synthesized displacement when clips are authored in-place. |
 | `neutral_points` | `float[]` | One or more normalized timestamps in `[0.0, 1.0]` within `main` representing optimal phase points for fast intra-group switching (e.g., `[0.0, 0.5]` for left/right foot passing). Users can override the active neutral point per node in the scene graph. |
 | `default_blend_seconds` | `float` | Optional short crossfade window (e.g., `0.15s`) to smooth minor pose differences during transitions. Overridable per link/node. |
 | `parent_groups` | `string[]` | Explicit list of `group_id`s that this animation can transition from. |
@@ -31,6 +32,8 @@ Animations are authored as self-contained modular units combining animation clip
 - `parameters`: Creator-defined parameter schema (`float`, `bool`, `enum`).
 - `layer_mask`: Body mask (`full_body`, `upper_body`, `head_face`, `left_arm`, `right_arm`) for layered animations (e.g., waving or talking while walking).
 - `tags`: Search/filter tags (also usable to constrain auto-connector / random bridge paths, e.g., `"casual"`, `"dramatic"`).
+- **Pose Continuity Analysis (Phase 3)**: Automated bone angular-delta scoring at neutral points and `enter`/`exit` boundaries to display `Smooth` / `Minor Pop` / `Hard Cut` quality badges in the Compatibility Map and creator pack validator.
+- **Prop Interaction Anchors (Phase 3)**: Spatial `PropAnchor` markers (position + facing yaw on chairs, doors, etc.) linked to animation nodes so the engine auto-steers preceding locomotion paths and yaw alignment before executing stance transitions.
 
 ## Compatibility Graph & Smart Auto-Connector
 

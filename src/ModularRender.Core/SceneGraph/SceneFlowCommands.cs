@@ -82,7 +82,7 @@ public sealed class UpdateNodeParametersCommand : IEditCommand
 {
     private readonly SceneFlowGraph _graph;
     private readonly string _nodeId;
-    private readonly NodeParameters _newParameters;
+    private NodeParameters _newParameters;
     private NodeParameters? _previousParameters;
 
     public UpdateNodeParametersCommand(SceneFlowGraph graph, string nodeId, NodeParameters newParameters)
@@ -98,7 +98,7 @@ public sealed class UpdateNodeParametersCommand : IEditCommand
     public void Execute()
     {
         var current = _graph.Nodes[_nodeId];
-        _previousParameters = current.Parameters;
+        _previousParameters ??= current.Parameters;
         _graph.UpdateNode(current with { Parameters = _newParameters });
     }
 
@@ -110,14 +110,28 @@ public sealed class UpdateNodeParametersCommand : IEditCommand
         var current = _graph.Nodes[_nodeId];
         _graph.UpdateNode(current with { Parameters = _previousParameters });
     }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdateNodeParametersCommand other &&
+            ReferenceEquals(_graph, other._graph) &&
+            string.Equals(_nodeId, other._nodeId, StringComparison.Ordinal))
+        {
+            _newParameters = other._newParameters;
+            return true;
+        }
+
+        return false;
+    }
 }
 
 public sealed class MoveNodeCommand : IEditCommand
 {
     private readonly SceneFlowGraph _graph;
     private readonly string _nodeId;
-    private readonly GraphPosition _newPosition;
+    private GraphPosition _newPosition;
     private GraphPosition _previousPosition;
+    private bool _hasCapturedPrevious;
 
     public MoveNodeCommand(SceneFlowGraph graph, string nodeId, GraphPosition newPosition)
     {
@@ -132,7 +146,12 @@ public sealed class MoveNodeCommand : IEditCommand
     public void Execute()
     {
         var current = _graph.Nodes[_nodeId];
-        _previousPosition = current.Position;
+        if (!_hasCapturedPrevious)
+        {
+            _previousPosition = current.Position;
+            _hasCapturedPrevious = true;
+        }
+
         _graph.UpdateNode(current with { Position = _newPosition });
     }
 
@@ -140,6 +159,19 @@ public sealed class MoveNodeCommand : IEditCommand
     {
         var current = _graph.Nodes[_nodeId];
         _graph.UpdateNode(current with { Position = _previousPosition });
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is MoveNodeCommand other &&
+            ReferenceEquals(_graph, other._graph) &&
+            string.Equals(_nodeId, other._nodeId, StringComparison.Ordinal))
+        {
+            _newPosition = other._newPosition;
+            return true;
+        }
+
+        return false;
     }
 }
 

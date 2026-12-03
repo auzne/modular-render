@@ -9,6 +9,9 @@ namespace ModularRender.Core.Abstractions;
 public interface IClipMetadataProvider
 {
     bool TryGetDurationSeconds(AnimationClipRef clipRef, out float durationSeconds);
+
+    bool TryGetDurationSeconds(string? packId, AnimationClipRef clipRef, out float durationSeconds)
+        => TryGetDurationSeconds(clipRef, out durationSeconds);
 }
 
 public static class ClipMetadataProviderExtensions
@@ -21,6 +24,13 @@ public static class ClipMetadataProviderExtensions
         this IClipMetadataProvider? provider,
         AnimationClipRef clipRef,
         out float durationSeconds)
+        => provider.TryResolveDurationSeconds(packId: null, clipRef, out durationSeconds);
+
+    public static bool TryResolveDurationSeconds(
+        this IClipMetadataProvider? provider,
+        string? packId,
+        AnimationClipRef clipRef,
+        out float durationSeconds)
     {
         if (clipRef.DurationSeconds is float cached && float.IsFinite(cached) && cached > 0f)
         {
@@ -28,7 +38,10 @@ public static class ClipMetadataProviderExtensions
             return true;
         }
 
-        if (provider is not null && provider.TryGetDurationSeconds(clipRef, out var resolved) && float.IsFinite(resolved) && resolved > 0f)
+        if (provider is not null &&
+            provider.TryGetDurationSeconds(packId, clipRef, out var resolved) &&
+            float.IsFinite(resolved) &&
+            resolved > 0f)
         {
             durationSeconds = resolved;
             return true;

@@ -4,16 +4,19 @@ using System.IO;
 using System.Linq;
 using Godot;
 using ModularRender.Core.Abstractions;
+using NumQuaternion = System.Numerics.Quaternion;
+using NumVector3 = System.Numerics.Vector3;
 
 namespace ModularRender.App.Rigging;
 
 /// <summary>
 /// Phase 1 <see cref="ICharacterRigAdapter"/> implementation backed by glTF 2.0 (<c>.glb</c>/<c>.gltf</c>)
-/// and Godot's <see cref="SkeletonProfileHumanoid"/> + <see cref="BoneMap"/>.
+/// and Godot's <see cref="SkeletonProfileHumanoid"/> + <see cref="BoneMap"/>, using true rest-pose delta
+/// retargeting across differing humanoid bind poses and proportions.
 /// </summary>
 public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
 {
-    private readonly Dictionary<string, Dictionary<string, Animation>> _rawClipCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, RawClipBundle> _rawClipCache = new(StringComparer.Ordinal);
 
     public string FormatName => "glTF 2.0 (SkeletonProfileHumanoid)";
 
@@ -68,7 +71,6 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
             rootNode.AddChild(animPlayer);
         }
 
-        // Compute the relative path from rootNode to skeleton cleanly before entering the SceneTree.
         var skeletonRelPath = ComputeRelativePath(rootNode, skeleton);
 
         return new LoadedCharacterRig
@@ -93,14 +95,19 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
         ArgumentException.ThrowIfNullOrWhiteSpace(clipName);
         ArgumentNullException.ThrowIfNull(targetRig);
 
-        var rawClips = GetOrLoadRawClips(clipFilePath);
-        if (!TrySelectClip(rawClips, clipName, out var sourceClip) || sourceClip is null)
+        var bundle = GetOrLoadRawClipBundle(clipFilePath);
+        if (!TrySelectClip(bundle.Clips, clipName, out var sourceClip) || sourceClip is null)
             return null;
 
-        return RetargetAnimation(sourceClip, targetRig, mirror);
+        return RetargetAnimation(sourceClip, bundle, targetRig, mirror);
     }
 
     internal Dictionary<string, Animation> GetOrLoadRawClips(string glbPath)
+    {
+        return GetOrLoadRawClipBundle(glbPath).Clips;
+    }
+
+    private RawClipBundle GetOrLoadRawClipBundle(string glbPath)
     {
         var fullPath = Path.GetFullPath(glbPath);
         if (_rawClipCache.TryGetValue(fullPath, out var cached))
@@ -108,6 +115,8 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
 
         var sceneRoot = LoadGltfScene(fullPath);
         var clips = new Dictionary<string, Animation>(StringComparer.OrdinalIgnoreCase);
+        var sourceRests = new Dictionary<HumanoidBone, BoneRestFrame>();
+        var sourceHipHeight = 0f;
 
         try
         {
@@ -118,19 +127,88 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
                 {
                     var anim = player.GetAnimation(animName);
                     if (anim is not null)
-                    {
                         clips[animName] = (Animation)anim.Duplicate(true);
-                    }
                 }
             }
+
+            ExtractSourceRestFrames(sceneRoot, sourceRests, out sourceHipHeight);
         }
         finally
         {
             sceneRoot.Free();
         }
 
-        _rawClipCache[fullPath] = clips;
-        return clips;
+        var bundle = new RawClipBundle(clips, sourceRests, sourceHipHeight);
+        _rawClipCache[fullPath] = bundle;
+        return bundle;
+    }
+
+    private static void ExtractSourceRestFrames(
+        Node sceneRoot,
+        Dictionary<HumanoidBone, BoneRestFrame> rests,
+        out float sourceHipHeight)
+    {
+        sourceHipHeight = 0f;
+        var skeleton = FindFirstNodeOfType<Skeleton3D>(sceneRoot);
+        if (skeleton is not null)
+        {
+            var boneCount = skeleton.GetBoneCount();
+            for (var i = 0; i < boneCount; i++)
+            {
+                var boneName = skeleton.GetBoneName(i);
+                if (!HumanoidBoneMap.TryMatchBoneName(boneName, out var canonical))
+                    continue;
+
+                var frame = GetSkeletonBoneRestFrame(skeleton, i);
+                rests[canonical] = frame;
+                if (canonical == HumanoidBone.Hips)
+                    sourceHipHeight = MathF.Abs(skeleton.GetBoneGlobalRest(i).Origin.Y);
+            }
+
+            return;
+        }
+
+        // Animation-only glTF files without a skin import as a Node3D hierarchy.
+        TraverseNode3DRestFrames(sceneRoot, Transform3D.Identity, rests, ref sourceHipHeight);
+    }
+
+    private static void TraverseNode3DRestFrames(
+        Node node,
+        Transform3D parentWorld,
+        Dictionary<HumanoidBone, BoneRestFrame> rests,
+        ref float sourceHipHeight)
+    {
+        var currentWorld = parentWorld;
+        if (node is Node3D node3D)
+        {
+            currentWorld = parentWorld * node3D.Transform;
+            if (HumanoidBoneMap.TryMatchBoneName(node3D.Name.ToString(), out var canonical))
+            {
+                var frame = new BoneRestFrame(
+                    LocalRestPosition: ToNumerics(node3D.Transform.Origin),
+                    ParentWorldRestRotation: ToNumerics(parentWorld.Basis.GetRotationQuaternion()),
+                    BoneWorldRestRotation: ToNumerics(currentWorld.Basis.GetRotationQuaternion()));
+                rests[canonical] = frame;
+                if (canonical == HumanoidBone.Hips)
+                    sourceHipHeight = MathF.Abs(currentWorld.Origin.Y);
+            }
+        }
+
+        foreach (var child in node.GetChildren())
+            TraverseNode3DRestFrames(child, currentWorld, rests, ref sourceHipHeight);
+    }
+
+    private static BoneRestFrame GetSkeletonBoneRestFrame(Skeleton3D skeleton, int boneIdx)
+    {
+        var localRest = skeleton.GetBoneRest(boneIdx);
+        var worldRest = skeleton.GetBoneGlobalRest(boneIdx);
+        var parentIdx = skeleton.GetBoneParent(boneIdx);
+        var parentWorldRest = parentIdx >= 0 ? skeleton.GetBoneGlobalRest(parentIdx) : Transform3D.Identity;
+
+        return new BoneRestFrame(
+            LocalRestPosition: ToNumerics(localRest.Origin),
+            ParentWorldRestRotation: ToNumerics(parentWorldRest.Basis.GetRotationQuaternion()),
+            BoneWorldRestRotation: ToNumerics(worldRest.Basis.GetRotationQuaternion()));
     }
 
     private static bool TrySelectClip(
@@ -141,7 +219,6 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
         if (clips.TryGetValue(requestedName, out clip))
             return true;
 
-        // Godot may prefix default library names (e.g., "WalkCasual" vs "default/WalkCasual").
         foreach (var (key, value) in clips)
         {
             var slashIdx = key.LastIndexOf('/');
@@ -163,7 +240,11 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
         return false;
     }
 
-    private static Animation RetargetAnimation(Animation source, LoadedCharacterRig targetRig, bool mirror)
+    private static Animation RetargetAnimation(
+        Animation source,
+        RawClipBundle bundle,
+        LoadedCharacterRig targetRig,
+        bool mirror)
     {
         var retargeted = new Animation
         {
@@ -172,6 +253,16 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
             Step = source.Step
         };
 
+        var targetHipHeight = 0f;
+        if (targetRig.BoneMapping.TryGetBoneName(HumanoidBone.Hips, out var targetHipsName) &&
+            targetHipsName is not null)
+        {
+            var hipsIdx = targetRig.Skeleton.FindBone(targetHipsName);
+            if (hipsIdx >= 0)
+                targetHipHeight = MathF.Abs(targetRig.Skeleton.GetBoneGlobalRest(hipsIdx).Origin.Y);
+        }
+
+        var heightScale = HumanoidRetargetMath.ComputeHeightScale(bundle.SourceHipHeight, targetHipHeight);
         var skeletonPrefix = targetRig.SkeletonPathFromAnimationRoot.ToString();
         var trackCount = source.GetTrackCount();
 
@@ -186,10 +277,11 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
             if (string.IsNullOrWhiteSpace(rawBoneName))
                 continue;
 
+            var hasCanonical = HumanoidBoneMap.TryMatchBoneName(rawBoneName, out var sourceCanonical);
             string? targetBoneName = null;
-            if (HumanoidBoneMap.TryMatchBoneName(rawBoneName, out var canonicalBone))
+            if (hasCanonical)
             {
-                var mappedBone = mirror ? HumanoidBoneMap.GetMirroredBone(canonicalBone) : canonicalBone;
+                var mappedBone = mirror ? HumanoidBoneMap.GetMirroredBone(sourceCanonical) : sourceCanonical;
                 targetRig.BoneMapping.TryGetBoneName(mappedBone, out targetBoneName);
             }
             else if (targetRig.Skeleton.FindBone(rawBoneName) >= 0)
@@ -199,6 +291,15 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
 
             if (string.IsNullOrWhiteSpace(targetBoneName))
                 continue;
+
+            var targetBoneIdx = targetRig.Skeleton.FindBone(targetBoneName);
+            if (targetBoneIdx < 0)
+                continue;
+
+            var targetRest = GetSkeletonBoneRestFrame(targetRig.Skeleton, targetBoneIdx);
+            var sourceRest = hasCanonical && bundle.SourceRests.TryGetValue(sourceCanonical, out var foundSourceRest)
+                ? foundSourceRest
+                : targetRest;
 
             var targetPath = new NodePath($"{skeletonPrefix}:{targetBoneName}");
             var dstTrack = retargeted.AddTrack(trackType);
@@ -214,17 +315,28 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
                 switch (trackType)
                 {
                     case Animation.TrackType.Position3D:
-                        var pos = rawValue.AsVector3();
-                        if (mirror)
-                            pos = new Vector3(-pos.X, pos.Y, pos.Z);
-                        retargeted.PositionTrackInsertKey(dstTrack, time, pos);
+                        var srcPos = ToNumerics(rawValue.AsVector3());
+                        var retargetedPos = HumanoidRetargetMath.RetargetLocalPosition(
+                            sourceLocalPosition: srcPos,
+                            sourceLocalRestPosition: sourceRest.LocalRestPosition,
+                            sourceParentWorldRest: sourceRest.ParentWorldRestRotation,
+                            targetLocalRestPosition: targetRest.LocalRestPosition,
+                            targetParentWorldRest: targetRest.ParentWorldRestRotation,
+                            heightScale: heightScale,
+                            mirror: mirror);
+                        retargeted.PositionTrackInsertKey(dstTrack, time, ToGodot(retargetedPos));
                         break;
 
                     case Animation.TrackType.Rotation3D:
-                        var rot = rawValue.AsQuaternion();
-                        if (mirror)
-                            rot = new Quaternion(rot.X, -rot.Y, -rot.Z, rot.W).Normalized();
-                        retargeted.RotationTrackInsertKey(dstTrack, time, rot);
+                        var srcRot = ToNumerics(rawValue.AsQuaternion());
+                        var retargetedRot = HumanoidRetargetMath.RetargetLocalRotation(
+                            sourceLocalRotation: srcRot,
+                            sourceParentWorldRest: sourceRest.ParentWorldRestRotation,
+                            sourceBoneWorldRest: sourceRest.BoneWorldRestRotation,
+                            targetParentWorldRest: targetRest.ParentWorldRestRotation,
+                            targetBoneWorldRest: targetRest.BoneWorldRestRotation,
+                            mirror: mirror);
+                        retargeted.RotationTrackInsertKey(dstTrack, time, ToGodot(retargetedRot));
                         break;
 
                     case Animation.TrackType.Scale3D:
@@ -315,4 +427,19 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
             ? new NodePath(".")
             : new NodePath(string.Join("/", segments));
     }
+
+    private static NumVector3 ToNumerics(Vector3 v) => new(v.X, v.Y, v.Z);
+    private static Vector3 ToGodot(NumVector3 v) => new(v.X, v.Y, v.Z);
+    private static NumQuaternion ToNumerics(Quaternion q) => new(q.X, q.Y, q.Z, q.W);
+    private static Quaternion ToGodot(NumQuaternion q) => new(q.X, q.Y, q.Z, q.W);
+
+    private readonly record struct BoneRestFrame(
+        NumVector3 LocalRestPosition,
+        NumQuaternion ParentWorldRestRotation,
+        NumQuaternion BoneWorldRestRotation);
+
+    private sealed record RawClipBundle(
+        Dictionary<string, Animation> Clips,
+        Dictionary<HumanoidBone, BoneRestFrame> SourceRests,
+        float SourceHipHeight);
 }

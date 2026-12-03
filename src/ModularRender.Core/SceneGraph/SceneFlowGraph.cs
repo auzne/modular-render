@@ -130,6 +130,14 @@ public sealed class SceneFlowGraph
         if (string.Equals(updatedLink.FromNodeId, updatedLink.ToNodeId, StringComparison.Ordinal))
             throw new InvalidOperationException($"Self-link on node '{updatedLink.FromNodeId}' is not allowed.");
 
+        var duplicateEndpoints = _links.Values.Any(existing =>
+            !string.Equals(existing.LinkId, updatedLink.LinkId, StringComparison.Ordinal) &&
+            string.Equals(existing.FromNodeId, updatedLink.FromNodeId, StringComparison.Ordinal) &&
+            string.Equals(existing.ToNodeId, updatedLink.ToNodeId, StringComparison.Ordinal));
+
+        if (duplicateEndpoints)
+            throw new InvalidOperationException($"A link from '{updatedLink.FromNodeId}' to '{updatedLink.ToNodeId}' already exists.");
+
         _links[updatedLink.LinkId] = updatedLink;
         return previous;
     }

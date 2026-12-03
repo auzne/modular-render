@@ -51,6 +51,7 @@ public sealed record CompiledSegment
     public required int SegmentIndex { get; init; }
     public required string SourceNodeId { get; init; }
     public bool IsBridgeSegment { get; init; }
+    public string? PackId { get; init; }
     public required string AnimationId { get; init; }
     public required string GroupId { get; init; }
     public required ClipRole Role { get; init; }
@@ -63,6 +64,7 @@ public sealed record CompiledSegment
     public bool Loop { get; init; }
     public bool Mirror { get; init; }
     public required MotionMode MotionMode { get; init; }
+    public float? RootVelocityMetersPerSecond { get; init; }
     public float StartNormalizedTime { get; init; }
     public float ExitNormalizedPhase { get; init; }
 

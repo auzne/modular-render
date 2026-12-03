@@ -45,14 +45,14 @@ modular-render/
 - **Animation Compatibility Map / Spawner**: Visual browser over the global Animation Compatibility Graph to explore valid group connections and spawn animation nodes into the Scene Flow Graph.
 - **Timeline Panel**: Multi-track sequencer synchronizing:
   - Character tracks (displaying compiled animation blocks from each character's Scene Flow Graph)
-  - Camera tracks (cuts, smooth paths, FOV/DOF keyframes)
-  - Lighting & Environment tracks (sun angle, presets, stylized vs. PBR look)
-  - Audio tracks (dialogue, music, SFX)
-- **3D Viewport**: Interactive camera, transform/path gizmos, live real-time PBR/stylized preview, plus Phase 3–4 **Contact IK** (height/prop contact adjustments) and deterministic cached **Hair/SpringBone Simulation** (model-defined spring bones + software solver).
+  - Camera tracks (cuts, smooth paths, FOV/DOF keyframes, and **"Director Assist" Smart Camera Presets** auto-targeting character `Head`/`Chest` bones)
+  - Lighting & Environment tracks (sun angle, 1-click **"Lookbook" Studio Presets**, stylized vs. PBR look)
+  - Audio tracks (dialogue, music, SFX, plus Phase 3 **Audio-Driven Auto Lip-Sync**)
+- **3D Viewport**: Interactive camera, transform/path gizmos, live real-time PBR/stylized preview, Phase 2 **Transition Ghost / Onion-Skin Preview**, plus Phase 3–4 **Prop Interaction Anchors**, **Contact IK** (height/prop contact adjustments), and deterministic cached **Hair/SpringBone Simulation** (model-defined spring bones + software solver).
 
 ### 3. Rendering & Export Pipeline (3 Modes)
-- **Instant Runtime Preset Switching (Vulkan Forward+)**: Switch live between **Lightweight / Stylized Mode** (built-in toon/cel, flat/low-poly, outline shaders, low-overhead lighting) and **Real-Time PBR Mode** (full PBR lighting, GI, reflections, post-processing) without restarting the app. *(Optional `--rendering-method gl_compatibility` OpenGL fallback is low priority.)*
-- **Deterministic Frame Capture**: Steps the compiled timeline frame-by-frame at target FPS (e.g., 24/30/60) in either Lightweight/Stylized or Real-Time PBR mode, rendering into:
+- **Instant Runtime Preset Switching (Vulkan Forward+)**: Switch live between **Lightweight / Stylized Mode** (built-in toon/cel, flat/low-poly, outline shaders, low-overhead lighting) and **Real-Time PBR Mode** (full PBR lighting, GI, reflections, post-processing) via 1-click **"Lookbook" Studio Presets** without restarting the app. *(Optional `--rendering-method gl_compatibility` OpenGL fallback is low priority.)*
+- **Deterministic Frame Capture & Headless CLI Render Mode**: Steps the compiled timeline frame-by-frame at target FPS (e.g., 24/30/60) either interactively or via `--render <scene.mrender>` headless CLI mode in Lightweight/Stylized or Real-Time PBR mode, rendering into:
   - Image sequences: `PNG` (8/16-bit) and `EXR` (HDR linear) natively via Godot 4 (`Image.SavePng()` / `Image.SaveExr()`).
   - Video containers: `MP4` (H.264/H.265), `WebM` (VP9/AV1), `MKV` via an `IVideoEncoder` abstraction backed initially by **FFmpeg CLI raw-frame piping (`stdin`)** (optionally extensible with a C++ `libav` GDExtension backend later).
 - **Offline Photorealistic Path-Tracing Mode (Future)**: Exports the engine-agnostic scene + baked skeletal animation frames to headless **Blender Cycles** (or native C++ path-tracer) for cinematic photorealistic renders.

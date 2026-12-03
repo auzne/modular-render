@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-03
+
+### Added
+- Pack-scoped multi-pack asset resolver (`IPackAssetResolver` & `MultiPackAssetResolver`) supporting simultaneous loose pack directories and `.mranim`/`.mrpack` ZIP archives with lazy extraction caching and path-traversal protection.
+- Pure-C# rest-pose delta retargeting math (`HumanoidRetargetMath`) handling arbitrary bone rest-pose orientations, world-space X-plane mirroring, and proportional hip-height scaling, wired into `GltfHumanoidRigAdapter`.
+- Optional `root_velocity_mps` field on `ModularAnimation` and `CompiledSegment` (with `PackId` propagation) replacing hardcoded root-motion speed heuristics, populated in the CC0 starter humanoid pack.
+- `UNREACHABLE_NODE` compiler warning diagnostic for disconnected orphan nodes in `SceneFlowGraph`.
+- Command coalescing (`IEditCommand.TryMerge`) on `CommandHistory`, `UpdateNodeParametersCommand`, and `MoveNodeCommand` so consecutive UI nudges collapse into single Undo/Redo steps.
+- Expanded unit test coverage (`HardeningAndRetargetingTests`, 34/34 tests passing).
+
+### Changed
+- `SceneGraphCompiler` now clamps incoming crossfade durations against the previous segment's remaining unblended tail (`prevSegment.EndTime - lastCrossfadeEndTime`), guaranteeing disjoint, non-overlapping crossfade windows.
+- `CompiledTrackPlayer` pre-binds retargeted clips to skeleton bone indices and reuses fixed scratch buffers for zero per-frame heap allocations during multi-character playback and scrubbing.
+- `AnimationGraphController` now updates existing `GraphNode` controls in-place instead of rebuilding every node on parameter edits and eliminates duplicate UI refreshes between `TrackCompiled` and `SelectionChanged`.
+- `SceneFlowGraph.UpdateLink` now rejects duplicate `(FromNodeId, ToNodeId)` endpoint collisions.
+- `IClipMetadataProvider` and `GltfClipMetadataProvider` now support pack-scoped clip duration resolution via `IPackAssetResolver`.
+- Updated Phase 2–3 roadmap and specifications (`memory-bank/`) to plan 1-click "Lookbook" Studio Presets, "Director Assist" Smart Camera Presets, Headless CLI `--render` mode, Transition Ghost / Onion-Skin Preview, Automated Pose Continuity Scoring, Prop Interaction Anchors, and Audio-Driven Auto Lip-Sync.
+
 ## [0.2.0] - 2026-12-02
 
 ### Added

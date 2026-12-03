@@ -12,6 +12,12 @@ public interface IEditCommand
     string Description { get; }
     void Execute();
     void Undo();
+
+    /// <summary>
+    /// Optionally coalesces a consecutive command (which has already been executed) into this command
+    /// so repeated nudges (e.g., SpinBox ticks or drags on the same node) form a single Undo step.
+    /// </summary>
+    bool TryMerge(IEditCommand newer) => false;
 }
 
 /// <summary>
@@ -85,16 +91,20 @@ public sealed class CommandHistory
     public string? UndoDescription => _undoStack.Last?.Value.Description;
     public string? RedoDescription => _redoStack.Count > 0 ? _redoStack.Peek().Description : null;
 
-    public void Execute(IEditCommand command)
+    public void Execute(IEditCommand command, bool allowMerge = true)
     {
         ArgumentNullException.ThrowIfNull(command);
 
         command.Execute();
-        _undoStack.AddLast(command);
         _redoStack.Clear();
 
-        while (_undoStack.Count > _maxHistoryDepth)
-            _undoStack.RemoveFirst();
+        if (!allowMerge || _undoStack.Last is null || !_undoStack.Last.Value.TryMerge(command))
+        {
+            _undoStack.AddLast(command);
+
+            while (_undoStack.Count > _maxHistoryDepth)
+                _undoStack.RemoveFirst();
+        }
 
         HistoryChanged?.Invoke(this, EventArgs.Empty);
     }

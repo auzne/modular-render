@@ -59,6 +59,19 @@ public static class SceneGraphCompiler
         if (diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
             return BuildErrorTrack(graph.GraphId, diagnostics);
 
+        var reachableNodeIds = new HashSet<string>(authoredChain.Select(s => s.Node.NodeId), StringComparer.Ordinal);
+        foreach (var node in graph.Nodes.Values.OrderBy(n => n.NodeId, StringComparer.Ordinal))
+        {
+            if (!reachableNodeIds.Contains(node.NodeId))
+            {
+                diagnostics.Add(new CompileDiagnostic(
+                    DiagnosticSeverity.Warning,
+                    "UNREACHABLE_NODE",
+                    $"Node '{node.NodeId}' is not reachable from entry node '{entryNodeId}' and was omitted from compilation.",
+                    NodeId: node.NodeId));
+            }
+        }
+
         // Validate authored nodes exist in library and have valid parameters.
         var authoredAnimations = new Dictionary<string, ModularAnimation>(StringComparer.Ordinal);
         foreach (var step in authoredChain)
@@ -117,6 +130,7 @@ public static class SceneGraphCompiler
         var crossfades = new List<CompiledCrossfade>();
 
         var cursorTime = 0f;
+        var lastCrossfadeEndTime = 0f;
         float? previousExitPhase = null;
 
         for (var i = 0; i < executionChain.Count; i++)
@@ -144,6 +158,7 @@ public static class SceneGraphCompiler
             {
                 if (!TryResolveClipDuration(
                         clipMetadataProvider,
+                        anim.PackId,
                         anim.Enter,
                         current.Node.NodeId,
                         $"{anim.Id} (enter)",
@@ -159,8 +174,9 @@ public static class SceneGraphCompiler
                 if (i > 0 && incomingTransition is not null && segments.Count > 0)
                 {
                     var prevSegment = segments[^1];
+                    var prevAvailableTail = MathF.Max(0f, prevSegment.EndTime - lastCrossfadeEndTime);
                     var requestedBlend = TransitionResolver.ResolveBlendSeconds(incomingTransition.SourceLink, parameters, anim);
-                    var clampedBlend = ClampBlend(requestedBlend, prevSegment.Duration, enterDuration, current.Node.NodeId, incomingTransition.SourceLink?.LinkId, diagnostics);
+                    var clampedBlend = ClampBlend(requestedBlend, prevAvailableTail, enterDuration, current.Node.NodeId, incomingTransition.SourceLink?.LinkId, diagnostics);
 
                     enterStart = cursorTime - clampedBlend;
                     if (clampedBlend > 0f)
@@ -171,6 +187,7 @@ public static class SceneGraphCompiler
                             StartTime: enterStart,
                             EndTime: cursorTime,
                             TransitionKind: incomingTransition.Kind));
+                        lastCrossfadeEndTime = cursorTime;
                     }
 
                     incomingBlendApplied = true;
@@ -182,6 +199,7 @@ public static class SceneGraphCompiler
                     SegmentIndex = segments.Count,
                     SourceNodeId = current.Node.NodeId,
                     IsBridgeSegment = current.IsBridge,
+                    PackId = anim.PackId,
                     AnimationId = anim.Id,
                     GroupId = anim.GroupId,
                     Role = ClipRole.Enter,
@@ -194,6 +212,7 @@ public static class SceneGraphCompiler
                     Loop = false,
                     Mirror = parameters.Mirror,
                     MotionMode = effectiveMotionMode,
+                    RootVelocityMetersPerSecond = anim.RootVelocityMetersPerSecond,
                     StartNormalizedTime = 0f,
                     ExitNormalizedPhase = 1f
                 });
@@ -213,6 +232,7 @@ public static class SceneGraphCompiler
             // 2. Main Phase
             if (!TryResolveClipDuration(
                     clipMetadataProvider,
+                    anim.PackId,
                     anim.Main,
                     current.Node.NodeId,
                     $"{anim.Id} (main)",
@@ -238,8 +258,9 @@ public static class SceneGraphCompiler
             if (i > 0 && !incomingBlendApplied && incomingTransition is not null && segments.Count > 0)
             {
                 var prevSegment = segments[^1];
+                var prevAvailableTail = MathF.Max(0f, prevSegment.EndTime - lastCrossfadeEndTime);
                 var requestedBlend = TransitionResolver.ResolveBlendSeconds(incomingTransition.SourceLink, parameters, anim);
-                var clampedBlend = ClampBlend(requestedBlend, prevSegment.Duration, timing.DurationSeconds, current.Node.NodeId, incomingTransition.SourceLink?.LinkId, diagnostics);
+                var clampedBlend = ClampBlend(requestedBlend, prevAvailableTail, timing.DurationSeconds, current.Node.NodeId, incomingTransition.SourceLink?.LinkId, diagnostics);
 
                 mainStart = cursorTime - clampedBlend;
                 if (clampedBlend > 0f)
@@ -250,6 +271,7 @@ public static class SceneGraphCompiler
                         StartTime: mainStart,
                         EndTime: cursorTime,
                         TransitionKind: incomingTransition.Kind));
+                    lastCrossfadeEndTime = cursorTime;
                 }
             }
 
@@ -259,6 +281,7 @@ public static class SceneGraphCompiler
                 SegmentIndex = segments.Count,
                 SourceNodeId = current.Node.NodeId,
                 IsBridgeSegment = current.IsBridge,
+                PackId = anim.PackId,
                 AnimationId = anim.Id,
                 GroupId = anim.GroupId,
                 Role = ClipRole.Main,
@@ -271,6 +294,7 @@ public static class SceneGraphCompiler
                 Loop = anim.Loop,
                 Mirror = parameters.Mirror,
                 MotionMode = effectiveMotionMode,
+                RootVelocityMetersPerSecond = anim.RootVelocityMetersPerSecond,
                 StartNormalizedTime = timing.StartNormalizedPhase,
                 ExitNormalizedPhase = timing.ExitNormalizedPhase
             });
@@ -301,6 +325,7 @@ public static class SceneGraphCompiler
                 {
                     if (!TryResolveClipDuration(
                             clipMetadataProvider,
+                            anim.PackId,
                             exitClip,
                             current.Node.NodeId,
                             $"{anim.Id} ({(reversed ? "reversed enter as exit" : "exit")})",
@@ -319,6 +344,7 @@ public static class SceneGraphCompiler
                         SegmentIndex = segments.Count,
                         SourceNodeId = current.Node.NodeId,
                         IsBridgeSegment = current.IsBridge,
+                        PackId = anim.PackId,
                         AnimationId = anim.Id,
                         GroupId = anim.GroupId,
                         Role = role,
@@ -331,6 +357,7 @@ public static class SceneGraphCompiler
                         Loop = false,
                         Mirror = parameters.Mirror,
                         MotionMode = effectiveMotionMode,
+                        RootVelocityMetersPerSecond = anim.RootVelocityMetersPerSecond,
                         StartNormalizedTime = reversed ? 1f : 0f,
                         ExitNormalizedPhase = reversed ? 0f : 1f
                     });
@@ -600,13 +627,14 @@ public static class SceneGraphCompiler
 
     private static bool TryResolveClipDuration(
         IClipMetadataProvider? provider,
+        string? packId,
         AnimationClipRef clipRef,
         string nodeId,
         string label,
         List<CompileDiagnostic> diagnostics,
         out float durationSeconds)
     {
-        if (provider.TryResolveDurationSeconds(clipRef, out durationSeconds))
+        if (provider.TryResolveDurationSeconds(packId, clipRef, out durationSeconds))
             return true;
 
         diagnostics.Add(new CompileDiagnostic(

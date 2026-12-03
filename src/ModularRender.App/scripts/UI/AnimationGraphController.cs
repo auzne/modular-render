@@ -23,12 +23,13 @@ public sealed class AnimationGraphController
     private readonly CoreAnimationLibrary _library;
     private readonly CompatibilityGraph _compatibilityGraph;
     private readonly IClipMetadataProvider? _clipMetadataProvider;
-    private readonly Dictionary<string, GraphNode> _nodeControls = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, NodeVisual> _nodeVisuals = new(StringComparer.Ordinal);
     private readonly Dictionary<string, GraphPosition> _dragStartPositions = new(StringComparer.Ordinal);
+    private readonly HashSet<(string FromId, string ToId)> _activeConnections = [];
 
     private int _nextNodeCounter = 1;
     private int _nextLinkCounter = 1;
-    private bool _isRebuilding;
+    private bool _isSyncing;
 
     public AnimationGraphController(
         GraphEdit graphEdit,
@@ -186,8 +187,8 @@ public sealed class AnimationGraphController
             nodeId = null;
 
         SelectedNodeId = nodeId;
-        foreach (var (id, control) in _nodeControls)
-            control.Selected = string.Equals(id, SelectedNodeId, StringComparison.Ordinal);
+        foreach (var (id, visual) in _nodeVisuals)
+            visual.Control.Selected = string.Equals(id, SelectedNodeId, StringComparison.Ordinal);
 
         SelectionChanged?.Invoke(SelectedNodeId);
     }
@@ -318,16 +319,16 @@ public sealed class AnimationGraphController
 
     private void OnEndNodeMove()
     {
-        if (_isRebuilding)
+        if (_isSyncing)
             return;
 
         var moveCommands = new List<IEditCommand>();
-        foreach (var (nodeId, control) in _nodeControls)
+        foreach (var (nodeId, visual) in _nodeVisuals)
         {
             if (!_dragStartPositions.TryGetValue(nodeId, out var startPos))
                 continue;
 
-            var endPos = new GraphPosition(control.PositionOffset.X, control.PositionOffset.Y);
+            var endPos = new GraphPosition(visual.Control.PositionOffset.X, visual.Control.PositionOffset.Y);
             if (MathF.Abs(endPos.X - startPos.X) > 0.5f || MathF.Abs(endPos.Y - startPos.Y) > 0.5f)
                 moveCommands.Add(new MoveNodeCommand(Graph, nodeId, endPos));
         }
@@ -342,11 +343,11 @@ public sealed class AnimationGraphController
 
     private void OnGraphNodeSelected(Node node)
     {
-        if (_isRebuilding)
+        if (_isSyncing)
             return;
 
         var id = node.Name.ToString();
-        if (Graph.Nodes.ContainsKey(id))
+        if (Graph.Nodes.ContainsKey(id) && !string.Equals(SelectedNodeId, id, StringComparison.Ordinal))
         {
             SelectedNodeId = id;
             SelectionChanged?.Invoke(SelectedNodeId);
@@ -355,13 +356,13 @@ public sealed class AnimationGraphController
 
     private void OnGraphNodeDeselected(Node node)
     {
-        if (_isRebuilding)
+        if (_isSyncing)
             return;
 
         var id = node.Name.ToString();
         if (string.Equals(SelectedNodeId, id, StringComparison.Ordinal))
         {
-            var remaining = _nodeControls.FirstOrDefault(kvp => kvp.Value.Selected).Key;
+            var remaining = _nodeVisuals.FirstOrDefault(kvp => kvp.Value.Control.Selected).Key;
             SelectedNodeId = remaining;
             SelectionChanged?.Invoke(SelectedNodeId);
         }
@@ -369,54 +370,118 @@ public sealed class AnimationGraphController
 
     private void OnModelChanged()
     {
+        var previousSelected = SelectedNodeId;
+        if (SelectedNodeId is not null && !Graph.Nodes.ContainsKey(SelectedNodeId))
+            SelectedNodeId = Graph.EntryNodeId ?? Graph.Nodes.Keys.FirstOrDefault();
+
         LastCompiledTrack = SceneGraphCompiler.Compile(
             Graph,
             _library,
             _compatibilityGraph,
             _clipMetadataProvider);
 
-        RebuildGraphEditVisuals();
+        SyncGraphEditVisuals();
         TrackCompiled?.Invoke(LastCompiledTrack);
-        SelectionChanged?.Invoke(SelectedNodeId);
+
+        if (!string.Equals(previousSelected, SelectedNodeId, StringComparison.Ordinal))
+            SelectionChanged?.Invoke(SelectedNodeId);
     }
 
-    private void RebuildGraphEditVisuals()
+    private void SyncGraphEditVisuals()
     {
-        _isRebuilding = true;
+        _isSyncing = true;
         try
         {
-            _graphEdit.ClearConnections();
-            foreach (var existing in _nodeControls.Values)
-            {
-                _graphEdit.RemoveChild(existing);
-                existing.QueueFree();
-            }
+            // Remove controls for deleted nodes.
+            var removedNodeIds = _nodeVisuals.Keys
+                .Where(id => !Graph.Nodes.ContainsKey(id))
+                .ToArray();
 
-            _nodeControls.Clear();
+            var topologyChanged = removedNodeIds.Length > 0;
+            foreach (var removedId in removedNodeIds)
+            {
+                var visual = _nodeVisuals[removedId];
+                _graphEdit.RemoveChild(visual.Control);
+                visual.Control.QueueFree();
+                _nodeVisuals.Remove(removedId);
+            }
 
             var bridgesByFromNode = (LastCompiledTrack?.ResolvedBridges ?? [])
                 .ToDictionary(b => b.FromNodeId, b => b, StringComparer.Ordinal);
 
+            // Create new controls or update existing ones in-place (preserving GraphEdit state & avoiding churn).
             foreach (var node in Graph.Nodes.Values.OrderBy(n => n.NodeId, StringComparer.Ordinal))
             {
-                var graphNode = CreateVisualGraphNode(node, bridgesByFromNode);
-                _graphEdit.AddChild(graphNode);
-                _nodeControls[node.NodeId] = graphNode;
+                if (!_nodeVisuals.TryGetValue(node.NodeId, out var visual))
+                {
+                    visual = CreateVisualGraphNode(node);
+                    _graphEdit.AddChild(visual.Control);
+                    _nodeVisuals[node.NodeId] = visual;
+                    topologyChanged = true;
+                }
+
+                UpdateVisualGraphNode(visual, node, bridgesByFromNode);
             }
 
-            foreach (var link in Graph.Links.Values.OrderBy(l => l.LinkId, StringComparer.Ordinal))
+            // Re-sync connections only when the wire set changed or nodes were added/removed.
+            var desiredConnections = new HashSet<(string FromId, string ToId)>();
+            foreach (var link in Graph.Links.Values)
             {
-                if (_nodeControls.ContainsKey(link.FromNodeId) && _nodeControls.ContainsKey(link.ToNodeId))
-                    _graphEdit.ConnectNode(link.FromNodeId, 0, link.ToNodeId, 0);
+                if (_nodeVisuals.ContainsKey(link.FromNodeId) && _nodeVisuals.ContainsKey(link.ToNodeId))
+                    desiredConnections.Add((link.FromNodeId, link.ToNodeId));
+            }
+
+            if (topologyChanged || !_activeConnections.SetEquals(desiredConnections))
+            {
+                _graphEdit.ClearConnections();
+                _activeConnections.Clear();
+                foreach (var (fromId, toId) in desiredConnections.OrderBy(c => c.FromId, StringComparer.Ordinal).ThenBy(c => c.ToId, StringComparer.Ordinal))
+                {
+                    _graphEdit.ConnectNode(fromId, 0, toId, 0);
+                    _activeConnections.Add((fromId, toId));
+                }
             }
         }
         finally
         {
-            _isRebuilding = false;
+            _isSyncing = false;
         }
     }
 
-    private GraphNode CreateVisualGraphNode(
+    private NodeVisual CreateVisualGraphNode(SceneFlowNode node)
+    {
+        var graphNode = new GraphNode
+        {
+            Name = node.NodeId,
+            Resizable = false,
+            CustomMinimumSize = new Vector2(210, 0)
+        };
+
+        var slotLabel = new Label
+        {
+            Modulate = new Color(0.84f, 0.89f, 0.94f)
+        };
+        graphNode.AddChild(slotLabel);
+
+        var paramLabel = new Label
+        {
+            Modulate = new Color(0.68f, 0.85f, 0.78f),
+            Visible = false
+        };
+        graphNode.AddChild(paramLabel);
+
+        var bridgeLabel = new Label
+        {
+            Modulate = new Color(0.95f, 0.78f, 0.35f),
+            Visible = false
+        };
+        graphNode.AddChild(bridgeLabel);
+
+        return new NodeVisual(graphNode, slotLabel, paramLabel, bridgeLabel);
+    }
+
+    private void UpdateVisualGraphNode(
+        NodeVisual visual,
         SceneFlowNode node,
         Dictionary<string, ResolvedBridgeInfo> bridgesByFromNode)
     {
@@ -427,30 +492,16 @@ public sealed class AnimationGraphController
         if (isEntry)
             title = $"[ENTRY] {title}";
 
-        var graphNode = new GraphNode
-        {
-            Name = node.NodeId,
-            Title = title,
-            PositionOffset = new Vector2(node.Position.X, node.Position.Y),
-            Resizable = false,
-            CustomMinimumSize = new Vector2(210, 0),
-            Selected = string.Equals(SelectedNodeId, node.NodeId, StringComparison.Ordinal)
-        };
+        visual.Control.Title = title;
+        visual.Control.PositionOffset = new Vector2(node.Position.X, node.Position.Y);
+        visual.Control.Selected = string.Equals(SelectedNodeId, node.NodeId, StringComparison.Ordinal);
 
         var accent = GetGroupAccentColor(anim?.GroupId);
-
-        // Slot 0: group + stance line with input (left) and output (right) ports.
-        var stanceText = anim is null
+        visual.SlotLabel.Text = anim is null
             ? "unknown animation"
             : $"{anim.GroupId}  ({anim.EntryStance ?? "any"} -> {anim.EffectiveExitStance ?? "any"})";
 
-        var slotLabel = new Label
-        {
-            Text = stanceText,
-            Modulate = new Color(0.84f, 0.89f, 0.94f)
-        };
-        graphNode.AddChild(slotLabel);
-        graphNode.SetSlot(
+        visual.Control.SetSlot(
             slotIndex: 0,
             enableLeftPort: true,
             typeLeft: 0,
@@ -459,31 +510,35 @@ public sealed class AnimationGraphController
             typeRight: 0,
             colorRight: accent);
 
-        // Compact summary of active parameter overrides.
         var paramBadges = BuildParameterBadges(node.Parameters, anim);
         if (paramBadges.Count > 0)
         {
-            graphNode.AddChild(new Label
-            {
-                Text = string.Join(" | ", paramBadges),
-                Modulate = new Color(0.68f, 0.85f, 0.78f)
-            });
+            visual.ParamLabel.Text = string.Join(" | ", paramBadges);
+            visual.ParamLabel.Visible = true;
+        }
+        else
+        {
+            visual.ParamLabel.Visible = false;
         }
 
-        // Show live auto-bridge indicator directly on the source node if its outgoing link was bridged.
         if (bridgesByFromNode.TryGetValue(node.NodeId, out var bridge))
         {
             var bridgeNames = bridge.IntermediateAnimationIds
                 .Select(id => _library.TryGetAnimation(id, out var bAnim) && bAnim is not null ? bAnim.EffectiveDisplayName : id);
-            graphNode.AddChild(new Label
-            {
-                Text = $"Bridge ({bridge.Mode}): {string.Join(" -> ", bridgeNames)}",
-                Modulate = new Color(0.95f, 0.78f, 0.35f)
-            });
+            visual.BridgeLabel.Text = $"Bridge ({bridge.Mode}): {string.Join(" -> ", bridgeNames)}";
+            visual.BridgeLabel.Visible = true;
         }
-
-        return graphNode;
+        else
+        {
+            visual.BridgeLabel.Visible = false;
+        }
     }
+
+    private sealed record NodeVisual(
+        GraphNode Control,
+        Label SlotLabel,
+        Label ParamLabel,
+        Label BridgeLabel);
 
     private static List<string> BuildParameterBadges(NodeParameters p, ModularAnimation? anim)
     {
