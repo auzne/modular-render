@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-03
+
+### Added
+- Engine-agnostic `SceneProject` and multi-track `Timeline` domain in `ModularRender.Core.Timeline`:
+  - `SceneVec2`, `SceneVec3`, `SceneColor`, `SceneTransform`, `KeyframeInterpolation`, and `FramingRuleOfThirds` primitives.
+  - Multi-character `CharacterTrack` referencing per-character `SceneFlowGraph`s with `StartOffsetSeconds`, `LoopTrack`, `EnableRootMotion`, `InitialTransform` (`Position`, `YawDegrees`, `Scale`), costume `TintColor`, `Visible`, and `Muted` settings.
+  - `CameraTrack` & `CameraShot` supporting hard cuts, manual keyframed interpolation (`Hold`, `Linear`, `SmoothStep`), and `DirectorAssistSolver` smart camera presets (*Establishing Wide*, *Medium Tracking*, *Over-the-Shoulder*, *Close-Up Portrait*, *Hero Orbit*) targeting character `Head`/`Chest` bones with perspective Rule-of-Thirds composition (`Center`, `LeftThird`, `RightThird`) and scrub-invariant causal follow damping.
+  - `LookbookPresetCatalog` & `EnvironmentTrack` defining 5 built-in 1-click "Lookbook" Studio Presets across Lightweight/Stylized (*Anime Cel + Ink Outlines*, *Clay Mannequin*) and Real-Time PBR (*Soft Studio PBR*, *Golden Hour Rim*, *High-Contrast Noir*) tiers, plus timed `EnvironmentCue` cuts and smooth blends.
+  - `AudioTrack` & `AudioTrackClip` metadata with trim offsets, linear fade-in/fade-out envelopes, mute/solo track isolation, and optional target character routing for future lip-sync.
+  - Reversible `TimelineCommands` with `IEditCommand.TryMerge` coalescing sharing a unified `CommandHistory` with `SceneFlowGraph` edits, `SceneProject` JSON round-trip serialization, and deterministic `TimelineCompiler` + `CompiledTimeline.Evaluate(t)`.
+- Phase 2 — Step 2.1 interactive Sequencer & Viewport systems in `ModularRender.App`:
+  - `TimelineSequencerPanel` & `SequencerInspectorPanel` replacing the Phase 1 compiled preview strip with a zoomable custom-drawn multi-track sequencer, ruler playhead scrubbing, direct block drag/resize manipulation, node-graph focus synchronization, and context-sensitive track/clip editing.
+  - `CharacterStageController` managing multiple simultaneous 3D humanoid rigs in the viewport and extracting live posed world-space `Head` and `Chest` bone anchors for Director Assist cameras.
+  - `LookbookViewportController` applying instant runtime Lightweight/Stylized (Toon cel + inverted-hull ink outlines, matte Clay Mannequin) ↔ Real-Time PBR (3-point studio lighting, Filmic tonemapping, glow/SSAO, camera DOF) Lookbook switching with 1-click top-bar buttons.
+  - Seamless Timeline Director Camera ↔ Free Viewport Orbit handoff (`C` shortcut or right-mouse drag in viewport) on `OrbitCameraRig`.
+- Comprehensive xUnit test suite `TimelineAndProjectTests` (41/41 total tests passing) and CI headless smoke check for `Timeline compiled:`.
+
+### Changed
+- Upgraded `AnimationGraphController` to accept a shared `CommandHistory` and `BindGraph(..., clearHistory: false)` so switching between multiple characters preserves unified project-wide Undo/Redo history.
+- Added `ManageRootTransformInternally` to `CompiledTrackPlayer` so multi-character timeline evaluation drives world-space character placement cleanly without resetting root nodes to origin.
+
 ## [0.2.1] - 2026-12-03
 
 ### Added

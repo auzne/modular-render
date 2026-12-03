@@ -22,4 +22,4 @@ An open-source 3D rendering and scene-creation software featuring built-in modul
   - **Built-in Assets**: **CC0 1.0 (Public Domain)** so users face zero attribution or copyleft friction in their renders/projects.
 
 ## Status
-**Phase 1 Complete (`v0.2.0`)** — Pure-C# modular animation engine, glTF 2.0 humanoid rigging + CC0 starter pack, and interactive Godot 4 Scene Flow Graph & live 3D preview MVP delivered. Ready to begin **Phase 2: Timeline Hybrid, Smart Bridges, Packaging & Video/Image Export**.
+**Phase 2 In Progress (`v0.3.0` — Step 2.1 Complete)** — Delivered the engine-agnostic `SceneProject` & multi-track `Timeline` engine, interactive multi-character Timeline Sequencer UI, `Head`/`Chest`-targeted "Director Assist" camera presets, and instant runtime Stylized ↔ Real-Time PBR "Lookbook" Studio Presets. Next in Phase 2: Creator-Defined Parameters & Transition Ghost preview, `.mrender` ZIP packaging, and FFmpeg/PNG/EXR export + Headless CLI `--render`.

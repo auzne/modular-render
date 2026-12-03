@@ -15,17 +15,17 @@
   - Built-in per-node parameters: `speed`, `loop_count`/duration, `neutral_point_override`, `blend_seconds`, `mirror`, and motion mode (`root_motion` vs. `in_place`), plus `CommandHistory` Undo/Redo for graph edits.
   - Live real-time playback, deterministic scrubbing, orbit camera, and compiled track preview bar.
 
-## Phase 2: Timeline Hybrid, Smart Bridges, Packaging & Video/Image Export
-- Build the **Timeline Sequencer** synchronized with compiled Scene Flow Graphs (with shared Undo/Redo command history):
+## Phase 2: Timeline Hybrid, Smart Bridges, Packaging & Video/Image Export *(In Progress — Step 2.1 Complete in v0.3.0)*
+- [x] Build the **Timeline Sequencer** synchronized with compiled Scene Flow Graphs (with shared Undo/Redo command history):
   - Multi-character tracks, Camera track (cuts, paths, and **"Director Assist" Smart Camera Presets** like *Establishing Wide*, *Medium Tracking*, *Over-the-Shoulder*, *Close-Up Portrait*, and *Hero Orbit* auto-targeting `Head`/`Chest` bones with smooth damping & Rule-of-Thirds framing), Lighting/Environment presets (instant runtime **Lightweight/Stylized ↔ Real-Time PBR** switching with 1-click **"Lookbook" Studio Presets**: *Anime Cel + Ink Outlines*, *Clay Mannequin*, *Soft Studio PBR*, *Golden Hour Rim*, *High-Contrast Noir*; OpenGL backend low priority), and Audio track.
-- Upgrade the **Auto-Connector** with **Seeded Random Bridge** mode (default live smart bridge over simple paths with seed/reroll, user-configurable **`max_hops` node parameter defaulting to `3`**, tag constraints, deterministic export, and **"Expand into Nodes"**), interactive visual **Animation Compatibility Map** browser/spawner, and **Transition Ghost / Onion-Skin Preview** (translucent outgoing amber + incoming cyan pose ghosts at transition points while tuning neutral points & blends).
-- Add **Creator-Defined Animation Parameters** (typed `float`/`bool`/`enum` controls auto-generated on nodes).
-- Save/Load portable **`.mrender`** ZIP project files (referencing built-in packs by ID+version while embedding custom assets by default, plus a **"Save Self-Contained / Bundle All"** option) and drag-and-drop **`.mranim`/`.mrpack`** import/export.
-- Implement **Deterministic Renderer & Export**:
+- [ ] Upgrade the **Auto-Connector** with **Seeded Random Bridge** UX refinements (tag constraints UI, default live smart bridge workflow), interactive visual **Animation Compatibility Map** graph view, and **Transition Ghost / Onion-Skin Preview** (translucent outgoing amber + incoming cyan pose ghosts at transition points while tuning neutral points & blends).
+- [ ] Add **Creator-Defined Animation Parameters** (typed `float`/`bool`/`enum` controls auto-generated on nodes).
+- [ ] Save/Load portable **`.mrender`** ZIP project files (referencing built-in packs by ID+version while embedding custom assets by default, plus a **"Save Self-Contained / Bundle All"** option) and drag-and-drop **`.mranim`/`.mrpack`** import/export.
+- [ ] Implement **Deterministic Renderer & Export**:
   - `PNG` and `EXR` image sequence export.
   - `MP4`, `WebM`, and `MKV` video export via `IVideoEncoder` (FFmpeg CLI raw-frame piping).
   - **Headless CLI Render Mode** (`--render <scene.mrender> --out <path> --fps <N>`) for deterministic overnight, batch, and CI rendering.
-- Package first alpha builds for **Linux and Windows**.
+- [ ] Package first alpha builds for **Linux and Windows**.
 
 ## Phase 3: Layering, Usability, Secondary Motion & Built-In Content Library
 - Add **Upper-Body & Facial Animation Layering** (e.g., waving, talking, head look-at while walking) plus **Audio-Driven Auto Lip-Sync** (amplitude/viseme analysis and Rhubarb Lip Sync JSON import driving jaw/mouth blendshapes from the Timeline Audio Track).
