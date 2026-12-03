@@ -1,7 +1,7 @@
 # Active Context
 
 ## Current Stage
-**Phase 2 Complete (`v0.6.0` — Alpha Ready)** — Delivered all 4 Phase 2 milestones:
+**Phase 2 Complete (`v0.6.1` — Alpha Ready)** — Delivered all 4 Phase 2 milestones:
 - **Step 2.1 (`v0.3.0`)**: Multi-track `SceneProject` / `Timeline`, `TimelineSequencerPanel`, multi-character stage, `Head`/`Chest`-targeted `DirectorAssistSolver`, and instant Stylized ↔ Real-Time PBR `LookbookViewportController`.
 - **Step 2.2 (`v0.4.0`)**: Creator-defined `float`/`bool`/`enum` animation parameters with crossfade blending, auto-generated `NodeInspectorPanel` controls & smart-bridge tag filters, 3D `TransitionGhostController` amber/cyan onion-skin pose ghosts, and interactive pan/zoomable visual `CompatibilityMapPanel`.
 - **Step 2.3 (`v0.5.0`)**: Portable `.mrender` ZIP project save/load (`ProjectPackager`) with default built-in-referenced/custom-embedded + Self-Contained Bundle-All modes, `.mranim`/`.mrpack` export helpers, `WorkspacePackageController` menus & shortcuts, and OS drag-and-drop import.

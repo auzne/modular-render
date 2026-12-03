@@ -81,7 +81,7 @@ public partial class MainWorkspace : Control
 
     public override void _Ready()
     {
-        var appVersion = ProjectSettings.GetSetting("application/config/version", "0.6.0").AsString();
+        var appVersion = ProjectSettings.GetSetting("application/config/version", "0.6.1").AsString();
         GD.Print($"Modular Render v{appVersion} initialized (ModularAnimation schema v{ModularAnimation.CurrentSchemaVersion}).");
 
         InitializeWorkspace(appVersion);

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-03
+
+### Changed
+- Replaced third-party release action in `.github/workflows/release-alpha.yml` with GitHub's built-in `gh` CLI using an immutable-release-safe draft-upload-publish flow so Linux and Windows alpha archives attach atomically before publication.
+- Updated `README.md` to document shipped Alpha features, Headless CLI `--render` usage, and link to `docs/export-and-packaging.md`.
+
 ## [0.6.0] - 2026-12-03
 
 ### Added
