@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using ModularRender.Core.Animations;
@@ -9,9 +10,10 @@ using CoreAnimationLibrary = ModularRender.Core.Packs.AnimationLibrary;
 namespace ModularRender.App.UI;
 
 /// <summary>
-/// Inspector panel for editing the selected <see cref="SceneFlowNode"/>'s built-in parameters
-/// (speed, loop count / duration, neutral-point override, blend override, mirror, motion mode)
-/// and outgoing smart-bridge link settings (mode, max hops, seed reroll, soft override, expand into nodes).
+/// Inspector panel for editing the selected <see cref="SceneFlowNode"/>'s built-in parameters,
+/// auto-generated creator-defined custom parameters (<c>float</c>, <c>bool</c>, <c>enum</c>),
+/// and outgoing smart-bridge link settings (mode, max hops, seed reroll, required/excluded tags,
+/// link blend override, soft override, and expand into nodes).
 /// All edits execute through <see cref="AnimationGraphController"/> for full Undo/Redo support.
 /// </summary>
 public sealed partial class NodeInspectorPanel : PanelContainer
@@ -37,12 +39,25 @@ public sealed partial class NodeInspectorPanel : PanelContainer
     private readonly CheckButton _mirrorToggle;
     private readonly OptionButton _motionModeOption;
 
+    // Auto-generated Creator-Defined Custom Parameters section
+    private readonly VBoxContainer _customParamsSection;
+    private readonly VBoxContainer _customParamsControlsBox;
+    private readonly Button _resetCustomParamsButton;
+    private readonly List<CustomParamEditorBinding> _customEditors = [];
+    private string? _boundCustomSchemaAnimationId;
+
+    // Outgoing Link / Smart Bridge Section
     private readonly VBoxContainer _linkSection;
     private readonly Label _linkStatusLabel;
+    private readonly CheckBox _linkBlendOverrideCheck;
+    private readonly SpinBox _linkBlendOverrideSpin;
     private readonly OptionButton _bridgeModeOption;
     private readonly SpinBox _maxHopsSpin;
     private readonly SpinBox _seedSpin;
     private readonly Button _rerollSeedButton;
+    private readonly LineEdit _requiredTagsEdit;
+    private readonly LineEdit _excludedTagsEdit;
+    private readonly CheckBox _allowStanceOnlyCheck;
     private readonly CheckBox _softOverrideCheck;
     private readonly Button _expandBridgeButton;
 
@@ -53,7 +68,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         _library = library ?? throw new ArgumentNullException(nameof(library));
         _controller = controller ?? throw new ArgumentNullException(nameof(controller));
 
-        CustomMinimumSize = new Vector2(275, 0);
+        CustomMinimumSize = new Vector2(280, 0);
         SizeFlagsVertical = SizeFlags.ExpandFill;
 
         var scroll = new ScrollContainer
@@ -145,7 +160,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         _contentBox.AddChild(MakeLabeledRow("Neutral Pt", _neutralOverrideSpin));
 
         // Blend Seconds Override
-        _blendOverrideCheck = new CheckBox { Text = "Override Blend (s)" };
+        _blendOverrideCheck = new CheckBox { Text = "Override Entry Blend (s)" };
         _blendOverrideCheck.Toggled += _ => ApplyNodeParametersFromUi();
         _contentBox.AddChild(_blendOverrideCheck);
 
@@ -166,6 +181,30 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         _motionModeOption.ItemSelected += _ => ApplyNodeParametersFromUi();
         _contentBox.AddChild(MakeLabeledRow("Motion", _motionModeOption));
 
+        // Auto-generated Creator-Defined Custom Parameters
+        _customParamsSection = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        _contentBox.AddChild(_customParamsSection);
+        _customParamsSection.AddChild(new HSeparator());
+
+        var customHeaderRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        customHeaderRow.AddChild(new Label
+        {
+            Text = "Creator Parameters",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Modulate = new Color(0.62f, 0.94f, 0.80f)
+        });
+        _resetCustomParamsButton = new Button
+        {
+            Text = "Reset",
+            TooltipText = "Reset creator parameters on this node to animation defaults"
+        };
+        _resetCustomParamsButton.Pressed += OnResetCustomParametersPressed;
+        customHeaderRow.AddChild(_resetCustomParamsButton);
+        _customParamsSection.AddChild(customHeaderRow);
+
+        _customParamsControlsBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _customParamsSection.AddChild(_customParamsControlsBox);
+
         // Outgoing Link / Smart Bridge Section
         _linkSection = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _contentBox.AddChild(_linkSection);
@@ -183,9 +222,17 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         };
         _linkSection.AddChild(_linkStatusLabel);
 
+        _linkBlendOverrideCheck = new CheckBox { Text = "Override Link Blend (s)" };
+        _linkBlendOverrideCheck.Toggled += _ => ApplyLinkSettingsFromUi();
+        _linkSection.AddChild(_linkBlendOverrideCheck);
+
+        _linkBlendOverrideSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Value = 0.15, Suffix = "s" };
+        _linkBlendOverrideSpin.ValueChanged += _ => ApplyLinkSettingsFromUi();
+        _linkSection.AddChild(MakeLabeledRow("Link Blend", _linkBlendOverrideSpin));
+
         _bridgeModeOption = new OptionButton();
         _bridgeModeOption.AddItem("Shortest Path", 0);
-        _bridgeModeOption.AddItem("Random Bridge", 1);
+        _bridgeModeOption.AddItem("Random Bridge (Seeded)", 1);
         _bridgeModeOption.ItemSelected += _ => ApplyLinkSettingsFromUi();
         _linkSection.AddChild(MakeLabeledRow("Bridge Mode", _bridgeModeOption));
 
@@ -204,6 +251,32 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         seedRow.AddChild(_seedSpin);
         seedRow.AddChild(_rerollSeedButton);
         _linkSection.AddChild(MakeLabeledRow("Seed", seedRow));
+
+        _requiredTagsEdit = new LineEdit
+        {
+            PlaceholderText = "e.g. casual, friendly",
+            TooltipText = "Comma-separated tags required on auto-bridge intermediate animations"
+        };
+        _requiredTagsEdit.TextSubmitted += _ => ApplyLinkSettingsFromUi();
+        _requiredTagsEdit.FocusExited += ApplyLinkSettingsFromUi;
+        _linkSection.AddChild(MakeLabeledRow("Req. Tags", _requiredTagsEdit));
+
+        _excludedTagsEdit = new LineEdit
+        {
+            PlaceholderText = "e.g. energetic",
+            TooltipText = "Comma-separated tags excluded from auto-bridge intermediate animations"
+        };
+        _excludedTagsEdit.TextSubmitted += _ => ApplyLinkSettingsFromUi();
+        _excludedTagsEdit.FocusExited += ApplyLinkSettingsFromUi;
+        _linkSection.AddChild(MakeLabeledRow("Excl. Tags", _excludedTagsEdit));
+
+        _allowStanceOnlyCheck = new CheckBox
+        {
+            Text = "Allow Stance-Only Bridges",
+            ButtonPressed = true
+        };
+        _allowStanceOnlyCheck.Toggled += _ => ApplyLinkSettingsFromUi();
+        _linkSection.AddChild(_allowStanceOnlyCheck);
 
         _softOverrideCheck = new CheckBox { Text = "Allow Soft Override (skip bridge)" };
         _softOverrideCheck.Toggled += _ => ApplyLinkSettingsFromUi();
@@ -242,9 +315,11 @@ public sealed partial class NodeInspectorPanel : PanelContainer
             var neutralSummary = anim is null
                 ? "-"
                 : string.Join(", ", anim.NeutralPoints.Select(p => p.ToString("0.00")));
+            var tagsSummary = anim is { Tags.Count: > 0 } ? string.Join(", ", anim.Tags) : "none";
             _nodeMetaLabel.Text =
                 $"ID: {node.AnimationId}\n" +
-                $"Group: {anim?.GroupId ?? "?"} | Neutral Pts: [{neutralSummary}]";
+                $"Group: {anim?.GroupId ?? "?"} | Neutral: [{neutralSummary}]\n" +
+                $"Tags: {tagsSummary}";
 
             _setEntryButton.Disabled = isEntry;
             _setEntryButton.Text = isEntry ? "Entry Node" : "Set Entry";
@@ -276,11 +351,176 @@ public sealed partial class NodeInspectorPanel : PanelContainer
                 _ => 0
             };
 
+            RefreshCustomParametersSection(anim, p);
             RefreshLinkSection(node);
         }
         finally
         {
             _suppressEvents = false;
+        }
+    }
+
+    private void RefreshCustomParametersSection(ModularAnimation? anim, NodeParameters p)
+    {
+        if (anim is null || anim.Parameters.Count == 0)
+        {
+            _customParamsSection.Visible = false;
+            _boundCustomSchemaAnimationId = null;
+            return;
+        }
+
+        _customParamsSection.Visible = true;
+
+        // Rebuild widget structure only when the selected node's animation schema changes,
+        // preserving active slider/SpinBox focus during live dragging!
+        if (!string.Equals(_boundCustomSchemaAnimationId, anim.Id, StringComparison.Ordinal))
+        {
+            RebuildCustomParameterEditors(anim);
+            _boundCustomSchemaAnimationId = anim.Id;
+        }
+
+        var hasAnyOverride = false;
+        foreach (var binding in _customEditors)
+        {
+            var def = binding.Definition;
+            var effective = p.CustomParameters is not null && p.CustomParameters.TryGetValue(def.Name, out var stored)
+                ? stored
+                : def.GetDefaultValue();
+
+            if (effective != def.GetDefaultValue())
+                hasAnyOverride = true;
+
+            switch (def.Type)
+            {
+                case AnimationParameterType.Float:
+                    if (binding.FloatSlider is not null)
+                        binding.FloatSlider.Value = effective.FloatValue;
+                    if (binding.FloatSpin is not null)
+                        binding.FloatSpin.Value = effective.FloatValue;
+                    break;
+
+                case AnimationParameterType.Bool:
+                    if (binding.BoolToggle is not null)
+                        binding.BoolToggle.ButtonPressed = effective.BoolValue;
+                    break;
+
+                case AnimationParameterType.Enum:
+                    if (binding.EnumOption is not null && def.Options is not null)
+                    {
+                        var optIdx = -1;
+                        for (var i = 0; i < def.Options.Count; i++)
+                        {
+                            if (string.Equals(def.Options[i], effective.EnumValue, StringComparison.Ordinal))
+                            {
+                                optIdx = i;
+                                break;
+                            }
+                        }
+
+                        binding.EnumOption.Selected = Math.Max(0, optIdx);
+                    }
+
+                    break;
+            }
+        }
+
+        _resetCustomParamsButton.Disabled = !hasAnyOverride;
+    }
+
+    private void RebuildCustomParameterEditors(ModularAnimation anim)
+    {
+        foreach (var child in _customParamsControlsBox.GetChildren())
+        {
+            _customParamsControlsBox.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        _customEditors.Clear();
+
+        foreach (var def in anim.Parameters)
+        {
+            switch (def.Type)
+            {
+                case AnimationParameterType.Float:
+                {
+                    var slider = new HSlider
+                    {
+                        MinValue = def.EffectiveMin,
+                        MaxValue = def.EffectiveMax,
+                        Step = def.EffectiveStep,
+                        SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                        CustomMinimumSize = new Vector2(65, 0),
+                        TooltipText = def.Description ?? string.Empty
+                    };
+                    var spin = new SpinBox
+                    {
+                        MinValue = def.EffectiveMin,
+                        MaxValue = def.EffectiveMax,
+                        Step = def.EffectiveStep,
+                        CustomMinimumSize = new Vector2(72, 0),
+                        TooltipText = def.Description ?? string.Empty
+                    };
+
+                    slider.ValueChanged += val =>
+                    {
+                        if (_suppressEvents)
+                            return;
+
+                        _suppressEvents = true;
+                        spin.Value = val;
+                        _suppressEvents = false;
+                        ApplyNodeParametersFromUi();
+                    };
+                    spin.ValueChanged += val =>
+                    {
+                        if (_suppressEvents)
+                            return;
+
+                        _suppressEvents = true;
+                        slider.Value = val;
+                        _suppressEvents = false;
+                        ApplyNodeParametersFromUi();
+                    };
+
+                    var pair = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+                    pair.AddChild(slider);
+                    pair.AddChild(spin);
+                    _customParamsControlsBox.AddChild(MakeLabeledRow(def.EffectiveDisplayName, pair));
+                    _customEditors.Add(new CustomParamEditorBinding(def, slider, spin, null, null));
+                    break;
+                }
+
+                case AnimationParameterType.Bool:
+                {
+                    var toggle = new CheckButton
+                    {
+                        Text = def.EffectiveDisplayName,
+                        TooltipText = def.Description ?? string.Empty
+                    };
+                    toggle.Toggled += _ => ApplyNodeParametersFromUi();
+                    _customParamsControlsBox.AddChild(toggle);
+                    _customEditors.Add(new CustomParamEditorBinding(def, null, null, toggle, null));
+                    break;
+                }
+
+                case AnimationParameterType.Enum:
+                {
+                    var dropdown = new OptionButton
+                    {
+                        TooltipText = def.Description ?? string.Empty
+                    };
+                    if (def.Options is not null)
+                    {
+                        for (var i = 0; i < def.Options.Count; i++)
+                            dropdown.AddItem(def.Options[i], i);
+                    }
+
+                    dropdown.ItemSelected += _ => ApplyNodeParametersFromUi();
+                    _customParamsControlsBox.AddChild(MakeLabeledRow(def.EffectiveDisplayName, dropdown));
+                    _customEditors.Add(new CustomParamEditorBinding(def, null, null, null, dropdown));
+                    break;
+                }
+            }
         }
     }
 
@@ -318,11 +558,19 @@ public sealed partial class NodeInspectorPanel : PanelContainer
             _expandBridgeButton.Disabled = true;
         }
 
+        _linkBlendOverrideCheck.ButtonPressed = link.BlendSecondsOverride.HasValue;
+        _linkBlendOverrideSpin.Value = link.BlendSecondsOverride ?? 0.15f;
+        _linkBlendOverrideSpin.Editable = link.BlendSecondsOverride.HasValue;
+
         _bridgeModeOption.Selected = cfg.Mode == AutoConnectMode.RandomBridge ? 1 : 0;
         _maxHopsSpin.Value = cfg.MaxHops;
         _seedSpin.Value = cfg.Seed;
         _seedSpin.Editable = cfg.Mode == AutoConnectMode.RandomBridge;
         _rerollSeedButton.Disabled = cfg.Mode != AutoConnectMode.RandomBridge;
+
+        _requiredTagsEdit.Text = cfg.RequiredTags is { Count: > 0 } ? string.Join(", ", cfg.RequiredTags) : string.Empty;
+        _excludedTagsEdit.Text = cfg.ExcludedTags is { Count: > 0 } ? string.Join(", ", cfg.ExcludedTags) : string.Empty;
+        _allowStanceOnlyCheck.ButtonPressed = cfg.AllowStanceOnlyEdges;
         _softOverrideCheck.ButtonPressed = link.AllowSoftOverride;
     }
 
@@ -342,6 +590,8 @@ public sealed partial class NodeInspectorPanel : PanelContainer
             _ => null
         };
 
+        var customDict = CollectCustomParametersFromUi(node.Parameters.CustomParameters);
+
         var updated = new NodeParameters
         {
             Speed = (float)_speedSpin.Value,
@@ -350,10 +600,59 @@ public sealed partial class NodeInspectorPanel : PanelContainer
             NeutralPointOverride = _neutralOverrideCheck.ButtonPressed ? (float)_neutralOverrideSpin.Value : null,
             BlendSecondsOverride = _blendOverrideCheck.ButtonPressed ? (float)_blendOverrideSpin.Value : null,
             Mirror = _mirrorToggle.ButtonPressed,
-            MotionModeOverride = motionOverride
+            MotionModeOverride = motionOverride,
+            CustomParameters = customDict
         };
 
         _controller.UpdateNodeParameters(nodeId, updated);
+    }
+
+    private IReadOnlyDictionary<string, ParameterValue>? CollectCustomParametersFromUi(
+        IReadOnlyDictionary<string, ParameterValue>? existing)
+    {
+        if (_customEditors.Count == 0)
+            return existing;
+
+        var result = new Dictionary<string, ParameterValue>(StringComparer.Ordinal);
+
+        // Preserve any unknown/legacy keys that aren't in the current schema editor list.
+        if (existing is not null)
+        {
+            foreach (var (key, val) in existing)
+            {
+                if (_customEditors.All(e => !string.Equals(e.Definition.Name, key, StringComparison.Ordinal)))
+                    result[key] = val;
+            }
+        }
+
+        foreach (var binding in _customEditors)
+        {
+            var def = binding.Definition;
+            ParameterValue currentVal = def.Type switch
+            {
+                AnimationParameterType.Float => ParameterValue.FromFloat((float)(binding.FloatSpin?.Value ?? 0.0)),
+                AnimationParameterType.Bool => ParameterValue.FromBool(binding.BoolToggle?.ButtonPressed ?? false),
+                AnimationParameterType.Enum when def.Options is { Count: > 0 } && binding.EnumOption is not null =>
+                    ParameterValue.FromEnum(def.Options[Math.Clamp(binding.EnumOption.Selected, 0, def.Options.Count - 1)]),
+                _ => def.GetDefaultValue()
+            };
+
+            if (currentVal != def.GetDefaultValue())
+                result[def.Name] = currentVal;
+        }
+
+        return result.Count > 0 ? result : null;
+    }
+
+    private void OnResetCustomParametersPressed()
+    {
+        if (_controller.SelectedNodeId is not string nodeId ||
+            !_controller.Graph.Nodes.TryGetValue(nodeId, out var node))
+        {
+            return;
+        }
+
+        _controller.UpdateNodeParameters(nodeId, node.Parameters with { CustomParameters = null });
     }
 
     private void ApplyLinkSettingsFromUi()
@@ -371,16 +670,34 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         {
             Mode = _bridgeModeOption.Selected == 1 ? AutoConnectMode.RandomBridge : AutoConnectMode.ShortestPath,
             MaxHops = (int)_maxHopsSpin.Value,
-            Seed = (int)_seedSpin.Value
+            Seed = (int)_seedSpin.Value,
+            RequiredTags = ParseTagCsv(_requiredTagsEdit.Text),
+            ExcludedTags = ParseTagCsv(_excludedTagsEdit.Text),
+            AllowStanceOnlyEdges = _allowStanceOnlyCheck.ButtonPressed
         };
 
         var updatedLink = link with
         {
+            BlendSecondsOverride = _linkBlendOverrideCheck.ButtonPressed ? (float)_linkBlendOverrideSpin.Value : null,
             AllowSoftOverride = _softOverrideCheck.ButtonPressed,
             BridgeConfig = updatedCfg
         };
 
         _controller.UpdateLink(updatedLink);
+    }
+
+    private static IReadOnlyList<string>? ParseTagCsv(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+
+        var tags = raw
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(t => !string.IsNullOrWhiteSpace(t))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        return tags.Length > 0 ? tags : null;
     }
 
     private void OnExpandBridgePressed()
@@ -399,11 +716,19 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         var label = new Label
         {
             Text = labelText,
-            CustomMinimumSize = new Vector2(88, 0)
+            CustomMinimumSize = new Vector2(88, 0),
+            ClipText = true
         };
         editor.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         row.AddChild(label);
         row.AddChild(editor);
         return row;
     }
+
+    private sealed record CustomParamEditorBinding(
+        AnimationParameterDefinition Definition,
+        HSlider? FloatSlider,
+        SpinBox? FloatSpin,
+        CheckButton? BoolToggle,
+        OptionButton? EnumOption);
 }

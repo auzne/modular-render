@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Godot;
+using ModularRender.Core.Abstractions;
 using ModularRender.Core.Animations;
 using ModularRender.Core.Compiler;
 using ModularRender.Core.Packs;
@@ -26,6 +27,10 @@ public sealed class CompiledTrackPlayer
     private readonly BonePoseSample[] _secondaryPoses;
     private readonly bool[] _primaryTouched;
     private readonly bool[] _secondaryTouched;
+    private readonly int _spineBoneIdx;
+    private readonly int _chestBoneIdx;
+    private readonly int _headBoneIdx;
+    private readonly List<(MeshInstance3D Mesh, int BlendIdx, string NameLower)> _blendShapeBindings = [];
 
     private CompiledTrack? _track;
 
@@ -43,6 +48,11 @@ public sealed class CompiledTrackPlayer
         _secondaryPoses = new BonePoseSample[_boneCount];
         _primaryTouched = new bool[_boneCount];
         _secondaryTouched = new bool[_boneCount];
+
+        _spineBoneIdx = FindMappedBone(HumanoidBone.Spine);
+        _chestBoneIdx = FindMappedBone(HumanoidBone.Chest);
+        _headBoneIdx = FindMappedBone(HumanoidBone.Head);
+        CacheBlendShapeBindings(_rig.RootNode);
     }
 
     public CompiledTrackPlayer(
@@ -102,12 +112,39 @@ public sealed class CompiledTrackPlayer
             {
                 SampleBoundClip(secondaryClip, sample.Secondary.LocalClipTimeSeconds, _secondaryPoses, _secondaryTouched);
                 ApplyBlendedBuffers(sample.BlendWeight);
+                ApplyCustomParametersFromTrackSample(sample);
                 return sample;
             }
         }
 
         ApplySingleBuffer();
+        ApplyCustomParametersFromTrackSample(sample);
         return sample;
+    }
+
+    /// <summary>
+    /// Deterministically poses the character skeleton for a single isolated <see cref="CompiledSegment"/>
+    /// at explicit local clip time <paramref name="localClipTimeSeconds"/> (used for unblended Transition Ghosts).
+    /// </summary>
+    public bool ApplySingleSegment(CompiledSegment segment, float localClipTimeSeconds)
+    {
+        ArgumentNullException.ThrowIfNull(segment);
+
+        _rig.Skeleton.ResetBonePoses();
+        var bound = ResolveBoundClip(segment);
+        if (bound is null)
+            return false;
+
+        SampleBoundClip(bound, localClipTimeSeconds, _primaryPoses, _primaryTouched);
+        ApplySingleBuffer();
+
+        var singleSample = new TrackSample(
+            TimeSeconds: segment.StartTime,
+            Primary: new SegmentSample(segment, localClipTimeSeconds, 0f, 1f),
+            Secondary: null,
+            BlendWeight: 0f);
+        ApplyCustomParametersFromTrackSample(singleSample);
+        return true;
     }
 
     /// <summary>
@@ -291,6 +328,137 @@ public sealed class CompiledTrackPlayer
         }
 
         LastAppliedBoneCount = applied;
+    }
+
+    private void ApplyCustomParametersFromTrackSample(TrackSample sample)
+    {
+        if (sample.Primary is null)
+            return;
+
+        var primaryParams = sample.Primary.Segment.ResolvedParameters;
+        var secondaryParams = sample.Secondary?.Segment.ResolvedParameters;
+        if (primaryParams.Count == 0 && (secondaryParams is null || secondaryParams.Count == 0))
+            return;
+
+        // 1. Apply matching mesh blendshapes (e.g., VRM/glTF facial or body morph targets).
+        for (var i = 0; i < _blendShapeBindings.Count; i++)
+        {
+            var (mesh, blendIdx, nameLower) = _blendShapeBindings[i];
+            var weight = sample.EvaluateFloatParameter(nameLower, 0f);
+            mesh.SetBlendShapeValue(blendIdx, weight);
+        }
+
+        // 2. Apply procedural humanoid modifiers for canonical custom parameters.
+        var intensity = sample.EvaluateFloatParameter("pose_intensity", 1.0f);
+        if (sample.EvaluateBoolParameter("enthusiastic", false))
+            intensity *= 1.25f;
+
+        if (MathF.Abs(intensity - 1.0f) > 0.001f)
+            ScalePoseRotationsFromRest(intensity);
+
+        var torsoLeanDeg = sample.EvaluateFloatParameter("torso_lean", 0.0f);
+        var posture = sample.EvaluateEnumParameter("posture");
+        if (string.Equals(posture, "proud", StringComparison.Ordinal) ||
+            string.Equals(posture, "upright", StringComparison.Ordinal))
+        {
+            torsoLeanDeg -= 8.0f;
+        }
+        else if (string.Equals(posture, "slouched", StringComparison.Ordinal))
+        {
+            torsoLeanDeg += 12.0f;
+        }
+
+        if (MathF.Abs(torsoLeanDeg) > 0.01f)
+        {
+            var halfRad = Mathf.DegToRad(torsoLeanDeg * 0.5f);
+            AddLocalBonePitch(_spineBoneIdx, halfRad);
+            AddLocalBonePitch(_chestBoneIdx, halfRad);
+        }
+
+        var headTurnDeg = sample.EvaluateFloatParameter("head_turn", 0.0f);
+        if (MathF.Abs(headTurnDeg) > 0.01f)
+            AddLocalBoneYaw(_headBoneIdx, Mathf.DegToRad(headTurnDeg));
+    }
+
+    private void ScalePoseRotationsFromRest(float factor)
+    {
+        var hipsIdx = FindMappedBone(HumanoidBone.Hips);
+        for (var boneIdx = 0; boneIdx < _boneCount; boneIdx++)
+        {
+            if (boneIdx == hipsIdx)
+                continue;
+
+            var restRot = _rig.Skeleton.GetBoneRest(boneIdx).Basis.GetRotationQuaternion();
+            var curRot = _rig.Skeleton.GetBonePoseRotation(boneIdx);
+            if (restRot.Dot(curRot) < 0f)
+                curRot = new Quaternion(-curRot.X, -curRot.Y, -curRot.Z, -curRot.W);
+
+            Quaternion scaled;
+            if (factor <= 1.0f)
+            {
+                scaled = restRot.Slerp(curRot, Math.Clamp(factor, 0f, 1f)).Normalized();
+            }
+            else
+            {
+                // Extrapolate delta angle smoothly up to 1.8x
+                var delta = restRot.Inverse() * curRot;
+                var angle = delta.GetAngle();
+                if (angle > 1e-4f)
+                {
+                    var axis = delta.GetAxis();
+                    scaled = (restRot * new Quaternion(axis, Mathf.Min(Mathf.Pi * 0.85f, angle * factor))).Normalized();
+                }
+                else
+                {
+                    scaled = curRot;
+                }
+            }
+
+            _rig.Skeleton.SetBonePoseRotation(boneIdx, scaled);
+        }
+    }
+
+    private void AddLocalBonePitch(int boneIdx, float pitchRadians)
+    {
+        if (boneIdx < 0 || boneIdx >= _boneCount)
+            return;
+
+        var cur = _rig.Skeleton.GetBonePoseRotation(boneIdx);
+        var delta = new Quaternion(Vector3.Right, pitchRadians);
+        _rig.Skeleton.SetBonePoseRotation(boneIdx, (cur * delta).Normalized());
+    }
+
+    private void AddLocalBoneYaw(int boneIdx, float yawRadians)
+    {
+        if (boneIdx < 0 || boneIdx >= _boneCount)
+            return;
+
+        var cur = _rig.Skeleton.GetBonePoseRotation(boneIdx);
+        var delta = new Quaternion(Vector3.Up, yawRadians);
+        _rig.Skeleton.SetBonePoseRotation(boneIdx, (cur * delta).Normalized());
+    }
+
+    private int FindMappedBone(HumanoidBone bone)
+    {
+        if (_rig.BoneMapping.TryGetBoneName(bone, out var name) && !string.IsNullOrWhiteSpace(name))
+            return _rig.Skeleton.FindBone(name);
+        return -1;
+    }
+
+    private void CacheBlendShapeBindings(Node node)
+    {
+        if (node is MeshInstance3D meshInstance && meshInstance.Mesh is ArrayMesh arrayMesh)
+        {
+            var count = Math.Min(meshInstance.GetBlendShapeCount(), arrayMesh.GetBlendShapeCount());
+            for (var i = 0; i < count; i++)
+            {
+                var bsName = arrayMesh.GetBlendShapeName(i).ToString().ToLowerInvariant();
+                _blendShapeBindings.Add((meshInstance, i, bsName));
+            }
+        }
+
+        foreach (var child in node.GetChildren())
+            CacheBlendShapeBindings(child);
     }
 
     private static MultiPackAssetResolver CreateSinglePackResolver(string directory)

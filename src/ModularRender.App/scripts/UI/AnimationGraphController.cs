@@ -575,6 +575,20 @@ public sealed class AnimationGraphController
             badges.Add("Mirror");
         if (p.MotionModeOverride is MotionMode mode && (anim is null || anim.MotionMode != mode))
             badges.Add(mode == MotionMode.InPlace ? "InPlace" : "RootMotion");
+
+        if (p.CustomParameters is { Count: > 0 } custom)
+        {
+            foreach (var (key, val) in custom.OrderBy(k => k.Key, StringComparer.Ordinal))
+            {
+                var def = anim?.Parameters.FirstOrDefault(d => string.Equals(d.Name, key, StringComparison.Ordinal));
+                if (def is not null && def.GetDefaultValue() == val)
+                    continue;
+
+                var label = def?.EffectiveDisplayName ?? key;
+                badges.Add($"{label}={val}");
+            }
+        }
+
         return badges;
     }
 

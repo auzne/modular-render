@@ -37,6 +37,7 @@ public partial class MainWorkspace : Control
     private GltfClipMetadataProvider? _clipMetadataProvider;
     private OrbitCameraRig? _orbitCamera;
     private CharacterStageController? _characterStage;
+    private TransitionGhostController? _transitionGhosts;
     private LookbookViewportController? _lookbookController;
     private AnimationGraphController? _graphController;
     private CompatibilityMapPanel? _compatibilityPanel;
@@ -58,6 +59,7 @@ public partial class MainWorkspace : Control
     private Label? _statusLabel;
     private Button? _playPauseButton;
     private CheckBox? _loopCheck;
+    private CheckBox? _ghostsCheck;
     private Button? _cameraModeButton;
     private HSlider? _scrubSlider;
     private Label? _timeLabel;
@@ -142,6 +144,11 @@ public partial class MainWorkspace : Control
             ToggleViewportCameraPilot();
             GetViewport().SetInputAsHandled();
         }
+        else if (keyEvent.Keycode == Key.G && _ghostsCheck is not null)
+        {
+            _ghostsCheck.ButtonPressed = !_ghostsCheck.ButtonPressed;
+            GetViewport().SetInputAsHandled();
+        }
     }
 
     private void InitializeWorkspace(string appVersion)
@@ -221,6 +228,7 @@ public partial class MainWorkspace : Control
         _compatibilityGraph = CompatibilityGraph.Build(_animationLibrary);
         _clipMetadataProvider = new GltfClipMetadataProvider(_rigAdapter, _assetResolver);
         _characterStage = new CharacterStageController(sceneViewport, _rigAdapter, _assetResolver, humanoidPath);
+        _transitionGhosts = new TransitionGhostController(sceneViewport, _rigAdapter, _assetResolver);
 
         // 5. Setup Graph Controller, Compatibility Map Spawner, and Node Inspector around GraphEdit
         _graphController = new AnimationGraphController(
@@ -229,6 +237,7 @@ public partial class MainWorkspace : Control
             _compatibilityGraph,
             _clipMetadataProvider,
             _commandHistory);
+        _graphController.SelectionChanged += _ => ApplyPlaybackTime(_playbackTime);
 
         topHSplit.RemoveChild(nodeGraph);
         var editorOuterSplit = new HSplitContainer
@@ -389,6 +398,22 @@ public partial class MainWorkspace : Control
         _loopCheck = new CheckBox { Text = "Loop", ButtonPressed = _loopPlayback };
         _loopCheck.Toggled += enabled => _loopPlayback = enabled;
         controlsRow.AddChild(_loopCheck);
+
+        _ghostsCheck = new CheckBox
+        {
+            Text = "Ghosts (G)",
+            ButtonPressed = true,
+            TooltipText = "Toggle translucent Amber (outgoing) + Cyan (incoming) Transition Onion-Skin Ghosts"
+        };
+        _ghostsCheck.Toggled += enabled =>
+        {
+            if (_transitionGhosts is not null)
+            {
+                _transitionGhosts.Enabled = enabled;
+                ApplyPlaybackTime(_playbackTime);
+            }
+        };
+        controlsRow.AddChild(_ghostsCheck);
 
         _cameraModeButton = new Button
         {
@@ -671,6 +696,22 @@ public partial class MainWorkspace : Control
 
         _lookbookController.Apply(sample.Environment, sample.Camera, _characterStage.EnumerateActorMeshes());
 
+        if (_transitionGhosts is not null)
+        {
+            var activeCompiledChar = _activeCharacterTrackId is not null
+                ? _compiledTimeline.CharacterTracks.FirstOrDefault(
+                    ct => string.Equals(ct.Track.TrackId, _activeCharacterTrackId, StringComparison.Ordinal))
+                : null;
+            var modelPath = activeCompiledChar is not null
+                ? _characterStage.ResolveCharacterModelPath(activeCompiledChar.Track)
+                : null;
+            _transitionGhosts.Update(
+                activeCompiledChar,
+                modelPath,
+                sample.TimeSeconds,
+                _graphController?.SelectedNodeId);
+        }
+
         if (_scrubSlider is not null)
         {
             _suppressScrubSignal = true;
@@ -713,11 +754,14 @@ public partial class MainWorkspace : Control
                 : "Cam: Unassigned";
 
         var envDef = LookbookPresetCatalog.Get(sample.Environment.ActivePreset);
+        var ghostTag = _transitionGhosts is { LastActiveSummary.Length: > 0 }
+            ? $" | {_transitionGhosts.LastActiveSummary}"
+            : string.Empty;
         var audioTag = sample.ActiveAudioClips.Count > 0
             ? $" | Audio: {sample.ActiveAudioClips.Count} active"
             : string.Empty;
 
-        _activeReadoutLabel.Text = $"{charSummary}  |  {camSummary}  |  Look: {envDef.DisplayName}{audioTag}";
+        _activeReadoutLabel.Text = $"{charSummary}  |  {camSummary}  |  Look: {envDef.DisplayName}{ghostTag}{audioTag}";
     }
 
     private void ToggleViewportCameraPilot()

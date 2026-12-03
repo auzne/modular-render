@@ -175,8 +175,10 @@ public sealed class CharacterStageController
         return _actors.TryGetValue(trackId, out var actor) ? actor.Rig : null;
     }
 
-    private string ResolveCharacterModelPath(CharacterTrack track)
+    public string ResolveCharacterModelPath(CharacterTrack track)
     {
+        ArgumentNullException.ThrowIfNull(track);
+
         if (_assetResolver.TryResolveFilePath(track.PackId, track.CharacterAssetPath, out var resolved) &&
             File.Exists(resolved))
         {
