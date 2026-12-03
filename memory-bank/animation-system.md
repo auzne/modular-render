@@ -23,13 +23,13 @@ Animations are authored as self-contained modular units combining animation clip
 | `exit_stance` | `string?` | Optional base stance tag left after `exit` finishes (defaults to `entry_stance` if omitted). |
 | `enter` | `ClipRef?` | Optional transition clip played when entering from a parent animation's exited/neutral state (`enter` -> `main`). If empty, transitions directly to `main` at its `neutral_point` (using crossfade blend). |
 | `exit` | `ClipRef?` | Optional transition clip played when leaving `main` toward a child animation in a different group. If empty and `enter` exists, `enter` is played in reverse. If both are empty, blends out from the nearest `neutral_point`. |
+| `parameters` | `AnimationParameterDefinition[]` | Optional creator-defined typed parameter schemas (`float` with min/max/step/default, `bool`, or `enum` with options/default) resolved onto `CompiledSegment` and interpolated across crossfades. |
 
 ### Per-Node Parameters (Scene Flow Graph)
-- **Built-in Universal Parameters (Phase 1)**: Available on every animation node in a scene — `speed` (playback multiplier), `loop_count` / `duration`, `neutral_point_override`, `blend_seconds`, and `mirror` (flip left/right).
-- **Creator-Defined Custom Parameters (Phase 2/3)**: Optional typed parameter declarations (`parameters` array: `float` slider with min/max/default, `bool` toggle, or `enum` choice) defined in the animation metadata to drive blend spaces or blendshapes. The Node Graph UI auto-generates controls for these without scripting.
+- **Built-in Universal Parameters**: Available on every animation node in a scene — `speed` (playback multiplier), `loop_count` / `duration`, `neutral_point_override`, `blend_seconds`, `mirror` (flip left/right), and `motion_mode_override`.
+- **Creator-Defined Custom Parameters (`v0.4.0`)**: Typed parameter declarations (`parameters` array: `float` slider + SpinBox, `bool` toggle, or `enum` choice) stored in `NodeParameters.CustomParameters` as native JSON primitives and auto-generated in `NodeInspectorPanel` without scripting, driving `ArrayMesh` blendshapes and procedural posture modifiers at runtime.
 
-### Future Extension Fields (Phase 2+)
-- `parameters`: Creator-defined parameter schema (`float`, `bool`, `enum`).
+### Future Extension Fields (Phase 3+)
 - `layer_mask`: Body mask (`full_body`, `upper_body`, `head_face`, `left_arm`, `right_arm`) for layered animations (e.g., waving or talking while walking).
 - `tags`: Search/filter tags (also usable to constrain auto-connector / random bridge paths, e.g., `"casual"`, `"dramatic"`).
 - **Pose Continuity Analysis (Phase 3)**: Automated bone angular-delta scoring at neutral points and `enter`/`exit` boundaries to display `Smooth` / `Minor Pop` / `Hard Cut` quality badges in the Compatibility Map and creator pack validator.

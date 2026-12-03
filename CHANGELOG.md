@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
+### Added
+- Creator-defined custom animation parameters (`ModularRender.Core` & `ModularRender.App`):
+  - `AnimationParameterDefinition`, `AnimationParameterType` (`float`, `bool`, `enum`), and native-primitive JSON `ParameterValue` (`ParameterValueJsonConverter`) on `ModularAnimation` and `NodeParameters.CustomParameters`.
+  - Schema validation, compiler diagnostics (`INVALID_CUSTOM_PARAMETER` error and `UNKNOWN_CUSTOM_PARAMETER` warning), per-segment `ResolvedParameters`, and smooth crossfade interpolation (`TrackSample.EvaluateFloatParameter`/`EvaluateBoolParameter`/`EvaluateEnumParameter`).
+  - Auto-generated slider/SpinBox, toggle, and dropdown controls in `NodeInspectorPanel` (with 1-click Reset), custom parameter badges on `GraphNode`s in `AnimationGraphController`, and runtime `ArrayMesh` blendshape + procedural posture/intensity application in `CompiledTrackPlayer`.
+  - Populated creator-defined `parameters` (`posture`, `head_turn`, `pose_intensity`, `torso_lean`, `enthusiastic`) in the CC0 starter humanoid pack (`assets/builtin-packs/starter-humanoid/manifest.json` & `tools/generate_starter_pack.py`).
+- **Transition Ghost / Onion-Skin Preview** (`TransitionGhostController`):
+  - Renders translucent **Amber** (outgoing exit pose) and **Cyan** (incoming entry pose) 3D ghost rigs at the active crossfade or selected node's outgoing transition seam, updating live while tuning neutral points and blends (`Ghosts (G)` transport toggle & `G` shortcut).
+- Interactive visual **Animation Compatibility Map** & smart-bridge tag controls:
+  - Pan/zoomable directed group graph canvas inside `CompatibilityMapPanel` (`Split` / `Graph` / `List` views) highlighting direct compatibility and live auto-bridged routes, with click-to-filter and double-click-to-spawn/chain.
+  - `RequiredTags`, `ExcludedTags`, `AllowStanceOnlyEdges`, and `BlendSecondsOverride` link controls in `NodeInspectorPanel`, backed by value-based `SmartBridgeConfig` equality and `UpdateLinkCommand.TryMerge` coalescing.
+- Added `CustomParametersTests` xUnit suite (46/46 total tests passing).
+
 ## [0.3.0] - 2026-12-03
 
 ### Added
