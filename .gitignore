@@ -27,6 +27,10 @@ build/
 *.pdb
 *.exp
 
+# Python cache artifacts
+__pycache__/
+*.py[cod]
+
 # IDE & Editor files
 .vscode/*
 !.vscode/extensions.json
