@@ -1,0 +1,203 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text.Json.Serialization;
+using ModularRender.Core.Abstractions;
+using ModularRender.Core.Timeline;
+
+namespace ModularRender.Core.Export;
+
+/// <summary>
+/// Supported deterministic export target formats.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum RenderOutputKind
+{
+    [JsonStringEnumMemberName("png")]
+    PngSequence,
+
+    [JsonStringEnumMemberName("exr")]
+    ExrSequence,
+
+    [JsonStringEnumMemberName("mp4")]
+    Mp4Video,
+
+    [JsonStringEnumMemberName("webm")]
+    WebMVideo,
+
+    [JsonStringEnumMemberName("mkv")]
+    MkvVideo
+}
+
+/// <summary>
+/// Deterministic frame sampling step produced by <see cref="RenderExportPlanner"/>.
+/// </summary>
+public readonly record struct RenderFrameStep(
+    int FrameIndex,
+    int FrameNumberOneBased,
+    float TimeSeconds);
+
+/// <summary>
+/// Configuration describing a deterministic image-sequence or video render job.
+/// </summary>
+public sealed record RenderExportSettings
+{
+    public required string OutputPath { get; init; }
+    public RenderOutputKind OutputKind { get; init; } = RenderOutputKind.Mp4Video;
+    public int Width { get; init; } = 1280;
+    public int Height { get; init; } = 720;
+    public int FramesPerSecond { get; init; } = 30;
+    public float StartTimeSeconds { get; init; }
+    public float? EndTimeSeconds { get; init; }
+    public LookbookPresetId? LookbookOverride { get; init; }
+    public string? VideoCodec { get; init; }
+    public int Crf { get; init; } = 18;
+    public string? AudioInputPath { get; init; }
+    public string? AudioCodec { get; init; }
+    public string? FfmpegExecutablePath { get; init; }
+
+    public bool IsVideo => OutputKind is RenderOutputKind.Mp4Video or RenderOutputKind.WebMVideo or RenderOutputKind.MkvVideo;
+    public bool IsImageSequence => OutputKind is RenderOutputKind.PngSequence or RenderOutputKind.ExrSequence;
+
+    public string ResolveContainerFormat() => OutputKind switch
+    {
+        RenderOutputKind.WebMVideo => "webm",
+        RenderOutputKind.MkvVideo => "mkv",
+        _ => "mp4"
+    };
+
+    public string ResolveVideoCodec()
+    {
+        if (!string.IsNullOrWhiteSpace(VideoCodec))
+            return VideoCodec.Trim();
+
+        return OutputKind switch
+        {
+            RenderOutputKind.WebMVideo => "libvpx-vp9",
+            _ => "libx264"
+        };
+    }
+
+    public string ResolveAudioCodec()
+    {
+        if (!string.IsNullOrWhiteSpace(AudioCodec))
+            return AudioCodec.Trim();
+
+        return OutputKind == RenderOutputKind.WebMVideo ? "libopus" : "aac";
+    }
+
+    public VideoExportSettings ToVideoExportSettings() => new(
+        OutputPath: OutputPath,
+        Width: Width,
+        Height: Height,
+        FramesPerSecond: FramesPerSecond,
+        ContainerFormat: ResolveContainerFormat(),
+        VideoCodec: ResolveVideoCodec(),
+        Crf: Crf,
+        PixelFormat: VideoPixelFormat.Rgba8,
+        AudioInputPath: AudioInputPath,
+        AudioCodec: ResolveAudioCodec());
+
+    /// <summary>
+    /// Computes the deterministic zero-padded output file path for a 1-based image sequence frame.
+    /// </summary>
+    public string ResolveSequenceFramePath(int frameNumberOneBased)
+    {
+        var ext = OutputKind == RenderOutputKind.ExrSequence ? ".exr" : ".png";
+        var trimmed = OutputPath.Trim();
+
+        // If OutputPath ends with .png/.exr, treat it as a filename template/prefix in its parent dir.
+        if (trimmed.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.EndsWith(".exr", StringComparison.OrdinalIgnoreCase))
+        {
+            var dir = Path.GetDirectoryName(trimmed);
+            var stem = Path.GetFileNameWithoutExtension(trimmed);
+            if (string.IsNullOrWhiteSpace(stem))
+                stem = "frame";
+            var fileName = string.Create(CultureInfo.InvariantCulture, $"{stem}_{frameNumberOneBased:D6}{ext}");
+            return string.IsNullOrEmpty(dir) ? fileName : Path.Combine(dir, fileName);
+        }
+
+        // Otherwise treat OutputPath as target directory.
+        var defaultName = string.Create(CultureInfo.InvariantCulture, $"frame_{frameNumberOneBased:D6}{ext}");
+        return Path.Combine(trimmed, defaultName);
+    }
+
+    public IReadOnlyList<string> Validate()
+    {
+        var errors = new List<string>();
+        if (string.IsNullOrWhiteSpace(OutputPath))
+            errors.Add("OutputPath must not be empty.");
+        if (Width < 16 || Width > 7680)
+            errors.Add("Width must be in [16, 7680].");
+        if (Height < 16 || Height > 4320)
+            errors.Add("Height must be in [16, 4320].");
+        if (IsVideo && (Width % 2 != 0 || Height % 2 != 0))
+            errors.Add("Video Width and Height must be even numbers for yuv420p compatibility.");
+        if (FramesPerSecond < 1 || FramesPerSecond > 240)
+            errors.Add("FramesPerSecond must be in [1, 240].");
+        if (!float.IsFinite(StartTimeSeconds) || StartTimeSeconds < 0f)
+            errors.Add("StartTimeSeconds must be >= 0.");
+        if (EndTimeSeconds is float end && (!float.IsFinite(end) || end < StartTimeSeconds))
+            errors.Add("EndTimeSeconds must be >= StartTimeSeconds when specified.");
+        if (Crf < 0 || Crf > 51)
+            errors.Add("Crf must be in [0, 51].");
+        return errors;
+    }
+
+    public static RenderOutputKind InferOutputKindFromPath(string path, RenderOutputKind fallback = RenderOutputKind.Mp4Video)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return fallback;
+
+        var ext = Path.GetExtension(path);
+        return ext.ToLowerInvariant() switch
+        {
+            ".mp4" => RenderOutputKind.Mp4Video,
+            ".webm" => RenderOutputKind.WebMVideo,
+            ".mkv" => RenderOutputKind.MkvVideo,
+            ".exr" => RenderOutputKind.ExrSequence,
+            ".png" => RenderOutputKind.PngSequence,
+            _ => fallback
+        };
+    }
+}
+
+/// <summary>
+/// Builds deterministic fixed-timestamp frame schedules from a timeline duration and <see cref="RenderExportSettings"/>.
+/// </summary>
+public static class RenderExportPlanner
+{
+    public static IReadOnlyList<RenderFrameStep> BuildFrameSchedule(
+        float timelineTotalDurationSeconds,
+        RenderExportSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        var safeDuration = float.IsFinite(timelineTotalDurationSeconds) && timelineTotalDurationSeconds > 0f
+            ? timelineTotalDurationSeconds
+            : 0f;
+
+        var start = safeDuration > 0f ? Math.Clamp(settings.StartTimeSeconds, 0f, safeDuration) : 0f;
+        var end = settings.EndTimeSeconds is float explicitEnd
+            ? Math.Clamp(explicitEnd, start, MathF.Max(start, safeDuration))
+            : safeDuration;
+
+        var span = MathF.Max(0f, end - start);
+        var fps = Math.Clamp(settings.FramesPerSecond, 1, 240);
+        var frameCount = span <= 1e-5f
+            ? 1
+            : Math.Max(1, (int)MathF.Ceiling((span * fps) - 1e-4f));
+
+        var steps = new RenderFrameStep[frameCount];
+        var stepSeconds = 1f / fps;
+        for (var i = 0; i < frameCount; i++)
+        {
+            var t = MathF.Min(end, start + (i * stepSeconds));
+            steps[i] = new RenderFrameStep(i, i + 1, t);
+        }
+
+        return steps;
+    }
+}

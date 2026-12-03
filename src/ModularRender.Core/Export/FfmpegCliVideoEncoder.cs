@@ -1,0 +1,312 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using ModularRender.Core.Abstractions;
+
+namespace ModularRender.Core.Export;
+
+/// <summary>
+/// Cross-platform <see cref="IVideoEncoder"/> backed by FFmpeg CLI raw-frame piping over <c>stdin</c>
+/// (zero temporary image files written to disk). Supports <c>MP4</c> (H.264/H.265), <c>WebM</c> (VP9/AV1),
+/// and <c>MKV</c> containers with optional audio track muxing.
+/// </summary>
+public sealed class FfmpegCliVideoEncoder : IVideoEncoder
+{
+    private readonly string? _configuredFfmpegPath;
+    private readonly StringBuilder _stderrBuffer = new();
+
+    private Process? _process;
+    private VideoExportSettings? _settings;
+    private int _expectedFrameBytes;
+    private bool _finished;
+    private bool _disposed;
+
+    public FfmpegCliVideoEncoder(string? ffmpegExecutablePath = null)
+    {
+        _configuredFfmpegPath = ffmpegExecutablePath;
+    }
+
+    public int FramesWritten { get; private set; }
+    public string? ResolvedExecutablePath { get; private set; }
+
+    /// <summary>
+    /// Locates the FFmpeg executable via explicit configuration, <c>MODULAR_RENDER_FFMPEG</c> env var,
+    /// or cross-platform <c>PATH</c> discovery (Linux, Windows, macOS).
+    /// </summary>
+    public static string? DiscoverFfmpegPath(string? configuredPath = null)
+    {
+        if (!string.IsNullOrWhiteSpace(configuredPath) && File.Exists(configuredPath))
+            return Path.GetFullPath(configuredPath);
+
+        var envPath = Environment.GetEnvironmentVariable("MODULAR_RENDER_FFMPEG");
+        if (!string.IsNullOrWhiteSpace(envPath) && File.Exists(envPath))
+            return Path.GetFullPath(envPath);
+
+        var exeName = OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg";
+        var pathEnv = Environment.GetEnvironmentVariable("PATH");
+        if (!string.IsNullOrWhiteSpace(pathEnv))
+        {
+            foreach (var rawDir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var dir = rawDir.Trim().Trim('"');
+                if (string.IsNullOrEmpty(dir))
+                    continue;
+
+                var candidate = Path.Combine(dir, exeName);
+                if (File.Exists(candidate))
+                    return candidate;
+            }
+        }
+
+        // Common macOS Homebrew fallback locations when launched from GUI bundles without full shell PATH.
+        if (OperatingSystem.IsMacOS())
+        {
+            string[] macCandidates = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"];
+            foreach (var c in macCandidates)
+            {
+                if (File.Exists(c))
+                    return c;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Builds safe, argument-list-ready FFmpeg CLI arguments for raw RGBA stdin piping.
+    /// </summary>
+    public static IReadOnlyList<string> BuildArguments(VideoExportSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        var inputPixFmt = settings.PixelFormat == VideoPixelFormat.RgbaHalf ? "rgba64le" : "rgba";
+        var container = (settings.ContainerFormat ?? "mp4").Trim().ToLowerInvariant();
+        var videoCodec = string.IsNullOrWhiteSpace(settings.VideoCodec)
+            ? (container == "webm" ? "libvpx-vp9" : "libx264")
+            : settings.VideoCodec.Trim();
+
+        var args = new List<string>
+        {
+            "-y",
+            "-hide_banner",
+            "-loglevel", "error",
+            "-f", "rawvideo",
+            "-pix_fmt", inputPixFmt,
+            "-s:v", string.Create(CultureInfo.InvariantCulture, $"{settings.Width}x{settings.Height}"),
+            "-r", settings.FramesPerSecond.ToString(CultureInfo.InvariantCulture),
+            "-i", "pipe:0"
+        };
+
+        var hasAudio = !string.IsNullOrWhiteSpace(settings.AudioInputPath);
+        if (hasAudio)
+        {
+            args.Add("-i");
+            args.Add(settings.AudioInputPath!);
+        }
+
+        args.Add("-c:v");
+        args.Add(videoCodec);
+        args.Add("-crf");
+        args.Add(Math.Clamp(settings.Crf, 0, 51).ToString(CultureInfo.InvariantCulture));
+
+        if (container == "webm" || videoCodec.Contains("vpx", StringComparison.OrdinalIgnoreCase))
+        {
+            // Constant-quality CRF mode for libvpx/VP9 requires -b:v 0.
+            args.Add("-b:v");
+            args.Add("0");
+        }
+        else if (videoCodec.Contains("x264", StringComparison.OrdinalIgnoreCase) ||
+                 videoCodec.Contains("x265", StringComparison.OrdinalIgnoreCase))
+        {
+            args.Add("-preset");
+            args.Add("medium");
+        }
+
+        args.Add("-pix_fmt");
+        args.Add("yuv420p");
+
+        if (container == "mp4")
+        {
+            args.Add("-movflags");
+            args.Add("+faststart");
+        }
+
+        if (hasAudio)
+        {
+            var audioCodec = string.IsNullOrWhiteSpace(settings.AudioCodec)
+                ? (container == "webm" ? "libopus" : "aac")
+                : settings.AudioCodec.Trim();
+            args.Add("-c:a");
+            args.Add(audioCodec);
+            args.Add("-shortest");
+        }
+
+        args.Add(settings.OutputPath);
+        return args;
+    }
+
+    public ValueTask BeginAsync(VideoExportSettings settings, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(settings);
+
+        if (_process is not null)
+            throw new InvalidOperationException("FfmpegCliVideoEncoder session has already started.");
+
+        if (settings.Width <= 0 || settings.Height <= 0 || settings.Width % 2 != 0 || settings.Height % 2 != 0)
+            throw new ArgumentException("Video dimensions must be positive even integers.", nameof(settings));
+
+        if (settings.FramesPerSecond <= 0)
+            throw new ArgumentOutOfRangeException(nameof(settings), "FramesPerSecond must be > 0.");
+
+        var ffmpegPath = DiscoverFfmpegPath(_configuredFfmpegPath);
+        if (string.IsNullOrWhiteSpace(ffmpegPath))
+        {
+            throw new FileNotFoundException(
+                "FFmpeg executable was not found on PATH or via MODULAR_RENDER_FFMPEG. Install FFmpeg to export video.");
+        }
+
+        var outputDir = Path.GetDirectoryName(settings.OutputPath);
+        if (!string.IsNullOrEmpty(outputDir))
+            Directory.CreateDirectory(outputDir);
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = ffmpegPath,
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = false,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+
+        foreach (var arg in BuildArguments(settings))
+            startInfo.ArgumentList.Add(arg);
+
+        var proc = new Process { StartInfo = startInfo };
+        proc.ErrorDataReceived += (_, e) =>
+        {
+            if (e.Data is not null)
+            {
+                lock (_stderrBuffer)
+                    _stderrBuffer.AppendLine(e.Data);
+            }
+        };
+
+        if (!proc.Start())
+            throw new InvalidOperationException($"Failed to start FFmpeg process '{ffmpegPath}'.");
+
+        proc.BeginErrorReadLine();
+
+        _process = proc;
+        _settings = settings;
+        ResolvedExecutablePath = ffmpegPath;
+        _expectedFrameBytes = settings.Width * settings.Height * (settings.PixelFormat == VideoPixelFormat.RgbaHalf ? 8 : 4);
+        FramesWritten = 0;
+        _finished = false;
+
+        return ValueTask.CompletedTask;
+    }
+
+    public async ValueTask WriteRgbaFrameAsync(ReadOnlyMemory<byte> rgbaFrameData, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (_process is null || _settings is null)
+            throw new InvalidOperationException("BeginAsync must be called before writing frames.");
+
+        if (_finished)
+            throw new InvalidOperationException("Cannot write frames after FinishAsync has been called.");
+
+        if (rgbaFrameData.Length != _expectedFrameBytes)
+        {
+            throw new ArgumentException(
+                $"Expected {_expectedFrameBytes} bytes per frame ({_settings.Width}x{_settings.Height} {_settings.PixelFormat}), received {rgbaFrameData.Length}.",
+                nameof(rgbaFrameData));
+        }
+
+        if (_process.HasExited)
+            throw new IOException($"FFmpeg terminated unexpectedly (exit code {_process.ExitCode}): {GetStderrText()}");
+
+        await _process.StandardInput.BaseStream.WriteAsync(rgbaFrameData, cancellationToken).ConfigureAwait(false);
+        FramesWritten++;
+    }
+
+    public async ValueTask FinishAsync(CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (_process is null || _finished)
+            return;
+
+        _finished = true;
+        try
+        {
+            await _process.StandardInput.BaseStream.FlushAsync(cancellationToken).ConfigureAwait(false);
+            _process.StandardInput.Close();
+        }
+        catch (IOException)
+        {
+            // Pipe may already be closed if FFmpeg exited early; surface stderr below.
+        }
+
+        await _process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+
+        var exitCode = _process.ExitCode;
+        if (exitCode != 0)
+            throw new InvalidOperationException($"FFmpeg exited with code {exitCode}: {GetStderrText()}");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        if (_process is not null)
+        {
+            try
+            {
+                if (!_process.HasExited)
+                {
+                    if (!_finished)
+                    {
+                        try
+                        {
+                            _process.StandardInput.Close();
+                        }
+                        catch (IOException)
+                        {
+                            // Ignore closed pipe during cleanup.
+                        }
+                    }
+
+                    if (!_process.WaitForExit(1500))
+                        _process.Kill(entireProcessTree: true);
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                // Process already exited.
+            }
+            finally
+            {
+                _process.Dispose();
+                _process = null;
+            }
+        }
+
+        await Task.CompletedTask.ConfigureAwait(false);
+    }
+
+    private string GetStderrText()
+    {
+        lock (_stderrBuffer)
+            return _stderrBuffer.ToString().Trim();
+    }
+}
