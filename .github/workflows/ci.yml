@@ -113,3 +113,8 @@ jobs:
           echo "$OUTPUT" | grep -q "valid humanoid: True"
           echo "$OUTPUT" | grep -q "SceneFlowGraph compiled:"
           echo "$OUTPUT" | grep -q "Timeline compiled:"
+
+          CLI_OUTPUT="$("$GODOT_BIN" --headless --path src/ModularRender.App -- --render demo --out /tmp/ci_smoke/frame.png --fps 10 --width 128 --height 72 --end 0.2 --format png 2>&1)"
+          echo "$CLI_OUTPUT"
+          echo "$CLI_OUTPUT" | grep -q "CLI render complete:"
+          test -f /tmp/ci_smoke/frame_000001.png
