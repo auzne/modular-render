@@ -1,7 +1,7 @@
 # Active Context
 
 ## Current Stage
-**Phase 2 In Progress (`v0.4.0` — Steps 2.1 & 2.2 Complete)** — Delivered Step 2.1 (`SceneProject`, multi-track `Timeline`, `TimelineSequencerPanel`, multi-character stage, `Head`/`Chest`-targeted `DirectorAssistSolver`, and instant Stylized ↔ Real-Time PBR `LookbookViewportController`) and Step 2.2 (`AnimationParameterDefinition` + `ParameterValue` typed `float`/`bool`/`enum` custom parameters with crossfade blending, auto-generated `NodeInspectorPanel` controls & smart-bridge tag filters, 3D `TransitionGhostController` amber/cyan onion-skin pose ghosts, and interactive pan/zoomable visual `CompatibilityMapPanel` graph view). Full solution builds with 0 warnings/0 errors, 46/46 xUnit tests pass, and `godot-mono` headless smoke test verified.
+**Phase 2 In Progress (`v0.5.0` — Steps 2.1–2.3 Complete)** — Delivered Step 2.1 (`SceneProject`, multi-track `Timeline`, `TimelineSequencerPanel`, multi-character stage, `Head`/`Chest`-targeted `DirectorAssistSolver`, and instant Stylized ↔ Real-Time PBR `LookbookViewportController`), Step 2.2 (creator-defined `float`/`bool`/`enum` animation parameters with crossfade blending, auto-generated `NodeInspectorPanel` controls & smart-bridge tag filters, 3D `TransitionGhostController` amber/cyan onion-skin pose ghosts, and interactive pan/zoomable visual `CompatibilityMapPanel`), and Step 2.3 (portable `.mrender` ZIP project save/load via `ProjectPackager` with default built-in-referenced/custom-embedded mode + Self-Contained Bundle-All mode, `.mranim`/`.mrpack` export helpers, `WorkspacePackageController` File/Packs menus & shortcuts, and OS drag-and-drop import with live `CompatibilityGraph` refresh). Full solution builds with 0 warnings/0 errors, 50/50 xUnit tests pass, and `godot-mono` headless smoke test verified.
 
 ## Completed Specifications
 - **Engine & Languages**: Godot 4 (.NET) with **C#** primary + **C++ (GDExtension)** for native/heavy modules (no GDScript).
@@ -22,6 +22,5 @@
   - Clip durations: hybrid cached `duration_seconds` in `AnimationClipRef` + `IClipMetadataProvider` runtime `.glb` fallback.
   - Backlog / Low-priority: Object deformation (couches/beds via deterministic contact-zone blendshapes/shaders + character weight).
 
-## Immediate Next Steps (Phase 2 — Steps 2.3 & 2.4)
-1. **Step 2.3**: Implement portable **`.mrender`** ZIP project save/load (referencing built-in packs by ID+version while embedding custom assets by default, plus "Save Self-Contained / Bundle All") and drag-and-drop **`.mranim`/`.mrpack`** import/export.
-2. **Step 2.4**: Implement **Deterministic Renderer & Export** (`PNG`/`EXR` image sequences, `IVideoEncoder` FFmpeg CLI raw-frame piping for `MP4`/`WebM`/`MKV`, and **Headless CLI `--render`** batch mode) and package first Linux/Windows alpha builds.
+## Immediate Next Steps (Phase 2 — Step 2.4)
+1. **Step 2.4**: Implement **Deterministic Renderer & Export** (`PNG`/`EXR` image sequences, `IVideoEncoder` FFmpeg CLI raw-frame piping for `MP4`/`WebM`/`MKV`, and **Headless CLI `--render`** batch mode) and package first Linux/Windows alpha builds.

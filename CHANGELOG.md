@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-03
+
+### Added
+- Portable `.mrender` ZIP project packaging & loading (`ModularRender.Core.Packaging.ProjectPackager`):
+  - Default `ReferenceBuiltinsEmbedCustom` mode: references built-in packs by `pack_id` + `version` while embedding custom imported packs (`packs/<pack_id>.mrpack`) and standalone external character/audio assets (`assets/...`) inside the `.mrender` ZIP.
+  - Optional `SelfContainedBundleAll` ("Save Self-Contained / Bundle All") mode: embeds every referenced pack (including built-ins and character `.glb` rigs) so projects open portably even with zero installed packs.
+  - Strict ZIP path-traversal protection, automatic extraction caching & external path remapping on load, version-mismatch / missing-pack diagnostics, and `.mranim`/`.mrpack` export helpers (`AnimationPackLoader.ExportPackFromResolver`, `ExportSingleAnimation`, and `AnimationLibrary.RegisterOrReplacePack`).
+- Project & bundle workflows in `ModularRender.App`:
+  - `WorkspacePackageController` with `File` (`Save .mrender` / `Ctrl+S`, `Save As`, `Save Self-Contained` / `Ctrl+Shift+S`, `Open .mrender` / `Ctrl+O`, `Reset Demo`) and `Packs` (`Import .mrpack/.mranim`, `Export Selected Animation .mranim`, `Export Active Pack .mrpack`) menus.
+  - Native OS drag-and-drop (`Window.FilesDropped`) supporting `.mranim`, `.mrpack`, and `.mrender` files directly onto the app window, with live `CompatibilityGraph` rebuilding and immediate UI/Map refresh (`AnimationGraphController.UpdateCompatibilityGraph`, `CompatibilityMapPanel.UpdateCompatibilityGraph`).
+- Added `ProjectPackagingTests` xUnit suite (50/50 total tests passing).
+
 ## [0.4.0] - 2026-12-03
 
 ### Added
