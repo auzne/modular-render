@@ -17,7 +17,7 @@ namespace ModularRender.App.UI;
 public sealed partial class CompatibilityMapPanel : PanelContainer
 {
     private readonly CoreAnimationLibrary _library;
-    private readonly CompatibilityGraph _compatibilityGraph;
+    private CompatibilityGraph _compatibilityGraph;
     private readonly AnimationGraphController _controller;
 
     private readonly Button _modeSplitBtn;
@@ -174,6 +174,13 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
 
         _mapContainer.Visible = mode is 0 or 1;
         _spawnerContainer.Visible = mode is 0 or 2;
+    }
+
+    public void UpdateCompatibilityGraph(CompatibilityGraph compatibilityGraph)
+    {
+        _compatibilityGraph = compatibilityGraph ?? throw new ArgumentNullException(nameof(compatibilityGraph));
+        _graphCanvas.UpdateGraph(_compatibilityGraph);
+        Refresh();
     }
 
     public void Refresh()
@@ -370,7 +377,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         private const float NodeHeight = 36f;
 
         private readonly CoreAnimationLibrary _library;
-        private readonly CompatibilityGraph _graph;
+        private CompatibilityGraph _graph;
         private readonly Dictionary<string, Vector2> _groupPositions = new(StringComparer.Ordinal);
         private IReadOnlyList<GroupCompatibilityEdge> _groupEdges = [];
 
@@ -401,6 +408,13 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         {
             _panOffset = new Vector2(14f, 18f);
             _zoom = 0.88f;
+            QueueRedraw();
+        }
+
+        public void UpdateGraph(CompatibilityGraph graph)
+        {
+            _graph = graph ?? throw new ArgumentNullException(nameof(graph));
+            ComputeLayout();
             QueueRedraw();
         }
 

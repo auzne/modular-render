@@ -9,6 +9,7 @@ using ModularRender.Core.Animations;
 using ModularRender.Core.Commands;
 using ModularRender.Core.Compiler;
 using ModularRender.Core.Graph;
+using ModularRender.Core.Packaging;
 using ModularRender.Core.Packs;
 using ModularRender.Core.SceneGraph;
 using ModularRender.Core.Timeline;
@@ -30,6 +31,7 @@ public partial class MainWorkspace : Control
     private readonly GltfHumanoidRigAdapter _rigAdapter = new();
     private readonly CoreAnimationLibrary _animationLibrary = new();
     private readonly MultiPackAssetResolver _assetResolver = new();
+    private readonly HashSet<string> _builtinPackIds = new(StringComparer.Ordinal);
     private readonly CommandHistory _commandHistory = new();
     private readonly Dictionary<LookbookPresetId, Button> _lookbookButtons = [];
 
@@ -43,6 +45,7 @@ public partial class MainWorkspace : Control
     private CompatibilityMapPanel? _compatibilityPanel;
     private NodeInspectorPanel? _inspectorPanel;
     private TimelineSequencerPanel? _sequencerPanel;
+    private WorkspacePackageController? _packageController;
 
     private SceneProject _project = new("starter_scene", "Starter Studio Scene", frameRate: 30);
     private CompiledTimeline? _compiledTimeline;
@@ -126,6 +129,27 @@ public partial class MainWorkspace : Control
             if (keyEvent.Keycode == Key.Y)
             {
                 _graphController?.Redo();
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+
+            if (keyEvent.Keycode == Key.S && keyEvent.ShiftPressed)
+            {
+                _packageController?.PromptSaveProject(ProjectBundleMode.SelfContainedBundleAll);
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+
+            if (keyEvent.Keycode == Key.S)
+            {
+                _packageController?.QuickSaveOrPrompt();
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+
+            if (keyEvent.Keycode == Key.O)
+            {
+                _packageController?.PromptOpenProject();
                 GetViewport().SetInputAsHandled();
                 return;
             }
@@ -225,10 +249,25 @@ public partial class MainWorkspace : Control
 
         _animationLibrary.RegisterPack(loadResult.Manifest);
         _assetResolver.RegisterDirectoryPack(loadResult.Manifest.PackId, starterPackDir);
+        _builtinPackIds.Add(loadResult.Manifest.PackId);
         _compatibilityGraph = CompatibilityGraph.Build(_animationLibrary);
         _clipMetadataProvider = new GltfClipMetadataProvider(_rigAdapter, _assetResolver);
         _characterStage = new CharacterStageController(sceneViewport, _rigAdapter, _assetResolver, humanoidPath);
         _transitionGhosts = new TransitionGhostController(sceneViewport, _rigAdapter, _assetResolver);
+
+        _packageController = new WorkspacePackageController(
+            this,
+            _animationLibrary,
+            _assetResolver,
+            _builtinPackIds,
+            getCurrentProject: () => _project,
+            getSelectedAnimation: GetSelectedNodeAnimation);
+        _packageController.StatusReported += SetStatus;
+        _packageController.LibraryPacksUpdated += OnLibraryPacksUpdated;
+        _packageController.ProjectLoaded += OnProjectLoadedFromArchive;
+
+        if (GetWindow() is Window window)
+            window.FilesDropped += files => _packageController.HandleDroppedFiles(files);
 
         // 5. Setup Graph Controller, Compatibility Map Spawner, and Node Inspector around GraphEdit
         _graphController = new AnimationGraphController(
@@ -314,6 +353,61 @@ public partial class MainWorkspace : Control
             Modulate = new Color(0.90f, 0.96f, 1.0f)
         });
 
+        var fileMenu = new MenuButton { Text = "File", Flat = false };
+        var filePopup = fileMenu.GetPopup();
+        filePopup.AddItem("Save Project (.mrender)  [Ctrl+S]", 1);
+        filePopup.AddItem("Save As (.mrender)...", 2);
+        filePopup.AddItem("Save Self-Contained (Bundle All)...", 3);
+        filePopup.AddItem("Open Project (.mrender)...  [Ctrl+O]", 4);
+        filePopup.AddSeparator();
+        filePopup.AddItem("Reset Demo Scene", 5);
+        filePopup.IdPressed += id =>
+        {
+            switch (id)
+            {
+                case 1:
+                    _packageController?.QuickSaveOrPrompt();
+                    break;
+                case 2:
+                    _packageController?.PromptSaveProject(ProjectBundleMode.ReferenceBuiltinsEmbedCustom);
+                    break;
+                case 3:
+                    _packageController?.PromptSaveProject(ProjectBundleMode.SelfContainedBundleAll);
+                    break;
+                case 4:
+                    _packageController?.PromptOpenProject();
+                    break;
+                case 5:
+                    _packageController?.ClearCurrentProjectPath();
+                    LoadSceneProject(CreateStarterDemoProject(), emitStartupLogs: false);
+                    break;
+            }
+        };
+        row.AddChild(fileMenu);
+
+        var packsMenu = new MenuButton { Text = "Packs", Flat = false };
+        var packsPopup = packsMenu.GetPopup();
+        packsPopup.AddItem("Import Pack / Animation (.mrpack, .mranim)...", 1);
+        packsPopup.AddSeparator();
+        packsPopup.AddItem("Export Selected Animation (.mranim)...", 2);
+        packsPopup.AddItem("Export Active Pack (.mrpack)...", 3);
+        packsPopup.IdPressed += id =>
+        {
+            switch (id)
+            {
+                case 1:
+                    _packageController?.PromptImportPack();
+                    break;
+                case 2:
+                    _packageController?.PromptExportSelectedAnimation();
+                    break;
+                case 3:
+                    _packageController?.PromptExportActivePack();
+                    break;
+            }
+        };
+        row.AddChild(packsMenu);
+
         _undoButton = new Button { Text = "Undo", Disabled = true };
         _undoButton.Pressed += () => _graphController?.Undo();
         row.AddChild(_undoButton);
@@ -321,10 +415,6 @@ public partial class MainWorkspace : Control
         _redoButton = new Button { Text = "Redo", Disabled = true };
         _redoButton.Pressed += () => _graphController?.Redo();
         row.AddChild(_redoButton);
-
-        var resetDemoBtn = new Button { Text = "Reset Demo" };
-        resetDemoBtn.Pressed += () => LoadSceneProject(CreateStarterDemoProject(), emitStartupLogs: false);
-        row.AddChild(resetDemoBtn);
 
         var toggleMapBtn = new Button { Text = "Map" };
         toggleMapBtn.TooltipText = "Show/hide Compatibility Map spawner";
@@ -465,6 +555,40 @@ public partial class MainWorkspace : Control
         vbox.AddChild(_activeReadoutLabel);
 
         return panel;
+    }
+
+    private ModularAnimation? GetSelectedNodeAnimation()
+    {
+        if (_graphController?.SelectedNodeId is string nodeId &&
+            _graphController.Graph.Nodes.TryGetValue(nodeId, out var node) &&
+            _animationLibrary.TryGetAnimation(node.AnimationId, out var anim))
+        {
+            return anim;
+        }
+
+        return null;
+    }
+
+    private void OnLibraryPacksUpdated(string summaryMessage)
+    {
+        RebuildCompatibilityGraphAndRefresh();
+        SetStatus(summaryMessage, isError: false);
+    }
+
+    private void OnProjectLoadedFromArchive(SceneProject loadedProject, string _, ProjectLoadResult loadResult)
+    {
+        if (loadResult.LoadedEmbeddedPackIds.Count > 0)
+            RebuildCompatibilityGraphAndRefresh();
+
+        LoadSceneProject(loadedProject, emitStartupLogs: false);
+    }
+
+    private void RebuildCompatibilityGraphAndRefresh()
+    {
+        _compatibilityGraph = CompatibilityGraph.Build(_animationLibrary);
+        _graphController?.UpdateCompatibilityGraph(_compatibilityGraph);
+        _compatibilityPanel?.UpdateCompatibilityGraph(_compatibilityGraph);
+        RebuildAndSyncAll(emitStartupLogs: false);
     }
 
     private void LoadSceneProject(SceneProject project, bool emitStartupLogs)

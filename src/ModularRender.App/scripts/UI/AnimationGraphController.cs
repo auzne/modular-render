@@ -21,7 +21,7 @@ public sealed class AnimationGraphController
 {
     private readonly GraphEdit _graphEdit;
     private readonly CoreAnimationLibrary _library;
-    private readonly CompatibilityGraph _compatibilityGraph;
+    private CompatibilityGraph _compatibilityGraph;
     private readonly IClipMetadataProvider? _clipMetadataProvider;
     private readonly Dictionary<string, NodeVisual> _nodeVisuals = new(StringComparer.Ordinal);
     private readonly Dictionary<string, GraphPosition> _dragStartPositions = new(StringComparer.Ordinal);
@@ -61,6 +61,12 @@ public sealed class AnimationGraphController
     public void LoadGraph(SceneFlowGraph newGraph)
     {
         BindGraph(newGraph, clearHistory: true);
+    }
+
+    public void UpdateCompatibilityGraph(CompatibilityGraph compatibilityGraph)
+    {
+        _compatibilityGraph = compatibilityGraph ?? throw new ArgumentNullException(nameof(compatibilityGraph));
+        OnModelChanged();
     }
 
     /// <summary>
