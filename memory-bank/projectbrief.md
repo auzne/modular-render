@@ -22,4 +22,4 @@ An open-source 3D rendering and scene-creation software featuring built-in modul
   - **Built-in Assets**: **CC0 1.0 (Public Domain)** so users face zero attribution or copyleft friction in their renders/projects.
 
 ## Status
-Initial specifications and architecture finalized. Ready to begin **Phase 0: Foundation & Toolchain Setup**.
+**Phase 1 Complete (`v0.2.0`)** — Pure-C# modular animation engine, glTF 2.0 humanoid rigging + CC0 starter pack, and interactive Godot 4 Scene Flow Graph & live 3D preview MVP delivered. Ready to begin **Phase 2: Timeline Hybrid, Smart Bridges, Packaging & Video/Image Export**.

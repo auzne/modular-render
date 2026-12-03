@@ -42,12 +42,14 @@ public sealed class CompiledTrackPlayer
 
     public CompiledTrack? CurrentTrack => _track;
     public int LastAppliedBoneCount { get; private set; }
+    public bool EnableRootMotionPreview { get; set; } = true;
 
     public void SetTrack(CompiledTrack? track)
     {
         _track = track;
         LastAppliedBoneCount = 0;
         _rig.Skeleton.ResetBonePoses();
+        _rig.RootNode.Position = Vector3.Zero;
     }
 
     /// <summary>
@@ -63,6 +65,7 @@ public sealed class CompiledTrackPlayer
             return sample;
 
         _rig.Skeleton.ResetBonePoses();
+        UpdateDeterministicRootPosition(sample.TimeSeconds);
 
         var primaryAnim = ResolveSegmentAnimation(sample.Primary.Segment);
         if (primaryAnim is null)
@@ -83,6 +86,51 @@ public sealed class CompiledTrackPlayer
 
         ApplySinglePose(primaryPoses);
         return sample;
+    }
+
+    /// <summary>
+    /// Deterministically integrates forward displacement for <c>root_motion</c> locomotion segments
+    /// from <c>0</c> to <paramref name="clampedTime"/> so scrubbing and playback remain 100% reproducible.
+    /// </summary>
+    private void UpdateDeterministicRootPosition(float clampedTime)
+    {
+        if (!EnableRootMotionPreview || _track is null)
+        {
+            _rig.RootNode.Position = Vector3.Zero;
+            return;
+        }
+
+        var forwardMeters = 0f;
+        foreach (var seg in _track.Segments)
+        {
+            if (seg.StartTime >= clampedTime)
+                break;
+
+            if (seg.MotionMode != ModularRender.Core.Animations.MotionMode.RootMotion)
+                continue;
+
+            var overlapEnd = MathF.Min(clampedTime, seg.EndTime);
+            var elapsed = MathF.Max(0f, overlapEnd - seg.StartTime);
+            if (elapsed <= 0f)
+                continue;
+
+            var baseSpeedMetersPerSec = EstimateLocomotionSpeed(seg);
+            forwardMeters += baseSpeedMetersPerSec * seg.Speed * elapsed;
+        }
+
+        // Keep the character gently within the 20m studio floor bounds while preserving exact time determinism.
+        var wrappedZ = ((forwardMeters + 3.0f) % 8.0f) - 3.0f;
+        _rig.RootNode.Position = new Vector3(0f, 0f, forwardMeters > 0.001f ? wrappedZ : 0f);
+    }
+
+    private static float EstimateLocomotionSpeed(CompiledSegment segment)
+    {
+        if (!string.Equals(segment.GroupId, "locomotion", StringComparison.OrdinalIgnoreCase))
+            return 0f;
+
+        var isRun = segment.AnimationId.Contains("run", StringComparison.OrdinalIgnoreCase);
+        var fullSpeed = isRun ? 2.4f : 1.15f;
+        return segment.Role == ClipRole.Main ? fullSpeed : fullSpeed * 0.5f;
     }
 
     private Animation? ResolveSegmentAnimation(CompiledSegment segment)

@@ -7,13 +7,13 @@
 - [x] Verify full solution build, unit tests, and Godot 4.7 `.NET` headless startup.
 - [x] Set up GitHub Actions CI workflow (`.github/workflows/ci.yml`: Linux & Windows build + unit tests, plus cached Linux headless Godot 4.7.2 `.NET` smoke test).
 
-## Phase 1: Core Modular Animation Engine & Node Graph MVP *(In Progress)*
+## Phase 1: Core Modular Animation Engine & Node Graph MVP *(Completed — v0.2.0)*
 - [x] Implement `ModularRender.Core` data structures & solvers (`ModularAnimation`, unified `.mranim`/`.mrpack` pack manifest & loader, `CompatibilityGraph`, command-based Undo/Redo-ready `SceneFlowGraph`, `TransitionResolver`, shortest-path & seeded random-bridge `AutoConnector` over simple paths, and `CompiledTrack`) with comprehensive unit tests.
 - [x] Implement `ICharacterRigAdapter` using **glTF 2.0 + Godot `SkeletonProfileHumanoid`** with a minimal test humanoid + sample modular animations (`assets/builtin-packs/starter-humanoid/`: `stand_relaxed`, `walk_casual`, `run_energetic`, `stand_to_sit`, `sit_to_stand`, `sit_idle`, `wave_hello`) and deterministic `CompiledTrackPlayer`.
-- [ ] Build the Godot 4 **3D Viewport + Scene Flow Graph Editor** (`GraphEdit`):
-  - Drag/drop or spawn animations (including initial **Animation Compatibility Map** integration), connect nodes, validate `group_id`/`parent_groups`/stances, and auto-bridge incompatible links via shortest-path.
-  - Built-in per-node parameters: `speed`, `loop_count`/duration, `neutral_point_override`, `blend_seconds`, `mirror`, and motion mode (`root_motion` vs. `in_place` on path), plus Undo/Redo history for graph edits.
-  - Live real-time playback of compiled modular chains.
+- [x] Build the Godot 4 **3D Viewport + Scene Flow Graph Editor** (`GraphEdit`):
+  - Drag/drop or spawn animations (including initial **Animation Compatibility Map** integration), connect nodes, validate `group_id`/`parent_groups`/stances, and auto-bridge incompatible links via shortest-path (plus seeded random-bridge preview & "Expand Bridge into Nodes").
+  - Built-in per-node parameters: `speed`, `loop_count`/duration, `neutral_point_override`, `blend_seconds`, `mirror`, and motion mode (`root_motion` vs. `in_place`), plus `CommandHistory` Undo/Redo for graph edits.
+  - Live real-time playback, deterministic scrubbing, orbit camera, and compiled track preview bar.
 
 ## Phase 2: Timeline Hybrid, Smart Bridges, Packaging & Video/Image Export
 - Build the **Timeline Sequencer** synchronized with compiled Scene Flow Graphs (with shared Undo/Redo command history):

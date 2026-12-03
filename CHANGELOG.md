@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-02
+
 ### Added
+- Phase 1 interactive Godot 4 workspace & Node Graph MVP in `ModularRender.App`:
+  - `AnimationGraphController` synchronizing `SceneFlowGraph` and `CommandHistory` with Godot `GraphEdit` (node spawning, connecting/reconnecting, disconnecting, deleting, dragging with Undo/Redo, live auto-bridge indicators, and `ExpandBridgeCommand`).
+  - `CompatibilityMapPanel` for browsing loaded animations by group, inspecting direct compatibility and shortest-path bridge previews from the selected node, and spawning or chaining animations in one click.
+  - `NodeInspectorPanel` exposing built-in per-node parameters (`speed`, `loop_count`/`duration_seconds`, `neutral_point_override`, `blend_seconds_override`, `mirror`, `motion_mode_override`) and outgoing smart-bridge settings (`ShortestPath`/`RandomBridge`, `max_hops`, `seed` reroll, soft override, and "Expand Bridge into Nodes").
+  - `OrbitCameraRig` (right/middle-drag orbit, Shift+drag pan, scroll zoom, `F` reset), live playback transport bar (Play/Pause/`Space`, Restart, Loop, deterministic scrubbing slider, active segment & crossfade readout), deterministic root-motion preview displacement, `CommandOrControl+Z/Y` Undo/Redo shortcuts, and interactive Compiled Track Preview dock.
 - Phase 1 glTF 2.0 humanoid rigging & CC0 starter pack (29/29 unit tests passing + headless Godot 4.7 smoke test verified):
   - Engine-agnostic `HumanoidBone`, `RigBoneMapping`, and `HumanoidBoneMap` (supporting Godot `SkeletonProfileHumanoid`, Mixamo, and Rigify bone naming plus left/right mirroring) in `ModularRender.Core.Abstractions`.
   - Godot 4 runtime rigging layer in `ModularRender.App.Rigging`: `GltfHumanoidRigAdapter` (`glTF 2.0 + SkeletonProfileHumanoid` + `BoneMap` loading & clip retargeting/mirroring), `GltfClipMetadataProvider` (`IClipMetadataProvider` fallback), `CompiledTrackPlayer` (deterministic explicit-time `Skeleton3D` pose blending), and cross-platform `BuiltinPackLocator`.
