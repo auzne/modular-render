@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-03
+
+### Added
+- **Deterministic Renderer & Export Pipeline** (`ModularRender.Core.Export` & `ModularRender.App.Export`):
+  - `RenderExportPlan` (`RenderOutputKind`, `RenderExportSettings`, `RenderExportPlanner`) computing deterministic fixed-timestamp frame schedules (`t = start + i / fps`) and 6-digit padded image sequence paths.
+  - `FfmpegCliVideoEncoder` implementing `IVideoEncoder` by piping raw `RGBA8` frames directly into `ffmpeg` `stdin` (zero temporary image files on disk), supporting `MP4` (`libx264`/`libx265` with `+faststart`), `WebM` (`libvpx-vp9`), `MKV`, optional audio muxing, async `stderr` draining, and cross-platform `ffmpeg` discovery (`--ffmpeg`, `MODULAR_RENDER_FFMPEG`, `PATH`, Homebrew).
+  - `DeterministicSceneRenderer` stepping `CompiledTimeline` inside an offscreen `SubViewport` sharing the scene `World3D` (independent of window layout, hiding onion-skin transition ghosts, supporting `--lookbook` preset overrides) to export Godot 4 native `PNG` (8-bit) and `EXR` (HDR linear half-float) sequences or pipe raw video frames into FFmpeg, with deterministic Lookbook frame fallback when running under GPU-less `--headless` dummy display drivers.
+  - `ExportRenderDialog` modal UI (`File → Export Video / Image Sequence...` / `Ctrl/Cmd+E`) with format/codec selector, resolution presets & custom dimensions, FPS/CRF quality, Lookbook override, start/end range, live FFmpeg availability banner, progress bar, and cancellation.
+- **Headless CLI Batch Render Mode** (`CliRenderArguments` & `MainWorkspace.RunCliRenderAndQuit`):
+  - Supports `--render <scene.mrender|demo> --out <path> [--fps N] [--width W] [--height H] [--format png|exr|mp4|webm|mkv] [--codec ...] [--crf N] [--start S] [--end E] [--lookbook ...] [--ffmpeg ...]` while tolerating interleaved Godot flags, exiting with clean status codes (`0` success, `1` runtime error, `2` invalid arguments).
+- **Alpha Build Packaging & Documentation**:
+  - Added `.github/workflows/release-alpha.yml` to build, bundle (`assets/builtin-packs/starter-humanoid/`, licenses, docs), smoke-test, and publish Linux (`x86_64` `.tar.gz`) and Windows (`x86_64` `.zip`) alpha releases on `v*` tags and `workflow_dispatch`.
+  - Added CI headless CLI PNG sequence render verification to `.github/workflows/ci.yml`.
+  - Added `docs/export-and-packaging.md` covering interactive export, FFmpeg setup, Headless CLI `--render` flags, portable `.mrender`/`.mrpack`/`.mranim` archives, and alpha packaging.
+- Added `ExportPipelineTests` xUnit suite including live FFmpeg stdin piping tests (54/54 total tests passing).
+
 ## [0.5.0] - 2026-12-03
 
 ### Added

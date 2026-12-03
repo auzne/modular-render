@@ -1,7 +1,13 @@
 # Active Context
 
 ## Current Stage
-**Phase 2 In Progress (`v0.5.0` — Steps 2.1–2.3 Complete)** — Delivered Step 2.1 (`SceneProject`, multi-track `Timeline`, `TimelineSequencerPanel`, multi-character stage, `Head`/`Chest`-targeted `DirectorAssistSolver`, and instant Stylized ↔ Real-Time PBR `LookbookViewportController`), Step 2.2 (creator-defined `float`/`bool`/`enum` animation parameters with crossfade blending, auto-generated `NodeInspectorPanel` controls & smart-bridge tag filters, 3D `TransitionGhostController` amber/cyan onion-skin pose ghosts, and interactive pan/zoomable visual `CompatibilityMapPanel`), and Step 2.3 (portable `.mrender` ZIP project save/load via `ProjectPackager` with default built-in-referenced/custom-embedded mode + Self-Contained Bundle-All mode, `.mranim`/`.mrpack` export helpers, `WorkspacePackageController` File/Packs menus & shortcuts, and OS drag-and-drop import with live `CompatibilityGraph` refresh). Full solution builds with 0 warnings/0 errors, 50/50 xUnit tests pass, and `godot-mono` headless smoke test verified.
+**Phase 2 Complete (`v0.6.0` — Alpha Ready)** — Delivered all 4 Phase 2 milestones:
+- **Step 2.1 (`v0.3.0`)**: Multi-track `SceneProject` / `Timeline`, `TimelineSequencerPanel`, multi-character stage, `Head`/`Chest`-targeted `DirectorAssistSolver`, and instant Stylized ↔ Real-Time PBR `LookbookViewportController`.
+- **Step 2.2 (`v0.4.0`)**: Creator-defined `float`/`bool`/`enum` animation parameters with crossfade blending, auto-generated `NodeInspectorPanel` controls & smart-bridge tag filters, 3D `TransitionGhostController` amber/cyan onion-skin pose ghosts, and interactive pan/zoomable visual `CompatibilityMapPanel`.
+- **Step 2.3 (`v0.5.0`)**: Portable `.mrender` ZIP project save/load (`ProjectPackager`) with default built-in-referenced/custom-embedded + Self-Contained Bundle-All modes, `.mranim`/`.mrpack` export helpers, `WorkspacePackageController` menus & shortcuts, and OS drag-and-drop import.
+- **Step 2.4 (`v0.6.0`)**: Deterministic `PNG`/`EXR` image-sequence & FFmpeg CLI stdin raw-frame video export (`MP4`/`WebM`/`MKV`), `ExportRenderDialog` (`Ctrl/Cmd+E`), Headless CLI `--render` batch mode, Linux/Windows alpha build packaging workflow (`.github/workflows/release-alpha.yml`), and `docs/export-and-packaging.md`.
+
+Full solution builds with 0 warnings/0 errors across `Debug` & `Release`, 54/54 xUnit tests pass (including live FFmpeg piping), and Godot 4.7 headless smoke + end-to-end CLI `--render` (`MP4`, `PNG`, `EXR`) checks are verified.
 
 ## Completed Specifications
 - **Engine & Languages**: Godot 4 (.NET) with **C#** primary + **C++ (GDExtension)** for native/heavy modules (no GDScript).
@@ -22,5 +28,8 @@
   - Clip durations: hybrid cached `duration_seconds` in `AnimationClipRef` + `IClipMetadataProvider` runtime `.glb` fallback.
   - Backlog / Low-priority: Object deformation (couches/beds via deterministic contact-zone blendshapes/shaders + character weight).
 
-## Immediate Next Steps (Phase 2 — Step 2.4)
-1. **Step 2.4**: Implement **Deterministic Renderer & Export** (`PNG`/`EXR` image sequences, `IVideoEncoder` FFmpeg CLI raw-frame piping for `MP4`/`WebM`/`MKV`, and **Headless CLI `--render`** batch mode) and package first Linux/Windows alpha builds.
+## Immediate Next Steps (Phase 3)
+1. **Step 3.1**: **Upper-Body & Facial Animation Layering** + **Audio-Driven Auto Lip-Sync** (amplitude/viseme analysis & Rhubarb Lip Sync JSON import driving jaw/mouth blendshapes from the Timeline Audio Track).
+2. **Step 3.2**: **Prop Interaction Anchors ("Walk to Chair & Sit")** + optional **Height / Contact IK Adjustments** (`SkeletonModifier3D` / `SkeletonIK3D`).
+3. **Step 3.3**: **Automated Pose Continuity Scoring** (`Smooth` / `Minor Pop` / `Hard Cut`), asset browser with live previews, in-app pack creator/validator, and expanded built-in CC0 pack library.
+4. **Step 3.4**: Re-evaluate **VRM** + deterministic **Hair / Secondary-Motion Simulation (SpringBone)**, and enable experimental unsigned Apple Silicon (`arm64`) **macOS** builds in CI.
