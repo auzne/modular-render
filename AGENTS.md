@@ -18,14 +18,14 @@ Use the `memory-bank/` directory in this repository to record and recall project
 4. Make clean, logical git commits as changes and milestones are completed.
 5. Keep `CHANGELOG.md` (following Keep a Changelog 1.1.0 format) updated under `[Unreleased]` for notable changes.
 
-## Model Selection Guidance (Advise-Only)
-Do not automatically escalate subagent model tiers on your own; instead, proactively advise the user when switching the active model (via `/model`) would meaningfully improve results:
+## Model Selection Guidance (Advise-Only, Token-Conscious)
+Do not automatically escalate subagent model tiers on your own. Default to **`Gemini 4 Neon (High)`** for nearly all work to conserve token budget, and only recommend switching to **`Gemini 4 Carbon`** (via `/model`) when it is genuinely required:
 
-- **Base Model — `Gemini 4 Neon (High)`**: Default for routine development, well-scoped features, UI adjustments, unit tests, documentation, and straightforward bug fixes.
-- **Elevated Model — `Gemini 4 Carbon (Medium)`**: Recommend switching before moderately complex tasks such as multi-file feature integration, intricate UI/state synchronization, non-trivial refactoring, or subtle bug diagnosis.
-- **Peak Model — `Gemini 4 Carbon (High)`**: Recommend switching before highly complex or high-stakes tasks such as core architecture design, 3D math/retargeting/IK solvers, animation graph compiler invariants, rendering/export pipelines (FFmpeg/EXR/CLI), or C++ GDExtension work.
+- **Default Model — `Gemini 4 Neon (High)`**: Use for almost everything—standard and multi-file features, UI/state synchronization, packaging/serialization, refactoring, unit tests, documentation, and typical bug fixes.
+- **`Gemini 4 Carbon (Medium)` — Only When Needed**: Recommend only for genuinely demanding tasks where `Neon (High)` is likely to struggle, such as subtle cross-subsystem concurrency/timing bugs, tricky graph-compiler edge cases, or complex rendering/export integration debugging.
+- **`Gemini 4 Carbon (High)` — Rare / Peak Complexity Only**: Recommend strictly for the heaviest, highest-stakes engineering tasks such as novel 3D math/retargeting/IK/SpringBone solvers, major greenfield core architecture design, or C++ GDExtension / native FFmpeg & path-tracing bridge internals.
 
 ### When to Advise
-1. At the start of a task (before writing substantial code), assess complexity and—if the task warrants `Gemini 4 Carbon`—clearly state **which effort level (`Medium` or `High`)** you recommend and briefly explain why, letting the user switch via `/model` (or confirm to proceed as-is).
-2. Avoid repeating the recommendation once the user is already on the appropriate model or has chosen to continue on the current one.
-3. When transitioning from a heavy task back to routine follow-ups (docs, small tweaks, commits), optionally note that switching back to `Gemini 4 Neon (High)` is sufficient.
+1. Err on the side of staying on **`Gemini 4 Neon (High)`**; only suggest `Gemini 4 Carbon` when the task genuinely requires it, stating **which effort level (`Medium` or `High`)** and why before writing substantial code.
+2. Avoid repeating the recommendation once the user is already on the requested model or has chosen to stay on `Neon (High)`.
+3. As soon as a `Carbon`-level task wraps up, remind the user to switch back to **`Gemini 4 Neon (High)`** to preserve tokens.
