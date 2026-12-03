@@ -109,4 +109,6 @@ jobs:
 
           OUTPUT="$("$GODOT_BIN" --headless --path src/ModularRender.App --quit 2>&1)"
           echo "$OUTPUT"
-          echo "$OUTPUT" | grep -q "Modular Render initialized"
+          echo "$OUTPUT" | grep -Eq "Modular Render (v[0-9]+\.[0-9]+\.[0-9]+ )?initialized"
+          echo "$OUTPUT" | grep -q "valid humanoid: True"
+          echo "$OUTPUT" | grep -q "SceneFlowGraph compiled:"
