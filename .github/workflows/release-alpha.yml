@@ -26,10 +26,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup .NET 10 SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "10.0.x"
 
@@ -46,7 +46,7 @@ jobs:
 
       - name: Cache Godot .NET binary and export templates
         id: cache-godot
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~/.cache/godot-mono-${{ env.GODOT_VERSION }}
@@ -127,7 +127,7 @@ jobs:
             "modular-render-${{ steps.version.outputs.tag }}-linux-x86_64"
 
       - name: Upload Linux alpha archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: modular-render-linux-x86_64
           path: dist/artifacts/*.tar.gz
@@ -138,10 +138,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup .NET 10 SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "10.0.x"
 
@@ -158,7 +158,7 @@ jobs:
 
       - name: Cache Godot .NET binary and export templates
         id: cache-godot
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~\.cache\godot-mono-${{ env.GODOT_VERSION }}
@@ -243,7 +243,7 @@ jobs:
           Compress-Archive -Path $stageDir -DestinationPath (Join-Path $artifactsDir "modular-render-$tag-windows-x86_64.zip") -Force
 
       - name: Upload Windows alpha archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: modular-render-windows-x86_64
           path: dist/artifacts/*.zip
@@ -256,7 +256,7 @@ jobs:
 
     steps:
       - name: Download build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           path: release-assets
           merge-multiple: true
