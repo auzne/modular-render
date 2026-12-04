@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-03
+
 ### Added
 - **Visual Studio–style Retractable & Movable Dock Panels** (`WorkspaceDockHost`):
   - Made **Compatibility Map**, **Scene Flow Graph**, **Node & Transition Inspector**, and **Timeline Sequencer** individually retractable to slim Left/Right/Bottom edge rails (with rotated vertical tabs on side rails and horizontal tabs on the bottom rail).
