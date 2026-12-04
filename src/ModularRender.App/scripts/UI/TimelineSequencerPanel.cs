@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Godot;
+using ModularRender.Core.Animations;
 using ModularRender.Core.Commands;
 using ModularRender.Core.Compiler;
+using ModularRender.Core.SceneGraph;
 using ModularRender.Core.Timeline;
 using CoreAnimationLibrary = ModularRender.Core.Packs.AnimationLibrary;
 
@@ -19,12 +21,13 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 {
     public const float RulerHeight = 28f;
     public const float TrackRowHeight = 40f;
-    private const float HeaderColumnWidth = 228f;
+    private const float HeaderColumnWidth = 264f;
 
     private readonly CoreAnimationLibrary _library;
     private readonly CommandHistory _history;
 
     private readonly OptionButton _activeCharSelector;
+    private readonly List<(string TrackId, string LayerId)> _graphSelectorEntries = [];
     private readonly Button _addCharacterButton;
     private readonly MenuButton _addCameraShotMenu;
     private readonly CheckButton _cameraTrackToggle;
@@ -40,6 +43,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     private SceneProject? _project;
     private CompiledTimeline? _compiledTimeline;
     private string? _activeCharacterTrackId;
+    private string? _activeLayerId;
     private SequencerSelection _selection;
     private float _playbackTime;
     private float _pixelsPerSecond = 115f;
@@ -75,13 +79,16 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             Modulate = new Color(0.84f, 0.92f, 1.0f)
         });
 
-        _activeCharSelector = new OptionButton { CustomMinimumSize = new Vector2(130, 0) };
+        _activeCharSelector = new OptionButton { CustomMinimumSize = new Vector2(155, 0) };
         _activeCharSelector.ItemSelected += idx =>
         {
-            if (_suppressUiSignals || _project is null || idx < 0 || idx >= _project.CharacterTracks.Count)
+            if (_suppressUiSignals || _project is null || idx < 0 || idx >= _graphSelectorEntries.Count)
                 return;
 
-            SelectActiveCharacter(_project.CharacterTracks[(int)idx].TrackId, selectInInspector: true);
+            var (trackId, layerId) = _graphSelectorEntries[(int)idx];
+            var track = _project.TryGetCharacterTrack(trackId);
+            var selectLayer = track is not null && track.EffectiveTimelines.Count > 1;
+            SelectActiveGraph(trackId, layerId, selectInInspector: true, inspectLayerInsteadOfCharacter: selectLayer);
         };
         toolbar.AddChild(_activeCharSelector);
 
@@ -204,10 +211,10 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _canvas = new SequencerCanvas(_library, _history);
         _canvas.ScrubRequested += time => ScrubRequested?.Invoke(time);
         _canvas.SelectionRequested += OnCanvasSelectionRequested;
-        _canvas.GraphNodeFocusRequested += (charTrackId, nodeId) =>
+        _canvas.GraphNodeFocusRequested += (charTrackId, layerId, nodeId) =>
         {
-            SelectActiveCharacter(charTrackId, selectInInspector: false);
-            GraphNodeFocusRequested?.Invoke(charTrackId, nodeId);
+            SelectActiveGraph(charTrackId, layerId, selectInInspector: false);
+            GraphNodeFocusRequested?.Invoke(charTrackId, layerId, nodeId);
         };
         _horizontalScroll.AddChild(_canvas);
 
@@ -221,6 +228,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             _history,
             captureViewportCamera,
             () => _playbackTime);
+        _inspector.AddTimelineLayerRequested += AppendTimelineLayer;
         _inspector.SelectionDeleted += () =>
         {
             _selection = default;
@@ -231,12 +239,13 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     }
 
     public event Action<float>? ScrubRequested;
-    public event Action<string>? ActiveCharacterChanged;
-    public event Action<string, string>? GraphNodeFocusRequested;
+    public event Action<string, string>? ActiveGraphChanged;
+    public event Action<string, string, string>? GraphNodeFocusRequested;
     public event Action? AddCharacterRequested;
     public event Action<bool>? CameraFollowChanged;
 
     public string? ActiveCharacterTrackId => _activeCharacterTrackId;
+    public string? ActiveLayerId => _activeLayerId;
 
     public void SetCameraFollowToggleVisual(bool followingCameraTrack)
     {
@@ -248,7 +257,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     public void BindTimeline(
         SceneProject project,
         CompiledTimeline compiled,
-        string? activeCharacterTrackId)
+        string? activeCharacterTrackId,
+        string? activeLayerId = null)
     {
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(compiled);
@@ -260,6 +270,25 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             _activeCharacterTrackId = activeCharacterTrackId;
         else
             _activeCharacterTrackId = project.CharacterTracks.FirstOrDefault()?.TrackId;
+
+        if (_activeCharacterTrackId is not null &&
+            project.TryGetCharacterTrack(_activeCharacterTrackId) is CharacterTrack activeTrack)
+        {
+            if (activeLayerId is not null &&
+                activeTrack.EffectiveTimelines.Any(l => string.Equals(l.LayerId, activeLayerId, StringComparison.Ordinal)))
+            {
+                _activeLayerId = activeLayerId;
+            }
+            else if (_activeLayerId is null ||
+                     !activeTrack.EffectiveTimelines.Any(l => string.Equals(l.LayerId, _activeLayerId, StringComparison.Ordinal)))
+            {
+                _activeLayerId = activeTrack.EffectiveTimelines[0].LayerId;
+            }
+        }
+        else
+        {
+            _activeLayerId = null;
+        }
 
         ValidateSelection();
         RebuildHeadersAndRows();
@@ -277,15 +306,40 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
     public void SelectActiveCharacter(string trackId, bool selectInInspector)
     {
-        if (_project is null || _project.TryGetCharacterTrack(trackId) is null)
+        if (_project is null || _project.TryGetCharacterTrack(trackId) is not CharacterTrack track)
             return;
 
-        var changed = !string.Equals(_activeCharacterTrackId, trackId, StringComparison.Ordinal);
+        var layerId = string.Equals(_activeCharacterTrackId, trackId, StringComparison.Ordinal) &&
+                      _activeLayerId is not null &&
+                      track.EffectiveTimelines.Any(l => string.Equals(l.LayerId, _activeLayerId, StringComparison.Ordinal))
+            ? _activeLayerId
+            : track.EffectiveTimelines[0].LayerId;
+
+        SelectActiveGraph(trackId, layerId, selectInInspector, inspectLayerInsteadOfCharacter: false);
+    }
+
+    public void SelectActiveGraph(
+        string trackId,
+        string layerId,
+        bool selectInInspector,
+        bool inspectLayerInsteadOfCharacter = true)
+    {
+        if (_project is null || _project.TryGetCharacterTrack(trackId) is not CharacterTrack track)
+            return;
+
+        if (!track.EffectiveTimelines.Any(l => string.Equals(l.LayerId, layerId, StringComparison.Ordinal)))
+            layerId = track.EffectiveTimelines[0].LayerId;
+
+        var changed = !string.Equals(_activeCharacterTrackId, trackId, StringComparison.Ordinal) ||
+                      !string.Equals(_activeLayerId, layerId, StringComparison.Ordinal);
         _activeCharacterTrackId = trackId;
+        _activeLayerId = layerId;
 
         if (selectInInspector)
         {
-            _selection = new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: trackId);
+            _selection = inspectLayerInsteadOfCharacter && track.EffectiveTimelines.Count > 1
+                ? new SequencerSelection(SequencerSelectionKind.CharacterLayer, TrackId: trackId, ItemId: layerId)
+                : new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: trackId);
             _canvas.SetSelection(_selection);
             _inspector.Bind(_project, _selection);
         }
@@ -293,14 +347,58 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         RebuildHeadersAndRows();
 
         if (changed)
-            ActiveCharacterChanged?.Invoke(trackId);
+            ActiveGraphChanged?.Invoke(trackId, layerId);
+    }
+
+    private void AppendTimelineLayer(string trackId)
+    {
+        if (_project is null || _project.TryGetCharacterTrack(trackId) is not CharacterTrack track)
+            return;
+
+        var nextIndex = track.EffectiveTimelines.Count;
+        var layerId = AllocateId($"{trackId}_tl");
+        var graphId = AllocateId($"graph_{trackId}_tl");
+        var layerName = Loc.FormatFallback("timeline.layer_default_name", "Layer {0}", nextIndex);
+
+        var newGraph = new SceneFlowGraph(graphId);
+        if (_library.TryGetAnimation("builtin_starter/emote:wave_hello", out var waveAnim) && waveAnim is not null)
+        {
+            newGraph.AddNode(new SceneFlowNode
+            {
+                NodeId = "n_layer_0",
+                AnimationId = waveAnim.Id,
+                Label = waveAnim.EffectiveDisplayName,
+                Position = new GraphPosition(60f, 110f)
+            });
+            newGraph.SetEntryNode("n_layer_0");
+        }
+
+        var newLayer = new CharacterTimelineLayer
+        {
+            LayerId = layerId,
+            Name = layerName,
+            GraphId = graphId,
+            StartOffsetSeconds = MathF.Round(_playbackTime, 2)
+        };
+
+        // Newly added timelines always append below the lowest-priority timeline.
+        _history.Execute(new AddCharacterTimelineLayerCommand(_project, trackId, newLayer, newGraph), allowMerge: false);
+        SelectActiveGraph(trackId, layerId, selectInInspector: true, inspectLayerInsteadOfCharacter: true);
     }
 
     private void OnCanvasSelectionRequested(SequencerSelection selection)
     {
         _selection = selection;
         if (selection.Kind == SequencerSelectionKind.CharacterTrack && selection.TrackId is string charId)
+        {
             SelectActiveCharacter(charId, selectInInspector: true);
+        }
+        else if (selection.Kind == SequencerSelectionKind.CharacterLayer &&
+                 selection.TrackId is string layerCharId &&
+                 selection.ItemId is string layerId)
+        {
+            SelectActiveGraph(layerCharId, layerId, selectInInspector: true, inspectLayerInsteadOfCharacter: true);
+        }
         else
         {
             _canvas.SetSelection(_selection);
@@ -320,6 +418,9 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         {
             SequencerSelectionKind.CharacterTrack =>
                 _selection.TrackId is string tid && _project.TryGetCharacterTrack(tid) is not null,
+            SequencerSelectionKind.CharacterLayer =>
+                _selection.TrackId is string ltid && _selection.ItemId is string lid &&
+                _project.TryGetTimelineLayer(ltid, lid) is not null,
             SequencerSelectionKind.CameraShot =>
                 _selection.ItemId is string sid && _project.CameraTrack.Shots.Any(s => string.Equals(s.ShotId, sid, StringComparison.Ordinal)),
             SequencerSelectionKind.EnvironmentDefault => true,
@@ -345,13 +446,41 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         try
         {
             _activeCharSelector.Clear();
+            _graphSelectorEntries.Clear();
+            var selectedIdx = 0;
+
             for (var i = 0; i < _project.CharacterTracks.Count; i++)
             {
                 var ct = _project.CharacterTracks[i];
-                _activeCharSelector.AddItem(ct.DisplayName);
-                if (string.Equals(ct.TrackId, _activeCharacterTrackId, StringComparison.Ordinal))
-                    _activeCharSelector.Selected = i;
+                var layers = ct.EffectiveTimelines;
+                if (layers.Count == 1)
+                {
+                    var layer = layers[0];
+                    var entryIdx = _graphSelectorEntries.Count;
+                    _activeCharSelector.AddItem(ct.DisplayName);
+                    _graphSelectorEntries.Add((ct.TrackId, layer.LayerId));
+                    if (string.Equals(ct.TrackId, _activeCharacterTrackId, StringComparison.Ordinal))
+                        selectedIdx = entryIdx;
+                }
+                else
+                {
+                    for (var l = 0; l < layers.Count; l++)
+                    {
+                        var layer = layers[l];
+                        var entryIdx = _graphSelectorEntries.Count;
+                        _activeCharSelector.AddItem($"{ct.DisplayName} / T{l}: {layer.Name}");
+                        _graphSelectorEntries.Add((ct.TrackId, layer.LayerId));
+                        if (string.Equals(ct.TrackId, _activeCharacterTrackId, StringComparison.Ordinal) &&
+                            string.Equals(layer.LayerId, _activeLayerId, StringComparison.Ordinal))
+                        {
+                            selectedIdx = entryIdx;
+                        }
+                    }
+                }
             }
+
+            if (_graphSelectorEntries.Count > 0)
+                _activeCharSelector.Selected = selectedIdx;
 
             _cameraTrackToggle.ButtonPressed = _project.CameraTrack.Enabled;
         }
@@ -370,36 +499,54 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             child.QueueFree();
         }
 
+        var palette = WorkspaceThemeManager.CurrentPalette;
+
         // Row 0: Ruler corner header
-        var cornerCell = CreateHeaderCell(RulerHeight, new Color(0.13f, 0.15f, 0.18f));
+        var cornerCell = CreateHeaderCell(RulerHeight, palette.SurfaceHeader);
         cornerCell.AddChild(_rulerCornerTimeLabel);
         _headersColumn.AddChild(cornerCell);
 
         var rows = new List<SequencerRowDescriptor>();
 
-        // Character Track Rows
+        // Character Track Rows (Option A: compact single row for 1-layer characters, grouped header + T0/T1... rows for multi-layer)
         foreach (var compiledChar in _compiledTimeline.CharacterTracks)
         {
             var ct = compiledChar.Track;
-            var isActive = string.Equals(ct.TrackId, _activeCharacterTrackId, StringComparison.Ordinal);
-            var bg = isActive ? new Color(0.18f, 0.28f, 0.38f) : new Color(0.15f, 0.17f, 0.20f);
+            var isActiveChar = string.Equals(ct.TrackId, _activeCharacterTrackId, StringComparison.Ordinal);
+            var isMultiLayer = compiledChar.Layers.Count > 1;
+            var capturedTrackId = ct.TrackId;
 
-            var cell = CreateHeaderCell(TrackRowHeight, bg);
+            var charBg = isActiveChar && !isMultiLayer ? palette.ButtonPressed : palette.SurfacePanel;
+            var charCell = CreateHeaderCell(TrackRowHeight, charBg);
             var rowBox = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-            cell.AddChild(rowBox);
+            charCell.AddChild(rowBox);
+
+            var charLabelText = isMultiLayer
+                ? Loc.FormatFallback("timeline.character_layers_badge", "{0} ({1}L)", ct.DisplayName, compiledChar.Layers.Count)
+                : (isActiveChar ? $"* {ct.DisplayName}" : ct.DisplayName);
 
             var selectBtn = new Button
             {
-                Text = isActive ? $"* {ct.DisplayName}" : ct.DisplayName,
+                Text = charLabelText,
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 Alignment = HorizontalAlignment.Left,
                 ClipText = true,
-                Flat = !isActive,
-                TooltipText = $"Edit '{ct.DisplayName}' in Scene Flow Graph (Start +{ct.StartOffsetSeconds:0.00}s)"
+                Flat = !(isActiveChar && !isMultiLayer),
+                TooltipText = isMultiLayer
+                    ? $"Inspect character '{ct.DisplayName}' ({compiledChar.Layers.Count} timeline layers)"
+                    : $"Edit '{ct.DisplayName}' in Scene Flow Graph (Start +{ct.StartOffsetSeconds:0.00}s)"
             };
-            var capturedId = ct.TrackId;
-            selectBtn.Pressed += () => SelectActiveCharacter(capturedId, selectInInspector: true);
+            selectBtn.Pressed += () => SelectActiveCharacter(capturedTrackId, selectInInspector: true);
             rowBox.AddChild(selectBtn);
+
+            var addLayerBtn = new Button
+            {
+                Text = Loc.T("timeline.add_layer", "+L"),
+                TooltipText = Loc.T("timeline.add_layer_tooltip", "Append a lower-priority animation timeline layer below the lowest existing layer"),
+                CustomMinimumSize = new Vector2(30, 0)
+            };
+            addLayerBtn.Pressed += () => AppendTimelineLayer(capturedTrackId);
+            rowBox.AddChild(addLayerBtn);
 
             var visBtn = new Button
             {
@@ -409,13 +556,120 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             };
             visBtn.Pressed += () =>
             {
-                if (_project?.TryGetCharacterTrack(capturedId) is CharacterTrack cur)
+                if (_project?.TryGetCharacterTrack(capturedTrackId) is CharacterTrack cur)
                     _history.Execute(new UpdateCharacterTrackCommand(_project, cur with { Visible = !cur.Visible }), allowMerge: false);
             };
             rowBox.AddChild(visBtn);
 
-            _headersColumn.AddChild(cell);
-            rows.Add(new SequencerRowDescriptor(SequencerRowKind.Character, ct.TrackId, CompiledCharacter: compiledChar));
+            _headersColumn.AddChild(charCell);
+
+            if (!isMultiLayer)
+            {
+                rows.Add(new SequencerRowDescriptor(
+                    SequencerRowKind.Character,
+                    ct.TrackId,
+                    CompiledCharacter: compiledChar,
+                    CompiledLayer: compiledChar.Layers[0]));
+                continue;
+            }
+
+            // Multi-layer character summary header row on canvas
+            rows.Add(new SequencerRowDescriptor(
+                SequencerRowKind.CharacterGroupHeader,
+                ct.TrackId,
+                CompiledCharacter: compiledChar));
+
+            // Stacked ordered timeline layer rows: Timeline 0 (highest priority) -> Timeline N-1 (lowest)
+            for (var layerIdx = 0; layerIdx < compiledChar.Layers.Count; layerIdx++)
+            {
+                var compiledLayer = compiledChar.Layers[layerIdx];
+                var layer = compiledLayer.Layer;
+                var isActiveLayer = isActiveChar && string.Equals(layer.LayerId, _activeLayerId, StringComparison.Ordinal);
+                var layerBg = isActiveLayer ? palette.ButtonPressed : palette.SurfaceElevated;
+
+                var layerCell = CreateHeaderCell(TrackRowHeight, layerBg);
+                var layerRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+                layerCell.AddChild(layerRow);
+
+                var capturedLayerId = layer.LayerId;
+                var capturedLayerIdx = layerIdx;
+
+                var layerBtn = new Button
+                {
+                    Text = isActiveLayer ? $"* T{layerIdx}: {layer.Name}" : $"  T{layerIdx}: {layer.Name}",
+                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                    Alignment = HorizontalAlignment.Left,
+                    ClipText = true,
+                    Flat = !isActiveLayer,
+                    TooltipText = $"Timeline {layerIdx} (Priority {layerIdx}{(layerIdx == 0 ? " - Highest" : "")}) — click to edit Scene Flow Graph"
+                };
+                layerBtn.Pressed += () => SelectActiveGraph(capturedTrackId, capturedLayerId, selectInInspector: true, inspectLayerInsteadOfCharacter: true);
+                layerRow.AddChild(layerBtn);
+
+                var upBtn = new Button
+                {
+                    Text = "^",
+                    Disabled = layerIdx == 0,
+                    TooltipText = Loc.T("timeline.layer_up_tooltip", "Move timeline layer up (higher priority)"),
+                    CustomMinimumSize = new Vector2(22, 0)
+                };
+                upBtn.Pressed += () =>
+                {
+                    if (_project is not null && capturedLayerIdx > 0)
+                        _history.Execute(new ReorderCharacterTimelineLayerCommand(_project, capturedTrackId, capturedLayerIdx, capturedLayerIdx - 1), allowMerge: false);
+                };
+                layerRow.AddChild(upBtn);
+
+                var downBtn = new Button
+                {
+                    Text = "v",
+                    Disabled = layerIdx >= compiledChar.Layers.Count - 1,
+                    TooltipText = Loc.T("timeline.layer_down_tooltip", "Move timeline layer down (lower priority)"),
+                    CustomMinimumSize = new Vector2(22, 0)
+                };
+                downBtn.Pressed += () =>
+                {
+                    if (_project is not null && capturedLayerIdx < compiledChar.Layers.Count - 1)
+                        _history.Execute(new ReorderCharacterTimelineLayerCommand(_project, capturedTrackId, capturedLayerIdx, capturedLayerIdx + 1), allowMerge: false);
+                };
+                layerRow.AddChild(downBtn);
+
+                var muteBtn = new Button
+                {
+                    Text = "M",
+                    ToggleMode = true,
+                    ButtonPressed = layer.Muted,
+                    TooltipText = Loc.T("timeline.layer_mute_tooltip", "Mute timeline layer"),
+                    CustomMinimumSize = new Vector2(24, 0)
+                };
+                muteBtn.Toggled += muted =>
+                {
+                    var currentLayer = _project?.TryGetTimelineLayer(capturedTrackId, capturedLayerId);
+                    if (_project is not null && currentLayer is not null && currentLayer.Muted != muted)
+                        _history.Execute(new UpdateCharacterTimelineLayerCommand(_project, capturedTrackId, currentLayer with { Muted = muted }), allowMerge: false);
+                };
+                layerRow.AddChild(muteBtn);
+
+                var removeBtn = new Button
+                {
+                    Text = "x",
+                    TooltipText = Loc.T("timeline.layer_remove_tooltip", "Remove timeline layer"),
+                    CustomMinimumSize = new Vector2(22, 0)
+                };
+                removeBtn.Pressed += () =>
+                {
+                    if (_project is not null)
+                        _history.Execute(new RemoveCharacterTimelineLayerCommand(_project, capturedTrackId, capturedLayerId), allowMerge: false);
+                };
+                layerRow.AddChild(removeBtn);
+
+                _headersColumn.AddChild(layerCell);
+                rows.Add(new SequencerRowDescriptor(
+                    SequencerRowKind.CharacterLayer,
+                    ct.TrackId,
+                    CompiledCharacter: compiledChar,
+                    CompiledLayer: compiledLayer));
+            }
         }
 
         // Camera Track Row
@@ -516,7 +770,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             rows.Add(new SequencerRowDescriptor(SequencerRowKind.Audio, audioTrack.TrackId, AudioTrack: audioTrack));
         }
 
-        _canvas.BindData(_project, _compiledTimeline, rows, _activeCharacterTrackId, _selection, _pixelsPerSecond, _playbackTime);
+        _canvas.BindData(_project, _compiledTimeline, rows, _activeCharacterTrackId, _activeLayerId, _selection, _pixelsPerSecond, _playbackTime);
     }
 
     private void AddCameraShotAtPlayhead(DirectorShotPreset preset)
@@ -630,6 +884,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     private enum SequencerRowKind
     {
         Character,
+        CharacterGroupHeader,
+        CharacterLayer,
         Camera,
         Environment,
         Audio
@@ -639,6 +895,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         SequencerRowKind Kind,
         string TrackId,
         CompiledCharacterTrack? CompiledCharacter = null,
+        CompiledCharacterTimelineLayer? CompiledLayer = null,
         AudioTrack? AudioTrack = null);
 
     /// <summary>
@@ -654,6 +911,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         private CompiledTimeline? _compiled;
         private IReadOnlyList<SequencerRowDescriptor> _rows = [];
         private string? _activeCharTrackId;
+        private string? _activeLayerId;
         private SequencerSelection _selection;
         private float _pixelsPerSecond = 115f;
         private float _playheadTime;
@@ -670,13 +928,14 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
         public event Action<float>? ScrubRequested;
         public event Action<SequencerSelection>? SelectionRequested;
-        public event Action<string, string>? GraphNodeFocusRequested;
+        public event Action<string, string, string>? GraphNodeFocusRequested;
 
         public void BindData(
             SceneProject project,
             CompiledTimeline compiled,
             IReadOnlyList<SequencerRowDescriptor> rows,
             string? activeCharTrackId,
+            string? activeLayerId,
             SequencerSelection selection,
             float pixelsPerSecond,
             float playheadTime)
@@ -685,6 +944,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             _compiled = compiled;
             _rows = rows;
             _activeCharTrackId = activeCharTrackId;
+            _activeLayerId = activeLayerId;
             _selection = selection;
             _pixelsPerSecond = pixelsPerSecond;
             _playheadTime = playheadTime;
@@ -767,8 +1027,17 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             var row = _rows[rowIdx];
             switch (row.Kind)
             {
-                case SequencerRowKind.Character when row.CompiledCharacter is CompiledCharacterTrack cct:
-                    HandleCharacterLaneClick(cct, pos.X, clickedTime);
+                case SequencerRowKind.Character when row.CompiledCharacter is CompiledCharacterTrack cct && row.CompiledLayer is CompiledCharacterTimelineLayer singleLayer:
+                    HandleLayerLaneClick(cct, singleLayer, isMultiLayer: false, pos.X, clickedTime);
+                    break;
+
+                case SequencerRowKind.CharacterGroupHeader when row.CompiledCharacter is CompiledCharacterTrack groupCct:
+                    SelectionRequested?.Invoke(new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: groupCct.Track.TrackId));
+                    ScrubRequested?.Invoke(clickedTime);
+                    break;
+
+                case SequencerRowKind.CharacterLayer when row.CompiledCharacter is CompiledCharacterTrack layerCct && row.CompiledLayer is CompiledCharacterTimelineLayer compiledLayer:
+                    HandleLayerLaneClick(layerCct, compiledLayer, isMultiLayer: true, pos.X, clickedTime);
                     break;
 
                 case SequencerRowKind.Camera:
@@ -785,41 +1054,50 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             }
         }
 
-        private void HandleCharacterLaneClick(CompiledCharacterTrack cct, float mouseX, float clickedTime)
+        private void HandleLayerLaneClick(
+            CompiledCharacterTrack cct,
+            CompiledCharacterTimelineLayer compiledLayer,
+            bool isMultiLayer,
+            float mouseX,
+            float clickedTime)
         {
-            var offsetPx = cct.Track.StartOffsetSeconds * _pixelsPerSecond;
-            var endPx = cct.EndTime * _pixelsPerSecond;
+            var layer = compiledLayer.Layer;
+            var offsetPx = layer.StartOffsetSeconds * _pixelsPerSecond;
+            var endPx = compiledLayer.EndTime * _pixelsPerSecond;
+            var selection = isMultiLayer
+                ? new SequencerSelection(SequencerSelectionKind.CharacterLayer, TrackId: cct.Track.TrackId, ItemId: layer.LayerId)
+                : new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: cct.Track.TrackId);
 
             // Grabbing within 10px of start edge drags StartOffsetSeconds!
             if (MathF.Abs(mouseX - offsetPx) <= 10f)
             {
-                SelectionRequested?.Invoke(new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: cct.Track.TrackId));
+                SelectionRequested?.Invoke(selection);
                 _dragOp = new DragOperation(
-                    DragMode.MoveCharacterOffset,
+                    isMultiLayer ? DragMode.MoveLayerOffset : DragMode.MoveCharacterOffset,
                     cct.Track.TrackId,
-                    string.Empty,
+                    layer.LayerId,
                     mouseX,
-                    cct.Track.StartOffsetSeconds,
+                    layer.StartOffsetSeconds,
                     0f);
                 return;
             }
 
-            // Clicking inside a compiled segment selects the character + highlights its SceneFlowNode + scrubs!
+            // Clicking inside a compiled segment selects the layer/character + highlights its SceneFlowNode + scrubs!
             if (mouseX >= offsetPx && mouseX <= endPx)
             {
-                var localTime = clickedTime - cct.Track.StartOffsetSeconds;
-                var hitSeg = cct.CompiledGraphTrack.Segments.LastOrDefault(
+                var localTime = clickedTime - layer.StartOffsetSeconds;
+                var hitSeg = compiledLayer.CompiledGraphTrack.Segments.LastOrDefault(
                     s => localTime >= s.StartTime && localTime <= s.EndTime);
 
-                SelectionRequested?.Invoke(new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: cct.Track.TrackId));
+                SelectionRequested?.Invoke(selection);
                 if (hitSeg is not null && !hitSeg.IsBridgeSegment)
-                    GraphNodeFocusRequested?.Invoke(cct.Track.TrackId, hitSeg.SourceNodeId);
+                    GraphNodeFocusRequested?.Invoke(cct.Track.TrackId, layer.LayerId, hitSeg.SourceNodeId);
 
                 ScrubRequested?.Invoke(clickedTime);
                 return;
             }
 
-            SelectionRequested?.Invoke(new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: cct.Track.TrackId));
+            SelectionRequested?.Invoke(selection);
             ScrubRequested?.Invoke(clickedTime);
         }
 
@@ -908,6 +1186,19 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                         var newOffset = MathF.Round(MathF.Max(0f, _dragOp.InitialStart + deltaSeconds), 2);
                         if (MathF.Abs(newOffset - ct.StartOffsetSeconds) > 0.005f)
                             _history.Execute(new UpdateCharacterTrackCommand(_project, ct with { StartOffsetSeconds = newOffset }));
+                    }
+
+                    break;
+                }
+
+                case DragMode.MoveLayerOffset:
+                {
+                    var layer = _project.TryGetTimelineLayer(_dragOp.TrackId, _dragOp.ItemId);
+                    if (layer is not null)
+                    {
+                        var newOffset = MathF.Round(MathF.Max(0f, _dragOp.InitialStart + deltaSeconds), 2);
+                        if (MathF.Abs(newOffset - layer.StartOffsetSeconds) > 0.005f)
+                            _history.Execute(new UpdateCharacterTimelineLayerCommand(_project, _dragOp.TrackId, layer with { StartOffsetSeconds = newOffset }));
                     }
 
                     break;
@@ -1022,22 +1313,35 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 return;
 
             // Draw each track row
+            var palette = WorkspaceThemeManager.CurrentPalette;
             for (var r = 0; r < _rows.Count; r++)
             {
                 var yTop = RulerHeight + (r * TrackRowHeight);
                 var row = _rows[r];
 
-                var isActiveChar = row.Kind == SequencerRowKind.Character &&
-                                   string.Equals(row.TrackId, _activeCharTrackId, StringComparison.Ordinal);
-                if (isActiveChar)
-                    DrawRect(new Rect2(0, yTop, size.X, TrackRowHeight), new Color(0.18f, 0.28f, 0.38f, 0.35f));
+                var isHighlighted =
+                    (row.Kind == SequencerRowKind.Character &&
+                     string.Equals(row.TrackId, _activeCharTrackId, StringComparison.Ordinal)) ||
+                    (row.Kind == SequencerRowKind.CharacterLayer &&
+                     string.Equals(row.TrackId, _activeCharTrackId, StringComparison.Ordinal) &&
+                     string.Equals(row.CompiledLayer?.Layer.LayerId, _activeLayerId, StringComparison.Ordinal));
+                if (isHighlighted)
+                    DrawRect(new Rect2(0, yTop, size.X, TrackRowHeight), palette.AccentSoft);
 
-                DrawLine(new Vector2(0, yTop + TrackRowHeight), new Vector2(size.X, yTop + TrackRowHeight), new Color(0.22f, 0.25f, 0.30f), 1f);
+                DrawLine(new Vector2(0, yTop + TrackRowHeight), new Vector2(size.X, yTop + TrackRowHeight), palette.BorderSubtle, 1f);
 
                 switch (row.Kind)
                 {
-                    case SequencerRowKind.Character when row.CompiledCharacter is CompiledCharacterTrack cct:
-                        DrawCharacterLane(font, cct, yTop);
+                    case SequencerRowKind.Character when row.CompiledCharacter is CompiledCharacterTrack cct && row.CompiledLayer is CompiledCharacterTimelineLayer singleLayer:
+                        DrawCharacterLayerLane(font, cct, singleLayer, yTop);
+                        break;
+
+                    case SequencerRowKind.CharacterGroupHeader when row.CompiledCharacter is CompiledCharacterTrack groupCct:
+                        DrawCharacterGroupSummaryLane(font, groupCct, yTop);
+                        break;
+
+                    case SequencerRowKind.CharacterLayer when row.CompiledCharacter is CompiledCharacterTrack layerCct && row.CompiledLayer is CompiledCharacterTimelineLayer compiledLayer:
+                        DrawCharacterLayerLane(font, layerCct, compiledLayer, yTop);
                         break;
 
                     case SequencerRowKind.Camera:
@@ -1073,15 +1377,56 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 new Color(1.0f, 0.36f, 0.36f));
         }
 
-        private void DrawCharacterLane(Font? font, CompiledCharacterTrack cct, float yTop)
+        private void DrawCharacterGroupSummaryLane(Font? font, CompiledCharacterTrack cct, float yTop)
         {
-            var offset = cct.Track.StartOffsetSeconds;
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            var startX = cct.StartTime * _pixelsPerSecond;
+            var endX = cct.EndTime * _pixelsPerSecond;
+            var width = MathF.Max(8f, endX - startX);
+            var barRect = new Rect2(startX, yTop + 10f, width, TrackRowHeight - 20f);
+            DrawRect(barRect, new Color(palette.AccentPrimary.R, palette.AccentPrimary.G, palette.AccentPrimary.B, 0.22f));
+            DrawRect(barRect, palette.BorderStrong, filled: false, width: 1f);
+
+            // Highlight any BODY_PART_CONFLICT intervals on the group summary bar.
+            foreach (var conflict in cct.BodyPartConflicts)
+            {
+                var cx0 = conflict.StartTime * _pixelsPerSecond;
+                var cw = MathF.Max(4f, (conflict.EndTime - conflict.StartTime) * _pixelsPerSecond);
+                DrawRect(new Rect2(cx0, yTop + 10f, cw, TrackRowHeight - 20f), new Color(palette.SeverityWarning.R, palette.SeverityWarning.G, palette.SeverityWarning.B, 0.45f));
+            }
+
+            if (font is not null && width > 40f)
+            {
+                var conflictSuffix = cct.BodyPartConflicts.Count > 0
+                    ? $" | {cct.BodyPartConflicts.Count} overlap(s)"
+                    : string.Empty;
+                DrawString(
+                    font,
+                    new Vector2(startX + 6f, yTop + 24f),
+                    $"{cct.Layers.Count} Layers (T0 highest){conflictSuffix}",
+                    HorizontalAlignment.Left,
+                    width - 10f,
+                    11,
+                    palette.TextSecondary);
+            }
+        }
+
+        private void DrawCharacterLayerLane(
+            Font? font,
+            CompiledCharacterTrack cct,
+            CompiledCharacterTimelineLayer compiledLayer,
+            float yTop)
+        {
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            var layer = compiledLayer.Layer;
+            var offset = layer.StartOffsetSeconds;
             var offsetPx = offset * _pixelsPerSecond;
+            var dimmed = cct.Track.Muted || !cct.Track.Visible || layer.Muted;
 
             // Start-offset drag handle bar
-            DrawRect(new Rect2(offsetPx - 2f, yTop + 4f, 4f, TrackRowHeight - 8f), new Color(0.95f, 0.85f, 0.45f));
+            DrawRect(new Rect2(offsetPx - 2f, yTop + 4f, 4f, TrackRowHeight - 8f), palette.SeverityWarning);
 
-            var segments = cct.CompiledGraphTrack.Segments;
+            var segments = compiledLayer.CompiledGraphTrack.Segments;
             for (var i = 0; i < segments.Count; i++)
             {
                 var seg = segments[i];
@@ -1089,7 +1434,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 var w = MathF.Max(4f, seg.Duration * _pixelsPerSecond);
                 var rect = new Rect2(x0, yTop + 4f, w, TrackRowHeight - 8f);
 
-                var fill = GetSegmentFillColor(seg, cct.Track.Muted || !cct.Track.Visible);
+                var fill = GetSegmentFillColor(seg, dimmed);
                 DrawRect(rect, fill);
                 DrawRect(rect, fill.Lightened(0.32f), filled: false, width: 1f);
 
@@ -1105,23 +1450,37 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                         ClipRole.ReversedEnterExit => "[Rev] ",
                         _ => seg.IsBridgeSegment ? "[Brg] " : string.Empty
                     };
+                    var maskSuffix = seg.AffectedBodyParts != BodyPartMask.FullBody
+                        ? $" [{BodyPartMaskUtility.FormatDisplay(seg.AffectedBodyParts)}]"
+                        : string.Empty;
                     DrawString(
                         font,
                         new Vector2(x0 + 5f, yTop + 24f),
-                        $"{tag}{name}",
+                        $"{tag}{name}{maskSuffix}",
                         HorizontalAlignment.Left,
                         w - 8f,
                         12,
-                        new Color(0.96f, 0.98f, 1.0f));
+                        palette.TextPrimary);
                 }
             }
 
             // Crossfade windows highlighted along top edge
-            foreach (var fade in cct.CompiledGraphTrack.Crossfades)
+            foreach (var fade in compiledLayer.CompiledGraphTrack.Crossfades)
             {
                 var fx0 = (offset + fade.StartTime) * _pixelsPerSecond;
                 var fw = MathF.Max(2f, fade.Duration * _pixelsPerSecond);
                 DrawRect(new Rect2(fx0, yTop + 4f, fw, 5f), new Color(1.0f, 0.94f, 0.45f, 0.85f));
+            }
+
+            // Warning bottom stripe on lower-priority overridden conflict intervals
+            foreach (var conflict in cct.BodyPartConflicts)
+            {
+                if (conflict.LowerPriorityIndex != compiledLayer.PriorityIndex)
+                    continue;
+
+                var cx0 = conflict.StartTime * _pixelsPerSecond;
+                var cw = MathF.Max(4f, (conflict.EndTime - conflict.StartTime) * _pixelsPerSecond);
+                DrawRect(new Rect2(cx0, yTop + TrackRowHeight - 8f, cw, 4f), palette.SeverityWarning);
             }
         }
 
@@ -1280,6 +1639,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             None,
             ScrubRuler,
             MoveCharacterOffset,
+            MoveLayerOffset,
             MoveCameraShot,
             ResizeCameraShot,
             MoveEnvironmentCue,

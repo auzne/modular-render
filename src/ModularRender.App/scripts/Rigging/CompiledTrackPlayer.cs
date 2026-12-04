@@ -4,15 +4,19 @@ using System.IO;
 using Godot;
 using ModularRender.Core.Abstractions;
 using ModularRender.Core.Animations;
+using ModularRender.Core.Audio;
 using ModularRender.Core.Compiler;
 using ModularRender.Core.Packs;
+using ModularRender.Core.Timeline;
 
 namespace ModularRender.App.Rigging;
 
 /// <summary>
-/// Deterministic, zero-per-frame-allocation pose evaluator applying a <see cref="CompiledTrack"/>
-/// directly to a <see cref="LoadedCharacterRig"/>'s <see cref="Skeleton3D"/> at any explicit timestamp <c>t</c>.
-/// Supports multi-pack asset resolution, crossfade blending, reversed exits, speed scaling, and left/right mirroring.
+/// Deterministic, zero-per-frame-allocation pose evaluator applying single or multi-layer
+/// <see cref="CompiledTrack"/>s and audio-driven <see cref="LipSyncPoseSample"/>s directly to a
+/// <see cref="LoadedCharacterRig"/>'s <see cref="Skeleton3D"/> and blendshapes at any explicit timestamp <c>t</c>.
+/// Supports ascending-priority <see cref="BodyPartMask"/> layering (<c>Timeline 0</c> overrides <c>1</c>, etc.),
+/// crossfade blending, reversed exits, speed scaling, mirroring, and jaw/head lip-sync fallback.
 /// </summary>
 public sealed class CompiledTrackPlayer
 {
@@ -27,10 +31,19 @@ public sealed class CompiledTrackPlayer
     private readonly BonePoseSample[] _secondaryPoses;
     private readonly bool[] _primaryTouched;
     private readonly bool[] _secondaryTouched;
+    private readonly BodyPartMask[] _boneMasks;
+    private readonly bool[] _claimedBones;
+    private readonly bool[] _layerOwnedBones;
+
+    private readonly int _hipsBoneIdx;
     private readonly int _spineBoneIdx;
     private readonly int _chestBoneIdx;
     private readonly int _headBoneIdx;
+    private readonly int _jawBoneIdx;
+
     private readonly List<(MeshInstance3D Mesh, int BlendIdx, string NameLower)> _blendShapeBindings = [];
+    private readonly bool[] _claimedBlendShapes;
+    private readonly bool _hasLipSyncBlendShapes;
 
     private CompiledTrack? _track;
 
@@ -48,11 +61,19 @@ public sealed class CompiledTrackPlayer
         _secondaryPoses = new BonePoseSample[_boneCount];
         _primaryTouched = new bool[_boneCount];
         _secondaryTouched = new bool[_boneCount];
+        _boneMasks = BuildBoneBodyPartMasks(_rig.Skeleton, _boneCount);
+        _claimedBones = new bool[_boneCount];
+        _layerOwnedBones = new bool[_boneCount];
 
+        _hipsBoneIdx = FindMappedBone(HumanoidBone.Hips);
         _spineBoneIdx = FindMappedBone(HumanoidBone.Spine);
         _chestBoneIdx = FindMappedBone(HumanoidBone.Chest);
         _headBoneIdx = FindMappedBone(HumanoidBone.Head);
+        _jawBoneIdx = FindJawBone(_rig.Skeleton, _boneCount);
+
         CacheBlendShapeBindings(_rig.RootNode);
+        _claimedBlendShapes = new bool[_blendShapeBindings.Count];
+        _hasLipSyncBlendShapes = DetectLipSyncBlendShapes();
     }
 
     public CompiledTrackPlayer(
@@ -65,6 +86,7 @@ public sealed class CompiledTrackPlayer
 
     public CompiledTrack? CurrentTrack => _track;
     public int LastAppliedBoneCount { get; private set; }
+    public bool HasLipSyncBlendShapes => _hasLipSyncBlendShapes;
     public bool EnableRootMotionPreview { get; set; } = true;
     public bool ManageRootTransformInternally { get; set; } = true;
 
@@ -76,18 +98,87 @@ public sealed class CompiledTrackPlayer
         _track = track;
         LastAppliedBoneCount = 0;
         _rig.Skeleton.ResetBonePoses();
+        ResetAllBlendShapes();
         if (ManageRootTransformInternally)
             _rig.RootNode.Position = Vector3.Zero;
     }
 
     /// <summary>
-    /// Deterministically poses the character skeleton at explicit time <paramref name="timeSeconds"/>.
+    /// Deterministically composites all active timeline layers of <paramref name="state"/> in ascending priority
+    /// order (<c>Timeline 0</c> overrides <c>Timeline 1</c>, etc.) according to each segment's
+    /// <see cref="BodyPartMask"/>, and applies deterministic audio-driven lip-sync (blendshapes or jaw/head fallback).
+    /// </summary>
+    public void ApplyEvaluatedState(EvaluatedCharacterState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+
+        if (!state.IsVisible || state.IsMuted)
+        {
+            _rig.Skeleton.ResetBonePoses();
+            ResetAllBlendShapes();
+            LastAppliedBoneCount = 0;
+            return;
+        }
+
+        if (state.LayerStates.Count > 0)
+        {
+            ApplyLayers(state.LayerStates, state.LipSyncPose);
+            return;
+        }
+
+        // Fallback for legacy single-sample states constructed without LayerStates.
+        _rig.Skeleton.ResetBonePoses();
+        ResetAllBlendShapes();
+        Array.Clear(_claimedBones, 0, _boneCount);
+        Array.Clear(_claimedBlendShapes, 0, _claimedBlendShapes.Length);
+
+        var applied = 0;
+        if (state.PoseSample is { Primary: not null } sample)
+            applied = CompositeTrackSampleLayer(sample);
+
+        LastAppliedBoneCount = applied;
+        ApplyLipSyncPose(state.LipSyncPose);
+    }
+
+    /// <summary>
+    /// Deterministically composites an ordered list of evaluated layers (index <c>0</c> = highest priority)
+    /// plus an optional <see cref="LipSyncPoseSample"/>.
+    /// </summary>
+    public void ApplyLayers(
+        IReadOnlyList<EvaluatedCharacterLayerState> layers,
+        LipSyncPoseSample? lipSync = null)
+    {
+        ArgumentNullException.ThrowIfNull(layers);
+
+        _rig.Skeleton.ResetBonePoses();
+        ResetAllBlendShapes();
+        Array.Clear(_claimedBones, 0, _boneCount);
+        Array.Clear(_claimedBlendShapes, 0, _claimedBlendShapes.Length);
+
+        var totalApplied = 0;
+        for (var i = 0; i < layers.Count; i++)
+        {
+            var layer = layers[i];
+            if (!layer.IsContributing || layer.PoseSample is not { Primary: not null } sample)
+                continue;
+
+            totalApplied += CompositeTrackSampleLayer(sample);
+        }
+
+        LastAppliedBoneCount = totalApplied;
+        ApplyLipSyncPose(lipSync);
+    }
+
+    /// <summary>
+    /// Deterministically poses the character skeleton at explicit time <paramref name="timeSeconds"/>
+    /// for single-track standalone preview usage.
     /// </summary>
     public TrackSample? ApplyTime(float timeSeconds)
     {
         if (_track is null || _track.Segments.Count == 0)
         {
             _rig.Skeleton.ResetBonePoses();
+            ResetAllBlendShapes();
             return null;
         }
 
@@ -96,29 +187,14 @@ public sealed class CompiledTrackPlayer
             return sample;
 
         _rig.Skeleton.ResetBonePoses();
+        ResetAllBlendShapes();
+        Array.Clear(_claimedBones, 0, _boneCount);
+        Array.Clear(_claimedBlendShapes, 0, _claimedBlendShapes.Length);
+
         if (ManageRootTransformInternally)
             UpdateDeterministicRootPosition(sample.TimeSeconds);
 
-        var primaryClip = ResolveBoundClip(sample.Primary.Segment);
-        if (primaryClip is null)
-            return sample;
-
-        SampleBoundClip(primaryClip, sample.Primary.LocalClipTimeSeconds, _primaryPoses, _primaryTouched);
-
-        if (sample.Secondary is not null && sample.BlendWeight > 0f)
-        {
-            var secondaryClip = ResolveBoundClip(sample.Secondary.Segment);
-            if (secondaryClip is not null)
-            {
-                SampleBoundClip(secondaryClip, sample.Secondary.LocalClipTimeSeconds, _secondaryPoses, _secondaryTouched);
-                ApplyBlendedBuffers(sample.BlendWeight);
-                ApplyCustomParametersFromTrackSample(sample);
-                return sample;
-            }
-        }
-
-        ApplySingleBuffer();
-        ApplyCustomParametersFromTrackSample(sample);
+        LastAppliedBoneCount = CompositeTrackSampleLayer(sample);
         return sample;
     }
 
@@ -131,20 +207,206 @@ public sealed class CompiledTrackPlayer
         ArgumentNullException.ThrowIfNull(segment);
 
         _rig.Skeleton.ResetBonePoses();
-        var bound = ResolveBoundClip(segment);
-        if (bound is null)
-            return false;
-
-        SampleBoundClip(bound, localClipTimeSeconds, _primaryPoses, _primaryTouched);
-        ApplySingleBuffer();
+        ResetAllBlendShapes();
+        Array.Clear(_claimedBones, 0, _boneCount);
+        Array.Clear(_claimedBlendShapes, 0, _claimedBlendShapes.Length);
 
         var singleSample = new TrackSample(
             TimeSeconds: segment.StartTime,
             Primary: new SegmentSample(segment, localClipTimeSeconds, 0f, 1f),
             Secondary: null,
             BlendWeight: 0f);
-        ApplyCustomParametersFromTrackSample(singleSample);
-        return true;
+
+        var applied = CompositeTrackSampleLayer(singleSample);
+        LastAppliedBoneCount = applied;
+        return applied > 0;
+    }
+
+    private int CompositeTrackSampleLayer(TrackSample sample)
+    {
+        if (sample.Primary is null)
+            return 0;
+
+        var primaryClip = ResolveBoundClip(sample.Primary.Segment);
+        if (primaryClip is null)
+            return 0;
+
+        SampleBoundClip(primaryClip, sample.Primary.LocalClipTimeSeconds, _primaryPoses, _primaryTouched);
+        var primaryMask = sample.Primary.Segment.AffectedBodyParts;
+
+        var hasSecondary = false;
+        var secondaryMask = BodyPartMask.None;
+        if (sample.Secondary is not null && sample.BlendWeight > 0f)
+        {
+            var secondaryClip = ResolveBoundClip(sample.Secondary.Segment);
+            if (secondaryClip is not null)
+            {
+                SampleBoundClip(secondaryClip, sample.Secondary.LocalClipTimeSeconds, _secondaryPoses, _secondaryTouched);
+                secondaryMask = sample.Secondary.Segment.AffectedBodyParts;
+                hasSecondary = true;
+            }
+        }
+
+        Array.Clear(_layerOwnedBones, 0, _boneCount);
+        var alpha = hasSecondary ? Mathf.Clamp(sample.BlendWeight, 0f, 1f) : 0f;
+        var applied = 0;
+
+        for (var boneIdx = 0; boneIdx < _boneCount; boneIdx++)
+        {
+            if (_claimedBones[boneIdx])
+                continue;
+
+            var boneMask = _boneMasks[boneIdx];
+            var hasFrom = _primaryTouched[boneIdx] && (primaryMask & boneMask) != BodyPartMask.None;
+            var hasTo = hasSecondary && _secondaryTouched[boneIdx] && (secondaryMask & boneMask) != BodyPartMask.None;
+
+            if (!hasFrom && !hasTo)
+                continue;
+
+            _claimedBones[boneIdx] = true;
+            _layerOwnedBones[boneIdx] = true;
+            applied++;
+
+            if (!hasSecondary)
+            {
+                ref readonly var pose = ref _primaryPoses[boneIdx];
+                if (pose.HasPosition)
+                    _rig.Skeleton.SetBonePosePosition(boneIdx, pose.Position);
+                if (pose.HasRotation)
+                    _rig.Skeleton.SetBonePoseRotation(boneIdx, pose.Rotation);
+                if (pose.HasScale)
+                    _rig.Skeleton.SetBonePoseScale(boneIdx, pose.Scale);
+            }
+            else
+            {
+                ref readonly var fromPose = ref _primaryPoses[boneIdx];
+                ref readonly var toPose = ref _secondaryPoses[boneIdx];
+                var rest = _rig.Skeleton.GetBoneRest(boneIdx);
+
+                if ((hasFrom && fromPose.HasPosition) || (hasTo && toPose.HasPosition))
+                {
+                    var pA = hasFrom && fromPose.HasPosition ? fromPose.Position : rest.Origin;
+                    var pB = hasTo && toPose.HasPosition ? toPose.Position : rest.Origin;
+                    _rig.Skeleton.SetBonePosePosition(boneIdx, pA.Lerp(pB, alpha));
+                }
+
+                if ((hasFrom && fromPose.HasRotation) || (hasTo && toPose.HasRotation))
+                {
+                    var qA = hasFrom && fromPose.HasRotation ? fromPose.Rotation : rest.Basis.GetRotationQuaternion();
+                    var qB = hasTo && toPose.HasRotation ? toPose.Rotation : rest.Basis.GetRotationQuaternion();
+                    _rig.Skeleton.SetBonePoseRotation(boneIdx, qA.Slerp(qB, alpha).Normalized());
+                }
+
+                if ((hasFrom && fromPose.HasScale) || (hasTo && toPose.HasScale))
+                {
+                    var sA = hasFrom && fromPose.HasScale ? fromPose.Scale : rest.Basis.Scale;
+                    var sB = hasTo && toPose.HasScale ? toPose.Scale : rest.Basis.Scale;
+                    _rig.Skeleton.SetBonePoseScale(boneIdx, sA.Lerp(sB, alpha));
+                }
+            }
+        }
+
+        var effectiveLayerMask = hasSecondary ? (primaryMask | secondaryMask) : primaryMask;
+        ApplyCustomParametersForOwnedLayer(sample, effectiveLayerMask);
+        return applied;
+    }
+
+    private void ApplyCustomParametersForOwnedLayer(TrackSample sample, BodyPartMask effectiveLayerMask)
+    {
+        if (sample.Primary is null)
+            return;
+
+        var primaryParams = sample.Primary.Segment.ResolvedParameters;
+        var secondaryParams = sample.Secondary?.Segment.ResolvedParameters;
+        if (primaryParams.Count == 0 && (secondaryParams is null || secondaryParams.Count == 0))
+            return;
+
+        // 1. Apply matching mesh blendshapes only if this layer affects FaceBlendshapes and they aren't claimed yet.
+        if (effectiveLayerMask.HasFlag(BodyPartMask.FaceBlendshapes))
+        {
+            for (var i = 0; i < _blendShapeBindings.Count; i++)
+            {
+                if (_claimedBlendShapes[i])
+                    continue;
+
+                var (mesh, blendIdx, nameLower) = _blendShapeBindings[i];
+                if (primaryParams.ContainsKey(nameLower) ||
+                    (secondaryParams is not null && secondaryParams.ContainsKey(nameLower)))
+                {
+                    var weight = sample.EvaluateFloatParameter(nameLower, 0f);
+                    mesh.SetBlendShapeValue(blendIdx, weight);
+                    _claimedBlendShapes[i] = true;
+                }
+            }
+        }
+
+        // 2. Apply procedural humanoid modifiers strictly to bones claimed by this layer.
+        var intensity = sample.EvaluateFloatParameter("pose_intensity", 1.0f);
+        if (sample.EvaluateBoolParameter("enthusiastic", false))
+            intensity *= 1.25f;
+
+        if (MathF.Abs(intensity - 1.0f) > 0.001f)
+            ScaleOwnedPoseRotationsFromRest(intensity);
+
+        var torsoLeanDeg = sample.EvaluateFloatParameter("torso_lean", 0.0f);
+        var posture = sample.EvaluateEnumParameter("posture");
+        if (string.Equals(posture, "proud", StringComparison.Ordinal) ||
+            string.Equals(posture, "upright", StringComparison.Ordinal))
+        {
+            torsoLeanDeg -= 8.0f;
+        }
+        else if (string.Equals(posture, "slouched", StringComparison.Ordinal))
+        {
+            torsoLeanDeg += 12.0f;
+        }
+
+        if (MathF.Abs(torsoLeanDeg) > 0.01f)
+        {
+            var halfRad = Mathf.DegToRad(torsoLeanDeg * 0.5f);
+            if (_spineBoneIdx >= 0 && _layerOwnedBones[_spineBoneIdx])
+                AddLocalBonePitch(_spineBoneIdx, halfRad);
+            if (_chestBoneIdx >= 0 && _layerOwnedBones[_chestBoneIdx])
+                AddLocalBonePitch(_chestBoneIdx, halfRad);
+        }
+
+        var headTurnDeg = sample.EvaluateFloatParameter("head_turn", 0.0f);
+        if (MathF.Abs(headTurnDeg) > 0.01f && _headBoneIdx >= 0 && _layerOwnedBones[_headBoneIdx])
+            AddLocalBoneYaw(_headBoneIdx, Mathf.DegToRad(headTurnDeg));
+    }
+
+    private void ApplyLipSyncPose(LipSyncPoseSample? lipSync)
+    {
+        if (lipSync is null || !lipSync.IsActive)
+            return;
+
+        if (_hasLipSyncBlendShapes)
+        {
+            for (var i = 0; i < _blendShapeBindings.Count; i++)
+            {
+                var (mesh, blendIdx, nameLower) = _blendShapeBindings[i];
+                if (lipSync.EvaluateBlendShapeWeight(nameLower) is float weight)
+                    mesh.SetBlendShapeValue(blendIdx, weight);
+            }
+
+            return;
+        }
+
+        // Fallback 1: Rig has a dedicated Jaw bone without mouth morph targets.
+        if (_jawBoneIdx >= 0)
+        {
+            AddLocalBonePitch(_jawBoneIdx, Mathf.DegToRad(lipSync.MouthOpen * 24.0f));
+            return;
+        }
+
+        // Fallback 2: Mannequin / stylized rig lacking both mouth blendshapes and jaw bone ->
+        // subtle, deterministic speech head cadence driven by MouthOpen / MouthWide / MouthRound.
+        if (_headBoneIdx >= 0)
+        {
+            var speechPitchRad = Mathf.DegToRad((lipSync.MouthOpen * 5.5f) - (lipSync.LipPress * 1.8f));
+            var speechRollRad = Mathf.DegToRad((lipSync.MouthWide - lipSync.MouthRound) * 2.5f);
+            AddLocalBonePitch(_headBoneIdx, speechPitchRad);
+            AddLocalBoneRoll(_headBoneIdx, speechRollRad);
+        }
     }
 
     /// <summary>
@@ -159,30 +421,7 @@ public sealed class CompiledTrackPlayer
             return;
         }
 
-        var forwardMeters = 0f;
-        var segments = _track.Segments;
-        for (var i = 0; i < segments.Count; i++)
-        {
-            var seg = segments[i];
-            if (seg.StartTime >= clampedTime)
-                break;
-
-            if (seg.MotionMode != MotionMode.RootMotion)
-                continue;
-
-            var baseVelocity = seg.RootVelocityMetersPerSecond ?? 0f;
-            if (baseVelocity <= 0f)
-                continue;
-
-            var overlapEnd = MathF.Min(clampedTime, seg.EndTime);
-            var elapsed = MathF.Max(0f, overlapEnd - seg.StartTime);
-            if (elapsed <= 0f)
-                continue;
-
-            var roleFactor = seg.Role == ClipRole.Main ? 1.0f : 0.5f;
-            forwardMeters += baseVelocity * roleFactor * seg.Speed * elapsed;
-        }
-
+        var forwardMeters = CompiledCharacterTrack.IntegrateRootDisplacement(_track, clampedTime);
         var wrappedZ = ((forwardMeters + 3.0f) % 8.0f) - 3.0f;
         _rig.RootNode.Position = new Vector3(0f, 0f, forwardMeters > 0.001f ? wrappedZ : 0f);
     }
@@ -267,125 +506,11 @@ public sealed class CompiledTrackPlayer
         }
     }
 
-    private void ApplySingleBuffer()
+    private void ScaleOwnedPoseRotationsFromRest(float factor)
     {
-        var applied = 0;
         for (var boneIdx = 0; boneIdx < _boneCount; boneIdx++)
         {
-            if (!_primaryTouched[boneIdx])
-                continue;
-
-            applied++;
-            ref readonly var pose = ref _primaryPoses[boneIdx];
-            if (pose.HasPosition)
-                _rig.Skeleton.SetBonePosePosition(boneIdx, pose.Position);
-            if (pose.HasRotation)
-                _rig.Skeleton.SetBonePoseRotation(boneIdx, pose.Rotation);
-            if (pose.HasScale)
-                _rig.Skeleton.SetBonePoseScale(boneIdx, pose.Scale);
-        }
-
-        LastAppliedBoneCount = applied;
-    }
-
-    private void ApplyBlendedBuffers(float weight)
-    {
-        var alpha = Mathf.Clamp(weight, 0f, 1f);
-        var applied = 0;
-
-        for (var boneIdx = 0; boneIdx < _boneCount; boneIdx++)
-        {
-            var hasFrom = _primaryTouched[boneIdx];
-            var hasTo = _secondaryTouched[boneIdx];
-            if (!hasFrom && !hasTo)
-                continue;
-
-            applied++;
-            ref readonly var fromPose = ref _primaryPoses[boneIdx];
-            ref readonly var toPose = ref _secondaryPoses[boneIdx];
-            var rest = _rig.Skeleton.GetBoneRest(boneIdx);
-
-            if ((hasFrom && fromPose.HasPosition) || (hasTo && toPose.HasPosition))
-            {
-                var pA = hasFrom && fromPose.HasPosition ? fromPose.Position : rest.Origin;
-                var pB = hasTo && toPose.HasPosition ? toPose.Position : rest.Origin;
-                _rig.Skeleton.SetBonePosePosition(boneIdx, pA.Lerp(pB, alpha));
-            }
-
-            if ((hasFrom && fromPose.HasRotation) || (hasTo && toPose.HasRotation))
-            {
-                var qA = hasFrom && fromPose.HasRotation ? fromPose.Rotation : rest.Basis.GetRotationQuaternion();
-                var qB = hasTo && toPose.HasRotation ? toPose.Rotation : rest.Basis.GetRotationQuaternion();
-                _rig.Skeleton.SetBonePoseRotation(boneIdx, qA.Slerp(qB, alpha).Normalized());
-            }
-
-            if ((hasFrom && fromPose.HasScale) || (hasTo && toPose.HasScale))
-            {
-                var sA = hasFrom && fromPose.HasScale ? fromPose.Scale : rest.Basis.Scale;
-                var sB = hasTo && toPose.HasScale ? toPose.Scale : rest.Basis.Scale;
-                _rig.Skeleton.SetBonePoseScale(boneIdx, sA.Lerp(sB, alpha));
-            }
-        }
-
-        LastAppliedBoneCount = applied;
-    }
-
-    private void ApplyCustomParametersFromTrackSample(TrackSample sample)
-    {
-        if (sample.Primary is null)
-            return;
-
-        var primaryParams = sample.Primary.Segment.ResolvedParameters;
-        var secondaryParams = sample.Secondary?.Segment.ResolvedParameters;
-        if (primaryParams.Count == 0 && (secondaryParams is null || secondaryParams.Count == 0))
-            return;
-
-        // 1. Apply matching mesh blendshapes (e.g., VRM/glTF facial or body morph targets).
-        for (var i = 0; i < _blendShapeBindings.Count; i++)
-        {
-            var (mesh, blendIdx, nameLower) = _blendShapeBindings[i];
-            var weight = sample.EvaluateFloatParameter(nameLower, 0f);
-            mesh.SetBlendShapeValue(blendIdx, weight);
-        }
-
-        // 2. Apply procedural humanoid modifiers for canonical custom parameters.
-        var intensity = sample.EvaluateFloatParameter("pose_intensity", 1.0f);
-        if (sample.EvaluateBoolParameter("enthusiastic", false))
-            intensity *= 1.25f;
-
-        if (MathF.Abs(intensity - 1.0f) > 0.001f)
-            ScalePoseRotationsFromRest(intensity);
-
-        var torsoLeanDeg = sample.EvaluateFloatParameter("torso_lean", 0.0f);
-        var posture = sample.EvaluateEnumParameter("posture");
-        if (string.Equals(posture, "proud", StringComparison.Ordinal) ||
-            string.Equals(posture, "upright", StringComparison.Ordinal))
-        {
-            torsoLeanDeg -= 8.0f;
-        }
-        else if (string.Equals(posture, "slouched", StringComparison.Ordinal))
-        {
-            torsoLeanDeg += 12.0f;
-        }
-
-        if (MathF.Abs(torsoLeanDeg) > 0.01f)
-        {
-            var halfRad = Mathf.DegToRad(torsoLeanDeg * 0.5f);
-            AddLocalBonePitch(_spineBoneIdx, halfRad);
-            AddLocalBonePitch(_chestBoneIdx, halfRad);
-        }
-
-        var headTurnDeg = sample.EvaluateFloatParameter("head_turn", 0.0f);
-        if (MathF.Abs(headTurnDeg) > 0.01f)
-            AddLocalBoneYaw(_headBoneIdx, Mathf.DegToRad(headTurnDeg));
-    }
-
-    private void ScalePoseRotationsFromRest(float factor)
-    {
-        var hipsIdx = FindMappedBone(HumanoidBone.Hips);
-        for (var boneIdx = 0; boneIdx < _boneCount; boneIdx++)
-        {
-            if (boneIdx == hipsIdx)
+            if (boneIdx == _hipsBoneIdx || !_layerOwnedBones[boneIdx])
                 continue;
 
             var restRot = _rig.Skeleton.GetBoneRest(boneIdx).Basis.GetRotationQuaternion();
@@ -400,7 +525,6 @@ public sealed class CompiledTrackPlayer
             }
             else
             {
-                // Extrapolate delta angle smoothly up to 1.8x
                 var delta = restRot.Inverse() * curRot;
                 var angle = delta.GetAngle();
                 if (angle > 1e-4f)
@@ -438,11 +562,96 @@ public sealed class CompiledTrackPlayer
         _rig.Skeleton.SetBonePoseRotation(boneIdx, (cur * delta).Normalized());
     }
 
+    private void AddLocalBoneRoll(int boneIdx, float rollRadians)
+    {
+        if (boneIdx < 0 || boneIdx >= _boneCount)
+            return;
+
+        var cur = _rig.Skeleton.GetBonePoseRotation(boneIdx);
+        var delta = new Quaternion(Vector3.Forward, rollRadians);
+        _rig.Skeleton.SetBonePoseRotation(boneIdx, (cur * delta).Normalized());
+    }
+
+    private void ResetAllBlendShapes()
+    {
+        for (var i = 0; i < _blendShapeBindings.Count; i++)
+        {
+            var (mesh, blendIdx, _) = _blendShapeBindings[i];
+            mesh.SetBlendShapeValue(blendIdx, 0f);
+        }
+    }
+
     private int FindMappedBone(HumanoidBone bone)
     {
         if (_rig.BoneMapping.TryGetBoneName(bone, out var name) && !string.IsNullOrWhiteSpace(name))
             return _rig.Skeleton.FindBone(name);
         return -1;
+    }
+
+    private static int FindJawBone(Skeleton3D skeleton, int boneCount)
+    {
+        for (var i = 0; i < boneCount; i++)
+        {
+            var name = skeleton.GetBoneName(i);
+            if (name.Contains("jaw", StringComparison.OrdinalIgnoreCase))
+                return i;
+        }
+
+        return -1;
+    }
+
+    private static BodyPartMask[] BuildBoneBodyPartMasks(Skeleton3D skeleton, int boneCount)
+    {
+        var masks = new BodyPartMask[boneCount];
+        for (var i = 0; i < boneCount; i++)
+        {
+            var name = skeleton.GetBoneName(i);
+            if (HumanoidBoneMap.TryMatchBoneName(name, out var canonical))
+            {
+                masks[i] = BodyPartMaskUtility.GetMaskForBone(canonical);
+            }
+            else
+            {
+                masks[i] = BodyPartMaskUtility.ClassifyUnmappedBoneName(name);
+            }
+        }
+
+        // Propagate parent masks to any remaining unclassified child bones (e.g., extra finger/twist bones).
+        for (var i = 0; i < boneCount; i++)
+        {
+            if (masks[i] != BodyPartMask.None)
+                continue;
+
+            var cursor = skeleton.GetBoneParent(i);
+            var guard = 0;
+            while (cursor >= 0 && cursor < boneCount && guard++ < 64)
+            {
+                if (masks[cursor] != BodyPartMask.None)
+                {
+                    masks[i] = masks[cursor];
+                    break;
+                }
+
+                cursor = skeleton.GetBoneParent(cursor);
+            }
+
+            if (masks[i] == BodyPartMask.None)
+                masks[i] = BodyPartMask.HipsRoot;
+        }
+
+        return masks;
+    }
+
+    private bool DetectLipSyncBlendShapes()
+    {
+        var probe = LipSyncPoseSample.FromViseme(LipSyncViseme.D, 1f);
+        for (var i = 0; i < _blendShapeBindings.Count; i++)
+        {
+            if (probe.EvaluateBlendShapeWeight(_blendShapeBindings[i].NameLower).HasValue)
+                return true;
+        }
+
+        return false;
     }
 
     private void CacheBlendShapeBindings(Node node)

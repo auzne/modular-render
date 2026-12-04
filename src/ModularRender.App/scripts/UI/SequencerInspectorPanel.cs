@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using ModularRender.Core.Abstractions;
+using ModularRender.Core.Audio;
 using ModularRender.Core.Commands;
 using ModularRender.Core.Timeline;
 
@@ -12,6 +13,7 @@ public enum SequencerSelectionKind
 {
     None,
     CharacterTrack,
+    CharacterLayer,
     CameraShot,
     EnvironmentDefault,
     EnvironmentCue,
@@ -57,6 +59,14 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         LookbookPresetId.ClayMannequin
     ];
 
+    private static readonly LipSyncMode[] LipSyncModeOrder =
+    [
+        LipSyncMode.Auto,
+        LipSyncMode.AudioEnvelope,
+        LipSyncMode.RhubarbJson,
+        LipSyncMode.Off
+    ];
+
     private readonly CommandHistory _history;
     private readonly Func<(SceneVec3 Position, SceneVec3 Target, float FovDegrees)> _captureViewportCamera;
     private readonly Func<float> _getPlayheadTime;
@@ -81,7 +91,19 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     private readonly CheckBox _charRootMotionCheck;
     private readonly CheckBox _charVisibleCheck;
     private readonly CheckBox _charMutedCheck;
+    private readonly Button _addCharLayerBtn;
     private readonly Button _removeCharBtn;
+
+    // Character Timeline Layer section
+    private readonly VBoxContainer _layerBox;
+    private readonly LineEdit _layerNameEdit;
+    private readonly Label _layerPriorityLabel;
+    private readonly Button _layerMoveUpBtn;
+    private readonly Button _layerMoveDownBtn;
+    private readonly SpinBox _layerOffsetSpin;
+    private readonly CheckBox _layerLoopCheck;
+    private readonly CheckBox _layerMutedCheck;
+    private readonly Button _removeLayerBtn;
 
     // Camera shot section
     private readonly VBoxContainer _camBox;
@@ -134,8 +156,13 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     private readonly SpinBox _audioFadeInSpin;
     private readonly SpinBox _audioFadeOutSpin;
     private readonly OptionButton _audioTargetCharOption;
+    private readonly OptionButton _audioLipSyncModeOption;
+    private readonly LineEdit _audioRhubarbPathEdit;
+    private readonly SpinBox _audioLipSyncGainSpin;
     private readonly Button _deleteAudioClipBtn;
     private readonly List<string?> _audioCharTrackIds = [];
+    private readonly FileDialog _audioFileDialog;
+    private readonly FileDialog _rhubarbFileDialog;
 
     public SequencerInspectorPanel(
         CommandHistory history,
@@ -226,6 +253,18 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         charFlagsRow2.AddChild(_charMutedCheck);
         _charBox.AddChild(charFlagsRow2);
 
+        _addCharLayerBtn = new Button
+        {
+            Text = Loc.T("sequencer_inspector.add_layer_button", "+ Add Timeline Layer"),
+            TooltipText = Loc.T("timeline.add_layer_tooltip", "Append a lower-priority animation timeline layer below the lowest existing layer")
+        };
+        _addCharLayerBtn.Pressed += () =>
+        {
+            if (_selection.TrackId is string tid)
+                AddTimelineLayerRequested?.Invoke(tid);
+        };
+        _charBox.AddChild(_addCharLayerBtn);
+
         _removeCharBtn = new Button { Text = "Remove Character Track" };
         _removeCharBtn.Pressed += () =>
         {
@@ -236,6 +275,79 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             }
         };
         _charBox.AddChild(_removeCharBtn);
+
+        // --- Character Timeline Layer UI ---
+        _layerBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        root.AddChild(_layerBox);
+
+        _layerNameEdit = new LineEdit();
+        _layerNameEdit.TextSubmitted += _ => ApplyLayerFromUi();
+        _layerNameEdit.FocusExited += ApplyLayerFromUi;
+        _layerBox.AddChild(MakeRow(Loc.T("sequencer_inspector.layer_name", "Layer Name"), _layerNameEdit));
+
+        _layerPriorityLabel = new Label
+        {
+            Text = Loc.T("sequencer_inspector.layer_priority_highest", "Timeline 0 (Highest)"),
+            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+        };
+        _layerBox.AddChild(MakeRow(Loc.T("sequencer_inspector.layer_priority", "Priority"), _layerPriorityLabel));
+
+        var priorityBtnsRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _layerMoveUpBtn = new Button
+        {
+            Text = Loc.T("sequencer_inspector.layer_move_up", "Move Up (Higher Priority)"),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _layerMoveUpBtn.Pressed += () => MoveSelectedLayerBy(-1);
+        priorityBtnsRow.AddChild(_layerMoveUpBtn);
+
+        _layerMoveDownBtn = new Button
+        {
+            Text = Loc.T("sequencer_inspector.layer_move_down", "Move Down (Lower Priority)"),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _layerMoveDownBtn.Pressed += () => MoveSelectedLayerBy(+1);
+        priorityBtnsRow.AddChild(_layerMoveDownBtn);
+        _layerBox.AddChild(priorityBtnsRow);
+
+        _layerOffsetSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
+        _layerOffsetSpin.ValueChanged += _ => ApplyLayerFromUi();
+        _layerBox.AddChild(MakeRow(Loc.T("sequencer_inspector.layer_start_offset", "Start Offset"), _layerOffsetSpin));
+
+        var layerFlagsRow = new HBoxContainer();
+        _layerLoopCheck = new CheckBox
+        {
+            Text = Loc.T("sequencer_inspector.layer_loop", "Loop Layer"),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _layerLoopCheck.Toggled += _ => ApplyLayerFromUi();
+        _layerMutedCheck = new CheckBox
+        {
+            Text = Loc.T("sequencer_inspector.layer_mute", "Mute Layer"),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _layerMutedCheck.Toggled += _ => ApplyLayerFromUi();
+        layerFlagsRow.AddChild(_layerLoopCheck);
+        layerFlagsRow.AddChild(_layerMutedCheck);
+        _layerBox.AddChild(layerFlagsRow);
+
+        _removeLayerBtn = new Button
+        {
+            Text = Loc.T("sequencer_inspector.layer_remove", "Remove Timeline Layer")
+        };
+        _removeLayerBtn.Pressed += () =>
+        {
+            if (_project is not null &&
+                _selection.TrackId is string tid &&
+                _selection.ItemId is string lid &&
+                _project.TryGetCharacterTrack(tid) is CharacterTrack ct &&
+                ct.EffectiveTimelines.Count > 1)
+            {
+                _history.Execute(new RemoveCharacterTimelineLayerCommand(_project, tid, lid), allowMerge: false);
+                SelectionDeleted?.Invoke();
+            }
+        };
+        _layerBox.AddChild(_removeLayerBtn);
 
         // --- Camera Shot UI ---
         _camBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
@@ -430,10 +542,16 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _audioLabelEdit.FocusExited += ApplyAudioClipFromUi;
         _audioBox.AddChild(MakeRow("Label", _audioLabelEdit));
 
-        _audioPathEdit = new LineEdit();
+        var audioPathRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _audioPathEdit = new LineEdit { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _audioPathEdit.TextSubmitted += _ => ApplyAudioClipFromUi();
         _audioPathEdit.FocusExited += ApplyAudioClipFromUi;
-        _audioBox.AddChild(MakeRow("Asset", _audioPathEdit));
+        audioPathRow.AddChild(_audioPathEdit);
+
+        var browseAudioBtn = new Button { Text = Loc.T("common.browse", "Browse...") };
+        browseAudioBtn.Pressed += () => _audioFileDialog?.PopupCenteredRatio(0.55f);
+        audioPathRow.AddChild(browseAudioBtn);
+        _audioBox.AddChild(MakeRow("Asset", audioPathRow));
 
         _audioStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
         _audioStartSpin.ValueChanged += _ => ApplyAudioClipFromUi();
@@ -463,6 +581,72 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _audioTargetCharOption.ItemSelected += _ => ApplyAudioClipFromUi();
         _audioBox.AddChild(MakeRow("Voice Actor", _audioTargetCharOption));
 
+        _audioBox.AddChild(new HSeparator());
+        _audioBox.AddChild(new Label
+        {
+            Text = Loc.T("sequencer_inspector.lipsync_section", "Audio-Driven Lip-Sync"),
+            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+        });
+
+        _audioLipSyncModeOption = new OptionButton();
+        _audioLipSyncModeOption.AddItem(Loc.T("sequencer_inspector.lipsync_mode_auto", "Auto (Rhubarb -> WAV)"));
+        _audioLipSyncModeOption.AddItem(Loc.T("sequencer_inspector.lipsync_mode_envelope", "WAV Envelope"));
+        _audioLipSyncModeOption.AddItem(Loc.T("sequencer_inspector.lipsync_mode_rhubarb", "Rhubarb JSON"));
+        _audioLipSyncModeOption.AddItem(Loc.T("sequencer_inspector.lipsync_mode_off", "Off"));
+        _audioLipSyncModeOption.ItemSelected += _ => ApplyAudioClipFromUi();
+        _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.lipsync_mode", "Lip-Sync"), _audioLipSyncModeOption));
+
+        var rhubarbRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _audioRhubarbPathEdit = new LineEdit { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _audioRhubarbPathEdit.TextSubmitted += _ => ApplyAudioClipFromUi();
+        _audioRhubarbPathEdit.FocusExited += ApplyAudioClipFromUi;
+        rhubarbRow.AddChild(_audioRhubarbPathEdit);
+
+        var browseRhubarbBtn = new Button { Text = Loc.T("common.browse", "Browse...") };
+        browseRhubarbBtn.Pressed += () => _rhubarbFileDialog?.PopupCenteredRatio(0.55f);
+        rhubarbRow.AddChild(browseRhubarbBtn);
+
+        var clearRhubarbBtn = new Button { Text = "x", TooltipText = Loc.T("common.clear", "Clear") };
+        clearRhubarbBtn.Pressed += () =>
+        {
+            _audioRhubarbPathEdit.Text = string.Empty;
+            ApplyAudioClipFromUi();
+        };
+        rhubarbRow.AddChild(clearRhubarbBtn);
+        _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.lipsync_rhubarb_path", "Rhubarb JSON"), rhubarbRow));
+
+        _audioLipSyncGainSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Value = 1.0 };
+        _audioLipSyncGainSpin.ValueChanged += _ => ApplyAudioClipFromUi();
+        _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.lipsync_gain", "Lip-Sync Gain"), _audioLipSyncGainSpin));
+
+        _audioFileDialog = new FileDialog
+        {
+            FileMode = FileDialog.FileModeEnum.OpenFile,
+            Access = FileDialog.AccessEnum.Filesystem,
+            Title = Loc.T("sequencer_inspector.browse_audio_title", "Select Audio File (.wav, .ogg, .mp3)"),
+            Filters = ["*.wav ; WAV Audio", "*.ogg ; OGG Audio", "*.mp3 ; MP3 Audio"]
+        };
+        _audioFileDialog.FileSelected += path =>
+        {
+            _audioPathEdit.Text = path;
+            ApplyAudioClipFromUi();
+        };
+        AddChild(_audioFileDialog);
+
+        _rhubarbFileDialog = new FileDialog
+        {
+            FileMode = FileDialog.FileModeEnum.OpenFile,
+            Access = FileDialog.AccessEnum.Filesystem,
+            Title = Loc.T("sequencer_inspector.browse_rhubarb_title", "Select Rhubarb Lip Sync JSON (.json)"),
+            Filters = ["*.json ; Rhubarb Lip Sync JSON"]
+        };
+        _rhubarbFileDialog.FileSelected += path =>
+        {
+            _audioRhubarbPathEdit.Text = path;
+            ApplyAudioClipFromUi();
+        };
+        AddChild(_rhubarbFileDialog);
+
         _deleteAudioClipBtn = new Button { Text = "Delete Audio Clip" };
         _deleteAudioClipBtn.Pressed += () =>
         {
@@ -478,6 +662,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     }
 
     public event Action? SelectionDeleted;
+    public event Action<string>? AddTimelineLayerRequested;
 
     public void Bind(SceneProject? project, SequencerSelection selection)
     {
@@ -492,6 +677,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         try
         {
             _charBox.Visible = false;
+            _layerBox.Visible = false;
             _camBox.Visible = false;
             _envBox.Visible = false;
             _audioBox.Visible = false;
@@ -508,6 +694,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             {
                 case SequencerSelectionKind.CharacterTrack:
                     RefreshCharacterInspector();
+                    break;
+                case SequencerSelectionKind.CharacterLayer:
+                    RefreshLayerInspector();
                     break;
                 case SequencerSelectionKind.CameraShot:
                     RefreshCameraShotInspector();
@@ -560,6 +749,54 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _charVisibleCheck.ButtonPressed = track.Visible;
         _charMutedCheck.ButtonPressed = track.Muted;
         _removeCharBtn.Disabled = _project.CharacterTracks.Count <= 1;
+    }
+
+    private void RefreshLayerInspector()
+    {
+        if (_project is null || _selection.TrackId is not string tid || _selection.ItemId is not string lid)
+        {
+            _emptyLabel.Visible = true;
+            return;
+        }
+
+        var track = _project.TryGetCharacterTrack(tid);
+        if (track is null)
+        {
+            _emptyLabel.Visible = true;
+            return;
+        }
+
+        var layers = track.EffectiveTimelines;
+        var layerIdx = -1;
+        for (var i = 0; i < layers.Count; i++)
+        {
+            if (string.Equals(layers[i].LayerId, lid, StringComparison.Ordinal))
+            {
+                layerIdx = i;
+                break;
+            }
+        }
+
+        if (layerIdx < 0)
+        {
+            _emptyLabel.Visible = true;
+            return;
+        }
+
+        var layer = layers[layerIdx];
+        _headerLabel.Text = Loc.FormatFallback("sequencer_inspector.layer_header", "Layer: {0} (T{1})", layer.Name, layerIdx);
+        _layerBox.Visible = true;
+
+        _layerNameEdit.Text = layer.Name;
+        _layerPriorityLabel.Text = layerIdx == 0
+            ? Loc.T("sequencer_inspector.layer_priority_highest", "Timeline 0 (Highest)")
+            : Loc.FormatFallback("sequencer_inspector.layer_priority_below", "Timeline {0} (Below T{1})", layerIdx, layerIdx - 1);
+        _layerMoveUpBtn.Disabled = layerIdx <= 0;
+        _layerMoveDownBtn.Disabled = layerIdx >= layers.Count - 1;
+        _layerOffsetSpin.Value = layer.StartOffsetSeconds;
+        _layerLoopCheck.ButtonPressed = layer.LoopLayer;
+        _layerMutedCheck.ButtonPressed = layer.Muted;
+        _removeLayerBtn.Disabled = layers.Count <= 1;
     }
 
     private void RefreshCameraShotInspector()
@@ -705,6 +942,11 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _audioFadeOutSpin.Value = clip.FadeOutSeconds;
 
         PopulateCharacterDropdown(_audioTargetCharOption, _audioCharTrackIds, includeAutoLabel: "(Global / None)", clip.TargetCharacterTrackId);
+
+        var modeIdx = Array.IndexOf(LipSyncModeOrder, clip.LipSyncMode);
+        _audioLipSyncModeOption.Selected = modeIdx >= 0 ? modeIdx : 0;
+        _audioRhubarbPathEdit.Text = clip.LipSyncDataPath ?? string.Empty;
+        _audioLipSyncGainSpin.Value = clip.LipSyncGain;
     }
 
     private void PopulateCharacterDropdown(
@@ -761,6 +1003,56 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         if (updated != existing)
             _history.Execute(new UpdateCharacterTrackCommand(_project, updated));
+    }
+
+    private void ApplyLayerFromUi()
+    {
+        if (_suppressEvents || _project is null || _selection.TrackId is not string tid || _selection.ItemId is not string lid)
+            return;
+
+        var existing = _project.TryGetTimelineLayer(tid, lid);
+        if (existing is null)
+            return;
+
+        var name = string.IsNullOrWhiteSpace(_layerNameEdit.Text) ? existing.Name : _layerNameEdit.Text.Trim();
+        var updated = existing with
+        {
+            Name = name,
+            StartOffsetSeconds = (float)_layerOffsetSpin.Value,
+            LoopLayer = _layerLoopCheck.ButtonPressed,
+            Muted = _layerMutedCheck.ButtonPressed
+        };
+
+        if (updated != existing)
+            _history.Execute(new UpdateCharacterTimelineLayerCommand(_project, tid, updated));
+    }
+
+    private void MoveSelectedLayerBy(int delta)
+    {
+        if (_project is null || _selection.TrackId is not string tid || _selection.ItemId is not string lid)
+            return;
+
+        var track = _project.TryGetCharacterTrack(tid);
+        if (track is null)
+            return;
+
+        var layers = track.EffectiveTimelines;
+        var idx = -1;
+        for (var i = 0; i < layers.Count; i++)
+        {
+            if (string.Equals(layers[i].LayerId, lid, StringComparison.Ordinal))
+            {
+                idx = i;
+                break;
+            }
+        }
+
+        if (idx < 0)
+            return;
+
+        var target = Math.Clamp(idx + delta, 0, layers.Count - 1);
+        if (target != idx)
+            _history.Execute(new ReorderCharacterTimelineLayerCommand(_project, tid, idx, target), allowMerge: false);
     }
 
     private void ApplyCameraShotFromUi()
@@ -908,6 +1200,10 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         var targetCharId = _audioTargetCharOption.Selected >= 0 && _audioTargetCharOption.Selected < _audioCharTrackIds.Count
             ? _audioCharTrackIds[_audioTargetCharOption.Selected]
             : null;
+        var lipSyncMode = LipSyncModeOrder[Math.Clamp(_audioLipSyncModeOption.Selected, 0, LipSyncModeOrder.Length - 1)];
+        var rhubarbPath = string.IsNullOrWhiteSpace(_audioRhubarbPathEdit.Text)
+            ? null
+            : _audioRhubarbPathEdit.Text.Trim();
 
         var updated = existing with
         {
@@ -919,7 +1215,10 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             Volume = (float)_audioVolumeSpin.Value,
             FadeInSeconds = (float)_audioFadeInSpin.Value,
             FadeOutSeconds = (float)_audioFadeOutSpin.Value,
-            TargetCharacterTrackId = targetCharId
+            TargetCharacterTrackId = targetCharId,
+            LipSyncMode = lipSyncMode,
+            LipSyncDataPath = rhubarbPath,
+            LipSyncGain = (float)_audioLipSyncGainSpin.Value
         };
 
         if (updated != existing)

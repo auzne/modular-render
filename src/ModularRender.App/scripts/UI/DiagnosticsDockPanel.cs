@@ -20,6 +20,7 @@ public sealed partial class DiagnosticsDockPanel : PanelContainer
         string Source,
         string Message,
         string? CharacterTrackId = null,
+        string? LayerId = null,
         string? NodeId = null,
         bool IsRuntimeLog = false);
 
@@ -124,7 +125,7 @@ public sealed partial class DiagnosticsDockPanel : PanelContainer
         RefreshCountsAndList();
     }
 
-    public event Action<string?, string?>? DiagnosticActivated;
+    public event Action<string?, string?, string?>? DiagnosticActivated;
     public event Action<int, int, int>? CountsChanged;
 
     public void UpdateFromCompiledTimeline(SceneProject project, CompiledTimeline compiled)
@@ -133,27 +134,56 @@ public sealed partial class DiagnosticsDockPanel : PanelContainer
         ArgumentNullException.ThrowIfNull(compiled);
 
         _compilerEntries.Clear();
-        var seenCharDiags = new HashSet<(DiagnosticSeverity, string, string?, string?)>();
+        var seenMessages = new HashSet<(DiagnosticSeverity, string, string)>();
 
         foreach (var compiledChar in compiled.CharacterTracks)
         {
-            foreach (var d in compiledChar.CompiledGraphTrack.Diagnostics)
+            var multiLayer = compiledChar.Layers.Count > 1;
+            foreach (var layer in compiledChar.Layers)
             {
-                seenCharDiags.Add((d.Severity, d.Code, d.NodeId, d.LinkId));
+                var sourceLabel = multiLayer
+                    ? Loc.FormatFallback("diagnostics.source_layer", "{0} / T{1}", compiledChar.Track.DisplayName, layer.PriorityIndex)
+                    : compiledChar.Track.DisplayName;
+                var layerPrefix = multiLayer
+                    ? $"[{compiledChar.Track.DisplayName} / T{layer.PriorityIndex} {layer.Layer.Name}] "
+                    : $"[{compiledChar.Track.DisplayName}] ";
+
+                foreach (var d in layer.CompiledGraphTrack.Diagnostics)
+                {
+                    seenMessages.Add((d.Severity, d.Code, layerPrefix + d.Message));
+                    _compilerEntries.Add(new DiagnosticEntry(
+                        d.Severity,
+                        d.Code,
+                        sourceLabel,
+                        d.Message,
+                        CharacterTrackId: compiledChar.Track.TrackId,
+                        LayerId: layer.Layer.LayerId,
+                        NodeId: d.NodeId,
+                        IsRuntimeLog: false));
+                }
+            }
+
+            foreach (var conflict in compiledChar.BodyPartConflicts)
+            {
+                var partsText = Core.Animations.BodyPartMaskUtility.FormatDisplay(conflict.ConflictingParts);
+                var msg =
+                    $"[{compiledChar.Track.DisplayName}] Timeline {conflict.HigherPriorityIndex} ('{conflict.HigherLayerName}') overlaps Timeline {conflict.LowerPriorityIndex} ('{conflict.LowerLayerName}') on [{conflict.StartTime:0.00}s..{conflict.EndTime:0.00}s] for {partsText}. Timeline {conflict.HigherPriorityIndex} overrides contested bones.";
+                seenMessages.Add((DiagnosticSeverity.Warning, "BODY_PART_CONFLICT", msg));
                 _compilerEntries.Add(new DiagnosticEntry(
-                    d.Severity,
-                    d.Code,
+                    DiagnosticSeverity.Warning,
+                    "BODY_PART_CONFLICT",
                     compiledChar.Track.DisplayName,
-                    d.Message,
+                    msg,
                     CharacterTrackId: compiledChar.Track.TrackId,
-                    NodeId: d.NodeId,
+                    LayerId: conflict.HigherLayerId,
+                    NodeId: conflict.HigherNodeId,
                     IsRuntimeLog: false));
             }
         }
 
         foreach (var d in compiled.Diagnostics)
         {
-            if (seenCharDiags.Contains((d.Severity, d.Code, d.NodeId, d.LinkId)))
+            if (seenMessages.Contains((d.Severity, d.Code, d.Message)))
                 continue;
 
             _compilerEntries.Add(new DiagnosticEntry(
@@ -162,6 +192,7 @@ public sealed partial class DiagnosticsDockPanel : PanelContainer
                 "Timeline",
                 d.Message,
                 CharacterTrackId: null,
+                LayerId: null,
                 NodeId: d.NodeId,
                 IsRuntimeLog: false));
         }
@@ -278,8 +309,9 @@ public sealed partial class DiagnosticsDockPanel : PanelContainer
             if (canJump)
             {
                 var capturedTrack = entry.CharacterTrackId;
+                var capturedLayer = entry.LayerId;
                 var capturedNode = entry.NodeId;
-                rowBtn.Pressed += () => DiagnosticActivated?.Invoke(capturedTrack, capturedNode);
+                rowBtn.Pressed += () => DiagnosticActivated?.Invoke(capturedTrack, capturedLayer, capturedNode);
             }
 
             _listBox.AddChild(rowBtn);

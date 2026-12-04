@@ -139,7 +139,7 @@ public sealed class CharacterStageController
             actor.Rig.RootNode.Transform = rootWorld;
 
             if (charState.IsVisible && !charState.IsMuted)
-                actor.Player.ApplyTime(charState.LocalTrackTimeSeconds);
+                actor.Player.ApplyEvaluatedState(charState);
             else
                 actor.Rig.Skeleton.ResetBonePoses();
 

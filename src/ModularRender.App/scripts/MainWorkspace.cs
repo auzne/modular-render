@@ -8,6 +8,7 @@ using ModularRender.App.Rigging;
 using ModularRender.App.UI;
 using ModularRender.App.Viewport;
 using ModularRender.Core.Animations;
+using ModularRender.Core.Audio;
 using ModularRender.Core.Commands;
 using ModularRender.Core.Compiler;
 using ModularRender.Core.Export;
@@ -40,6 +41,7 @@ public partial class MainWorkspace : Control
 
     private CompatibilityGraph? _compatibilityGraph;
     private GltfClipMetadataProvider? _clipMetadataProvider;
+    private FileLipSyncDataProvider? _lipSyncDataProvider;
     private OrbitCameraRig? _orbitCamera;
     private CharacterStageController? _characterStage;
     private TransitionGhostController? _transitionGhosts;
@@ -61,6 +63,7 @@ public partial class MainWorkspace : Control
     private SceneProject _project = new("starter_scene", "Starter Studio Scene", frameRate: 30);
     private CompiledTimeline? _compiledTimeline;
     private string? _activeCharacterTrackId;
+    private string? _activeLayerId;
 
     private LookbookPresetId _lastPbrPreset = LookbookPresetId.SoftStudioPbr;
     private LookbookPresetId _lastStylizedPreset = LookbookPresetId.AnimeCelInkOutlines;
@@ -286,6 +289,7 @@ public partial class MainWorkspace : Control
         _builtinPackIds.Add(loadResult.Manifest.PackId);
         _compatibilityGraph = CompatibilityGraph.Build(_animationLibrary);
         _clipMetadataProvider = new GltfClipMetadataProvider(_rigAdapter, _assetResolver);
+        _lipSyncDataProvider = new FileLipSyncDataProvider(_assetResolver, loadResult.Manifest.PackId);
         _characterStage = new CharacterStageController(sceneViewport, _rigAdapter, _assetResolver, humanoidPath);
         _transitionGhosts = new TransitionGhostController(sceneViewport, _rigAdapter, _assetResolver);
 
@@ -339,8 +343,12 @@ public partial class MainWorkspace : Control
             _commandHistory,
             CaptureViewportCameraState);
         _sequencerPanel.ScrubRequested += ScrubToTime;
-        _sequencerPanel.ActiveCharacterChanged += SwitchActiveCharacter;
-        _sequencerPanel.GraphNodeFocusRequested += (_, nodeId) => _graphController.SelectNode(nodeId);
+        _sequencerPanel.ActiveGraphChanged += SwitchActiveGraph;
+        _sequencerPanel.GraphNodeFocusRequested += (trackId, layerId, nodeId) =>
+        {
+            SwitchActiveGraph(trackId, layerId);
+            _graphController.SelectNode(nodeId);
+        };
         _sequencerPanel.AddCharacterRequested += SpawnNewCharacterTrack;
         _sequencerPanel.CameraFollowChanged += enabled =>
         {
@@ -352,10 +360,10 @@ public partial class MainWorkspace : Control
         };
 
         _diagnosticsPanel = new DiagnosticsDockPanel();
-        _diagnosticsPanel.DiagnosticActivated += (trackId, nodeId) =>
+        _diagnosticsPanel.DiagnosticActivated += (trackId, layerId, nodeId) =>
         {
             if (!string.IsNullOrEmpty(trackId))
-                SwitchActiveCharacter(trackId);
+                SwitchActiveGraph(trackId, layerId);
             if (!string.IsNullOrEmpty(nodeId))
             {
                 _dockHost?.RevealPanel("scene_flow_graph");
@@ -902,7 +910,9 @@ public partial class MainWorkspace : Control
     private void LoadSceneProject(SceneProject project, bool emitStartupLogs)
     {
         _project = project;
-        _activeCharacterTrackId = _project.CharacterTracks.FirstOrDefault()?.TrackId;
+        var firstTrack = _project.CharacterTracks.FirstOrDefault();
+        _activeCharacterTrackId = firstTrack?.TrackId;
+        _activeLayerId = firstTrack?.EffectiveTimelines.FirstOrDefault()?.LayerId;
         _pilotFreeOrbit = false;
         _playbackTime = 0f;
         _addedActorCounter = _project.CharacterTracks.Count + 1;
@@ -929,13 +939,23 @@ public partial class MainWorkspace : Control
         _isRebuildingProjectState = true;
         try
         {
-            // Ensure active character track ID remains valid after Undo/Redo of character additions/removals.
+            // Ensure active character track ID and timeline layer ID remain valid after Undo/Redo.
             if (_activeCharacterTrackId is null || _project.TryGetCharacterTrack(_activeCharacterTrackId) is null)
-                _activeCharacterTrackId = _project.CharacterTracks.FirstOrDefault()?.TrackId;
-
-            if (_activeCharacterTrackId is not null)
             {
-                var activeGraph = _project.GetGraphForTrack(_activeCharacterTrackId);
+                _activeCharacterTrackId = _project.CharacterTracks.FirstOrDefault()?.TrackId;
+                _activeLayerId = null;
+            }
+
+            if (_activeCharacterTrackId is not null &&
+                _project.TryGetCharacterTrack(_activeCharacterTrackId) is CharacterTrack activeTrack)
+            {
+                if (_activeLayerId is null ||
+                    !activeTrack.EffectiveTimelines.Any(l => string.Equals(l.LayerId, _activeLayerId, StringComparison.Ordinal)))
+                {
+                    _activeLayerId = activeTrack.EffectiveTimelines[0].LayerId;
+                }
+
+                var activeGraph = _project.GetGraphForLayer(_activeCharacterTrackId, _activeLayerId);
                 if (!ReferenceEquals(_graphController.Graph, activeGraph))
                     _graphController.BindGraph(activeGraph, clearHistory: false);
             }
@@ -944,7 +964,8 @@ public partial class MainWorkspace : Control
                 _project,
                 _animationLibrary,
                 _compatibilityGraph,
-                _clipMetadataProvider);
+                _clipMetadataProvider,
+                lipSyncDataProvider: _lipSyncDataProvider);
 
             _characterStage.SyncTracks(_project, _compiledTimeline);
 
@@ -984,7 +1005,7 @@ public partial class MainWorkspace : Control
                 _suppressScrubSignal = false;
             }
 
-            _sequencerPanel.BindTimeline(_project, _compiledTimeline, _activeCharacterTrackId);
+            _sequencerPanel.BindTimeline(_project, _compiledTimeline, _activeCharacterTrackId, _activeLayerId);
             _diagnosticsPanel?.UpdateFromCompiledTimeline(_project, _compiledTimeline);
             UpdateLookbookToolbarVisuals(_project.EnvironmentTrack.DefaultPreset);
             UpdateCameraModeButton();
@@ -1012,13 +1033,19 @@ public partial class MainWorkspace : Control
         }
     }
 
-    private void SwitchActiveCharacter(string characterTrackId)
+    private void SwitchActiveGraph(string characterTrackId, string? layerId)
     {
-        if (_graphController is null || _project.TryGetCharacterTrack(characterTrackId) is null)
+        if (_graphController is null || _project.TryGetCharacterTrack(characterTrackId) is not CharacterTrack track)
             return;
 
+        var resolvedLayerId = !string.IsNullOrWhiteSpace(layerId) &&
+                              track.EffectiveTimelines.Any(l => string.Equals(l.LayerId, layerId, StringComparison.Ordinal))
+            ? layerId
+            : track.EffectiveTimelines[0].LayerId;
+
         _activeCharacterTrackId = characterTrackId;
-        var graph = _project.GetGraphForTrack(characterTrackId);
+        _activeLayerId = resolvedLayerId;
+        var graph = _project.GetGraphForLayer(characterTrackId, resolvedLayerId);
         _graphController.BindGraph(graph, clearHistory: false);
         ApplyPlaybackTime(_playbackTime);
     }
@@ -1142,7 +1169,8 @@ public partial class MainWorkspace : Control
                 activeCompiledChar,
                 modelPath,
                 sample.TimeSeconds,
-                _graphController?.SelectedNodeId);
+                _graphController?.SelectedNodeId,
+                _activeLayerId);
         }
 
         if (_scrubSlider is not null)
@@ -1194,7 +1222,15 @@ public partial class MainWorkspace : Control
             ? $" | Audio: {sample.ActiveAudioClips.Count} active"
             : string.Empty;
 
-        _activeReadoutLabel.Text = $"{charSummary}  |  {camSummary}  |  Look: {envDef.DisplayName}{ghostTag}{audioTag}";
+        var lipSyncTag = string.Empty;
+        if (_activeCharacterTrackId is not null &&
+            sample.CharactersByTrackId.TryGetValue(_activeCharacterTrackId, out var activeLipState) &&
+            activeLipState.LipSyncPose is { IsActive: true } activeLip)
+        {
+            lipSyncTag = $" | LipSync: {activeLip.ActiveViseme}";
+        }
+
+        _activeReadoutLabel.Text = $"{charSummary}  |  {camSummary}  |  Look: {envDef.DisplayName}{ghostTag}{audioTag}{lipSyncTag}";
     }
 
     private void ToggleViewportCameraPilot()
@@ -1445,43 +1481,64 @@ public partial class MainWorkspace : Control
             },
             leadGraph);
 
-        // Character 2: Partner (offset start + greeting wave -> casual walk)
-        var partnerGraph = new SceneFlowGraph("graph_partner");
-        partnerGraph.AddNode(new SceneFlowNode
+        // Character 2: Partner (2-layer demo: Timeline 0 Wave Overlay [RightArm/RightHand/Head] over Timeline 1 Walk Base)
+        var partnerWaveGraph = new SceneFlowGraph("graph_partner_wave");
+        partnerWaveGraph.AddNode(new SceneFlowNode
+        {
+            NodeId = "p_wave",
+            AnimationId = "builtin_starter/emote:wave_hello",
+            Label = "Wave Hello (Upper)",
+            Position = new GraphPosition(80, 110)
+        });
+        partnerWaveGraph.SetEntryNode("p_wave");
+
+        var partnerBaseGraph = new SceneFlowGraph("graph_partner");
+        partnerBaseGraph.AddNode(new SceneFlowNode
         {
             NodeId = "p_stand",
             AnimationId = "builtin_starter/idle:stand_relaxed",
             Position = new GraphPosition(40, 110),
             Parameters = new NodeParameters { DurationSeconds = 1.0f }
         });
-        partnerGraph.AddNode(new SceneFlowNode
-        {
-            NodeId = "p_wave",
-            AnimationId = "builtin_starter/emote:wave_hello",
-            Position = new GraphPosition(310, 110)
-        });
-        partnerGraph.AddNode(new SceneFlowNode
+        partnerBaseGraph.AddNode(new SceneFlowNode
         {
             NodeId = "p_walk",
             AnimationId = "builtin_starter/locomotion:walk_casual",
-            Position = new GraphPosition(580, 110),
-            Parameters = new NodeParameters { LoopCount = 2 }
+            Position = new GraphPosition(310, 110),
+            Parameters = new NodeParameters { LoopCount = 3 }
         });
-        partnerGraph.AddLink(new SceneFlowLink { LinkId = "pl1", FromNodeId = "p_stand", ToNodeId = "p_wave" });
-        partnerGraph.AddLink(new SceneFlowLink { LinkId = "pl2", FromNodeId = "p_wave", ToNodeId = "p_walk" });
-        partnerGraph.SetEntryNode("p_stand");
+        partnerBaseGraph.AddLink(new SceneFlowLink { LinkId = "pl1", FromNodeId = "p_stand", ToNodeId = "p_walk" });
+        partnerBaseGraph.SetEntryNode("p_stand");
 
+        project.RegisterGraph(partnerBaseGraph);
         project.AddCharacterTrack(
             new CharacterTrack
             {
                 TrackId = "char_partner",
                 DisplayName = "Partner",
-                GraphId = "graph_partner",
-                StartOffsetSeconds = 0.45f,
+                GraphId = "graph_partner_wave",
+                StartOffsetSeconds = 1.45f,
                 InitialTransform = new SceneTransform(new SceneVec3(0.95f, 0f, 1.35f), yawDegrees: -150f, scale: 1.0f),
-                TintColor = CharacterAccentPalette[1]
+                TintColor = CharacterAccentPalette[1],
+                Timelines =
+                [
+                    new CharacterTimelineLayer
+                    {
+                        LayerId = "char_partner_tl0",
+                        Name = "Wave Overlay",
+                        GraphId = "graph_partner_wave",
+                        StartOffsetSeconds = 1.45f
+                    },
+                    new CharacterTimelineLayer
+                    {
+                        LayerId = "char_partner_tl1",
+                        Name = "Walk Base",
+                        GraphId = "graph_partner",
+                        StartOffsetSeconds = 0.45f
+                    }
+                ]
             },
-            partnerGraph);
+            partnerWaveGraph);
 
         // Director Assist Camera Cuts (Wide -> Medium Tracking w/ Rule-of-Thirds -> Portrait following Head as Lead sits!)
         project.AddCameraShot(new CameraShot
@@ -1523,7 +1580,32 @@ public partial class MainWorkspace : Control
         // Default PBR Studio Lookbook
         project.SetDefaultLookbookPreset(LookbookPresetId.SoftStudioPbr);
 
-        // Sample Audio Track Metadata
+        // Sample Audio Track Metadata (with built-in CC0 WAV + Rhubarb JSON lip-sync cue for Partner)
+        project.AddAudioTrack(new AudioTrack
+        {
+            TrackId = "audio_dialogue",
+            Name = "Dialogue (Lip-Sync)",
+            Role = AudioBusRole.Dialogue,
+            Volume = 1.0f,
+            Clips =
+            [
+                new AudioTrackClip
+                {
+                    ClipId = "ac_greeting",
+                    Label = "Greeting Cue",
+                    AssetPath = "audio/wave_greeting.wav",
+                    StartTime = 1.45f,
+                    DurationSeconds = 1.6f,
+                    FadeInSeconds = 0.05f,
+                    FadeOutSeconds = 0.10f,
+                    TargetCharacterTrackId = "char_partner",
+                    LipSyncMode = LipSyncMode.Auto,
+                    LipSyncDataPath = "audio/wave_greeting.rhubarb.json",
+                    LipSyncGain = 1.0f
+                }
+            ]
+        });
+
         project.AddAudioTrack(new AudioTrack
         {
             TrackId = "audio_main",
@@ -1540,18 +1622,8 @@ public partial class MainWorkspace : Control
                     StartTime = 0.0f,
                     DurationSeconds = 4.5f,
                     FadeInSeconds = 0.4f,
-                    FadeOutSeconds = 0.6f
-                },
-                new AudioTrackClip
-                {
-                    ClipId = "ac_greeting",
-                    Label = "Greeting Cue",
-                    AssetPath = "audio/wave_greeting.wav",
-                    StartTime = 1.45f,
-                    DurationSeconds = 1.6f,
-                    FadeInSeconds = 0.1f,
-                    FadeOutSeconds = 0.2f,
-                    TargetCharacterTrackId = "char_partner"
+                    FadeOutSeconds = 0.6f,
+                    LipSyncMode = LipSyncMode.Off
                 }
             ]
         });

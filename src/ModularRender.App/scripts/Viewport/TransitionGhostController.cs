@@ -58,21 +58,25 @@ public sealed class TransitionGhostController
         CompiledCharacterTrack? activeCharacterTrack,
         string? resolvedCharacterModelPath,
         float sceneTimeSeconds,
-        string? selectedNodeId)
+        string? selectedNodeId,
+        string? activeLayerId = null)
     {
+        var activeLayer = activeCharacterTrack?.TryGetLayer(activeLayerId);
         if (!Enabled ||
             activeCharacterTrack is null ||
+            activeLayer is null ||
             string.IsNullOrWhiteSpace(resolvedCharacterModelPath) ||
             !activeCharacterTrack.Track.Visible ||
-            activeCharacterTrack.CompiledGraphTrack.HasErrors ||
-            activeCharacterTrack.CompiledGraphTrack.Segments.Count < 2)
+            activeLayer.Layer.Muted ||
+            activeLayer.CompiledGraphTrack.HasErrors ||
+            activeLayer.CompiledGraphTrack.Segments.Count < 2)
         {
             HideGhosts();
             return;
         }
 
         if (!TrySelectPreviewSeam(
-                activeCharacterTrack,
+                activeLayer,
                 sceneTimeSeconds,
                 selectedNodeId,
                 out var fromSeg,
@@ -106,7 +110,7 @@ public sealed class TransitionGhostController
         }
 
         // Evaluate the character's exact deterministic world root transform at the transition seam.
-        var seamSceneTime = activeCharacterTrack.StartTime + seamLocalTrackTime;
+        var seamSceneTime = activeLayer.StartTime + seamLocalTrackTime;
         var seamState = activeCharacterTrack.Evaluate(seamSceneTime);
         var wt = seamState.WorldTransform;
         var basis = Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(wt.YawDegrees), 0f))
@@ -130,7 +134,7 @@ public sealed class TransitionGhostController
     }
 
     private static bool TrySelectPreviewSeam(
-        CompiledCharacterTrack cct,
+        CompiledCharacterTimelineLayer layer,
         float sceneTimeSeconds,
         string? selectedNodeId,
         out CompiledSegment fromSeg,
@@ -139,9 +143,9 @@ public sealed class TransitionGhostController
         out float incomingLocalTrackTime,
         out float seamLocalTrackTime)
     {
-        var track = cct.CompiledGraphTrack;
+        var track = layer.CompiledGraphTrack;
         var segments = track.Segments;
-        var localTime = Math.Clamp(sceneTimeSeconds - cct.StartTime, 0f, track.TotalDuration);
+        var localTime = Math.Clamp(sceneTimeSeconds - layer.StartTime, 0f, track.TotalDuration);
 
         // Priority 1: Playhead is currently inside a crossfade window.
         for (var i = 0; i < track.Crossfades.Count; i++)

@@ -316,9 +316,14 @@ public sealed partial class NodeInspectorPanel : PanelContainer
                 ? "-"
                 : string.Join(", ", anim.NeutralPoints.Select(p => p.ToString("0.00")));
             var tagsSummary = anim is { Tags.Count: > 0 } ? string.Join(", ", anim.Tags) : "none";
+            var effectiveMask = anim is null
+                ? BodyPartMask.FullBody
+                : (node.Parameters.Mirror ? BodyPartMaskUtility.Mirror(anim.AffectedBodyParts) : anim.AffectedBodyParts);
+            var bodyPartsLine = Loc.FormatFallback("inspector.body_parts", "Body Parts: {0}", BodyPartMaskUtility.FormatDisplay(effectiveMask));
             _nodeMetaLabel.Text =
                 $"ID: {node.AnimationId}\n" +
                 $"Group: {anim?.GroupId ?? "?"} | Neutral: [{neutralSummary}]\n" +
+                $"{bodyPartsLine}\n" +
                 $"Tags: {tagsSummary}";
 
             _setEntryButton.Disabled = isEntry;
