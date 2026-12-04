@@ -26,10 +26,10 @@ Full solution builds with 0 warnings/0 errors across `Debug` & `Release`, 54/54 
   - Phase 1: Full-body clips with Root Motion + In-Place-on-Path; Phase 3–4: Upper-body/facial layering, optional Contact IK (height adjustments), and model-defined + software-simulated hair physics (SpringBone).
   - Identity & groups: pack-qualified unique IDs (`<pack_id>/<group_id>:<animation_id>`) with **shared global groups** across packs (with stance-mismatch warnings).
   - Clip durations: hybrid cached `duration_seconds` in `AnimationClipRef` + `IClipMetadataProvider` runtime `.glb` fallback.
-  - Backlog / Low-priority: GitHub Pages project site (showcase, docs, release downloads); Object deformation (couches/beds via deterministic contact-zone blendshapes/shaders + character weight).
+  - Backlog / Low-priority: GitHub Pages project site; UI improvements & additional themes (beyond Dark Studio); non-English translation catalogs; Animation inheritance (e.g. `hand-holding-walk` inheriting `walk`); Executable signing (Phase 4); Object deformation (couches/beds via deterministic contact-zone blendshapes/shaders + character weight).
 
 ## Immediate Next Steps (Phase 3)
-1. **Step 3.1**: **Upper-Body & Facial Animation Layering** + **Audio-Driven Auto Lip-Sync** (amplitude/viseme analysis & Rhubarb Lip Sync JSON import driving jaw/mouth blendshapes from the Timeline Audio Track).
-2. **Step 3.2**: **Prop Interaction Anchors ("Walk to Chair & Sit")** + optional **Height / Contact IK Adjustments** (`SkeletonModifier3D` / `SkeletonIK3D`).
+1. **Step 3.1**: **Affected Body Parts (`BodyPartMask`) & Multiple Character Timelines** (`Timeline 0 = highest priority`, append-below & reorderable, conflict warnings in Diagnostics) + **Upper-Body & Facial Layering** + **Audio-Driven Auto Lip-Sync**.
+2. **Step 3.2**: **Prop Interaction Anchors ("Walk to Chair & Sit")** + **Height / Contact IK Adjustments** (`SkeletonModifier3D` / `SkeletonIK3D`) + **Multi-Character Synchronized Animations** (e.g., hand holding).
 3. **Step 3.3**: **Automated Pose Continuity Scoring** (`Smooth` / `Minor Pop` / `Hard Cut`), asset browser with live previews, in-app pack creator/validator, and expanded built-in CC0 pack library.
 4. **Step 3.4**: Re-evaluate **VRM** + deterministic **Hair / Secondary-Motion Simulation (SpringBone)**, and enable experimental unsigned Apple Silicon (`arm64`) **macOS** builds in CI.

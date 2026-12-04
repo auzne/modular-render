@@ -28,8 +28,8 @@
 - [x] Package first alpha builds for **Linux and Windows** (`.github/workflows/release-alpha.yml` + `docs/export-and-packaging.md`).
 
 ## Phase 3: Layering, Usability, Secondary Motion & Built-In Content Library
-- Add **Upper-Body & Facial Animation Layering** (e.g., waving, talking, head look-at while walking) plus **Audio-Driven Auto Lip-Sync** (amplitude/viseme analysis and Rhubarb Lip Sync JSON import driving jaw/mouth blendshapes from the Timeline Audio Track).
-- Add **Prop Interaction Anchors ("Walk to Chair & Sit")** (spatial position + facing yaw markers on props that auto-steer preceding locomotion paths and yaw alignment before stance transitions) alongside optional **Height / Contact IK Adjustments** (`SkeletonModifier3D` / `SkeletonIK3D` for world-space contacts like seats, props, and uneven surfaces on top of automatic humanoid retargeting).
+- Add **Affected Body Parts (`BodyPartMask`) & Multiple Character Timelines** (ordered per-character animation layers where **Timeline `0` = highest priority**, new timelines append below lowest and can be reordered/swapped, overlapping body-part conflict checks warn in the Diagnostics dock with higher priority winning contested bones) plus **Upper-Body/Facial Layering** and **Audio-Driven Auto Lip-Sync** (amplitude/viseme analysis and Rhubarb Lip Sync JSON import driving jaw/mouth blendshapes from the Timeline Audio Track).
+- Add **Prop Interaction Anchors ("Walk to Chair & Sit")** (spatial position + facing yaw markers on props that auto-steer preceding locomotion paths and yaw alignment before stance transitions), optional **Height / Contact IK Adjustments** (`SkeletonModifier3D` / `SkeletonIK3D` for world-space contacts like seats, props, and uneven surfaces on top of automatic humanoid retargeting), and **Multi-Character Synchronized Animations** (multi-role participant clips such as hand holding synchronized on the timeline with Contact IK alignment).
 - Build a curated library of built-in CC0 modular animation packs & character models.
 - Add asset browser with live previews, **Automated Pose Continuity Scoring** (`Smooth` / `Minor Pop` / `Hard Cut` bone-angle continuity badges in the Compatibility Map & validator), and creator tools to author/validate/export `.mranim`/`.mrpack` bundles inside the app.
 - Re-evaluate **VRM** adoption/support alongside **Hair / Secondary-Motion Simulation** (model-defined SpringBone metadata & colliders + software solver with deterministic bake/cache for scrubbing & export).
@@ -40,8 +40,11 @@
 - Refine **Contact IK** and **Hair Simulation** caching across offline rendering workflows.
 - **Offline Photorealistic Render Bridge** (e.g., headless Blender Cycles integration using exported scene/animation data).
 - **3D Scene & Animation Export** (`glTF`, `USD`, `FBX`) for Blender, Unreal, Unity, etc.
-- Community marketplace/repository integration (pack discovery, versioning, checksum verification) and full macOS support (promoted from Phase 3 experimental builds).
+- Community marketplace/repository integration (pack discovery, versioning, checksum verification), **Executable Signing** (Windows Authenticode, macOS Developer ID signing/notarization, SHA-256 checksums), and full macOS support (promoted from Phase 3 experimental builds).
 
 ## Backlog / Low-Priority Future Ideas
 - **GitHub Pages Project Site** — static showcase, user/creator documentation (`.mrpack`/`.mranim` format reference, rigging & export guides), and release download portal hosted via GitHub Pages.
+- **UI Improvements & Additional Themes** — visual polish, custom vector icons, high-DPI refinements, and Light / High-Contrast / custom themes built on top of `WorkspaceThemeManager` (currently Dark Studio only).
+- **Community Translations (Localization Catalogs)** — non-English JSON locale catalogs (`Resources/Locales/*.json` / external `locales/`) built on top of `LocalizationCatalog` & `Loc`.
+- **Animation Inheritance** — allow animations to inherit from a base animation (e.g., `hand-holding-walk` inheriting `walk` and overriding only affected body-part clips/parameters); to be detailed after Phase 3.1 body-part layering lands.
 - **Object Deformation** (e.g., couches/beds deforming under character weight) — low priority; if implemented later, favor deterministic contact-zone blendshapes or vertex-displacement shaders driven by character proximity + optional `weight` metadata rather than non-deterministic soft-body physics.

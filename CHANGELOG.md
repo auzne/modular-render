@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Startup Project Launcher Screen** (`ProjectLauncherOverlay` & `RecentProjectsStore`):
+  - Launches on desktop startup (skipped automatically in `--headless` and CLI `--render` modes) with **New Empty Project**, **Open Starter Demo**, **Open Project (`.mrender`)...**, persisted **Recent Projects** history (`user://recent_projects.json`), version badge, and a clickable GitHub repository link, plus `File → Project Launcher...` and `File → New Empty Project`.
+- **Diagnostics & Notifications Dock Panels** (`DiagnosticsDockPanel` & `NotificationsDockPanel`):
+  - Dedicated **Diagnostics (`Problems`)** bottom dock displaying filterable Errors, Warnings, and Info with click-to-jump character/node focus and live severity badges on its edge tab (replacing the cramped single-line diagnostics banner on the Timeline toolbar).
+  - Dedicated **Notifications (`Activity`)** bottom dock logging timestamped render completions (with 1-click **Open Folder**), project saves/opens, and pack imports with unread badge indicators.
+- **Compatibility Map Group Expansion**:
+  - Added an **Expand** toggle on `CompatibilityMapPanel` that turns each group into a framed container with the group name and count along its top header and individual animation sub-nodes inside; animation sub-nodes can be dragged freely while clamped strictly inside their group box and double-clicked to spawn/chain into the Scene Flow Graph.
+- **Expanded Render Export Presets** (`ExportRenderDialog`):
+  - Added **1440p (`2560x1440`)** and **4K UHD (`3840x2160`)** resolution presets plus an **FPS preset selector** (`24`, `30`, `60`, `Custom`) synced bidirectionally with the manual FPS spinbox.
+- **Structured JSON Localization & Theme Compatibility Infrastructure**:
+  - Added `ModularRender.Core.Localization` (`LocalizationCatalog`, `LocalizationRegistry`), embedded structured JSON English catalog (`Resources/Locales/en.json` with external `locales/*.json` override discovery), and `Loc` wrapper wired across workspace UI controls.
+  - Added `WorkspaceThemeManager` & `WorkspaceThemePalette` (shipping with built-in **Dark Studio** theme and ready for future themes).
+
+### Changed
+- Upgraded `WorkspaceDockHost` to remember each panel's pinned/floating preference when retracted and reopened, persist dock layout to `user://workspace_layout.json`, and display live badge counts on edge rail tabs.
+- Disabled the default Godot boot splash logo in `src/ModularRender.App/project.godot` (`boot_splash/show_image=false`) with a matching dark studio background color.
+- Upgraded official GitHub Actions in `.github/workflows/ci.yml` and `.github/workflows/release-alpha.yml` to Node 24 releases (`actions/checkout@v6`, `actions/setup-dotnet@v5`, `actions/cache@v5`, `actions/upload-artifact@v6`, `actions/download-artifact@v7`) to resolve Node.js 20 deprecation warnings.
+
 ## [0.6.2] - 2026-12-03
 
 ### Added

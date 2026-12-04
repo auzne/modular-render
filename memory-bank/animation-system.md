@@ -30,10 +30,15 @@ Animations are authored as self-contained modular units combining animation clip
 - **Creator-Defined Custom Parameters (`v0.4.0`)**: Typed parameter declarations (`parameters` array: `float` slider + SpinBox, `bool` toggle, or `enum` choice) stored in `NodeParameters.CustomParameters` as native JSON primitives and auto-generated in `NodeInspectorPanel` without scripting, driving `ArrayMesh` blendshapes and procedural posture modifiers at runtime.
 
 ### Future Extension Fields (Phase 3+)
-- `layer_mask`: Body mask (`full_body`, `upper_body`, `head_face`, `left_arm`, `right_arm`) for layered animations (e.g., waving or talking while walking).
+- `affected_body_parts`: Optional `[Flags]` body-part mask enum (`HipsRoot`, `SpineTorso`, `Head`, `FaceBlendshapes`, `LeftArm`, `LeftHand`, `RightArm`, `RightHand`, `LeftLeg`, `RightLeg`, plus presets like `FullBody`, `UpperBody`, `LowerBody`). Animations omitting this field default to **`FullBody`** for full backwards compatibility.
+- **Multiple Character Timelines / Layers (Phase 3.1)**: A single character can own multiple ordered animation timelines (each backed by its own `SceneFlowGraph`) to animate different body parts simultaneously (e.g., legs walking on one timeline while hands gesture on another).
+  - **Priority rule (ascending index)**: **Timeline `0` = highest priority** (`0` overrides `1`, `1` overrides `2`, etc.). Newly added timelines append below the lowest-priority timeline and can be reordered/swapped freely.
+  - **Conflict detection**: `TimelineCompiler` checks overlapping time windows for intersecting `affected_body_parts` masks across a character's timelines and emits a `BODY_PART_CONFLICT` warning in the Diagnostics dock; if ignored, the higher-priority timeline wins the contested bones (optional strict error mode may be added if desired).
+- **Multi-Character Synchronized Animations (Phase 3.2/3.3)**: Animations declaring multiple named `participants` (e.g., hand holding, handshake, hug) with per-role clips, relative spatial offsets, and Timeline sync locks across characters (paired with Phase 3.2 Contact IK for differing character heights).
 - `tags`: Search/filter tags (also usable to constrain auto-connector / random bridge paths, e.g., `"casual"`, `"dramatic"`).
 - **Pose Continuity Analysis (Phase 3)**: Automated bone angular-delta scoring at neutral points and `enter`/`exit` boundaries to display `Smooth` / `Minor Pop` / `Hard Cut` quality badges in the Compatibility Map and creator pack validator.
 - **Prop Interaction Anchors (Phase 3)**: Spatial `PropAnchor` markers (position + facing yaw on chairs, doors, etc.) linked to animation nodes so the engine auto-steers preceding locomotion paths and yaw alignment before executing stance transitions.
+- **Animation Inheritance (Backlog)**: Optional `inherits` base reference (e.g., `hand-holding-walk` inheriting `walk` and overriding only affected body-part clips/parameters); details to be specified after Phase 3.1 layering lands.
 
 ## Compatibility Graph & Smart Auto-Connector
 
