@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using ModularRender.Core.Commands;
+using ModularRender.Core.Interactions;
 using ModularRender.Core.SceneGraph;
 
 namespace ModularRender.Core.Timeline;
@@ -681,6 +682,173 @@ public sealed class UpdateAudioClipCommand : IEditCommand
             string.Equals(_updatedClip.ClipId, other._updatedClip.ClipId, StringComparison.Ordinal))
         {
             _updatedClip = other._updatedClip;
+            return true;
+        }
+
+        return false;
+    }
+}
+
+public sealed class AddScenePropCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly SceneProp _prop;
+    private readonly int? _insertIndex;
+
+    public AddScenePropCommand(SceneProject project, SceneProp prop, int? insertIndex = null)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _prop = prop ?? throw new ArgumentNullException(nameof(prop));
+        _insertIndex = insertIndex;
+    }
+
+    public string Description => $"Add prop '{_prop.DisplayName}'";
+
+    public void Execute() => _project.AddProp(_prop, _insertIndex);
+
+    public void Undo() => _project.RemoveProp(_prop.PropId);
+}
+
+public sealed class RemoveScenePropCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _propId;
+    private SceneProp? _removedProp;
+    private int _originalIndex;
+
+    public RemoveScenePropCommand(SceneProject project, string propId)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(propId);
+        _propId = propId;
+    }
+
+    public string Description => $"Remove prop '{_removedProp?.DisplayName ?? _propId}'";
+
+    public void Execute() => (_removedProp, _originalIndex) = _project.RemoveProp(_propId);
+
+    public void Undo()
+    {
+        if (_removedProp is not null)
+            _project.AddProp(_removedProp, _originalIndex);
+    }
+}
+
+public sealed class UpdateScenePropCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private SceneProp _updatedProp;
+    private SceneProp? _previousProp;
+
+    public UpdateScenePropCommand(SceneProject project, SceneProp updatedProp)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _updatedProp = updatedProp ?? throw new ArgumentNullException(nameof(updatedProp));
+    }
+
+    public string Description => $"Update prop '{_updatedProp.DisplayName}'";
+
+    public void Execute()
+    {
+        var prev = _project.UpdateProp(_updatedProp);
+        _previousProp ??= prev;
+    }
+
+    public void Undo()
+    {
+        if (_previousProp is not null)
+            _project.UpdateProp(_previousProp);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdateScenePropCommand other &&
+            ReferenceEquals(_project, other._project) &&
+            string.Equals(_updatedProp.PropId, other._updatedProp.PropId, StringComparison.Ordinal))
+        {
+            _updatedProp = other._updatedProp;
+            return true;
+        }
+
+        return false;
+    }
+}
+
+public sealed class AddSyncGroupCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly MultiCharacterSyncGroup _syncGroup;
+
+    public AddSyncGroupCommand(SceneProject project, MultiCharacterSyncGroup syncGroup)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _syncGroup = syncGroup ?? throw new ArgumentNullException(nameof(syncGroup));
+    }
+
+    public string Description => $"Add sync lock '{_syncGroup.Label}'";
+
+    public void Execute() => _project.AddSyncGroup(_syncGroup);
+
+    public void Undo() => _project.RemoveSyncGroup(_syncGroup.SyncId);
+}
+
+public sealed class RemoveSyncGroupCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _syncId;
+    private MultiCharacterSyncGroup? _removed;
+
+    public RemoveSyncGroupCommand(SceneProject project, string syncId)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(syncId);
+        _syncId = syncId;
+    }
+
+    public string Description => $"Remove sync lock '{_removed?.Label ?? _syncId}'";
+
+    public void Execute() => _removed = _project.RemoveSyncGroup(_syncId);
+
+    public void Undo()
+    {
+        if (_removed is not null)
+            _project.AddSyncGroup(_removed);
+    }
+}
+
+public sealed class UpdateSyncGroupCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private MultiCharacterSyncGroup _updated;
+    private MultiCharacterSyncGroup? _previous;
+
+    public UpdateSyncGroupCommand(SceneProject project, MultiCharacterSyncGroup updated)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _updated = updated ?? throw new ArgumentNullException(nameof(updated));
+    }
+
+    public string Description => $"Update sync lock '{_updated.Label}'";
+
+    public void Execute()
+    {
+        var prev = _project.UpdateSyncGroup(_updated);
+        _previous ??= prev;
+    }
+
+    public void Undo()
+    {
+        if (_previous is not null)
+            _project.UpdateSyncGroup(_previous);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdateSyncGroupCommand other &&
+            ReferenceEquals(_project, other._project) &&
+            string.Equals(_updated.SyncId, other._updated.SyncId, StringComparison.Ordinal))
+        {
+            _updated = other._updated;
             return true;
         }
 

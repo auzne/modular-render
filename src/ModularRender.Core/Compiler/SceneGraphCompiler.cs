@@ -222,7 +222,8 @@ public static class SceneGraphCompiler
                     RootVelocityMetersPerSecond = anim.RootVelocityMetersPerSecond,
                     StartNormalizedTime = 0f,
                     ExitNormalizedPhase = 1f,
-                    ResolvedParameters = resolvedCustomParams
+                    ResolvedParameters = resolvedCustomParams,
+                    PropAnchorTarget = parameters.PropAnchorTarget
                 });
 
                 cursorTime = enterEnd;
@@ -306,7 +307,8 @@ public static class SceneGraphCompiler
                 RootVelocityMetersPerSecond = anim.RootVelocityMetersPerSecond,
                 StartNormalizedTime = timing.StartNormalizedPhase,
                 ExitNormalizedPhase = timing.ExitNormalizedPhase,
-                ResolvedParameters = resolvedCustomParams
+                ResolvedParameters = resolvedCustomParams,
+                PropAnchorTarget = parameters.PropAnchorTarget
             });
 
             cursorTime = mainEnd;
@@ -371,7 +373,8 @@ public static class SceneGraphCompiler
                         RootVelocityMetersPerSecond = anim.RootVelocityMetersPerSecond,
                         StartNormalizedTime = reversed ? 1f : 0f,
                         ExitNormalizedPhase = reversed ? 0f : 1f,
-                        ResolvedParameters = resolvedCustomParams
+                        ResolvedParameters = resolvedCustomParams,
+                        PropAnchorTarget = parameters.PropAnchorTarget
                     });
 
                     cursorTime = exitEnd;

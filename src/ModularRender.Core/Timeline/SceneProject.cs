@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ModularRender.Core.Interactions;
 using ModularRender.Core.SceneGraph;
 
 namespace ModularRender.Core.Timeline;
@@ -44,6 +45,12 @@ public sealed record SceneProjectSnapshot
 
     [JsonPropertyName("audio_tracks")]
     public IReadOnlyList<AudioTrack> AudioTracks { get; init; } = [];
+
+    [JsonPropertyName("props")]
+    public IReadOnlyList<SceneProp> Props { get; init; } = [];
+
+    [JsonPropertyName("sync_groups")]
+    public IReadOnlyList<MultiCharacterSyncGroup> SyncGroups { get; init; } = [];
 }
 
 /// <summary>
@@ -64,6 +71,8 @@ public sealed class SceneProject
     private readonly List<CharacterTrack> _characterTracks = [];
     private readonly Dictionary<string, SceneFlowGraph> _characterGraphs = new(StringComparer.Ordinal);
     private readonly List<AudioTrack> _audioTracks = [];
+    private readonly List<SceneProp> _props = [];
+    private readonly List<MultiCharacterSyncGroup> _syncGroups = [];
 
     public SceneProject(string projectId, string name = "Untitled Scene", int frameRate = 30)
     {
@@ -87,6 +96,8 @@ public sealed class SceneProject
     public CameraTrack CameraTrack { get; private set; } = new();
     public EnvironmentTrack EnvironmentTrack { get; private set; } = new();
     public IReadOnlyList<AudioTrack> AudioTracks => _audioTracks;
+    public IReadOnlyList<SceneProp> Props => _props;
+    public IReadOnlyList<MultiCharacterSyncGroup> SyncGroups => _syncGroups;
 
     public (string PreviousName, int PreviousFrameRate, float? PreviousDurationOverride) SetProjectSettings(
         string name,
@@ -655,6 +666,109 @@ public sealed class SceneProject
         return previous;
     }
 
+    // --- Interactive Props & Anchors ---
+
+    public void AddProp(SceneProp prop, int? insertIndex = null)
+    {
+        ArgumentNullException.ThrowIfNull(prop);
+        ArgumentException.ThrowIfNullOrWhiteSpace(prop.PropId);
+
+        if (_props.Any(p => string.Equals(p.PropId, prop.PropId, StringComparison.Ordinal)))
+            throw new InvalidOperationException($"SceneProp '{prop.PropId}' already exists.");
+
+        if (insertIndex is int idx)
+            _props.Insert(Math.Clamp(idx, 0, _props.Count), prop);
+        else
+            _props.Add(prop);
+    }
+
+    public (SceneProp RemovedProp, int OriginalIndex) RemoveProp(string propId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(propId);
+
+        var index = _props.FindIndex(p => string.Equals(p.PropId, propId, StringComparison.Ordinal));
+        if (index < 0)
+            throw new KeyNotFoundException($"SceneProp '{propId}' does not exist.");
+
+        var removed = _props[index];
+        _props.RemoveAt(index);
+        return (removed, index);
+    }
+
+    public SceneProp UpdateProp(SceneProp updated)
+    {
+        ArgumentNullException.ThrowIfNull(updated);
+        ArgumentException.ThrowIfNullOrWhiteSpace(updated.PropId);
+
+        var index = _props.FindIndex(p => string.Equals(p.PropId, updated.PropId, StringComparison.Ordinal));
+        if (index < 0)
+            throw new KeyNotFoundException($"SceneProp '{updated.PropId}' does not exist.");
+
+        var previous = _props[index];
+        _props[index] = updated;
+        return previous;
+    }
+
+    public SceneProp? TryGetProp(string propId)
+    {
+        return _props.FirstOrDefault(p => string.Equals(p.PropId, propId, StringComparison.Ordinal));
+    }
+
+    // --- Multi-Character Synchronized Animation Groups ---
+
+    public void AddSyncGroup(MultiCharacterSyncGroup syncGroup)
+    {
+        ArgumentNullException.ThrowIfNull(syncGroup);
+        ArgumentException.ThrowIfNullOrWhiteSpace(syncGroup.SyncId);
+
+        if (_syncGroups.Any(s => string.Equals(s.SyncId, syncGroup.SyncId, StringComparison.Ordinal)))
+            throw new InvalidOperationException($"MultiCharacterSyncGroup '{syncGroup.SyncId}' already exists.");
+
+        _syncGroups.Add(syncGroup);
+        _syncGroups.Sort((a, b) =>
+        {
+            var cmp = a.StartTime.CompareTo(b.StartTime);
+            return cmp != 0 ? cmp : StringComparer.Ordinal.Compare(a.SyncId, b.SyncId);
+        });
+    }
+
+    public MultiCharacterSyncGroup RemoveSyncGroup(string syncId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(syncId);
+
+        var index = _syncGroups.FindIndex(s => string.Equals(s.SyncId, syncId, StringComparison.Ordinal));
+        if (index < 0)
+            throw new KeyNotFoundException($"MultiCharacterSyncGroup '{syncId}' does not exist.");
+
+        var removed = _syncGroups[index];
+        _syncGroups.RemoveAt(index);
+        return removed;
+    }
+
+    public MultiCharacterSyncGroup UpdateSyncGroup(MultiCharacterSyncGroup updated)
+    {
+        ArgumentNullException.ThrowIfNull(updated);
+        ArgumentException.ThrowIfNullOrWhiteSpace(updated.SyncId);
+
+        var index = _syncGroups.FindIndex(s => string.Equals(s.SyncId, updated.SyncId, StringComparison.Ordinal));
+        if (index < 0)
+            throw new KeyNotFoundException($"MultiCharacterSyncGroup '{updated.SyncId}' does not exist.");
+
+        var previous = _syncGroups[index];
+        _syncGroups[index] = updated;
+        _syncGroups.Sort((a, b) =>
+        {
+            var cmp = a.StartTime.CompareTo(b.StartTime);
+            return cmp != 0 ? cmp : StringComparer.Ordinal.Compare(a.SyncId, b.SyncId);
+        });
+        return previous;
+    }
+
+    public MultiCharacterSyncGroup? TryGetSyncGroup(string syncId)
+    {
+        return _syncGroups.FirstOrDefault(s => string.Equals(s.SyncId, syncId, StringComparison.Ordinal));
+    }
+
     // --- Validation & Serialization ---
 
     public IReadOnlyList<string> Validate()
@@ -687,6 +801,12 @@ public sealed class SceneProject
         foreach (var audioTrack in _audioTracks)
             errors.AddRange(audioTrack.Validate());
 
+        foreach (var prop in _props)
+            errors.AddRange(prop.Validate());
+
+        foreach (var sync in _syncGroups)
+            errors.AddRange(sync.Validate());
+
         return errors;
     }
 
@@ -703,7 +823,9 @@ public sealed class SceneProject
             .ToArray(),
         CameraTrack = CameraTrack,
         EnvironmentTrack = EnvironmentTrack,
-        AudioTracks = _audioTracks.ToArray()
+        AudioTracks = _audioTracks.ToArray(),
+        Props = _props.ToArray(),
+        SyncGroups = _syncGroups.ToArray()
     };
 
     public static SceneProject FromSnapshot(SceneProjectSnapshot snapshot)
@@ -758,6 +880,12 @@ public sealed class SceneProject
                     .ToArray()
             });
         }
+
+        foreach (var prop in snapshot.Props)
+            project.AddProp(prop);
+
+        foreach (var sync in snapshot.SyncGroups)
+            project.AddSyncGroup(sync);
 
         return project;
     }

@@ -322,6 +322,70 @@
           "default_float": 1.0
         }
       ]
+    },
+    {
+      "schema_version": 1,
+      "group_id": "locomotion",
+      "animation_id": "hand_hold_walk",
+      "display_name": "Hand-Hold Walk (2-Actor Sync)",
+      "loop": true,
+      "motion_mode": "root_motion",
+      "root_velocity_mps": 1.15,
+      "main": {
+        "file": "clips/walk_casual.glb",
+        "clip": "WalkCasual",
+        "duration_seconds": 1.2
+      },
+      "enter": {
+        "file": "clips/walk_start.glb",
+        "clip": "WalkStart",
+        "duration_seconds": 0.4
+      },
+      "exit": {
+        "file": "clips/walk_stop.glb",
+        "clip": "WalkStop",
+        "duration_seconds": 0.45
+      },
+      "neutral_points": [
+        0.0,
+        0.5
+      ],
+      "default_blend_seconds": 0.15,
+      "parent_groups": [
+        "idle"
+      ],
+      "entry_stance": "standing",
+      "exit_stance": "standing",
+      "tags": [
+        "casual",
+        "locomotion",
+        "sync",
+        "multi_character"
+      ],
+      "participants": [
+        {
+          "role": "leader",
+          "clip": {
+            "file": "clips/walk_casual.glb",
+            "clip": "WalkCasual",
+            "duration_seconds": 1.2
+          },
+          "relative_offset": { "x": 0.0, "y": 0.0, "z": 0.0 },
+          "relative_yaw_degrees": 0.0,
+          "contact_bone": "RightHand"
+        },
+        {
+          "role": "follower",
+          "clip": {
+            "file": "clips/walk_casual.glb",
+            "clip": "WalkCasual",
+            "duration_seconds": 1.2
+          },
+          "relative_offset": { "x": 0.68, "y": 0.0, "z": 0.0 },
+          "relative_yaw_degrees": 0.0,
+          "contact_bone": "LeftHand"
+        }
+      ]
     }
   ]
 }

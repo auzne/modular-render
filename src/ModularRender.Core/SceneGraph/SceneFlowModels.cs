@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json.Serialization;
 using ModularRender.Core.Animations;
 using ModularRender.Core.Graph;
+using ModularRender.Core.Interactions;
 
 namespace ModularRender.Core.SceneGraph;
 
@@ -43,6 +44,13 @@ public sealed record NodeParameters
 
     [JsonPropertyName("custom_parameters")]
     public IReadOnlyDictionary<string, ParameterValue>? CustomParameters { get; init; }
+
+    /// <summary>
+    /// Optional spatial prop anchor linked to this animation node for "Walk to Chair &amp; Sit"
+    /// automatic approach steering, yaw alignment, and Contact IK height matching.
+    /// </summary>
+    [JsonPropertyName("prop_anchor_target")]
+    public PropAnchorTarget? PropAnchorTarget { get; init; }
 
     public IReadOnlyList<string> Validate()
     {
@@ -91,6 +99,7 @@ public sealed record NodeParameters
                Nullable.Equals(BlendSecondsOverride, other.BlendSecondsOverride) &&
                Mirror == other.Mirror &&
                MotionModeOverride == other.MotionModeOverride &&
+               Equals(PropAnchorTarget, other.PropAnchorTarget) &&
                CustomDictionariesEqual(CustomParameters, other.CustomParameters);
     }
 
@@ -104,6 +113,7 @@ public sealed record NodeParameters
         hc.Add(BlendSecondsOverride);
         hc.Add(Mirror);
         hc.Add(MotionModeOverride);
+        hc.Add(PropAnchorTarget);
         if (CustomParameters is { Count: > 0 })
         {
             foreach (var kvp in CustomParameters.OrderBy(k => k.Key, StringComparer.Ordinal))

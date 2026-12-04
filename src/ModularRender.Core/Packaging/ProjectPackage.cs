@@ -276,6 +276,12 @@ public static class ProjectPackager
             }
         }
 
+        foreach (var prop in project.Props)
+        {
+            if (!string.IsNullOrWhiteSpace(prop.CustomAssetPath))
+                TryEmbedExternalFile(prop.CustomAssetPath, "props");
+        }
+
         // 4. Write package_manifest.json
         var pkgManifest = new ProjectPackageManifest
         {
@@ -569,6 +575,16 @@ public static class ProjectPackager
                         LipSyncDataPath = newLipSyncPath
                     });
                 }
+            }
+        }
+
+        foreach (var prop in project.Props.ToArray())
+        {
+            if (!string.IsNullOrWhiteSpace(prop.CustomAssetPath) &&
+                !File.Exists(prop.CustomAssetPath) &&
+                extractedAssets.TryGetValue(prop.CustomAssetPath, out var extractedProp))
+            {
+                project.UpdateProp(prop with { CustomAssetPath = extractedProp });
             }
         }
     }

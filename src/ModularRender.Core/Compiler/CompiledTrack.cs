@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using ModularRender.Core.Animations;
 using ModularRender.Core.Graph;
+using ModularRender.Core.Interactions;
 
 namespace ModularRender.Core.Compiler;
 
@@ -72,6 +73,7 @@ public sealed record CompiledSegment
     public float StartNormalizedTime { get; init; }
     public float ExitNormalizedPhase { get; init; }
     public IReadOnlyDictionary<string, ParameterValue> ResolvedParameters { get; init; } = EmptyParameters;
+    public PropAnchorTarget? PropAnchorTarget { get; init; }
 
     public float Duration => EndTime - StartTime;
 

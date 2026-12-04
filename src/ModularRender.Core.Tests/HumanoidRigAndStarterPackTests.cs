@@ -94,7 +94,7 @@ public sealed class HumanoidRigAndStarterPackTests
         Assert.Empty(loadResult.Warnings);
         Assert.NotNull(loadResult.Manifest);
         Assert.Equal("builtin_starter", loadResult.Manifest.PackId);
-        Assert.Equal(7, loadResult.NormalizedAnimations.Count);
+        Assert.Equal(8, loadResult.NormalizedAnimations.Count);
 
         var library = new AnimationLibrary();
         library.RegisterPack(loadResult.Manifest);

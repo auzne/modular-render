@@ -100,6 +100,19 @@ public sealed record ModularAnimation
     public IReadOnlyList<AnimationParameterDefinition> Parameters { get; init; } = [];
 
     /// <summary>
+    /// Optional multi-character synchronized animation roles (e.g., hand holding, handshake, partner walk)
+    /// specifying per-role clips, relative spatial offsets, and optional Contact IK hand/contact bones.
+    /// </summary>
+    [JsonPropertyName("participants")]
+    public IReadOnlyList<SyncParticipantDefinition>? Participants { get; init; }
+
+    /// <summary>
+    /// True when this animation declares two or more synchronized character participants.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsMultiCharacterSync => Participants is { Count: >= 2 };
+
+    /// <summary>
     /// Optional forward root velocity hint (meters/second) at 1.0x speed for deterministic root-motion
     /// preview or synthesized displacement when clips are authored in-place.
     /// </summary>
@@ -173,6 +186,18 @@ public sealed record ModularAnimation
                     errors.Add($"parameters contains duplicate parameter name '{param.Name}'.");
 
                 errors.AddRange(param.Validate());
+            }
+        }
+
+        if (Participants is { Count: > 0 })
+        {
+            var seenRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var participant in Participants)
+            {
+                if (!string.IsNullOrWhiteSpace(participant.Role) && !seenRoles.Add(participant.Role))
+                    errors.Add($"participants contains duplicate role '{participant.Role}'.");
+
+                errors.AddRange(participant.Validate());
             }
         }
 

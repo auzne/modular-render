@@ -6,6 +6,7 @@ using ModularRender.Core.Animations;
 using ModularRender.Core.Audio;
 using ModularRender.Core.Compiler;
 using ModularRender.Core.Graph;
+using ModularRender.Core.Interactions;
 using ModularRender.Core.Packs;
 
 namespace ModularRender.Core.Timeline;
@@ -198,10 +199,12 @@ public sealed record CompiledCharacterTrack
     }
 
     /// <summary>
-    /// Deterministically evaluates all ordered timeline layers, pose samples, and 3D world root transform
-    /// at explicit scene timestamp <paramref name="sceneTimeSeconds"/>.
+    /// Deterministically evaluates all ordered timeline layers, pose samples, prop-steered 3D world root transform,
+    /// and Contact IK targets at explicit scene timestamp <paramref name="sceneTimeSeconds"/>.
     /// </summary>
-    public EvaluatedCharacterState Evaluate(float sceneTimeSeconds)
+    public EvaluatedCharacterState Evaluate(
+        float sceneTimeSeconds,
+        IReadOnlyDictionary<string, SceneProp>? propsById = null)
     {
         if (!Track.Visible || Track.Muted)
         {
@@ -250,37 +253,40 @@ public sealed record CompiledCharacterTrack
                 primaryContributing = state;
         }
 
-        // Root motion is driven by the highest-priority non-muted layer whose segments include BodyPartMask.HipsRoot.
-        var forwardMeters = 0f;
-        if (Track.EnableRootMotion)
-        {
-            for (var i = 0; i < layers.Count; i++)
-            {
-                var compiledLayer = layers[i];
-                if (compiledLayer.Layer.Muted || compiledLayer.CompiledGraphTrack.HasErrors)
-                    continue;
-
-                if (!LayerHasHipsRootMotion(compiledLayer.CompiledGraphTrack))
-                    continue;
-
-                var elapsed = sceneTimeSeconds - compiledLayer.Layer.StartOffsetSeconds;
-                if (elapsed > 0f)
-                {
-                    var state = layerStates[i];
-                    var dur = compiledLayer.CompiledGraphTrack.TotalDuration;
-                    forwardMeters = (state.CompletedLoops * IntegrateRootDisplacement(compiledLayer.CompiledGraphTrack, dur)) +
-                                    IntegrateRootDisplacement(compiledLayer.CompiledGraphTrack, state.LocalTrackTimeSeconds);
-                }
-
-                break;
-            }
-        }
-
+        // Root motion and prop-anchor approach steering are driven by the highest-priority non-muted
+        // layer whose segments include BodyPartMask.HipsRoot (preferring a layer with root motion or prop targets).
+        var rootLayerIdx = SelectRootControlLayerIndex(layers);
         var scale = float.IsFinite(Track.InitialTransform.Scale) && Track.InitialTransform.Scale > 0f
             ? Track.InitialTransform.Scale
             : 1f;
-        var worldPos = Track.InitialTransform.Position + (Track.InitialTransform.GetForwardVector() * (forwardMeters * scale));
-        var worldTransform = new SceneTransform(worldPos, Track.InitialTransform.YawDegrees, scale);
+
+        SceneTransform worldTransform;
+        IReadOnlyList<ContactIkTarget> contactIkTargets = [];
+        string? activeAnchorSummary = null;
+
+        if (rootLayerIdx >= 0)
+        {
+            var rootLayer = layers[rootLayerIdx];
+            var rootState = layerStates[rootLayerIdx];
+            var elapsed = sceneTimeSeconds - rootLayer.Layer.StartOffsetSeconds;
+            var evalLocalTime = elapsed > 0f ? rootState.LocalTrackTimeSeconds : 0f;
+            var steered = PropSteeringSolver.EvaluateCharacterRoot(
+                rootLayer.CompiledGraphTrack,
+                evalLocalTime,
+                elapsed > 0f ? rootState.CompletedLoops : 0,
+                Track.InitialTransform,
+                Track.EnableRootMotion,
+                propsById);
+
+            worldTransform = steered.WorldTransform;
+            contactIkTargets = steered.ContactIkTargets;
+            if (steered.ActivePropId is not null && steered.ActiveAnchorId is not null)
+                activeAnchorSummary = $"{steered.ActivePropId}:{steered.ActiveAnchorId}";
+        }
+        else
+        {
+            worldTransform = new SceneTransform(Track.InitialTransform.Position, Track.InitialTransform.YawDegrees, scale);
+        }
 
         return new EvaluatedCharacterState
         {
@@ -293,25 +299,46 @@ public sealed record CompiledCharacterTrack
             WorldTransform = worldTransform,
             DefaultAnchors = CharacterBoneAnchors.FromRootTransform(worldTransform),
             PoseSample = primaryContributing?.PoseSample,
-            LayerStates = layerStates
+            LayerStates = layerStates,
+            ContactIkTargets = contactIkTargets,
+            ActivePropAnchorSummary = activeAnchorSummary
         };
     }
 
-    private static bool LayerHasHipsRootMotion(CompiledTrack track)
+    private static int SelectRootControlLayerIndex(IReadOnlyList<CompiledCharacterTimelineLayer> layers)
     {
-        var segments = track.Segments;
-        for (var i = 0; i < segments.Count; i++)
+        var fallbackHipsIdx = -1;
+        for (var i = 0; i < layers.Count; i++)
         {
-            var seg = segments[i];
-            if (seg.AffectedBodyParts.HasFlag(BodyPartMask.HipsRoot) &&
-                seg.MotionMode == MotionMode.RootMotion &&
-                (seg.RootVelocityMetersPerSecond ?? 0f) > 0f)
+            var compiledLayer = layers[i];
+            if (compiledLayer.Layer.Muted || compiledLayer.CompiledGraphTrack.HasErrors || compiledLayer.CompiledGraphTrack.Segments.Count == 0)
+                continue;
+
+            var segments = compiledLayer.CompiledGraphTrack.Segments;
+            var hasHips = false;
+            var hasMotionOrProp = false;
+            for (var s = 0; s < segments.Count; s++)
             {
-                return true;
+                var seg = segments[s];
+                if (seg.AffectedBodyParts.HasFlag(BodyPartMask.HipsRoot))
+                {
+                    hasHips = true;
+                    if (seg.PropAnchorTarget is not null ||
+                        (seg.MotionMode == MotionMode.RootMotion && (seg.RootVelocityMetersPerSecond ?? 0f) > 0f))
+                    {
+                        hasMotionOrProp = true;
+                        break;
+                    }
+                }
             }
+
+            if (hasMotionOrProp)
+                return i;
+            if (hasHips && fallbackHipsIdx < 0)
+                fallbackHipsIdx = i;
         }
 
-        return false;
+        return fallbackHipsIdx;
     }
 
     public static float IntegrateRootDisplacement(CompiledTrack track, float clampedLocalTime)
@@ -365,6 +392,8 @@ public sealed record EvaluatedCharacterState
     public TrackSample? PoseSample { get; init; }
     public IReadOnlyList<EvaluatedCharacterLayerState> LayerStates { get; init; } = [];
     public LipSyncPoseSample? LipSyncPose { get; init; }
+    public IReadOnlyList<ContactIkTarget> ContactIkTargets { get; init; } = [];
+    public string? ActivePropAnchorSummary { get; init; }
 }
 
 /// <summary>
@@ -521,6 +550,7 @@ public sealed record TimelineEvaluationSample
     public required EvaluatedCameraState Camera { get; init; }
     public required EvaluatedEnvironmentState Environment { get; init; }
     public required IReadOnlyList<EvaluatedAudioClipSample> ActiveAudioClips { get; init; }
+    public IReadOnlyList<ActiveSyncPairSample> ActiveSyncPairs { get; init; } = [];
 }
 
 /// <summary>
@@ -536,14 +566,16 @@ public sealed record CompiledTimeline
     public required EnvironmentTrack EnvironmentTrack { get; init; }
     public required IReadOnlyList<AudioTrack> AudioTracks { get; init; }
     public required IReadOnlyList<CompileDiagnostic> Diagnostics { get; init; }
+    public IReadOnlyList<SceneProp> Props { get; init; } = [];
+    public IReadOnlyList<MultiCharacterSyncGroup> SyncGroups { get; init; } = [];
     public ILipSyncDataProvider? DefaultLipSyncProvider { get; init; }
 
     public bool HasErrors => Diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error);
 
     /// <summary>
-    /// Deterministically evaluates all characters (including multi-timeline layers and audio-driven lip-sync),
-    /// camera shots (including Director Assist presets and cuts), Lookbook environment cues, and audio clips
-    /// at explicit timestamp <paramref name="timeSeconds"/>.
+    /// Deterministically evaluates all characters (including multi-timeline layers, prop steering, Contact IK,
+    /// multi-character sync locks, and audio-driven lip-sync), camera shots, Lookbook environment cues,
+    /// and audio clips at explicit timestamp <paramref name="timeSeconds"/>.
     /// </summary>
     public TimelineEvaluationSample Evaluate(
         float timeSeconds,
@@ -557,11 +589,19 @@ public sealed record CompiledTimeline
         var provider = lipSyncProvider ?? DefaultLipSyncProvider;
         var lipSyncByChar = EvaluateLipSyncByCharacter(activeAudio, provider);
 
+        Dictionary<string, SceneProp>? propsById = null;
+        if (Props.Count > 0)
+        {
+            propsById = new Dictionary<string, SceneProp>(Props.Count, StringComparer.Ordinal);
+            for (var p = 0; p < Props.Count; p++)
+                propsById[Props[p].PropId] = Props[p];
+        }
+
         var charList = new List<EvaluatedCharacterState>(CharacterTracks.Count);
         var charById = new Dictionary<string, EvaluatedCharacterState>(CharacterTracks.Count, StringComparer.Ordinal);
         for (var i = 0; i < CharacterTracks.Count; i++)
         {
-            var eval = CharacterTracks[i].Evaluate(clampedTime);
+            var eval = CharacterTracks[i].Evaluate(clampedTime, propsById);
             if (eval.IsVisible && !eval.IsMuted &&
                 lipSyncByChar is not null &&
                 lipSyncByChar.TryGetValue(eval.TrackId, out var lipPose) &&
@@ -574,7 +614,10 @@ public sealed record CompiledTimeline
             charById[eval.TrackId] = eval;
         }
 
-        var camera = EvaluateCameraAt(clampedTime, charList, charById, liveBoneAnchors);
+        // Apply active multi-character synchronization locks (follower spatial alignment + hand Contact IK handoff).
+        var activeSyncPairs = ApplyMultiCharacterSyncAt(clampedTime, charList, charById);
+
+        var camera = EvaluateCameraAt(clampedTime, charList, charById, liveBoneAnchors, propsById);
         var environment = EvaluateEnvironmentAt(clampedTime);
 
         return new TimelineEvaluationSample
@@ -585,8 +628,71 @@ public sealed record CompiledTimeline
             CharactersByTrackId = charById,
             Camera = camera,
             Environment = environment,
-            ActiveAudioClips = activeAudio
+            ActiveAudioClips = activeAudio,
+            ActiveSyncPairs = activeSyncPairs
         };
+    }
+
+    private List<ActiveSyncPairSample> ApplyMultiCharacterSyncAt(
+        float timeSeconds,
+        List<EvaluatedCharacterState> charList,
+        Dictionary<string, EvaluatedCharacterState> charById)
+    {
+        var active = new List<ActiveSyncPairSample>();
+        if (SyncGroups.Count == 0)
+            return active;
+
+        for (var i = 0; i < SyncGroups.Count; i++)
+        {
+            var sync = SyncGroups[i];
+            var weight = sync.EvaluateWeight(timeSeconds);
+            if (weight <= 1e-4f)
+                continue;
+
+            if (!charById.TryGetValue(sync.LeaderCharacterTrackId, out var leader) ||
+                !charById.TryGetValue(sync.FollowerCharacterTrackId, out var follower) ||
+                !leader.IsVisible || !follower.IsVisible)
+            {
+                continue;
+            }
+
+            var targetFollowerTransform = sync.ComputeFollowerTargetTransform(
+                leader.WorldTransform,
+                follower.WorldTransform.Scale);
+
+            var blendedPos = SceneVec3.Lerp(follower.WorldTransform.Position, targetFollowerTransform.Position, weight);
+            var blendedYaw = TimelineMath.LerpAngleDegrees(follower.WorldTransform.YawDegrees, targetFollowerTransform.YawDegrees, weight);
+            var syncedTransform = new SceneTransform(blendedPos, blendedYaw, follower.WorldTransform.Scale);
+
+            var updatedFollower = follower with
+            {
+                WorldTransform = syncedTransform,
+                DefaultAnchors = CharacterBoneAnchors.FromRootTransform(syncedTransform)
+            };
+
+            charById[follower.TrackId] = updatedFollower;
+            for (var c = 0; c < charList.Count; c++)
+            {
+                if (string.Equals(charList[c].TrackId, follower.TrackId, StringComparison.Ordinal))
+                {
+                    charList[c] = updatedFollower;
+                    break;
+                }
+            }
+
+            active.Add(new ActiveSyncPairSample(
+                SyncId: sync.SyncId,
+                Label: sync.Label,
+                LeaderCharacterTrackId: sync.LeaderCharacterTrackId,
+                FollowerCharacterTrackId: sync.FollowerCharacterTrackId,
+                Weight: weight,
+                EnableHandContactIk: sync.EnableHandContactIk,
+                LeaderContactLimb: sync.LeaderContactLimb,
+                FollowerContactLimb: sync.FollowerContactLimb,
+                ContactHeightRatio: sync.ContactHeightRatio));
+        }
+
+        return active;
     }
 
     private static Dictionary<string, LipSyncPoseSample>? EvaluateLipSyncByCharacter(
@@ -657,7 +763,8 @@ public sealed record CompiledTimeline
         float timeSeconds,
         List<EvaluatedCharacterState> charList,
         Dictionary<string, EvaluatedCharacterState> charById,
-        IReadOnlyDictionary<string, CharacterBoneAnchors>? liveBoneAnchors)
+        IReadOnlyDictionary<string, CharacterBoneAnchors>? liveBoneAnchors,
+        IReadOnlyDictionary<string, SceneProp>? propsById)
     {
         var activeShot = SelectActiveCameraShot(timeSeconds);
         if (activeShot is null)
@@ -681,7 +788,7 @@ public sealed record CompiledTimeline
             var compiledChar = CharacterTracks.FirstOrDefault(
                 ct => string.Equals(ct.Track.TrackId, resolvedTrackId, StringComparison.Ordinal));
             if (compiledChar is not null)
-                historicalSampler = sampleTime => compiledChar.Evaluate(sampleTime).DefaultAnchors;
+                historicalSampler = sampleTime => compiledChar.Evaluate(sampleTime, propsById).DefaultAnchors;
         }
 
         return DirectorAssistSolver.EvaluateShot(
@@ -941,6 +1048,43 @@ public static class TimelineCompiler
             }
         }
 
+        var propsById = project.Props.ToDictionary(p => p.PropId, p => p, StringComparer.Ordinal);
+        foreach (var compiledChar in compiledCharacters)
+        {
+            foreach (var layer in compiledChar.Layers)
+            {
+                foreach (var seg in layer.CompiledGraphTrack.Segments)
+                {
+                    if (seg.PropAnchorTarget is PropAnchorTarget target)
+                    {
+                        if (!propsById.TryGetValue(target.PropId, out var prop) || prop.TryGetAnchor(target.AnchorId) is null)
+                        {
+                            diagnostics.Add(new CompileDiagnostic(
+                                DiagnosticSeverity.Warning,
+                                "MISSING_PROP_ANCHOR",
+                                $"[{compiledChar.Track.DisplayName}] Node '{seg.SourceNodeId}' targets missing prop anchor '{target.PropId}:{target.AnchorId}'.",
+                                NodeId: seg.IsBridgeSegment ? null : seg.SourceNodeId));
+                        }
+                    }
+                }
+            }
+        }
+
+        var charTrackIds = new HashSet<string>(project.CharacterTracks.Select(t => t.TrackId), StringComparer.Ordinal);
+        foreach (var sync in project.SyncGroups)
+        {
+            if (sync.EndTime > maxEndTime)
+                maxEndTime = sync.EndTime;
+
+            if (!charTrackIds.Contains(sync.LeaderCharacterTrackId) || !charTrackIds.Contains(sync.FollowerCharacterTrackId))
+            {
+                diagnostics.Add(new CompileDiagnostic(
+                    DiagnosticSeverity.Warning,
+                    "MISSING_SYNC_CHARACTER",
+                    $"Sync lock '{sync.Label}' references missing character track ('{sync.LeaderCharacterTrackId}' -> '{sync.FollowerCharacterTrackId}')."));
+            }
+        }
+
         var totalDuration = project.DurationOverrideSeconds ?? maxEndTime;
 
         return new CompiledTimeline
@@ -953,6 +1097,8 @@ public static class TimelineCompiler
             EnvironmentTrack = project.EnvironmentTrack,
             AudioTracks = project.AudioTracks.ToArray(),
             Diagnostics = diagnostics,
+            Props = project.Props.ToArray(),
+            SyncGroups = project.SyncGroups.ToArray(),
             DefaultLipSyncProvider = lipSyncDataProvider
         };
     }
