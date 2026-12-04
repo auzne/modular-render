@@ -97,7 +97,7 @@ public partial class MainWorkspace : Control
         Loc.Initialize();
         WorkspaceThemeManager.ApplyTo(this);
 
-        var appVersion = ProjectSettings.GetSetting("application/config/version", "0.7.0").AsString();
+        var appVersion = ProjectSettings.GetSetting("application/config/version", "0.8.0").AsString();
         GD.Print($"Modular Render v{appVersion} initialized (ModularAnimation schema v{ModularAnimation.CurrentSchemaVersion}).");
 
         string[] cliArgs = [.. OS.GetCmdlineUserArgs(), .. OS.GetCmdlineArgs()];

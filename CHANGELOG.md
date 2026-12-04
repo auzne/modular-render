@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-04
+
 ### Added
 - **Prop Interaction Anchors ("Walk to Chair & Sit")** (`ModularRender.Core.Interactions` & `PropStageController`):
   - Added `SceneProp` (`Chair`, `Stool`, `Table`, `Door`, `CustomMesh` presets), `PropAnchor` (local position, facing yaw, optional seat height), `PropAnchorTarget` on `NodeParameters` / `CompiledSegment`, and reversible `CommandHistory` commands (`AddScenePropCommand`, `RemoveScenePropCommand`, `UpdateScenePropCommand`).

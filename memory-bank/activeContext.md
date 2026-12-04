@@ -1,8 +1,8 @@
 # Active Context
 
 ## Current Stage
-**Phase 3 — Step 3.2 Implemented (Targeting `v0.8.0`, awaiting release confirmation)** — Built on top of Step 3.1 (`v0.7.0`):
-- **Step 3.2 (Ready for `v0.8.0` tag)**:
+**Phase 3 — Step 3.2 Complete (`v0.8.0`)** — Built on top of Step 3.1 (`v0.7.0`):
+- **Step 3.2 (`v0.8.0`)**:
   - **Prop Interaction Anchors ("Walk to Chair & Sit")**: `SceneProp` (`Chair`/`Stool`/`Table`/`Door`/`CustomMesh`), `PropAnchor`, `PropSteeringSolver` (deterministic approach path + yaw alignment + seat Contact IK), `PropStageController` (procedural meshes + editor-only 3D anchor gizmos hidden during export), `+ Prop` UI & `NodeInspectorPanel` anchor linker, and live Studio Chair wired to `Lead`'s `n_sit` in Starter Demo.
   - **Height / Contact IK Adjustments**: Pure-C# zero-iteration `ContactIkSolver` (`ComputeSeatedHipsDeltaY` + analytical 3D 2-bone `SolveTwoBoneIk` verified `< 1mm` in xUnit) applied in `CompiledTrackPlayer`.
   - **Multi-Character Synchronized Animations**: `SyncParticipantDefinition` (`participants` on `ModularAnimation` + `hand_hold_walk` in starter pack), `MultiCharacterSyncGroup` with Undo/Redo commands, smooth follower spatial alignment, two-pass live midpoint Hand Contact IK in `CharacterStageController`, and `+ Sync Lock` UI in `TimelineSequencerPanel` / `SequencerInspectorPanel`.
@@ -34,6 +34,5 @@ Full solution builds with 0 warnings/0 errors across `Debug` & `Release`, 69/69 
   - Backlog / Low-priority: GitHub Pages project site; UI improvements & additional themes (beyond Dark Studio); non-English translation catalogs; Animation inheritance (e.g. `hand-holding-walk` inheriting `walk`); Executable signing (Phase 4); Object deformation (couches/beds via deterministic contact-zone blendshapes/shaders + character weight).
 
 ## Immediate Next Steps (Phase 3)
-1. **Confirm & Tag `v0.8.0`** for Step 3.2 once reviewed by user.
-2. **Step 3.3**: **Automated Pose Continuity Scoring** (`Smooth` / `Minor Pop` / `Hard Cut`), asset browser with live previews, in-app pack creator/validator, and expanded built-in CC0 pack library.
-3. **Step 3.4**: Re-evaluate **VRM** + deterministic **Hair / Secondary-Motion Simulation (SpringBone)**, and enable experimental unsigned Apple Silicon (`arm64`) **macOS** builds in CI.
+1. **Step 3.3**: **Automated Pose Continuity Scoring** (`Smooth` / `Minor Pop` / `Hard Cut`), asset browser with live previews, in-app pack creator/validator, and expanded built-in CC0 pack library.
+2. **Step 3.4**: Re-evaluate **VRM** + deterministic **Hair / Secondary-Motion Simulation (SpringBone)**, and enable experimental unsigned Apple Silicon (`arm64`) **macOS** builds in CI.
