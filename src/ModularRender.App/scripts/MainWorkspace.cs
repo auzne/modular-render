@@ -628,8 +628,8 @@ public partial class MainWorkspace : Control
         _dockHost.EnableLayoutPersistence(ResolveUserDataFilePath("workspace_layout.json"));
         _commandHistory.HistoryChanged += (_, _) => OnHistoryOrProjectMutated();
 
-        // 7. Load initial starter demo SceneProject (so headless & smoke checks initialize deterministically)
-        LoadSceneProject(CreateStarterDemoProject(), emitStartupLogs: true);
+        // 7. Load initial starter demo SceneProject from assets/examples/starter_demo.mrender
+        LoadSceneProject(LoadStarterDemoProject(), emitStartupLogs: true);
 
         // 8. Startup Project Launcher (Godot / VS / Blender style) for interactive desktop launches
         _launcherOverlay = new ProjectLauncherOverlay(appVersion, _recentProjects);
@@ -648,7 +648,7 @@ public partial class MainWorkspace : Control
             ConfirmDiscardUnsavedChanges(() =>
             {
                 _packageController?.ClearCurrentProjectPath();
-                LoadSceneProject(CreateStarterDemoProject(), emitStartupLogs: false);
+                LoadSceneProject(LoadStarterDemoProject(), emitStartupLogs: false);
                 _hasActiveUserSession = true;
                 _launcherOverlay.HideLauncher();
             });
@@ -729,7 +729,7 @@ public partial class MainWorkspace : Control
                     ConfirmDiscardUnsavedChanges(() =>
                     {
                         _packageController?.ClearCurrentProjectPath();
-                        LoadSceneProject(CreateStarterDemoProject(), emitStartupLogs: false);
+                        LoadSceneProject(LoadStarterDemoProject(), emitStartupLogs: false);
                     });
                     break;
                 case 6:
@@ -1714,242 +1714,22 @@ public partial class MainWorkspace : Control
         return project;
     }
 
-    private static SceneProject CreateStarterDemoProject()
+    private SceneProject LoadStarterDemoProject()
     {
-        var project = new SceneProject("starter_scene", "Starter Hybrid Studio", frameRate: 30);
+        var demoPath = BuiltinPackLocator.FindStarterDemoProjectPath();
+        if (demoPath is not null)
+        {
+            var result = ProjectPackager.LoadFromArchive(demoPath, _animationLibrary, _assetResolver);
+            if (result.IsSuccess && result.Project is not null)
+                return result.Project;
 
-        // Interactive Studio Chair prop for Lead's "Walk to Chair & Sit" steering + seat Contact IK
-        var studioChair = SceneProp.CreatePreset(
-            "prop_chair_1",
-            ScenePropKind.Chair,
-            new SceneTransform(new SceneVec3(0.45f, 0f, 2.85f), yawDegrees: -150f, scale: 1.0f),
-            displayName: "Studio Chair");
-        project.AddProp(studioChair);
+            GD.PushWarning($"Failed to load starter demo '{demoPath}': {string.Join("; ", result.Errors)}. Falling back to empty scene.");
+        }
+        else
+        {
+            GD.PushWarning($"Starter demo project '{BuiltinPackLocator.StarterDemoFileName}' not found under assets/examples/. Falling back to empty scene.");
+        }
 
-        // Character 1: Lead (auto-bridged Stand -> Walk -> Run -> [stand_to_sit] -> Sit on Studio Chair!)
-        var leadGraph = new SceneFlowGraph("graph_lead");
-        leadGraph.AddNode(new SceneFlowNode
-        {
-            NodeId = "n_stand",
-            AnimationId = "builtin_starter/idle:stand_relaxed",
-            Position = new GraphPosition(40, 110),
-            Parameters = new NodeParameters { DurationSeconds = 1.2f }
-        });
-        leadGraph.AddNode(new SceneFlowNode
-        {
-            NodeId = "n_walk",
-            AnimationId = "builtin_starter/locomotion:walk_casual",
-            Position = new GraphPosition(310, 110),
-            Parameters = new NodeParameters { LoopCount = 1 }
-        });
-        leadGraph.AddNode(new SceneFlowNode
-        {
-            NodeId = "n_run",
-            AnimationId = "builtin_starter/locomotion:run_energetic",
-            Position = new GraphPosition(580, 110),
-            Parameters = new NodeParameters { LoopCount = 2 }
-        });
-        leadGraph.AddNode(new SceneFlowNode
-        {
-            NodeId = "n_sit",
-            AnimationId = "builtin_starter/chair_sit:sit_idle",
-            Position = new GraphPosition(850, 110),
-            Parameters = new NodeParameters
-            {
-                DurationSeconds = 1.6f,
-                PropAnchorTarget = new PropAnchorTarget
-                {
-                    PropId = "prop_chair_1",
-                    AnchorId = "seat",
-                    AlignYaw = true,
-                    EnableContactIk = true
-                }
-            }
-        });
-        leadGraph.AddLink(new SceneFlowLink { LinkId = "l1", FromNodeId = "n_stand", ToNodeId = "n_walk" });
-        leadGraph.AddLink(new SceneFlowLink { LinkId = "l2", FromNodeId = "n_walk", ToNodeId = "n_run" });
-        leadGraph.AddLink(new SceneFlowLink { LinkId = "l3", FromNodeId = "n_run", ToNodeId = "n_sit" });
-        leadGraph.SetEntryNode("n_stand");
-
-        project.AddCharacterTrack(
-            new CharacterTrack
-            {
-                TrackId = "char_lead",
-                DisplayName = "Lead",
-                GraphId = "graph_lead",
-                StartOffsetSeconds = 0.0f,
-                InitialTransform = new SceneTransform(new SceneVec3(-0.45f, 0f, -1.6f), yawDegrees: 0f, scale: 1.0f),
-                TintColor = CharacterAccentPalette[0]
-            },
-            leadGraph);
-
-        // Character 2: Partner (2-layer demo: Timeline 0 Wave Overlay [RightArm/RightHand/Head] over Timeline 1 Walk Base)
-        var partnerWaveGraph = new SceneFlowGraph("graph_partner_wave");
-        partnerWaveGraph.AddNode(new SceneFlowNode
-        {
-            NodeId = "p_wave",
-            AnimationId = "builtin_starter/emote:wave_hello",
-            Label = "Wave Hello (Upper)",
-            Position = new GraphPosition(80, 110)
-        });
-        partnerWaveGraph.SetEntryNode("p_wave");
-
-        var partnerBaseGraph = new SceneFlowGraph("graph_partner");
-        partnerBaseGraph.AddNode(new SceneFlowNode
-        {
-            NodeId = "p_stand",
-            AnimationId = "builtin_starter/idle:stand_relaxed",
-            Position = new GraphPosition(40, 110),
-            Parameters = new NodeParameters { DurationSeconds = 1.0f }
-        });
-        partnerBaseGraph.AddNode(new SceneFlowNode
-        {
-            NodeId = "p_walk",
-            AnimationId = "builtin_starter/locomotion:walk_casual",
-            Position = new GraphPosition(310, 110),
-            Parameters = new NodeParameters { LoopCount = 3 }
-        });
-        partnerBaseGraph.AddLink(new SceneFlowLink { LinkId = "pl1", FromNodeId = "p_stand", ToNodeId = "p_walk" });
-        partnerBaseGraph.SetEntryNode("p_stand");
-
-        project.RegisterGraph(partnerBaseGraph);
-        project.AddCharacterTrack(
-            new CharacterTrack
-            {
-                TrackId = "char_partner",
-                DisplayName = "Partner",
-                GraphId = "graph_partner_wave",
-                StartOffsetSeconds = 1.45f,
-                InitialTransform = new SceneTransform(new SceneVec3(-1.07f, 0f, -1.6f), yawDegrees: 0f, scale: 0.94f),
-                TintColor = CharacterAccentPalette[1],
-                Timelines =
-                [
-                    new CharacterTimelineLayer
-                    {
-                        LayerId = "char_partner_tl0",
-                        Name = "Wave Overlay",
-                        GraphId = "graph_partner_wave",
-                        StartOffsetSeconds = 1.45f
-                    },
-                    new CharacterTimelineLayer
-                    {
-                        LayerId = "char_partner_tl1",
-                        Name = "Walk Base",
-                        GraphId = "graph_partner",
-                        StartOffsetSeconds = 0.20f
-                    }
-                ]
-            },
-            partnerWaveGraph);
-
-        // Multi-Character Sync Lock: Lead (RightHand) & Partner (LeftHand) walk hand-in-hand with height-compensated Contact IK
-        // while Partner's RightArm/RightHand stays free for the layered Wave Overlay & lip-sync greeting.
-        project.AddSyncGroup(new MultiCharacterSyncGroup
-        {
-            SyncId = "sync_hand_hold",
-            Label = "Hand-Hold Walk",
-            AnimationId = "builtin_starter/locomotion:hand_hold_walk",
-            StartTime = 1.20f,
-            DurationSeconds = 1.85f,
-            BlendSeconds = 0.25f,
-            LeaderCharacterTrackId = "char_lead",
-            FollowerCharacterTrackId = "char_partner",
-            RelativeOffset = new SceneVec3(-0.62f, 0f, 0f),
-            RelativeYawDegrees = 0f,
-            EnableHandContactIk = true,
-            LeaderContactLimb = ModularRender.Core.Abstractions.ContactIkLimb.RightHand,
-            FollowerContactLimb = ModularRender.Core.Abstractions.ContactIkLimb.LeftHand,
-            ContactHeightRatio = 0.5f
-        });
-
-        // Director Assist Camera Cuts (Wide -> Medium Tracking w/ Rule-of-Thirds -> Portrait following Head as Lead sits!)
-        project.AddCameraShot(new CameraShot
-        {
-            ShotId = "shot_1_wide",
-            Label = "Establishing Wide",
-            StartTime = 0.0f,
-            DurationSeconds = 2.2f,
-            Preset = DirectorShotPreset.EstablishingWide,
-            TargetCharacterTrackId = "char_lead",
-            TargetBone = ModularRender.Core.Abstractions.HumanoidBone.Chest
-        });
-        project.AddCameraShot(new CameraShot
-        {
-            ShotId = "shot_2_track",
-            Label = "Medium Tracking",
-            StartTime = 2.2f,
-            DurationSeconds = 3.0f,
-            Preset = DirectorShotPreset.MediumTracking,
-            TargetCharacterTrackId = "char_lead",
-            TargetBone = ModularRender.Core.Abstractions.HumanoidBone.Chest,
-            Framing = FramingRuleOfThirds.LeftThird,
-            SmoothingSeconds = 0.25f
-        });
-        project.AddCameraShot(new CameraShot
-        {
-            ShotId = "shot_3_portrait",
-            Label = "Seated Portrait",
-            StartTime = 5.2f,
-            DurationSeconds = 2.9f,
-            Preset = DirectorShotPreset.CloseUpPortrait,
-            TargetCharacterTrackId = "char_lead",
-            TargetBone = ModularRender.Core.Abstractions.HumanoidBone.Head,
-            Framing = FramingRuleOfThirds.RightThird,
-            SmoothingSeconds = 0.20f,
-            DepthOfFieldEnabled = true
-        });
-
-        // Default PBR Studio Lookbook
-        project.SetDefaultLookbookPreset(LookbookPresetId.SoftStudioPbr);
-
-        // Sample Audio Track Metadata (with built-in CC0 WAV + Rhubarb JSON lip-sync cue for Partner)
-        project.AddAudioTrack(new AudioTrack
-        {
-            TrackId = "audio_dialogue",
-            Name = "Dialogue (Lip-Sync)",
-            Role = AudioBusRole.Dialogue,
-            Volume = 1.0f,
-            Clips =
-            [
-                new AudioTrackClip
-                {
-                    ClipId = "ac_greeting",
-                    Label = "Greeting Cue",
-                    AssetPath = "audio/wave_greeting.wav",
-                    StartTime = 1.45f,
-                    DurationSeconds = 1.6f,
-                    FadeInSeconds = 0.05f,
-                    FadeOutSeconds = 0.10f,
-                    TargetCharacterTrackId = "char_partner",
-                    LipSyncMode = LipSyncMode.Auto,
-                    LipSyncDataPath = "audio/wave_greeting.rhubarb.json",
-                    LipSyncGain = 1.0f
-                }
-            ]
-        });
-
-        project.AddAudioTrack(new AudioTrack
-        {
-            TrackId = "audio_main",
-            Name = "Score & Foley",
-            Role = AudioBusRole.Music,
-            Volume = 0.9f,
-            Clips =
-            [
-                new AudioTrackClip
-                {
-                    ClipId = "ac_ambience",
-                    Label = "Studio Ambience",
-                    AssetPath = "audio/studio_room_tone.ogg",
-                    StartTime = 0.0f,
-                    DurationSeconds = 4.5f,
-                    FadeInSeconds = 0.4f,
-                    FadeOutSeconds = 0.6f,
-                    LipSyncMode = LipSyncMode.Off
-                }
-            ]
-        });
-
-        return project;
+        return CreateEmptySceneProject();
     }
 }

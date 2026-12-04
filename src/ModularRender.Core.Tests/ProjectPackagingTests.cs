@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using ModularRender.Core.Animations;
 using ModularRender.Core.Compiler;
+using ModularRender.Core.Graph;
 using ModularRender.Core.Packaging;
 using ModularRender.Core.Packs;
 using ModularRender.Core.SceneGraph;
@@ -351,5 +352,36 @@ public sealed class ProjectPackagingTests
             if (Directory.Exists(tempRoot))
                 Directory.Delete(tempRoot, recursive: true);
         }
+    }
+
+    [Fact]
+    public void BuiltinStarterDemoExample_LoadsCleanlyAndCompilesWithoutErrors()
+    {
+        var repoRoot = FindRepoRoot();
+        var starterDir = Path.Combine(repoRoot, "assets", "builtin-packs", "starter-humanoid");
+        var demoPath = Path.Combine(repoRoot, "assets", "examples", "starter_demo.mrender");
+
+        Assert.True(File.Exists(demoPath), $"Missing example starter demo at '{demoPath}'.");
+
+        var starterLoad = AnimationPackLoader.LoadFromDirectory(starterDir, verifyReferencedFiles: true);
+        Assert.True(starterLoad.IsSuccess, string.Join("; ", starterLoad.Errors));
+
+        var library = new AnimationLibrary();
+        library.RegisterPack(starterLoad.Manifest!);
+        var resolver = new MultiPackAssetResolver();
+        resolver.RegisterDirectoryPack(starterLoad.Manifest!.PackId, starterDir);
+
+        var loaded = ProjectPackager.LoadFromArchive(demoPath, library, resolver);
+        Assert.True(loaded.IsSuccess, string.Join("; ", loaded.Errors));
+        Assert.Empty(loaded.Warnings);
+        Assert.NotNull(loaded.Project);
+        Assert.Equal(2, loaded.Project.CharacterTracks.Count);
+        Assert.Single(loaded.Project.Props);
+        Assert.Single(loaded.Project.SyncGroups);
+
+        var compat = CompatibilityGraph.Build(library);
+        var compiled = TimelineCompiler.Compile(loaded.Project, library, compat);
+        Assert.False(compiled.HasErrors, string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
+        Assert.True(compiled.TotalDuration > 7.5f);
     }
 }

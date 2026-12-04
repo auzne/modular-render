@@ -14,6 +14,38 @@ public static class BuiltinPackLocator
 {
     public const string StarterPackFolderName = "starter-humanoid";
     public const string StarterHumanoidRelativePath = "characters/humanoid_mannequin.glb";
+    public const string StarterDemoFileName = "starter_demo.mrender";
+
+    public static string? FindExamplesDirectory()
+    {
+        var projectDir = ProjectSettings.GlobalizePath("res://");
+        var exeDir = OS.GetExecutablePath().GetBaseDir();
+
+        string[] candidates =
+        [
+            Path.Combine(projectDir, "assets", "examples"),
+            Path.Combine(exeDir, "assets", "examples"),
+            Path.GetFullPath(Path.Combine(projectDir, "..", "..", "assets", "examples"))
+        ];
+
+        foreach (var candidate in candidates)
+        {
+            if (Directory.Exists(candidate))
+                return candidate;
+        }
+
+        return null;
+    }
+
+    public static string? FindStarterDemoProjectPath()
+    {
+        var examplesDir = FindExamplesDirectory();
+        if (examplesDir is null)
+            return null;
+
+        var demoPath = Path.Combine(examplesDir, StarterDemoFileName);
+        return File.Exists(demoPath) ? demoPath : null;
+    }
 
     public static string? FindBuiltinPacksDirectory()
     {

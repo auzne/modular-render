@@ -113,8 +113,9 @@ jobs:
 
           "$GODOT_BIN" --headless --path src/ModularRender.App --export-release "Linux/X11" "${STAGE_DIR}/modular-render.x86_64"
 
-          mkdir -p "${STAGE_DIR}/assets/builtin-packs"
-          cp -R assets/builtin-packs/starter-humanoid "${STAGE_DIR}/assets/builtin-packs/"
+          mkdir -p "${STAGE_DIR}/assets/builtin-packs" "${STAGE_DIR}/assets/examples"
+          cp -R assets/builtin-packs/* "${STAGE_DIR}/assets/builtin-packs/"
+          cp -R assets/examples/* "${STAGE_DIR}/assets/examples/"
           cp LICENSE ASSETS_LICENSE.md README.md docs/export-and-packaging.md "${STAGE_DIR}/"
           chmod +x "${STAGE_DIR}/modular-render.x86_64"
 
@@ -234,8 +235,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           $builtinDest = Join-Path $stageDir "assets\builtin-packs"
-          New-Item -ItemType Directory -Force -Path $builtinDest | Out-Null
-          Copy-Item -Path "assets/builtin-packs/starter-humanoid" -Destination $builtinDest -Recurse -Force
+          $examplesDest = Join-Path $stageDir "assets\examples"
+          New-Item -ItemType Directory -Force -Path $builtinDest, $examplesDest | Out-Null
+          Copy-Item -Path "assets/builtin-packs/*" -Destination $builtinDest -Recurse -Force
+          Copy-Item -Path "assets/examples/*" -Destination $examplesDest -Recurse -Force
           Copy-Item -Path "LICENSE", "ASSETS_LICENSE.md", "README.md", "docs/export-and-packaging.md" -Destination $stageDir -Force
 
           $artifactsDir = Join-Path $env:GITHUB_WORKSPACE "dist\artifacts"
