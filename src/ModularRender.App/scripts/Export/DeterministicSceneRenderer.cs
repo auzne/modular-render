@@ -112,15 +112,25 @@ public sealed class DeterministicSceneRenderer
                 await videoEncoder.BeginAsync(settings.ToVideoExportSettings(), cancellationToken);
             }
 
+            // Resolve the live World3D via FindWorld3D() because SceneViewport uses own_world_3d = true
+            // (for which Viewport.World3D is null; using World3D directly caused captureViewport to render
+            // the empty root window world with Godot's solid grey default clear color).
+            var sourceWorld = _sourceSceneViewport.FindWorld3D() ?? _sourceSceneViewport.World3D;
+
             // Offscreen SubViewport sharing the exact same World3D (characters, lights, sky, floor)
             // so export resolution is independent of editor window layout.
             captureViewport = new SubViewport
             {
                 Name = "DeterministicExportViewport",
-                World3D = _sourceSceneViewport.World3D,
+                OwnWorld3D = false,
+                World3D = sourceWorld,
                 Size = new Vector2I(settings.Width, settings.Height),
                 UseHdr2D = isExr,
+                Msaa3D = _sourceSceneViewport.Msaa3D,
+                ScreenSpaceAA = _sourceSceneViewport.ScreenSpaceAA,
+                Scaling3DMode = _sourceSceneViewport.Scaling3DMode,
                 RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+                RenderTargetClearMode = SubViewport.ClearMode.Always,
                 HandleInputLocally = false
             };
 
@@ -128,10 +138,16 @@ public sealed class DeterministicSceneRenderer
             {
                 Name = "DeterministicExportCamera",
                 Current = true,
-                Attributes = _sourceCamera.Attributes
+                Attributes = _sourceCamera.Attributes,
+                Environment = _sourceCamera.Environment,
+                CullMask = _sourceCamera.CullMask
             };
             captureViewport.AddChild(captureCamera);
             _hostNode.AddChild(captureViewport);
+            captureCamera.MakeCurrent();
+
+            if (!isHeadlessDisplay)
+                await _hostNode.ToSignal(_hostNode.GetTree(), SceneTree.SignalName.ProcessFrame);
 
             for (var i = 0; i < schedule.Count; i++)
             {
@@ -161,6 +177,9 @@ public sealed class DeterministicSceneRenderer
                 Image? capturedImage = null;
                 if (!isHeadlessDisplay)
                 {
+                    // Wait one scene ProcessFrame so Skeleton3D skinning buffers and Node3D transforms flush,
+                    // then wait FramePostDraw so RenderingServer completes the offscreen SubViewport pass.
+                    await _hostNode.ToSignal(_hostNode.GetTree(), SceneTree.SignalName.ProcessFrame);
                     await _hostNode.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
                     capturedImage = captureViewport.GetTexture()?.GetImage();
                 }

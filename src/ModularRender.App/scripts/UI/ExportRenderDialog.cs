@@ -18,6 +18,7 @@ public sealed partial class ExportRenderDialog : Window
     private readonly Func<CompiledTimeline?> _getCompiledTimeline;
     private readonly Action<string, bool> _reportStatus;
     private readonly Action _restoreViewportAfterRender;
+    private readonly Action<bool>? _onRenderActiveChanged;
     private readonly bool _isHeadless;
 
     private readonly OptionButton _formatOption;
@@ -45,12 +46,14 @@ public sealed partial class ExportRenderDialog : Window
         DeterministicSceneRenderer renderer,
         Func<CompiledTimeline?> getCompiledTimeline,
         Action<string, bool> reportStatus,
-        Action restoreViewportAfterRender)
+        Action restoreViewportAfterRender,
+        Action<bool>? onRenderActiveChanged = null)
     {
         _renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
         _getCompiledTimeline = getCompiledTimeline ?? throw new ArgumentNullException(nameof(getCompiledTimeline));
         _reportStatus = reportStatus ?? throw new ArgumentNullException(nameof(reportStatus));
         _restoreViewportAfterRender = restoreViewportAfterRender ?? throw new ArgumentNullException(nameof(restoreViewportAfterRender));
+        _onRenderActiveChanged = onRenderActiveChanged;
         _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
 
         Title = "Export Video / Image Sequence";
@@ -317,6 +320,7 @@ public sealed partial class ExportRenderDialog : Window
         };
 
         _renderCts = new CancellationTokenSource();
+        _onRenderActiveChanged?.Invoke(true);
         SetBusy(true);
         _progressBar.Value = 0;
         _progressLabel.Text = "Starting deterministic render...";
@@ -359,6 +363,7 @@ public sealed partial class ExportRenderDialog : Window
             _renderCts.Dispose();
             _renderCts = null;
             SetBusy(false);
+            _onRenderActiveChanged?.Invoke(false);
             _restoreViewportAfterRender();
         }
     }

@@ -48,6 +48,8 @@ public partial class MainWorkspace : Control
     private CompatibilityMapPanel? _compatibilityPanel;
     private NodeInspectorPanel? _inspectorPanel;
     private TimelineSequencerPanel? _sequencerPanel;
+    private WorkspaceDockHost? _dockHost;
+    private MenuButton? _viewMenuButton;
     private WorkspacePackageController? _packageController;
     private DeterministicSceneRenderer? _sceneRenderer;
     private ExportRenderDialog? _exportDialog;
@@ -78,6 +80,7 @@ public partial class MainWorkspace : Control
     private bool _loopPlayback = true;
     private bool _suppressScrubSignal;
     private bool _isRebuildingProjectState;
+    private bool _isRenderingExport;
 
     public override void _Ready()
     {
@@ -97,7 +100,7 @@ public partial class MainWorkspace : Control
 
     public override void _Process(double delta)
     {
-        if (!_isPlaying || _compiledTimeline is not { TotalDuration: > 0f } timeline)
+        if (!_isPlaying || _isRenderingExport || _compiledTimeline is not { TotalDuration: > 0f } timeline)
             return;
 
         _playbackTime += (float)delta;
@@ -197,7 +200,9 @@ public partial class MainWorkspace : Control
 
     private void InitializeWorkspace(string appVersion)
     {
+        var rootVBox = GetNode<VBoxContainer>("RootVBox");
         var topBar = GetNode<PanelContainer>("RootVBox/TopBar");
+        var mainVSplit = GetNode<VSplitContainer>("RootVBox/MainVSplit");
         var topHSplit = GetNode<HSplitContainer>("RootVBox/MainVSplit/TopHSplit");
         var viewportPanel = GetNode<PanelContainer>("RootVBox/MainVSplit/TopHSplit/ViewportPanel");
         var viewportContainer = GetNode<SubViewportContainer>("RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer");
@@ -207,7 +212,6 @@ public partial class MainWorkspace : Control
         var keyLight = GetNode<DirectionalLight3D>("RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport/DirectionalLight3D");
         var referenceFloor = GetNode<MeshInstance3D>("RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport/ReferenceFloor");
         var nodeGraph = GetNode<GraphEdit>("RootVBox/MainVSplit/TopHSplit/NodeGraph");
-        var timelinePanel = GetNode<PanelContainer>("RootVBox/MainVSplit/TimelinePanel");
 
         // 1. Setup 3D Orbit + Director Camera Rig & Lookbook Studio Controller
         _orbitCamera = new OrbitCameraRig(camera);
@@ -287,7 +291,8 @@ public partial class MainWorkspace : Control
             _sceneRenderer,
             () => _compiledTimeline,
             SetStatus,
-            () => ApplyPlaybackTime(_playbackTime));
+            () => ApplyPlaybackTime(_playbackTime),
+            isRendering => _isRenderingExport = isRendering);
         AddChild(_exportDialog);
 
         _packageController = new WorkspacePackageController(
@@ -304,7 +309,7 @@ public partial class MainWorkspace : Control
         if (GetWindow() is Window window)
             window.FilesDropped += files => _packageController.HandleDroppedFiles(files);
 
-        // 5. Setup Graph Controller, Compatibility Map Spawner, and Node Inspector around GraphEdit
+        // 5. Setup Graph Controller, Compatibility Map Spawner, Node Inspector, and Timeline Sequencer
         _graphController = new AnimationGraphController(
             nodeGraph,
             _animationLibrary,
@@ -313,40 +318,8 @@ public partial class MainWorkspace : Control
             _commandHistory);
         _graphController.SelectionChanged += _ => ApplyPlaybackTime(_playbackTime);
 
-        topHSplit.RemoveChild(nodeGraph);
-        var editorOuterSplit = new HSplitContainer
-        {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            SplitOffsets = [255]
-        };
-        topHSplit.AddChild(editorOuterSplit);
-
         _compatibilityPanel = new CompatibilityMapPanel(_animationLibrary, _compatibilityGraph, _graphController);
-        editorOuterSplit.AddChild(_compatibilityPanel);
-
-        var graphAndInspectorSplit = new HSplitContainer
-        {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            SplitOffsets = [500]
-        };
-        editorOuterSplit.AddChild(graphAndInspectorSplit);
-
-        nodeGraph.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        nodeGraph.SizeFlagsVertical = SizeFlags.ExpandFill;
-        graphAndInspectorSplit.AddChild(nodeGraph);
-
         _inspectorPanel = new NodeInspectorPanel(_animationLibrary, _graphController);
-        graphAndInspectorSplit.AddChild(_inspectorPanel);
-
-        // 6. Replace Phase 1 Preview Strip with Interactive Multi-Track Timeline Sequencer
-        foreach (var child in timelinePanel.GetChildren())
-        {
-            timelinePanel.RemoveChild(child);
-            child.QueueFree();
-        }
-
         _sequencerPanel = new TimelineSequencerPanel(
             _animationLibrary,
             _commandHistory,
@@ -363,7 +336,58 @@ public partial class MainWorkspace : Control
             UpdateCameraModeButton();
             ApplyPlaybackTime(_playbackTime);
         };
-        timelinePanel.AddChild(_sequencerPanel);
+
+        // 6. Mount Visual Studio–style Retractable & Movable Dock Host around the 3D Viewport
+        topHSplit.RemoveChild(viewportPanel);
+        topHSplit.RemoveChild(nodeGraph);
+        rootVBox.RemoveChild(mainVSplit);
+        mainVSplit.QueueFree();
+
+        nodeGraph.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        nodeGraph.SizeFlagsVertical = SizeFlags.ExpandFill;
+
+        _dockHost = new WorkspaceDockHost(viewportPanel);
+        _dockHost.LayoutChanged += RefreshViewMenuItems;
+        rootVBox.AddChild(_dockHost);
+
+        _dockHost.ApplyBatch(() =>
+        {
+            _dockHost.RegisterPanel(
+                panelId: "compatibility_map",
+                title: "Compatibility Map",
+                shortTabLabel: "Map",
+                content: _compatibilityPanel,
+                defaultZone: DockZone.Left,
+                defaultState: DockPanelState.Retracted,
+                defaultFlyoutExtent: 340f);
+
+            _dockHost.RegisterPanel(
+                panelId: "scene_flow_graph",
+                title: "Scene Flow Graph",
+                shortTabLabel: "Graph",
+                content: nodeGraph,
+                defaultZone: DockZone.Right,
+                defaultState: DockPanelState.Pinned,
+                defaultFlyoutExtent: 560f);
+
+            _dockHost.RegisterPanel(
+                panelId: "node_inspector",
+                title: "Node & Transition Inspector",
+                shortTabLabel: "Inspector",
+                content: _inspectorPanel,
+                defaultZone: DockZone.Right,
+                defaultState: DockPanelState.Pinned,
+                defaultFlyoutExtent: 330f);
+
+            _dockHost.RegisterPanel(
+                panelId: "timeline_sequencer",
+                title: "Timeline Sequencer",
+                shortTabLabel: "Timeline",
+                content: _sequencerPanel,
+                defaultZone: DockZone.Bottom,
+                defaultState: DockPanelState.Pinned,
+                defaultFlyoutExtent: 310f);
+        });
 
         _commandHistory.HistoryChanged += (_, _) => OnHistoryOrProjectMutated();
 
@@ -456,14 +480,16 @@ public partial class MainWorkspace : Control
         _redoButton.Pressed += () => _graphController?.Redo();
         row.AddChild(_redoButton);
 
-        var toggleMapBtn = new Button { Text = "Map" };
-        toggleMapBtn.TooltipText = "Show/hide Compatibility Map spawner";
-        toggleMapBtn.Pressed += () =>
+        _viewMenuButton = new MenuButton
         {
-            if (_compatibilityPanel is not null)
-                _compatibilityPanel.Visible = !_compatibilityPanel.Visible;
+            Text = "View",
+            Flat = false,
+            TooltipText = "Show, retract, pin, or reset retractable workspace dock panels"
         };
-        row.AddChild(toggleMapBtn);
+        var viewPopup = _viewMenuButton.GetPopup();
+        viewPopup.IdPressed += OnViewMenuIdPressed;
+        row.AddChild(_viewMenuButton);
+        RefreshViewMenuItems();
 
         row.AddChild(new VSeparator());
 
@@ -491,6 +517,57 @@ public partial class MainWorkspace : Control
             ClipText = true
         };
         row.AddChild(_statusLabel);
+    }
+
+    private void RefreshViewMenuItems()
+    {
+        if (_viewMenuButton is null || _dockHost is null)
+            return;
+
+        var popup = _viewMenuButton.GetPopup();
+        popup.Clear();
+
+        var panels = _dockHost.Panels;
+        for (var i = 0; i < panels.Count; i++)
+        {
+            var p = panels[i];
+            var stateTag = p.State switch
+            {
+                DockPanelState.Pinned => $"Pinned - {p.Zone}",
+                DockPanelState.OpenFlyout => $"Open - {p.Zone}",
+                _ => $"Retracted - {p.Zone}"
+            };
+            popup.AddCheckItem($"{p.Title}  [{stateTag}]", i);
+            popup.SetItemChecked(popup.ItemCount - 1, p.State != DockPanelState.Retracted);
+        }
+
+        popup.AddSeparator();
+        popup.AddItem("Retract All Panels (Focus 3D Viewport)", 100);
+        popup.AddItem("Pin All Panels", 101);
+        popup.AddItem("Reset Default Layout", 102);
+    }
+
+    private void OnViewMenuIdPressed(long id)
+    {
+        if (_dockHost is null)
+            return;
+
+        switch (id)
+        {
+            case 100:
+                _dockHost.RetractAll();
+                return;
+            case 101:
+                _dockHost.PinAll();
+                return;
+            case 102:
+                _dockHost.ResetDefaultLayout();
+                return;
+        }
+
+        var panels = _dockHost.Panels;
+        if (id >= 0 && id < panels.Count)
+            _dockHost.TogglePanel(panels[(int)id].PanelId);
     }
 
     private void AddLookbookQuickButton(HBoxContainer parent, LookbookPresetId preset, string shortLabel)
