@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using Godot;
 using ModularRender.App.Rigging;
+using ModularRender.App.Viewport;
 using ModularRender.Core.Abstractions;
 using ModularRender.Core.Animations;
 using ModularRender.Core.Compiler;
@@ -62,6 +63,9 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     private Node3D? _previewPropNode;
     private float _previewTime;
     private float _previewOrbitYaw = 28f;
+    private float _previewCameraDistance = 2.65f;
+    private float _previewCameraTargetY = 0.92f;
+    private float _previewCameraHeightY = 1.32f;
     private bool _orbitDragging;
     private bool _isHeadless;
 
@@ -597,6 +601,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             return;
 
         ClearPreviewProp();
+        SetPreviewFraming(distance: 2.65f, targetY: 0.92f, heightY: 1.32f);
         EnsurePreviewRig(_defaultCharacterPath);
         if (_previewRig is null || _previewPlayer is null)
             return;
@@ -631,6 +636,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             return;
 
         ClearPreviewProp();
+        SetPreviewFraming(distance: 2.65f, targetY: 0.92f, heightY: 1.32f);
         string? resolved = null;
         if (_assetResolver.TryResolveFilePath(asset.PackId, asset.Entry.File, out var found) && File.Exists(found))
             resolved = found;
@@ -670,33 +676,30 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         ClearPreviewProp();
 
         var prop = SceneProp.CreatePreset("preview_prop", kind, SceneTransform.Identity, displayName);
-        var holder = new Node3D { Name = "PreviewProp" };
-        var mat = new StandardMaterial3D { AlbedoColor = new Color(0.54f, 0.43f, 0.32f), Roughness = 0.6f };
-        var mesh = new MeshInstance3D { MaterialOverride = mat };
-        var (w, h, d) = kind switch
-        {
-            ScenePropKind.Stool => (0.42f, 0.68f, 0.42f),
-            ScenePropKind.Table => (1.10f, 0.74f, 0.68f),
-            ScenePropKind.Door => (0.95f, 1.95f, 0.14f),
-            _ => (0.50f, 0.90f, 0.50f)
-        };
-        mesh.Mesh = new BoxMesh { Size = new Vector3(w, h, d) };
-        mesh.Position = new Vector3(0f, h * 0.5f, 0f);
-        holder.AddChild(mesh);
-
-        foreach (var anchor in prop.Anchors)
-        {
-            var marker = new MeshInstance3D
-            {
-                Mesh = new SphereMesh { Radius = 0.06f, Height = 0.12f },
-                Position = new Vector3(anchor.LocalPosition.X, anchor.LocalPosition.Y, anchor.LocalPosition.Z),
-                MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.24f, 0.92f, 0.76f), EmissionEnabled = true, Emission = new Color(0.16f, 0.65f, 0.55f) }
-            };
-            holder.AddChild(marker);
-        }
-
+        var holder = PropStageController.BuildPropPreviewNode(prop);
         _previewStageRoot.AddChild(holder);
         _previewPropNode = holder;
+
+        switch (kind)
+        {
+            case ScenePropKind.Door:
+                SetPreviewFraming(distance: 3.1f, targetY: 1.05f, heightY: 1.50f);
+                break;
+            case ScenePropKind.Table:
+                SetPreviewFraming(distance: 2.4f, targetY: 0.45f, heightY: 1.05f);
+                break;
+            default:
+                SetPreviewFraming(distance: 2.0f, targetY: 0.48f, heightY: 0.95f);
+                break;
+        }
+    }
+
+    private void SetPreviewFraming(float distance, float targetY, float heightY)
+    {
+        _previewCameraDistance = distance;
+        _previewCameraTargetY = targetY;
+        _previewCameraHeightY = heightY;
+        UpdatePreviewCameraTransform();
     }
 
     private void EnsurePreviewRig(string modelPath)
@@ -759,9 +762,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     private void UpdatePreviewCameraTransform()
     {
         var rad = Mathf.DegToRad(_previewOrbitYaw);
-        var dist = 2.65f;
-        var target = new Vector3(0f, 0.92f, 0f);
-        var camPos = new Vector3(MathF.Sin(rad) * dist, 1.32f, MathF.Cos(rad) * dist);
+        var target = new Vector3(0f, _previewCameraTargetY, 0f);
+        var camPos = new Vector3(MathF.Sin(rad) * _previewCameraDistance, _previewCameraHeightY, MathF.Cos(rad) * _previewCameraDistance);
         _previewCamera.LookAtFromPosition(camPos, target, Vector3.Up);
     }
 

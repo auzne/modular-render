@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **Data-Driven Starter Demo Example (`assets/examples/starter_demo.mrender`)**: Moved the Starter Demo scene out of hardcoded C# (`MainWorkspace.CreateStarterDemoProject`) into a real portable `.mrender` example project loaded via `ProjectPackager.LoadFromArchive` (so the demo can be edited, saved, dragged-and-dropped, or CLI-rendered directly), and updated `.github/workflows/release-alpha.yml` to package all built-in packs and `assets/examples/`.
 
+### Fixed
+- **Asset Browser Prop Previews** (`AssetBrowserPanel` & `PropStageController`): Reused `PropStageController.BuildPropPreviewNode` (chair legs/backrest, stool pedestal, table legs/top, doorway frame/handle, and anchor gizmos) with per-prop turntable framing instead of placeholder bounding boxes.
+
 ## [0.9.0] - 2026-12-04
 
 ### Added

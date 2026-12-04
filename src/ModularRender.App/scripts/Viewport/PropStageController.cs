@@ -105,6 +105,42 @@ public sealed class PropStageController
         }
     }
 
+    /// <summary>
+    /// Builds a standalone 3D preview <see cref="Node3D"/> matching the live stage procedural prop geometry
+    /// and anchor gizmos (used by <see cref="ModularRender.App.UI.AssetBrowserPanel"/>).
+    /// </summary>
+    public static Node3D BuildPropPreviewNode(SceneProp prop)
+    {
+        ArgumentNullException.ThrowIfNull(prop);
+
+        var root = new Node3D { Name = $"PreviewProp_{prop.PropId}" };
+        var mat = new StandardMaterial3D
+        {
+            AlbedoColor = new Color(prop.Color.R, prop.Color.G, prop.Color.B, prop.Color.A),
+            Roughness = 0.58f,
+            Metallic = 0.08f
+        };
+
+        var meshRoot = new Node3D { Name = "PropMeshRoot" };
+        root.AddChild(meshRoot);
+        BuildPropGeometry(meshRoot, mat, prop);
+
+        var gizmoMat = new StandardMaterial3D
+        {
+            AlbedoColor = new Color(0.24f, 0.92f, 0.76f, 0.92f),
+            EmissionEnabled = true,
+            Emission = new Color(0.16f, 0.74f, 0.62f),
+            EmissionEnergyMultiplier = 0.75f,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
+        };
+        var gizmoRoot = new Node3D { Name = "AnchorGizmos" };
+        root.AddChild(gizmoRoot);
+        PopulateAnchorGizmos(gizmoRoot, prop, gizmoMat);
+
+        return root;
+    }
+
     private RuntimeProp SpawnRuntimeProp(SceneProp prop)
     {
         var root = new Node3D { Name = $"Prop_{prop.PropId}" };
@@ -117,7 +153,17 @@ public sealed class PropStageController
 
         var meshRoot = new Node3D { Name = "PropMeshRoot" };
         root.AddChild(meshRoot);
+        BuildPropGeometry(meshRoot, mat, prop);
 
+        var gizmoRoot = new Node3D { Name = "AnchorGizmos" };
+        root.AddChild(gizmoRoot);
+        RebuildAnchorGizmos(gizmoRoot, prop);
+
+        return new RuntimeProp(root, meshRoot, gizmoRoot, mat, prop);
+    }
+
+    private static void BuildPropGeometry(Node3D meshRoot, StandardMaterial3D mat, SceneProp prop)
+    {
         switch (prop.Kind)
         {
             case ScenePropKind.Chair:
@@ -136,12 +182,6 @@ public sealed class PropStageController
                 AddBox(meshRoot, mat, new Vector3(0.55f, 0.55f, 0.55f), new Vector3(0f, 0.275f, 0f));
                 break;
         }
-
-        var gizmoRoot = new Node3D { Name = "AnchorGizmos" };
-        root.AddChild(gizmoRoot);
-        RebuildAnchorGizmos(gizmoRoot, prop);
-
-        return new RuntimeProp(root, meshRoot, gizmoRoot, mat, prop);
     }
 
     private void ApplyPropTransformAndVisuals(RuntimeProp runtime, SceneProp prop)
@@ -187,6 +227,11 @@ public sealed class PropStageController
             child.QueueFree();
         }
 
+        PopulateAnchorGizmos(gizmoRoot, prop, _anchorGizmoMaterial);
+    }
+
+    private static void PopulateAnchorGizmos(Node3D gizmoRoot, SceneProp prop, StandardMaterial3D gizmoMaterial)
+    {
         foreach (var anchor in prop.Anchors)
         {
             var anchorNode = new Node3D
@@ -205,7 +250,7 @@ public sealed class PropStageController
                     Height = 0.008f,
                     RadialSegments = 20
                 },
-                MaterialOverride = _anchorGizmoMaterial
+                MaterialOverride = gizmoMaterial
             };
             anchorNode.AddChild(disc);
 
@@ -214,7 +259,7 @@ public sealed class PropStageController
             {
                 Mesh = new BoxMesh { Size = new Vector3(0.035f, 0.012f, 0.26f) },
                 Position = new Vector3(0f, 0.008f, 0.14f),
-                MaterialOverride = _anchorGizmoMaterial
+                MaterialOverride = gizmoMaterial
             };
             anchorNode.AddChild(arrowShaft);
 
@@ -223,7 +268,7 @@ public sealed class PropStageController
                 Mesh = new PrismMesh { Size = new Vector3(0.11f, 0.10f, 0.014f) },
                 Position = new Vector3(0f, 0.008f, 0.29f),
                 Rotation = new Vector3(Mathf.Pi * 0.5f, 0f, 0f),
-                MaterialOverride = _anchorGizmoMaterial
+                MaterialOverride = gizmoMaterial
             };
             anchorNode.AddChild(arrowTip);
 
