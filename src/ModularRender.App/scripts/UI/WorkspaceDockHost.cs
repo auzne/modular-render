@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Godot;
 
 namespace ModularRender.App.UI;
@@ -38,12 +41,14 @@ public readonly record struct DockPanelInfo(
     string Title,
     string ShortTabLabel,
     DockZone Zone,
-    DockPanelState State);
+    DockPanelState State,
+    bool WasPinned);
 
 /// <summary>
 /// Visual Studio–style retractable, pinnable, and movable docking shell surrounding a primary central
-/// workspace control (the 3D Viewport). Supports Left, Right, and Bottom tool-window zones, click-to-open
-/// persistent flyout drawers with resizable edges, drag-and-drop dock repositioning with visual edge drop
+/// workspace control (the 3D Viewport). Supports Left, Right, and Bottom tool-window zones, remembered
+/// pin state on reopen, persistent JSON layout storage, click-to-open persistent flyout drawers with
+/// resizable edges, rail tab badge counters, drag-and-drop dock repositioning with visual edge drop
 /// guides, and 1-click dock-side menus.
 /// </summary>
 public sealed partial class WorkspaceDockHost : Control
@@ -53,6 +58,12 @@ public sealed partial class WorkspaceDockHost : Control
     private const float MaxFlyoutSideWidth = 960f;
     private const float MinFlyoutBottomHeight = 160f;
     private const float MaxFlyoutBottomHeight = 680f;
+
+    private static readonly JsonSerializerOptions LayoutJsonOptions = new()
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() }
+    };
 
     private readonly List<DockEntry> _entries = [];
     private readonly Dictionary<string, DockEntry> _entriesById = new(StringComparer.Ordinal);
@@ -83,7 +94,9 @@ public sealed partial class WorkspaceDockHost : Control
     private readonly DockDropZoneOverlay _rightDropZone;
     private readonly DockDropZoneOverlay _bottomDropZone;
 
+    private string? _layoutPersistencePath;
     private bool _suppressRebuild;
+    private bool _suppressPersistence;
 
     public WorkspaceDockHost(Control centerContent)
     {
@@ -194,9 +207,9 @@ public sealed partial class WorkspaceDockHost : Control
         _dropOverlayLayer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _workspaceStage.AddChild(_dropOverlayLayer);
 
-        _leftDropZone = new DockDropZoneOverlay(DockZone.Left, "Dock Left", TryParseDragPanelId, OnPanelDroppedOnZone);
-        _rightDropZone = new DockDropZoneOverlay(DockZone.Right, "Dock Right", TryParseDragPanelId, OnPanelDroppedOnZone);
-        _bottomDropZone = new DockDropZoneOverlay(DockZone.Bottom, "Dock Bottom", TryParseDragPanelId, OnPanelDroppedOnZone);
+        _leftDropZone = new DockDropZoneOverlay(DockZone.Left, Loc.T("dock.dock_left", "Dock Left"), TryParseDragPanelId, OnPanelDroppedOnZone);
+        _rightDropZone = new DockDropZoneOverlay(DockZone.Right, Loc.T("dock.dock_right", "Dock Right"), TryParseDragPanelId, OnPanelDroppedOnZone);
+        _bottomDropZone = new DockDropZoneOverlay(DockZone.Bottom, Loc.T("dock.dock_bottom", "Dock Bottom"), TryParseDragPanelId, OnPanelDroppedOnZone);
         _dropOverlayLayer.AddChild(_leftDropZone);
         _dropOverlayLayer.AddChild(_rightDropZone);
         _dropOverlayLayer.AddChild(_bottomDropZone);
@@ -213,7 +226,7 @@ public sealed partial class WorkspaceDockHost : Control
     public event Action? LayoutChanged;
 
     public IReadOnlyList<DockPanelInfo> Panels =>
-        _entries.Select(e => new DockPanelInfo(e.PanelId, e.Title, e.ShortTabLabel, e.Zone, e.State)).ToArray();
+        _entries.Select(e => new DockPanelInfo(e.PanelId, e.Title, e.ShortTabLabel, e.Zone, e.State, e.WasPinned)).ToArray();
 
     public override void _Notification(int what)
     {
@@ -235,6 +248,15 @@ public sealed partial class WorkspaceDockHost : Control
 
             entry.Frame = null;
         }
+    }
+
+    /// <summary>
+    /// Enables automatic JSON persistence of panel zones, pin preferences, and flyout sizes.
+    /// </summary>
+    public void EnableLayoutPersistence(string filePath)
+    {
+        _layoutPersistencePath = filePath;
+        TryLoadPersistedLayout();
     }
 
     /// <summary>
@@ -272,11 +294,41 @@ public sealed partial class WorkspaceDockHost : Control
         _entriesById[panelId] = entry;
 
         if (!_suppressRebuild)
-            RebuildLayout();
+            RebuildLayout(persist: false);
     }
 
     /// <summary>
-    /// Click-to-open (persistent flyout) when retracted; click-to-retract when open (flyout or pinned).
+    /// Updates an optional numeric badge shown on the panel's edge rail tab (e.g., error/unread count).
+    /// </summary>
+    public void SetPanelBadge(string panelId, int count, Color? accentColor = null)
+    {
+        if (!_entriesById.TryGetValue(panelId, out var entry))
+            return;
+
+        var clamped = Math.Max(0, count);
+        if (entry.BadgeCount == clamped && entry.BadgeColor == accentColor)
+            return;
+
+        entry.BadgeCount = clamped;
+        entry.BadgeColor = accentColor;
+
+        switch (entry.Zone)
+        {
+            case DockZone.Left:
+                RebuildRail(DockZone.Left, _leftRailPanel, _leftRailBox);
+                break;
+            case DockZone.Right:
+                RebuildRail(DockZone.Right, _rightRailPanel, _rightRailBox);
+                break;
+            case DockZone.Bottom:
+                RebuildRail(DockZone.Bottom, _bottomRailPanel, _bottomRailBox);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Reopens a retracted panel using its remembered pin preference (Pinned vs. persistent Flyout),
+    /// or retracts an open panel back to its edge rail.
     /// </summary>
     public void TogglePanel(string panelId)
     {
@@ -284,15 +336,32 @@ public sealed partial class WorkspaceDockHost : Control
             return;
 
         if (entry.State == DockPanelState.Retracted)
-            SetPanelState(panelId, DockPanelState.OpenFlyout);
+            SetPanelState(panelId, entry.WasPinned ? DockPanelState.Pinned : DockPanelState.OpenFlyout);
         else
             SetPanelState(panelId, DockPanelState.Retracted);
+    }
+
+    /// <summary>
+    /// Ensures a panel is visible (opening it in its remembered Pinned/Flyout mode if retracted).
+    /// </summary>
+    public void RevealPanel(string panelId)
+    {
+        if (!_entriesById.TryGetValue(panelId, out var entry))
+            return;
+
+        if (entry.State == DockPanelState.Retracted)
+            SetPanelState(panelId, entry.WasPinned ? DockPanelState.Pinned : DockPanelState.OpenFlyout);
     }
 
     public void SetPanelState(string panelId, DockPanelState targetState)
     {
         if (!_entriesById.TryGetValue(panelId, out var entry))
             return;
+
+        if (targetState == DockPanelState.Pinned)
+            entry.WasPinned = true;
+        else if (targetState == DockPanelState.OpenFlyout)
+            entry.WasPinned = false;
 
         if (targetState == DockPanelState.OpenFlyout)
         {
@@ -305,7 +374,7 @@ public sealed partial class WorkspaceDockHost : Control
         }
 
         entry.State = targetState;
-        RebuildLayout();
+        RebuildLayout(persist: true);
     }
 
     public void PinPanel(string panelId) => SetPanelState(panelId, DockPanelState.Pinned);
@@ -323,7 +392,7 @@ public sealed partial class WorkspaceDockHost : Control
         entry.Zone = targetZone;
 
         if (ensureOpen && entry.State == DockPanelState.Retracted)
-            entry.State = DockPanelState.OpenFlyout;
+            entry.State = entry.WasPinned ? DockPanelState.Pinned : DockPanelState.OpenFlyout;
 
         if (entry.State == DockPanelState.OpenFlyout)
         {
@@ -334,17 +403,17 @@ public sealed partial class WorkspaceDockHost : Control
             }
         }
 
-        RebuildLayout();
+        RebuildLayout(persist: true);
     }
 
     /// <summary>
-    /// Retracts every panel to its edge rail so the 3D Viewport takes over the entire workspace.
+    /// Retracts every panel to its edge rail (preserving each panel's remembered pin preference).
     /// </summary>
     public void RetractAll()
     {
         foreach (var entry in _entries)
             entry.State = DockPanelState.Retracted;
-        RebuildLayout();
+        RebuildLayout(persist: true);
     }
 
     /// <summary>
@@ -353,12 +422,16 @@ public sealed partial class WorkspaceDockHost : Control
     public void PinAll()
     {
         foreach (var entry in _entries)
+        {
+            entry.WasPinned = true;
             entry.State = DockPanelState.Pinned;
-        RebuildLayout();
+        }
+
+        RebuildLayout(persist: true);
     }
 
     /// <summary>
-    /// Restores every panel to its default zone, state, and flyout extent.
+    /// Restores every panel to its default zone, state, pin preference, and flyout extent.
     /// </summary>
     public void ResetDefaultLayout()
     {
@@ -366,10 +439,11 @@ public sealed partial class WorkspaceDockHost : Control
         {
             entry.Zone = entry.DefaultZone;
             entry.State = entry.DefaultState;
+            entry.WasPinned = entry.DefaultState == DockPanelState.Pinned;
             entry.FlyoutExtent = entry.DefaultFlyoutExtent;
         }
 
-        RebuildLayout();
+        RebuildLayout(persist: true);
     }
 
     /// <summary>
@@ -386,7 +460,7 @@ public sealed partial class WorkspaceDockHost : Control
         finally
         {
             _suppressRebuild = false;
-            RebuildLayout();
+            RebuildLayout(persist: false);
         }
     }
 
@@ -401,7 +475,7 @@ public sealed partial class WorkspaceDockHost : Control
         SetPanelState(panelId, next);
     }
 
-    private void RebuildLayout()
+    private void RebuildLayout(bool persist)
     {
         // 1. Safely detach all panel frames before reconstructing containers so panel controls keep full state.
         foreach (var entry in _entries)
@@ -434,6 +508,9 @@ public sealed partial class WorkspaceDockHost : Control
         RebuildRail(DockZone.Left, _leftRailPanel, _leftRailBox);
         RebuildRail(DockZone.Right, _rightRailPanel, _rightRailBox);
         RebuildRail(DockZone.Bottom, _bottomRailPanel, _bottomRailBox);
+
+        if (persist && !_suppressPersistence)
+            TrySavePersistedLayout();
 
         LayoutChanged?.Invoke();
     }
@@ -471,7 +548,12 @@ public sealed partial class WorkspaceDockHost : Control
             var firstFrame = pinned[i].Frame!;
             firstFrame.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             firstFrame.SizeFlagsVertical = SizeFlags.ExpandFill;
-            firstFrame.SizeFlagsStretchRatio = pinned[i].PanelId == "scene_flow_graph" ? 1.65f : 1.0f;
+            firstFrame.SizeFlagsStretchRatio = pinned[i].PanelId switch
+            {
+                "scene_flow_graph" => 1.65f,
+                "timeline_sequencer" => 2.1f,
+                _ => 1.0f
+            };
 
             currentTree.SizeFlagsStretchRatio = 1.0f;
 
@@ -524,6 +606,97 @@ public sealed partial class WorkspaceDockHost : Control
         entry.FlyoutExtent = entry.Zone == DockZone.Bottom
             ? Mathf.Clamp(newExtent, MinFlyoutBottomHeight, MaxFlyoutBottomHeight)
             : Mathf.Clamp(newExtent, MinFlyoutSideWidth, MaxFlyoutSideWidth);
+
+        if (!_suppressPersistence)
+            TrySavePersistedLayout();
+    }
+
+    private void TryLoadPersistedLayout()
+    {
+        if (string.IsNullOrWhiteSpace(_layoutPersistencePath) || !File.Exists(_layoutPersistencePath))
+            return;
+
+        try
+        {
+            var json = File.ReadAllText(_layoutPersistencePath);
+            var snapshot = JsonSerializer.Deserialize<PersistedDockLayout>(json, LayoutJsonOptions);
+            if (snapshot?.Panels is null || snapshot.Panels.Count == 0)
+                return;
+
+            _suppressPersistence = true;
+            try
+            {
+                foreach (var saved in snapshot.Panels)
+                {
+                    if (!_entriesById.TryGetValue(saved.PanelId, out var entry))
+                        continue;
+
+                    entry.Zone = saved.Zone;
+                    entry.State = saved.State;
+                    entry.WasPinned = saved.WasPinned;
+                    entry.FlyoutExtent = saved.Zone == DockZone.Bottom
+                        ? Mathf.Clamp(saved.FlyoutExtent, MinFlyoutBottomHeight, MaxFlyoutBottomHeight)
+                        : Mathf.Clamp(saved.FlyoutExtent, MinFlyoutSideWidth, MaxFlyoutSideWidth);
+                }
+
+                // Ensure at most one flyout per edge even if a hand-edited JSON had duplicates.
+                foreach (var zone in Enum.GetValues<DockZone>())
+                {
+                    var foundFlyout = false;
+                    foreach (var entry in _entries.Where(e => e.Zone == zone && e.State == DockPanelState.OpenFlyout))
+                    {
+                        if (foundFlyout)
+                            entry.State = DockPanelState.Retracted;
+                        foundFlyout = true;
+                    }
+                }
+
+                RebuildLayout(persist: false);
+            }
+            finally
+            {
+                _suppressPersistence = false;
+            }
+        }
+        catch (Exception)
+        {
+            // Ignore malformed or unreadable layout files and keep default layout.
+        }
+    }
+
+    private void TrySavePersistedLayout()
+    {
+        if (string.IsNullOrWhiteSpace(_layoutPersistencePath))
+            return;
+
+        if (string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        try
+        {
+            var dir = Path.GetDirectoryName(_layoutPersistencePath);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
+
+            var payload = new PersistedDockLayout
+            {
+                Version = 1,
+                Panels = _entries.Select(e => new PersistedDockPanel
+                {
+                    PanelId = e.PanelId,
+                    Zone = e.Zone,
+                    State = e.State,
+                    WasPinned = e.WasPinned,
+                    FlyoutExtent = e.FlyoutExtent
+                }).ToList()
+            };
+
+            File.WriteAllText(_layoutPersistencePath, JsonSerializer.Serialize(payload, LayoutJsonOptions));
+        }
+        catch (Exception)
+        {
+            // Ignore write failures in read-only sandboxes.
+        }
     }
 
     private void ShowDropGuides()
@@ -568,13 +741,14 @@ public sealed partial class WorkspaceDockHost : Control
 
     private static (PanelContainer Panel, VBoxContainer Box) CreateVerticalRail()
     {
+        var palette = WorkspaceThemeManager.CurrentPalette;
         var panel = new PanelContainer
         {
             CustomMinimumSize = new Vector2(28f, 0f),
             SizeFlagsVertical = SizeFlags.ExpandFill,
             Visible = false
         };
-        panel.AddThemeStyleboxOverride("panel", CreateFlatStyle(new Color(0.11f, 0.13f, 0.16f, 1f), borderWidth: 1, new Color(0.20f, 0.24f, 0.30f, 1f)));
+        panel.AddThemeStyleboxOverride("panel", CreateFlatStyle(palette.SurfaceRail, borderWidth: 1, palette.BorderSubtle));
 
         var box = new VBoxContainer
         {
@@ -588,13 +762,14 @@ public sealed partial class WorkspaceDockHost : Control
 
     private static (PanelContainer Panel, HBoxContainer Box) CreateHorizontalRail()
     {
+        var palette = WorkspaceThemeManager.CurrentPalette;
         var panel = new PanelContainer
         {
             CustomMinimumSize = new Vector2(0f, 28f),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             Visible = false
         };
-        panel.AddThemeStyleboxOverride("panel", CreateFlatStyle(new Color(0.11f, 0.13f, 0.16f, 1f), borderWidth: 1, new Color(0.20f, 0.24f, 0.30f, 1f)));
+        panel.AddThemeStyleboxOverride("panel", CreateFlatStyle(palette.SurfaceRail, borderWidth: 1, palette.BorderSubtle));
 
         var box = new HBoxContainer
         {
@@ -633,6 +808,21 @@ public sealed partial class WorkspaceDockHost : Control
         }
     }
 
+    private sealed class PersistedDockLayout
+    {
+        public int Version { get; set; } = 1;
+        public List<PersistedDockPanel> Panels { get; set; } = [];
+    }
+
+    private sealed class PersistedDockPanel
+    {
+        public string PanelId { get; set; } = string.Empty;
+        public DockZone Zone { get; set; }
+        public DockPanelState State { get; set; }
+        public bool WasPinned { get; set; }
+        public float FlyoutExtent { get; set; } = 340f;
+    }
+
     private sealed class DockEntry
     {
         public DockEntry(
@@ -653,6 +843,7 @@ public sealed partial class WorkspaceDockHost : Control
             DefaultFlyoutExtent = defaultFlyoutExtent;
             Zone = defaultZone;
             State = defaultState;
+            WasPinned = defaultState == DockPanelState.Pinned;
             FlyoutExtent = defaultFlyoutExtent;
         }
 
@@ -666,8 +857,13 @@ public sealed partial class WorkspaceDockHost : Control
 
         public DockZone Zone { get; set; }
         public DockPanelState State { get; set; }
+        public bool WasPinned { get; set; }
         public float FlyoutExtent { get; set; }
+        public int BadgeCount { get; set; }
+        public Color? BadgeColor { get; set; }
         public DockPanelFrame? Frame { get; set; }
+
+        public string EffectiveTabLabel => BadgeCount > 0 ? $"{ShortTabLabel} ({BadgeCount})" : ShortTabLabel;
     }
 
     private sealed partial class DockPanelFrame : PanelContainer
@@ -697,15 +893,13 @@ public sealed partial class WorkspaceDockHost : Control
             outerVBox.AddThemeConstantOverride("separation", 0);
             AddChild(outerVBox);
 
-            // Header strip with draggable title grip + Dock Side menu + Pin/Flyout toggle + Retract button
+            var palette = WorkspaceThemeManager.CurrentPalette;
             var headerPanel = new PanelContainer
             {
                 CustomMinimumSize = new Vector2(0f, 26f),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill
             };
-            headerPanel.AddThemeStyleboxOverride(
-                "panel",
-                CreateFlatStyle(new Color(0.14f, 0.17f, 0.22f, 1f), borderWidth: 1, new Color(0.24f, 0.30f, 0.38f, 1f)));
+            headerPanel.AddThemeStyleboxOverride("panel", CreateFlatStyle(palette.SurfaceHeader, borderWidth: 1, palette.BorderStrong));
             outerVBox.AddChild(headerPanel);
 
             var headerRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -717,21 +911,21 @@ public sealed partial class WorkspaceDockHost : Control
 
             _dockMenuButton = new MenuButton
             {
-                Text = "Dock",
+                Text = Loc.T("dock.dock_menu", "Dock"),
                 Flat = true,
-                TooltipText = "Move panel to Left, Right, or Bottom dock (or drag the title bar)"
+                TooltipText = Loc.T("dock.dock_menu_tooltip", "Move panel to Left, Right, or Bottom dock (or drag the title bar)")
             };
             var popup = _dockMenuButton.GetPopup();
-            popup.AddRadioCheckItem("Dock Left", (int)DockZone.Left);
-            popup.AddRadioCheckItem("Dock Right", (int)DockZone.Right);
-            popup.AddRadioCheckItem("Dock Bottom", (int)DockZone.Bottom);
+            popup.AddRadioCheckItem(Loc.T("dock.dock_left", "Dock Left"), (int)DockZone.Left);
+            popup.AddRadioCheckItem(Loc.T("dock.dock_right", "Dock Right"), (int)DockZone.Right);
+            popup.AddRadioCheckItem(Loc.T("dock.dock_bottom", "Dock Bottom"), (int)DockZone.Bottom);
             popup.IdPressed += id => onMoveRequested((DockZone)id);
             headerRow.AddChild(_dockMenuButton);
 
             _pinButton = new Button
             {
                 Flat = true,
-                Text = "Unpin"
+                Text = Loc.T("dock.float", "Float")
             };
             _pinButton.Pressed += onPinToggled;
             headerRow.AddChild(_pinButton);
@@ -739,8 +933,8 @@ public sealed partial class WorkspaceDockHost : Control
             var retractButton = new Button
             {
                 Flat = true,
-                Text = "_",
-                TooltipText = "Retract panel to its edge rail"
+                Text = Loc.T("dock.retract", "_"),
+                TooltipText = Loc.T("dock.retract_tooltip", "Retract panel to its edge rail")
             };
             retractButton.Pressed += onRetractRequested;
             headerRow.AddChild(retractButton);
@@ -755,10 +949,10 @@ public sealed partial class WorkspaceDockHost : Control
         public void RefreshHeader()
         {
             var isPinned = _entry.State == DockPanelState.Pinned;
-            _pinButton.Text = isPinned ? "Float" : "Pin";
+            _pinButton.Text = isPinned ? Loc.T("dock.float", "Float") : Loc.T("dock.pin", "Pin");
             _pinButton.TooltipText = isPinned
-                ? "Switch to persistent overlay drawer (unpins from workspace split)"
-                : "Pin drawer into the workspace split layout";
+                ? Loc.T("dock.float_tooltip", "Switch to persistent overlay drawer (unpins from workspace split)")
+                : Loc.T("dock.pin_tooltip", "Pin drawer into the workspace split layout");
 
             var popup = _dockMenuButton.GetPopup();
             for (var i = 0; i < popup.ItemCount; i++)
@@ -781,7 +975,7 @@ public sealed partial class WorkspaceDockHost : Control
             SizeFlagsVertical = SizeFlags.ExpandFill;
             CustomMinimumSize = new Vector2(80f, 22f);
             MouseDefaultCursorShape = CursorShape.Move;
-            TooltipText = $"{entry.Title} — drag to Left, Right, or Bottom edge to move panel";
+            TooltipText = Loc.FormatFallback("dock.drag_title_tooltip", "{0} — drag to Left, Right, or Bottom edge to move panel", entry.Title);
 
             MouseEntered += () =>
             {
@@ -799,14 +993,15 @@ public sealed partial class WorkspaceDockHost : Control
         {
             _onDragStarted();
 
+            var palette = WorkspaceThemeManager.CurrentPalette;
             var preview = new PanelContainer();
             preview.AddThemeStyleboxOverride(
                 "panel",
-                CreateFlatStyle(new Color(0.18f, 0.34f, 0.56f, 0.92f), borderWidth: 1, new Color(0.48f, 0.76f, 1.0f, 1f), cornerRadius: 4));
+                CreateFlatStyle(palette.ButtonPressed, borderWidth: 1, palette.AccentHover, cornerRadius: 4));
             preview.AddChild(new Label
             {
-                Text = $"  Move: {_entry.Title}  ",
-                Modulate = new Color(0.95f, 0.98f, 1.0f)
+                Text = Loc.FormatFallback("dock.drag_preview", "  Move: {0}  ", _entry.Title),
+                Modulate = palette.TextPrimary
             });
             SetDragPreview(preview);
 
@@ -815,15 +1010,15 @@ public sealed partial class WorkspaceDockHost : Control
 
         public override void _Draw()
         {
+            var palette = WorkspaceThemeManager.CurrentPalette;
             var font = GetThemeDefaultFont();
             var fontSize = Math.Max(11, GetThemeDefaultFontSize() - 1);
             var h = Size.Y;
 
             if (_hovered)
-                DrawRect(new Rect2(Vector2.Zero, Size), new Color(0.24f, 0.36f, 0.50f, 0.32f), filled: true);
+                DrawRect(new Rect2(Vector2.Zero, Size), palette.AccentSoft, filled: true);
 
-            // Subtle 6-dot grip indicator
-            var gripColor = _hovered ? new Color(0.68f, 0.84f, 1.0f, 0.95f) : new Color(0.46f, 0.54f, 0.64f, 0.75f);
+            var gripColor = _hovered ? palette.AccentHover : palette.TextMuted;
             var cy = h * 0.5f;
             for (var col = 0; col < 2; col++)
             {
@@ -841,7 +1036,7 @@ public sealed partial class WorkspaceDockHost : Control
                     HorizontalAlignment.Left,
                     MathF.Max(10f, Size.X - 22f),
                     fontSize,
-                    new Color(0.90f, 0.95f, 1.0f));
+                    palette.TextPrimary);
             }
         }
     }
@@ -866,9 +1061,11 @@ public sealed partial class WorkspaceDockHost : Control
 
             var stateHint = entry.State switch
             {
-                DockPanelState.Pinned => "Pinned — click to retract, or drag to another edge",
-                DockPanelState.OpenFlyout => "Open drawer — click to retract, or drag to another edge",
-                _ => "Retracted — click to open (stays open), or drag to another edge"
+                DockPanelState.Pinned => Loc.T("dock.tab_hint_pinned", "Pinned — click to retract, or drag to another edge"),
+                DockPanelState.OpenFlyout => Loc.T("dock.tab_hint_flyout", "Open drawer — click to retract, or drag to another edge"),
+                _ => entry.WasPinned
+                    ? Loc.T("dock.tab_hint_retracted_pinned", "Retracted (pinned) — click to reopen docked, or drag to another edge")
+                    : Loc.T("dock.tab_hint_retracted_flyout", "Retracted — click to open (stays open), or drag to another edge")
             };
             TooltipText = $"{entry.Title} ({stateHint})";
 
@@ -886,11 +1083,12 @@ public sealed partial class WorkspaceDockHost : Control
 
         public override Vector2 _GetMinimumSize()
         {
+            var label = _entry.EffectiveTabLabel;
             var font = GetThemeDefaultFont();
             var fontSize = Math.Max(11, GetThemeDefaultFontSize() - 1);
             var textWidth = font is not null
-                ? font.GetStringSize(_entry.ShortTabLabel, HorizontalAlignment.Left, -1f, fontSize).X
-                : _entry.ShortTabLabel.Length * 7f;
+                ? font.GetStringSize(label, HorizontalAlignment.Left, -1f, fontSize).X
+                : label.Length * 7f;
             var length = MathF.Max(68f, textWidth + 22f);
 
             return _zone == DockZone.Bottom
@@ -911,14 +1109,15 @@ public sealed partial class WorkspaceDockHost : Control
         {
             _onDragStarted();
 
+            var palette = WorkspaceThemeManager.CurrentPalette;
             var preview = new PanelContainer();
             preview.AddThemeStyleboxOverride(
                 "panel",
-                CreateFlatStyle(new Color(0.18f, 0.34f, 0.56f, 0.92f), borderWidth: 1, new Color(0.48f, 0.76f, 1.0f, 1f), cornerRadius: 4));
+                CreateFlatStyle(palette.ButtonPressed, borderWidth: 1, palette.AccentHover, cornerRadius: 4));
             preview.AddChild(new Label
             {
-                Text = $"  Move: {_entry.Title}  ",
-                Modulate = new Color(0.95f, 0.98f, 1.0f)
+                Text = Loc.FormatFallback("dock.drag_preview", "  Move: {0}  ", _entry.Title),
+                Modulate = palette.TextPrimary
             });
             SetDragPreview(preview);
 
@@ -927,27 +1126,30 @@ public sealed partial class WorkspaceDockHost : Control
 
         public override void _Draw()
         {
+            var palette = WorkspaceThemeManager.CurrentPalette;
             var isOpen = _entry.State != DockPanelState.Retracted;
             var isFlyout = _entry.State == DockPanelState.OpenFlyout;
+            var hasBadge = _entry.BadgeCount > 0;
 
             var bg = isFlyout
-                ? new Color(0.20f, 0.35f, 0.54f, 1f)
+                ? palette.ButtonPressed
                 : isOpen
-                    ? new Color(0.16f, 0.23f, 0.32f, 1f)
+                    ? palette.SurfaceElevated
                     : _hovered
-                        ? new Color(0.18f, 0.22f, 0.28f, 1f)
-                        : new Color(0.12f, 0.14f, 0.18f, 1f);
+                        ? palette.ButtonHover
+                        : palette.SurfacePanel;
 
             DrawRect(new Rect2(Vector2.Zero, Size), bg, filled: true);
 
-            // Active accent strip along the outer rail edge
-            if (isOpen || _hovered)
+            if (isOpen || _hovered || hasBadge)
             {
-                var accent = isFlyout
-                    ? new Color(0.44f, 0.78f, 1.0f, 1f)
-                    : isOpen
-                        ? new Color(0.36f, 0.62f, 0.88f, 0.9f)
-                        : new Color(0.46f, 0.56f, 0.68f, 0.65f);
+                var accent = hasBadge && _entry.BadgeColor is Color badgeCol
+                    ? badgeCol
+                    : isFlyout
+                        ? palette.AccentHover
+                        : isOpen
+                            ? palette.AccentPrimary
+                            : palette.BorderStrong;
 
                 var barRect = _zone switch
                 {
@@ -962,14 +1164,17 @@ public sealed partial class WorkspaceDockHost : Control
             if (font is null)
                 return;
 
+            var label = _entry.EffectiveTabLabel;
             var fontSize = Math.Max(11, GetThemeDefaultFontSize() - 1);
-            var textColor = isOpen
-                ? new Color(0.94f, 0.97f, 1.0f)
-                : _hovered
-                    ? new Color(0.86f, 0.92f, 0.98f)
-                    : new Color(0.68f, 0.74f, 0.82f);
+            var textColor = hasBadge && _entry.BadgeColor is Color badgeTextCol && !isOpen
+                ? badgeTextCol
+                : isOpen
+                    ? palette.TextPrimary
+                    : _hovered
+                        ? palette.TextPrimary
+                        : palette.TextSecondary;
 
-            var textSize = font.GetStringSize(_entry.ShortTabLabel, HorizontalAlignment.Left, -1f, fontSize);
+            var textSize = font.GetStringSize(label, HorizontalAlignment.Left, -1f, fontSize);
             var ascent = font.GetAscent(fontSize);
             var descent = font.GetDescent(fontSize);
 
@@ -977,24 +1182,22 @@ public sealed partial class WorkspaceDockHost : Control
             {
                 var x = (Size.X - textSize.X) * 0.5f;
                 var y = (Size.Y + ascent - descent) * 0.5f - 1f;
-                DrawString(font, new Vector2(x, y), _entry.ShortTabLabel, HorizontalAlignment.Left, -1f, fontSize, textColor);
+                DrawString(font, new Vector2(x, y), label, HorizontalAlignment.Left, -1f, fontSize, textColor);
             }
             else if (_zone == DockZone.Left)
             {
-                // Rotate -90 deg (reading bottom-to-top, standard IDE left rail)
                 DrawSetTransform(new Vector2(Size.X * 0.5f, Size.Y * 0.5f), -Mathf.Pi * 0.5f, Vector2.One);
                 var x = -textSize.X * 0.5f;
                 var y = (ascent - descent) * 0.5f;
-                DrawString(font, new Vector2(x, y), _entry.ShortTabLabel, HorizontalAlignment.Left, -1f, fontSize, textColor);
+                DrawString(font, new Vector2(x, y), label, HorizontalAlignment.Left, -1f, fontSize, textColor);
                 DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
             }
             else
             {
-                // Rotate +90 deg (reading top-to-bottom, standard IDE right rail)
                 DrawSetTransform(new Vector2(Size.X * 0.5f, Size.Y * 0.5f), Mathf.Pi * 0.5f, Vector2.One);
                 var x = -textSize.X * 0.5f;
                 var y = (ascent - descent) * 0.5f;
-                DrawString(font, new Vector2(x, y), _entry.ShortTabLabel, HorizontalAlignment.Left, -1f, fontSize, textColor);
+                DrawString(font, new Vector2(x, y), label, HorizontalAlignment.Left, -1f, fontSize, textColor);
                 DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
             }
         }
@@ -1017,10 +1220,11 @@ public sealed partial class WorkspaceDockHost : Control
             ClipContents = true;
             MouseFilter = MouseFilterEnum.Stop;
 
+            var palette = WorkspaceThemeManager.CurrentPalette;
             var style = CreateFlatStyle(
-                new Color(0.11f, 0.13f, 0.17f, 0.98f),
+                new Color(palette.SurfacePanel.R, palette.SurfacePanel.G, palette.SurfacePanel.B, 0.98f),
                 borderWidth: 2,
-                new Color(0.36f, 0.64f, 0.94f, 0.92f));
+                palette.BorderAccent);
             style.ShadowSize = 10;
             style.ShadowColor = new Color(0f, 0f, 0f, 0.45f);
             AddThemeStyleboxOverride("panel", style);
@@ -1172,7 +1376,7 @@ public sealed partial class WorkspaceDockHost : Control
                 MouseDefaultCursorShape = CursorShape.Hsize;
             }
 
-            TooltipText = "Drag to resize drawer";
+            TooltipText = Loc.T("dock.resize_tooltip", "Drag to resize drawer");
 
             MouseEntered += () =>
             {
@@ -1209,11 +1413,12 @@ public sealed partial class WorkspaceDockHost : Control
 
         public override void _Draw()
         {
+            var palette = WorkspaceThemeManager.CurrentPalette;
             var col = _dragging
-                ? new Color(0.46f, 0.78f, 1.0f, 0.9f)
+                ? palette.AccentHover
                 : _hovered
-                    ? new Color(0.36f, 0.62f, 0.90f, 0.55f)
-                    : new Color(0.24f, 0.30f, 0.38f, 0.35f);
+                    ? palette.AccentPrimary
+                    : palette.BorderSubtle;
             DrawRect(new Rect2(Vector2.Zero, Size), col, filled: true);
         }
     }
@@ -1312,12 +1517,9 @@ public sealed partial class WorkspaceDockHost : Control
 
         public override void _Draw()
         {
-            var fill = _dragHovered
-                ? new Color(0.24f, 0.56f, 0.94f, 0.42f)
-                : new Color(0.18f, 0.36f, 0.62f, 0.22f);
-            var border = _dragHovered
-                ? new Color(0.56f, 0.84f, 1.0f, 0.98f)
-                : new Color(0.40f, 0.66f, 0.94f, 0.75f);
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            var fill = _dragHovered ? palette.DropZoneFillHover : palette.DropZoneFill;
+            var border = _dragHovered ? palette.DropZoneBorderHover : palette.DropZoneBorder;
 
             var rect = new Rect2(Vector2.Zero, Size);
             DrawRect(rect, fill, filled: true);
@@ -1332,7 +1534,7 @@ public sealed partial class WorkspaceDockHost : Control
             var pos = new Vector2(
                 (Size.X - textSize.X) * 0.5f,
                 (Size.Y + font.GetAscent(fontSize) - font.GetDescent(fontSize)) * 0.5f);
-            DrawString(font, pos, _label, HorizontalAlignment.Left, -1f, fontSize, new Color(0.95f, 0.98f, 1.0f));
+            DrawString(font, pos, _label, HorizontalAlignment.Left, -1f, fontSize, palette.TextPrimary);
         }
     }
 }

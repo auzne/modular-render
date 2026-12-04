@@ -11,6 +11,8 @@ namespace ModularRender.App.UI;
 /// <summary>
 /// Interactive Export dialog for deterministic <c>MP4</c>/<c>WebM</c>/<c>MKV</c> video encoding
 /// (via FFmpeg CLI stdin piping) and <c>PNG</c>/<c>EXR</c> image sequence rendering.
+/// Supports HD/FHD/1440p/4K UHD resolution presets, 24/30/60 FPS presets with manual override,
+/// Lookbook overrides, and completion callbacks for the Activity/Notifications dock.
 /// </summary>
 public sealed partial class ExportRenderDialog : Window
 {
@@ -19,12 +21,14 @@ public sealed partial class ExportRenderDialog : Window
     private readonly Action<string, bool> _reportStatus;
     private readonly Action _restoreViewportAfterRender;
     private readonly Action<bool>? _onRenderActiveChanged;
+    private readonly Action<RenderJobResult>? _onRenderFinished;
     private readonly bool _isHeadless;
 
     private readonly OptionButton _formatOption;
     private readonly OptionButton _resolutionPresetOption;
     private readonly SpinBox _widthSpin;
     private readonly SpinBox _heightSpin;
+    private readonly OptionButton _fpsPresetOption;
     private readonly SpinBox _fpsSpin;
     private readonly SpinBox _crfSpin;
     private readonly OptionButton _lookbookOverrideOption;
@@ -41,23 +45,26 @@ public sealed partial class ExportRenderDialog : Window
     private CancellationTokenSource? _renderCts;
     private FileDialog? _browseDialog;
     private bool _suppressResEvents;
+    private bool _suppressFpsEvents;
 
     public ExportRenderDialog(
         DeterministicSceneRenderer renderer,
         Func<CompiledTimeline?> getCompiledTimeline,
         Action<string, bool> reportStatus,
         Action restoreViewportAfterRender,
-        Action<bool>? onRenderActiveChanged = null)
+        Action<bool>? onRenderActiveChanged = null,
+        Action<RenderJobResult>? onRenderFinished = null)
     {
         _renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
         _getCompiledTimeline = getCompiledTimeline ?? throw new ArgumentNullException(nameof(getCompiledTimeline));
         _reportStatus = reportStatus ?? throw new ArgumentNullException(nameof(reportStatus));
         _restoreViewportAfterRender = restoreViewportAfterRender ?? throw new ArgumentNullException(nameof(restoreViewportAfterRender));
         _onRenderActiveChanged = onRenderActiveChanged;
+        _onRenderFinished = onRenderFinished;
         _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
 
-        Title = "Export Video / Image Sequence";
-        Size = new Vector2I(520, 440);
+        Title = Loc.T("export.title", "Export Video / Image Sequence");
+        Size = new Vector2I(540, 480);
         Exclusive = false;
         Visible = false;
         CloseRequested += OnCloseRequested;
@@ -74,21 +81,23 @@ public sealed partial class ExportRenderDialog : Window
         margin.AddChild(root);
 
         _formatOption = new OptionButton();
-        _formatOption.AddItem("MP4 Video (H.264 / libx264)", 0);
-        _formatOption.AddItem("MP4 Video (H.265 / libx265)", 1);
-        _formatOption.AddItem("WebM Video (VP9 / libvpx-vp9)", 2);
-        _formatOption.AddItem("MKV Video (H.264 / libx264)", 3);
-        _formatOption.AddItem("PNG Image Sequence (8-bit)", 4);
-        _formatOption.AddItem("EXR Image Sequence (HDR Linear)", 5);
+        _formatOption.AddItem(Loc.T("export.format_mp4_h264", "MP4 Video (H.264 / libx264)"), 0);
+        _formatOption.AddItem(Loc.T("export.format_mp4_h265", "MP4 Video (H.265 / libx265)"), 1);
+        _formatOption.AddItem(Loc.T("export.format_webm_vp9", "WebM Video (VP9 / libvpx-vp9)"), 2);
+        _formatOption.AddItem(Loc.T("export.format_mkv_h264", "MKV Video (H.264 / libx264)"), 3);
+        _formatOption.AddItem(Loc.T("export.format_png", "PNG Image Sequence (8-bit)"), 4);
+        _formatOption.AddItem(Loc.T("export.format_exr", "EXR Image Sequence (HDR Linear)"), 5);
         _formatOption.ItemSelected += _ => UpdateExtensionAndFfmpegBanner();
-        root.AddChild(MakeRow("Format", _formatOption));
+        root.AddChild(MakeRow(Loc.T("export.format_label", "Format"), _formatOption));
 
         _resolutionPresetOption = new OptionButton();
-        _resolutionPresetOption.AddItem("1280 x 720 (HD)", 0);
-        _resolutionPresetOption.AddItem("1920 x 1080 (Full HD)", 1);
-        _resolutionPresetOption.AddItem("854 x 480 (Fast Preview)", 2);
-        _resolutionPresetOption.AddItem("Custom", 3);
-        root.AddChild(MakeRow("Resolution", _resolutionPresetOption));
+        _resolutionPresetOption.AddItem(Loc.T("export.res_720p", "1280 x 720 (HD / 720p)"), 0);
+        _resolutionPresetOption.AddItem(Loc.T("export.res_1080p", "1920 x 1080 (Full HD / 1080p)"), 1);
+        _resolutionPresetOption.AddItem(Loc.T("export.res_1440p", "2560 x 1440 (QHD / 1440p)"), 2);
+        _resolutionPresetOption.AddItem(Loc.T("export.res_2160p", "3840 x 2160 (4K UHD / 2160p)"), 3);
+        _resolutionPresetOption.AddItem(Loc.T("export.res_480p", "854 x 480 (Fast Preview)"), 4);
+        _resolutionPresetOption.AddItem(Loc.T("common.custom", "Custom"), 5);
+        root.AddChild(MakeRow(Loc.T("export.resolution_label", "Resolution"), _resolutionPresetOption));
 
         var dimsRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         _widthSpin = new SpinBox { MinValue = 64, MaxValue = 7680, Step = 2, Value = 1280, Suffix = "px", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -96,7 +105,7 @@ public sealed partial class ExportRenderDialog : Window
         dimsRow.AddChild(_widthSpin);
         dimsRow.AddChild(new Label { Text = " x " });
         dimsRow.AddChild(_heightSpin);
-        root.AddChild(MakeRow("Size", dimsRow));
+        root.AddChild(MakeRow(Loc.T("export.size_label", "Size"), dimsRow));
 
         _resolutionPresetOption.ItemSelected += idx =>
         {
@@ -112,35 +121,63 @@ public sealed partial class ExportRenderDialog : Window
                     _heightSpin.Value = 1080;
                     break;
                 case 2:
+                    _widthSpin.Value = 2560;
+                    _heightSpin.Value = 1440;
+                    break;
+                case 3:
+                    _widthSpin.Value = 3840;
+                    _heightSpin.Value = 2160;
+                    break;
+                case 4:
                     _widthSpin.Value = 854;
                     _heightSpin.Value = 480;
                     break;
             }
             _suppressResEvents = false;
         };
-        _widthSpin.ValueChanged += _ => { if (!_suppressResEvents) _resolutionPresetOption.Selected = 3; };
-        _heightSpin.ValueChanged += _ => { if (!_suppressResEvents) _resolutionPresetOption.Selected = 3; };
+        _widthSpin.ValueChanged += _ => SyncResolutionPresetFromSpinBoxes();
+        _heightSpin.ValueChanged += _ => SyncResolutionPresetFromSpinBoxes();
+
+        _fpsPresetOption = new OptionButton();
+        _fpsPresetOption.AddItem(Loc.T("export.fps_24", "24 fps (Cinema)"), 24);
+        _fpsPresetOption.AddItem(Loc.T("export.fps_30", "30 fps (Standard)"), 30);
+        _fpsPresetOption.AddItem(Loc.T("export.fps_60", "60 fps (Smooth)"), 60);
+        _fpsPresetOption.AddItem(Loc.T("common.custom", "Custom"), 0);
+        _fpsPresetOption.Selected = 1; // 30 fps default
+        root.AddChild(MakeRow(Loc.T("export.fps_preset_label", "FPS Preset"), _fpsPresetOption));
 
         var fpsCrfRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         _fpsSpin = new SpinBox { MinValue = 1, MaxValue = 120, Step = 1, Value = 30, Suffix = "fps", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         _crfSpin = new SpinBox { MinValue = 0, MaxValue = 51, Step = 1, Value = 18, Prefix = "CRF ", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         fpsCrfRow.AddChild(_fpsSpin);
         fpsCrfRow.AddChild(_crfSpin);
-        root.AddChild(MakeRow("FPS / Quality", fpsCrfRow));
+        root.AddChild(MakeRow(Loc.T("export.fps_quality_label", "FPS / Quality"), fpsCrfRow));
+
+        _fpsPresetOption.ItemSelected += idx =>
+        {
+            var id = _fpsPresetOption.GetItemId((int)idx);
+            if (id <= 0)
+                return;
+
+            _suppressFpsEvents = true;
+            _fpsSpin.Value = id;
+            _suppressFpsEvents = false;
+        };
+        _fpsSpin.ValueChanged += val => SyncFpsPresetFromSpinBox((int)Math.Round(val));
 
         _lookbookOverrideOption = new OptionButton();
-        _lookbookOverrideOption.AddItem("Timeline Default", 0);
+        _lookbookOverrideOption.AddItem(Loc.T("export.lookbook_default", "Timeline Default"), 0);
         foreach (var preset in LookbookPresetCatalog.AllPresets)
             _lookbookOverrideOption.AddItem($"{preset.DisplayName} [{preset.Tier}]", (int)preset.Id + 1);
-        root.AddChild(MakeRow("Lookbook", _lookbookOverrideOption));
+        root.AddChild(MakeRow(Loc.T("export.lookbook_label", "Lookbook"), _lookbookOverrideOption));
 
         var rangeRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         _startSpin = new SpinBox { MinValue = 0, MaxValue = 3600, Step = 0.05, Value = 0, Suffix = "s", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         _endSpin = new SpinBox { MinValue = 0, MaxValue = 3600, Step = 0.05, Value = 5, Suffix = "s", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         rangeRow.AddChild(_startSpin);
-        rangeRow.AddChild(new Label { Text = " to " });
+        rangeRow.AddChild(new Label { Text = Loc.T("export.time_to", " to ") });
         rangeRow.AddChild(_endSpin);
-        root.AddChild(MakeRow("Time Range", rangeRow));
+        root.AddChild(MakeRow(Loc.T("export.time_range_label", "Time Range"), rangeRow));
 
         var pathRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         _outputPathEdit = new LineEdit
@@ -148,16 +185,16 @@ public sealed partial class ExportRenderDialog : Window
             Text = Path.Combine(OS.GetSystemDir(OS.SystemDir.Documents), "modular_render_export.mp4"),
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
         };
-        var browseBtn = new Button { Text = "Browse..." };
+        var browseBtn = new Button { Text = Loc.T("common.browse", "Browse...") };
         browseBtn.Pressed += OnBrowsePressed;
         pathRow.AddChild(_outputPathEdit);
         pathRow.AddChild(browseBtn);
-        root.AddChild(MakeRow("Output", pathRow));
+        root.AddChild(MakeRow(Loc.T("export.output_label", "Output"), pathRow));
 
         _ffmpegStatusLabel = new Label
         {
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = new Color(0.65f, 0.90f, 0.72f)
+            Modulate = WorkspaceThemeManager.CurrentPalette.SeveritySuccess
         };
         root.AddChild(_ffmpegStatusLabel);
 
@@ -168,18 +205,18 @@ public sealed partial class ExportRenderDialog : Window
 
         _progressLabel = new Label
         {
-            Text = "Ready to export.",
-            Modulate = new Color(0.78f, 0.86f, 0.94f),
+            Text = Loc.T("export.ready", "Ready to export."),
+            Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary,
             ClipText = true
         };
         root.AddChild(_progressLabel);
 
         var buttonsRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End };
-        _renderButton = new Button { Text = "Start Render" };
+        _renderButton = new Button { Text = Loc.T("export.start_render", "Start Render") };
         _renderButton.Pressed += OnStartRenderPressed;
-        _cancelButton = new Button { Text = "Cancel Render", Disabled = true };
+        _cancelButton = new Button { Text = Loc.T("export.cancel_render", "Cancel Render"), Disabled = true };
         _cancelButton.Pressed += () => _renderCts?.Cancel();
-        _closeButton = new Button { Text = "Close" };
+        _closeButton = new Button { Text = Loc.T("common.close", "Close") };
         _closeButton.Pressed += OnCloseRequested;
         buttonsRow.AddChild(_renderButton);
         buttonsRow.AddChild(_cancelButton);
@@ -191,15 +228,51 @@ public sealed partial class ExportRenderDialog : Window
     {
         if (timeline is not null)
         {
+            _suppressFpsEvents = true;
             _fpsSpin.Value = timeline.FrameRate;
+            _suppressFpsEvents = false;
+            SyncFpsPresetFromSpinBox(timeline.FrameRate);
+
             _startSpin.Value = 0;
             _endSpin.Value = MathF.Max(0.1f, timeline.TotalDuration);
         }
 
         _progressBar.Value = 0;
-        _progressLabel.Text = "Ready to export.";
+        _progressLabel.Text = Loc.T("export.ready", "Ready to export.");
         UpdateExtensionAndFfmpegBanner();
         PopupCentered();
+    }
+
+    private void SyncResolutionPresetFromSpinBoxes()
+    {
+        if (_suppressResEvents)
+            return;
+
+        var w = (int)Math.Round(_widthSpin.Value);
+        var h = (int)Math.Round(_heightSpin.Value);
+        _resolutionPresetOption.Selected = (w, h) switch
+        {
+            (1280, 720) => 0,
+            (1920, 1080) => 1,
+            (2560, 1440) => 2,
+            (3840, 2160) => 3,
+            (854, 480) => 4,
+            _ => 5
+        };
+    }
+
+    private void SyncFpsPresetFromSpinBox(int fps)
+    {
+        if (_suppressFpsEvents)
+            return;
+
+        _fpsPresetOption.Selected = fps switch
+        {
+            24 => 0,
+            30 => 1,
+            60 => 2,
+            _ => 3
+        };
     }
 
     private void UpdateExtensionAndFfmpegBanner()
@@ -221,21 +294,22 @@ public sealed partial class ExportRenderDialog : Window
         var isVideo = kind is RenderOutputKind.Mp4Video or RenderOutputKind.WebMVideo or RenderOutputKind.MkvVideo;
         _crfSpin.Editable = isVideo;
 
+        var palette = WorkspaceThemeManager.CurrentPalette;
         var ffmpeg = FfmpegCliVideoEncoder.DiscoverFfmpegPath();
         if (!isVideo)
         {
-            _ffmpegStatusLabel.Text = "Native Godot 4 image sequence export (no external encoder required).";
-            _ffmpegStatusLabel.Modulate = new Color(0.65f, 0.90f, 0.72f);
+            _ffmpegStatusLabel.Text = Loc.T("export.banner_image_seq", "Native Godot 4 image sequence export (no external encoder required).");
+            _ffmpegStatusLabel.Modulate = palette.SeveritySuccess;
         }
         else if (ffmpeg is not null)
         {
-            _ffmpegStatusLabel.Text = $"FFmpeg detected: {ffmpeg} (direct stdin raw-frame piping).";
-            _ffmpegStatusLabel.Modulate = new Color(0.62f, 0.92f, 0.72f);
+            _ffmpegStatusLabel.Text = Loc.FormatFallback("export.banner_ffmpeg_found", "FFmpeg detected: {0} (direct stdin raw-frame piping).", ffmpeg);
+            _ffmpegStatusLabel.Modulate = palette.SeveritySuccess;
         }
         else
         {
-            _ffmpegStatusLabel.Text = "FFmpeg not found on PATH. Install FFmpeg or set MODULAR_RENDER_FFMPEG to export video.";
-            _ffmpegStatusLabel.Modulate = new Color(0.98f, 0.68f, 0.36f);
+            _ffmpegStatusLabel.Text = Loc.T("export.banner_ffmpeg_missing", "FFmpeg not found on PATH. Install FFmpeg or set MODULAR_RENDER_FFMPEG to export video.");
+            _ffmpegStatusLabel.Modulate = palette.SeverityWarning;
         }
     }
 
@@ -259,7 +333,7 @@ public sealed partial class ExportRenderDialog : Window
 
         var dialog = new FileDialog
         {
-            Title = "Choose Export Output Path",
+            Title = Loc.T("export.browse_title", "Choose Export Output Path"),
             FileMode = FileDialog.FileModeEnum.SaveFile,
             Access = FileDialog.AccessEnum.Filesystem,
             Filters = filters,
@@ -296,7 +370,7 @@ public sealed partial class ExportRenderDialog : Window
         var timeline = _getCompiledTimeline();
         if (timeline is null || timeline.HasErrors)
         {
-            _progressLabel.Text = "Fix timeline compilation errors before exporting.";
+            _progressLabel.Text = Loc.T("export.error_fix_timeline", "Fix timeline compilation errors before exporting.");
             return;
         }
 
@@ -323,7 +397,7 @@ public sealed partial class ExportRenderDialog : Window
         _onRenderActiveChanged?.Invoke(true);
         SetBusy(true);
         _progressBar.Value = 0;
-        _progressLabel.Text = "Starting deterministic render...";
+        _progressLabel.Text = Loc.T("export.starting", "Starting deterministic render...");
 
         try
         {
@@ -335,28 +409,35 @@ public sealed partial class ExportRenderDialog : Window
                     _progressBar.Value = progress.TotalFrames > 0
                         ? (progress.CompletedFrames * 100.0) / progress.TotalFrames
                         : 100.0;
-                    _progressLabel.Text = $"Rendering frame {progress.CompletedFrames}/{progress.TotalFrames} (t = {progress.TimestampSeconds:0.00}s)...";
+                    _progressLabel.Text = Loc.FormatFallback(
+                        "export.progress",
+                        "Rendering frame {0}/{1} (t = {2}s)...",
+                        progress.CompletedFrames,
+                        progress.TotalFrames,
+                        progress.TimestampSeconds.ToString("0.00"));
                 },
                 _renderCts.Token);
 
             if (result.Succeeded)
             {
                 _progressBar.Value = 100;
-                var msg = $"Export complete: {result.FramesRendered} frame(s) -> {result.OutputPath}";
+                var msg = Loc.FormatFallback("export.complete", "Export complete: {0} frame(s) -> {1}", result.FramesRendered, result.OutputPath);
                 _progressLabel.Text = msg;
                 _reportStatus(msg, false);
             }
             else if (result.Cancelled)
             {
-                _progressLabel.Text = $"Export cancelled after {result.FramesRendered} frame(s).";
+                _progressLabel.Text = Loc.FormatFallback("export.cancelled", "Export cancelled after {0} frame(s).", result.FramesRendered);
                 _reportStatus(_progressLabel.Text, true);
             }
             else
             {
-                var err = $"Export failed: {result.ErrorMessage}";
+                var err = Loc.FormatFallback("export.failed", "Export failed: {0}", result.ErrorMessage);
                 _progressLabel.Text = err;
                 _reportStatus(err, true);
             }
+
+            _onRenderFinished?.Invoke(result);
         }
         finally
         {
@@ -382,6 +463,7 @@ public sealed partial class ExportRenderDialog : Window
         _closeButton.Disabled = busy;
         _formatOption.Disabled = busy;
         _resolutionPresetOption.Disabled = busy;
+        _fpsPresetOption.Disabled = busy;
         _lookbookOverrideOption.Disabled = busy;
     }
 

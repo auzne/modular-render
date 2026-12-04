@@ -51,6 +51,7 @@ public sealed class WorkspacePackageController
     public string? CurrentProjectPath { get; private set; }
 
     public event Action<SceneProject, string, ProjectLoadResult>? ProjectLoaded;
+    public event Action<SceneProject, string>? ProjectSaved;
     public event Action<string>? LibraryPacksUpdated;
     public event Action<string, bool>? StatusReported;
 
@@ -77,8 +78,8 @@ public sealed class WorkspacePackageController
             : DialogAction.SaveProjectDefault;
 
         var title = mode == ProjectBundleMode.SelfContainedBundleAll
-            ? "Save Self-Contained Project (Bundle All Assets)"
-            : "Save Modular Render Project (.mrender)";
+            ? Loc.T("package.save_self_contained_title", "Save Self-Contained Project (Bundle All Assets)")
+            : Loc.T("package.save_title", "Save Modular Render Project (.mrender)");
 
         var project = _getCurrentProject();
         var suggestedName = $"{SanitizeFileStem(project.Name)}{(mode == ProjectBundleMode.SelfContainedBundleAll ? "_bundle" : "")}.mrender";
@@ -95,7 +96,7 @@ public sealed class WorkspacePackageController
         OpenFileDialog(
             DialogAction.OpenProject,
             FileDialog.FileModeEnum.OpenFile,
-            "Open Modular Render Project (.mrender)",
+            Loc.T("package.open_title", "Open Modular Render Project (.mrender)"),
             ["*.mrender ; Modular Render Project"]);
     }
 
@@ -104,7 +105,7 @@ public sealed class WorkspacePackageController
         OpenFileDialog(
             DialogAction.ImportPack,
             FileDialog.FileModeEnum.OpenFile,
-            "Import Animation Pack or Bundle (.mrpack, .mranim)",
+            Loc.T("package.import_pack_title", "Import Animation Pack or Clip (.mrpack, .mranim)"),
             ["*.mrpack, *.mranim ; Modular Render Animation Bundles"]);
     }
 
@@ -219,6 +220,7 @@ public sealed class WorkspacePackageController
             var modeLabel = mode == ProjectBundleMode.SelfContainedBundleAll ? "Self-Contained" : "Standard";
             var warnSuffix = result.Warnings.Count > 0 ? $" ({result.Warnings.Count} warning(s))" : string.Empty;
             var msg = $"Saved [{modeLabel}] '{Path.GetFileName(path)}' ({embeddedCount} embedded pack(s)){warnSuffix}.";
+            ProjectSaved?.Invoke(_getCurrentProject(), path);
             StatusReported?.Invoke(msg, false);
             GD.Print(msg);
             return true;

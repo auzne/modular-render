@@ -31,7 +31,6 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     private readonly Button _addEnvCueButton;
     private readonly Button _addAudioClipButton;
     private readonly HSlider _zoomSlider;
-    private readonly Label _diagnosticsLabel;
     private readonly Label _rulerCornerTimeLabel;
     private readonly VBoxContainer _headersColumn;
     private readonly ScrollContainer _horizontalScroll;
@@ -72,7 +71,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
         toolbar.AddChild(new Label
         {
-            Text = "Active Graph:",
+            Text = Loc.T("timeline.active_graph", "Active Graph:"),
             Modulate = new Color(0.84f, 0.92f, 1.0f)
         });
 
@@ -86,8 +85,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         };
         toolbar.AddChild(_activeCharSelector);
 
-        _addCharacterButton = new Button { Text = "+ Character" };
-        _addCharacterButton.TooltipText = "Add a new humanoid character track with its own Scene Flow Graph";
+        _addCharacterButton = new Button { Text = Loc.T("timeline.add_character", "+ Character") };
+        _addCharacterButton.TooltipText = Loc.T("timeline.add_character_tooltip", "Add a new humanoid character track with its own Scene Flow Graph");
         _addCharacterButton.Pressed += () => AddCharacterRequested?.Invoke();
         toolbar.AddChild(_addCharacterButton);
 
@@ -95,25 +94,25 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
         _addCameraShotMenu = new MenuButton
         {
-            Text = "+ Director Shot",
+            Text = Loc.T("timeline.add_director_shot", "+ Director Shot"),
             Flat = false
         };
         var shotPopup = _addCameraShotMenu.GetPopup();
-        shotPopup.AddItem("Establishing Wide [Chest]", (int)DirectorShotPreset.EstablishingWide);
-        shotPopup.AddItem("Medium Tracking [Chest]", (int)DirectorShotPreset.MediumTracking);
-        shotPopup.AddItem("Over-the-Shoulder [Head]", (int)DirectorShotPreset.OverTheShoulder);
-        shotPopup.AddItem("Close-Up Portrait [Head]", (int)DirectorShotPreset.CloseUpPortrait);
-        shotPopup.AddItem("Hero Orbit [Chest]", (int)DirectorShotPreset.HeroOrbit);
+        shotPopup.AddItem(Loc.T("timeline.shot_wide", "Establishing Wide [Chest]"), (int)DirectorShotPreset.EstablishingWide);
+        shotPopup.AddItem(Loc.T("timeline.shot_medium", "Medium Tracking [Chest]"), (int)DirectorShotPreset.MediumTracking);
+        shotPopup.AddItem(Loc.T("timeline.shot_ots", "Over-the-Shoulder [Head]"), (int)DirectorShotPreset.OverTheShoulder);
+        shotPopup.AddItem(Loc.T("timeline.shot_portrait", "Close-Up Portrait [Head]"), (int)DirectorShotPreset.CloseUpPortrait);
+        shotPopup.AddItem(Loc.T("timeline.shot_orbit", "Hero Orbit [Chest]"), (int)DirectorShotPreset.HeroOrbit);
         shotPopup.AddSeparator();
-        shotPopup.AddItem("Manual Keyframed Shot", (int)DirectorShotPreset.ManualKeyframes);
+        shotPopup.AddItem(Loc.T("timeline.shot_manual", "Manual Keyframed Shot"), (int)DirectorShotPreset.ManualKeyframes);
         shotPopup.IdPressed += id => AddCameraShotAtPlayhead((DirectorShotPreset)id);
         toolbar.AddChild(_addCameraShotMenu);
 
         _cameraTrackToggle = new CheckButton
         {
-            Text = "Cam Track",
+            Text = Loc.T("timeline.cam_track", "Cam Track"),
             ButtonPressed = true,
-            TooltipText = "Toggle Timeline Camera Track vs. Free Viewport Orbit (Shortcut: C)"
+            TooltipText = Loc.T("timeline.cam_track_tooltip", "Toggle Timeline Camera Track vs. Free Viewport Orbit (Shortcut: C)")
         };
         _cameraTrackToggle.Toggled += enabled =>
         {
@@ -128,21 +127,21 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
         _addEnvCueButton = new Button
         {
-            Text = "+ Lookbook Cue",
-            TooltipText = "Stamp a Lookbook lighting/style preset transition at the playhead"
+            Text = Loc.T("timeline.add_lookbook_cue", "+ Lookbook Cue"),
+            TooltipText = Loc.T("timeline.add_lookbook_cue_tooltip", "Stamp a Lookbook lighting/style preset transition at the playhead")
         };
         _addEnvCueButton.Pressed += AddEnvironmentCueAtPlayhead;
         toolbar.AddChild(_addEnvCueButton);
 
         _addAudioClipButton = new Button
         {
-            Text = "+ Audio Clip",
-            TooltipText = "Place an audio metadata clip on the Audio track at the playhead"
+            Text = Loc.T("timeline.add_audio_clip", "+ Audio Clip"),
+            TooltipText = Loc.T("timeline.add_audio_clip_tooltip", "Place an audio metadata clip on the Audio track at the playhead")
         };
         _addAudioClipButton.Pressed += AddAudioClipAtPlayhead;
         toolbar.AddChild(_addAudioClipButton);
 
-        toolbar.AddChild(new Label { Text = "Zoom:" });
+        toolbar.AddChild(new Label { Text = Loc.T("timeline.zoom", "Zoom:") });
         _zoomSlider = new HSlider
         {
             MinValue = 55.0,
@@ -152,15 +151,6 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             CustomMinimumSize = new Vector2(95, 0)
         };
         toolbar.AddChild(_zoomSlider);
-
-        _diagnosticsLabel = new Label
-        {
-            Text = "Ready",
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            ClipText = true
-        };
-        toolbar.AddChild(_diagnosticsLabel);
 
         // 2. Sequencer Tracks + Right Inspector Split
         var mainSplit = new HSplitContainer
@@ -273,7 +263,6 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
         ValidateSelection();
         RebuildHeadersAndRows();
-        UpdateDiagnosticsBanner(compiled);
         _inspector.Bind(_project, _selection);
     }
 
@@ -608,23 +597,6 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _selection = new SequencerSelection(SequencerSelectionKind.AudioClip, TrackId: targetTrack.TrackId, ItemId: clipId);
         _canvas.SetSelection(_selection);
         _inspector.Bind(_project, _selection);
-    }
-
-    private void UpdateDiagnosticsBanner(CompiledTimeline compiled)
-    {
-        if (compiled.Diagnostics.Count == 0)
-        {
-            _diagnosticsLabel.Text = $"Timeline OK ({compiled.CharacterTracks.Count} actor(s), {compiled.CameraTrack.Shots.Count} shot(s), {compiled.TotalDuration:0.00}s)";
-            _diagnosticsLabel.Modulate = new Color(0.56f, 0.88f, 0.70f);
-            return;
-        }
-
-        _diagnosticsLabel.Text = string.Join(
-            " | ",
-            compiled.Diagnostics.Take(2).Select(d => $"[{d.Severity}:{d.Code}] {d.Message}"));
-        _diagnosticsLabel.Modulate = compiled.HasErrors
-            ? new Color(0.98f, 0.48f, 0.48f)
-            : new Color(0.96f, 0.82f, 0.42f);
     }
 
     private string AllocateId(string prefix)

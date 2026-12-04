@@ -48,7 +48,11 @@ public partial class MainWorkspace : Control
     private CompatibilityMapPanel? _compatibilityPanel;
     private NodeInspectorPanel? _inspectorPanel;
     private TimelineSequencerPanel? _sequencerPanel;
+    private DiagnosticsDockPanel? _diagnosticsPanel;
+    private NotificationsDockPanel? _notificationsPanel;
     private WorkspaceDockHost? _dockHost;
+    private RecentProjectsStore? _recentProjects;
+    private ProjectLauncherOverlay? _launcherOverlay;
     private MenuButton? _viewMenuButton;
     private WorkspacePackageController? _packageController;
     private DeterministicSceneRenderer? _sceneRenderer;
@@ -81,16 +85,22 @@ public partial class MainWorkspace : Control
     private bool _suppressScrubSignal;
     private bool _isRebuildingProjectState;
     private bool _isRenderingExport;
+    private bool _hasActiveUserSession;
 
     public override void _Ready()
     {
+        Loc.Initialize();
+        WorkspaceThemeManager.ApplyTo(this);
+
         var appVersion = ProjectSettings.GetSetting("application/config/version", "0.6.2").AsString();
         GD.Print($"Modular Render v{appVersion} initialized (ModularAnimation schema v{ModularAnimation.CurrentSchemaVersion}).");
 
-        InitializeWorkspace(appVersion);
-
         string[] cliArgs = [.. OS.GetCmdlineUserArgs(), .. OS.GetCmdlineArgs()];
         var parsedCli = CliRenderArguments.Parse(cliArgs);
+        var isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
+
+        InitializeWorkspace(appVersion, showStartupLauncher: !parsedCli.IsRenderCommand && !isHeadless);
+
         if (parsedCli.IsRenderCommand)
         {
             _isPlaying = false;
@@ -198,7 +208,7 @@ public partial class MainWorkspace : Control
         }
     }
 
-    private void InitializeWorkspace(string appVersion)
+    private void InitializeWorkspace(string appVersion, bool showStartupLauncher)
     {
         var rootVBox = GetNode<VBoxContainer>("RootVBox");
         var topBar = GetNode<PanelContainer>("RootVBox/TopBar");
@@ -279,6 +289,8 @@ public partial class MainWorkspace : Control
         _characterStage = new CharacterStageController(sceneViewport, _rigAdapter, _assetResolver, humanoidPath);
         _transitionGhosts = new TransitionGhostController(sceneViewport, _rigAdapter, _assetResolver);
 
+        _recentProjects = new RecentProjectsStore(ResolveUserDataFilePath("recent_projects.json"));
+
         _sceneRenderer = new DeterministicSceneRenderer(
             this,
             sceneViewport,
@@ -292,7 +304,8 @@ public partial class MainWorkspace : Control
             () => _compiledTimeline,
             SetStatus,
             () => ApplyPlaybackTime(_playbackTime),
-            isRendering => _isRenderingExport = isRendering);
+            isRendering => _isRenderingExport = isRendering,
+            OnExportRenderFinished);
         AddChild(_exportDialog);
 
         _packageController = new WorkspacePackageController(
@@ -302,14 +315,15 @@ public partial class MainWorkspace : Control
             _builtinPackIds,
             getCurrentProject: () => _project,
             getSelectedAnimation: GetSelectedNodeAnimation);
-        _packageController.StatusReported += SetStatus;
+        _packageController.StatusReported += OnPackageStatusReported;
         _packageController.LibraryPacksUpdated += OnLibraryPacksUpdated;
         _packageController.ProjectLoaded += OnProjectLoadedFromArchive;
+        _packageController.ProjectSaved += OnProjectSavedToArchive;
 
         if (GetWindow() is Window window)
             window.FilesDropped += files => _packageController.HandleDroppedFiles(files);
 
-        // 5. Setup Graph Controller, Compatibility Map Spawner, Node Inspector, and Timeline Sequencer
+        // 5. Setup Graph Controller, Compatibility Map Spawner, Node Inspector, Timeline, Diagnostics, and Notifications
         _graphController = new AnimationGraphController(
             nodeGraph,
             _animationLibrary,
@@ -337,6 +351,32 @@ public partial class MainWorkspace : Control
             ApplyPlaybackTime(_playbackTime);
         };
 
+        _diagnosticsPanel = new DiagnosticsDockPanel();
+        _diagnosticsPanel.DiagnosticActivated += (trackId, nodeId) =>
+        {
+            if (!string.IsNullOrEmpty(trackId))
+                SwitchActiveCharacter(trackId);
+            if (!string.IsNullOrEmpty(nodeId))
+            {
+                _dockHost?.RevealPanel("scene_flow_graph");
+                _graphController?.SelectNode(nodeId);
+            }
+        };
+        _diagnosticsPanel.CountsChanged += (errs, warns, _) =>
+        {
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            var count = errs > 0 ? errs : warns;
+            Color? color = errs > 0 ? palette.SeverityError : (warns > 0 ? palette.SeverityWarning : null);
+            _dockHost?.SetPanelBadge("diagnostics", count, color);
+        };
+
+        _notificationsPanel = new NotificationsDockPanel();
+        _notificationsPanel.UnreadCountChanged += unread =>
+        {
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            _dockHost?.SetPanelBadge("notifications", unread, unread > 0 ? palette.AccentHover : null);
+        };
+
         // 6. Mount Visual Studio–style Retractable & Movable Dock Host around the 3D Viewport
         topHSplit.RemoveChild(viewportPanel);
         topHSplit.RemoveChild(nodeGraph);
@@ -347,15 +387,15 @@ public partial class MainWorkspace : Control
         nodeGraph.SizeFlagsVertical = SizeFlags.ExpandFill;
 
         _dockHost = new WorkspaceDockHost(viewportPanel);
-        _dockHost.LayoutChanged += RefreshViewMenuItems;
+        _dockHost.LayoutChanged += OnDockLayoutChanged;
         rootVBox.AddChild(_dockHost);
 
         _dockHost.ApplyBatch(() =>
         {
             _dockHost.RegisterPanel(
                 panelId: "compatibility_map",
-                title: "Compatibility Map",
-                shortTabLabel: "Map",
+                title: Loc.T("dock.panel_map_title", "Compatibility Map"),
+                shortTabLabel: Loc.T("dock.panel_map_tab", "Map"),
                 content: _compatibilityPanel,
                 defaultZone: DockZone.Left,
                 defaultState: DockPanelState.Retracted,
@@ -363,8 +403,8 @@ public partial class MainWorkspace : Control
 
             _dockHost.RegisterPanel(
                 panelId: "scene_flow_graph",
-                title: "Scene Flow Graph",
-                shortTabLabel: "Graph",
+                title: Loc.T("dock.panel_graph_title", "Scene Flow Graph"),
+                shortTabLabel: Loc.T("dock.panel_graph_tab", "Graph"),
                 content: nodeGraph,
                 defaultZone: DockZone.Right,
                 defaultState: DockPanelState.Pinned,
@@ -372,8 +412,8 @@ public partial class MainWorkspace : Control
 
             _dockHost.RegisterPanel(
                 panelId: "node_inspector",
-                title: "Node & Transition Inspector",
-                shortTabLabel: "Inspector",
+                title: Loc.T("dock.panel_inspector_title", "Node & Transition Inspector"),
+                shortTabLabel: Loc.T("dock.panel_inspector_tab", "Inspector"),
                 content: _inspectorPanel,
                 defaultZone: DockZone.Right,
                 defaultState: DockPanelState.Pinned,
@@ -381,18 +421,78 @@ public partial class MainWorkspace : Control
 
             _dockHost.RegisterPanel(
                 panelId: "timeline_sequencer",
-                title: "Timeline Sequencer",
-                shortTabLabel: "Timeline",
+                title: Loc.T("dock.panel_timeline_title", "Timeline Sequencer"),
+                shortTabLabel: Loc.T("dock.panel_timeline_tab", "Timeline"),
                 content: _sequencerPanel,
                 defaultZone: DockZone.Bottom,
                 defaultState: DockPanelState.Pinned,
                 defaultFlyoutExtent: 310f);
+
+            _dockHost.RegisterPanel(
+                panelId: "diagnostics",
+                title: Loc.T("dock.panel_diagnostics_title", "Diagnostics"),
+                shortTabLabel: Loc.T("dock.panel_diagnostics_tab", "Problems"),
+                content: _diagnosticsPanel,
+                defaultZone: DockZone.Bottom,
+                defaultState: DockPanelState.Retracted,
+                defaultFlyoutExtent: 230f);
+
+            _dockHost.RegisterPanel(
+                panelId: "notifications",
+                title: Loc.T("dock.panel_notifications_title", "Notifications"),
+                shortTabLabel: Loc.T("dock.panel_notifications_tab", "Activity"),
+                content: _notificationsPanel,
+                defaultZone: DockZone.Bottom,
+                defaultState: DockPanelState.Retracted,
+                defaultFlyoutExtent: 240f);
         });
 
+        _dockHost.EnableLayoutPersistence(ResolveUserDataFilePath("workspace_layout.json"));
         _commandHistory.HistoryChanged += (_, _) => OnHistoryOrProjectMutated();
 
-        // 7. Load initial multi-character + Director Assist + Lookbook demo SceneProject
+        // 7. Load initial starter demo SceneProject (so headless & smoke checks initialize deterministically)
         LoadSceneProject(CreateStarterDemoProject(), emitStartupLogs: true);
+
+        // 8. Startup Project Launcher (Godot / VS / Blender style) for interactive desktop launches
+        _launcherOverlay = new ProjectLauncherOverlay(appVersion, _recentProjects);
+        _launcherOverlay.NewEmptyProjectRequested += () =>
+        {
+            _packageController?.ClearCurrentProjectPath();
+            LoadSceneProject(CreateEmptySceneProject(), emitStartupLogs: false);
+            _hasActiveUserSession = true;
+            _isPlaying = true;
+            UpdateTransportUi();
+            _launcherOverlay.HideLauncher();
+        };
+        _launcherOverlay.StarterDemoRequested += () =>
+        {
+            _packageController?.ClearCurrentProjectPath();
+            LoadSceneProject(CreateStarterDemoProject(), emitStartupLogs: false);
+            _hasActiveUserSession = true;
+            _isPlaying = true;
+            UpdateTransportUi();
+            _launcherOverlay.HideLauncher();
+        };
+        _launcherOverlay.OpenProjectDialogRequested += () => _packageController?.PromptOpenProject();
+        _launcherOverlay.OpenRecentProjectRequested += path =>
+        {
+            if (_packageController?.OpenProjectFromPath(path) == true)
+                _launcherOverlay.HideLauncher();
+        };
+        _launcherOverlay.DismissRequested += () => _launcherOverlay.HideLauncher();
+        AddChild(_launcherOverlay);
+
+        if (showStartupLauncher)
+        {
+            _isPlaying = false;
+            UpdateTransportUi();
+            _launcherOverlay.ShowLauncher(canReturnToWorkspace: false);
+        }
+        else
+        {
+            _hasActiveUserSession = true;
+            _launcherOverlay.HideLauncher();
+        }
     }
 
     private void BuildTopToolbar(PanelContainer topBar, string appVersion)
@@ -408,20 +508,23 @@ public partial class MainWorkspace : Control
 
         row.AddChild(new Label
         {
-            Text = $"Modular Render v{appVersion} |",
-            Modulate = new Color(0.90f, 0.96f, 1.0f)
+            Text = Loc.FormatFallback("app.header_version", "Modular Render v{0} |", appVersion),
+            Modulate = WorkspaceThemeManager.CurrentPalette.TextPrimary
         });
 
-        var fileMenu = new MenuButton { Text = "File", Flat = false };
+        var fileMenu = new MenuButton { Text = Loc.T("menu.file.title", "File"), Flat = false };
         var filePopup = fileMenu.GetPopup();
-        filePopup.AddItem("Save Project (.mrender)  [Ctrl+S]", 1);
-        filePopup.AddItem("Save As (.mrender)...", 2);
-        filePopup.AddItem("Save Self-Contained (Bundle All)...", 3);
-        filePopup.AddItem("Open Project (.mrender)...  [Ctrl+O]", 4);
+        filePopup.AddItem(Loc.T("menu.file.project_launcher", "Project Launcher..."), 7);
+        filePopup.AddItem(Loc.T("menu.file.new_empty", "New Empty Project"), 8);
         filePopup.AddSeparator();
-        filePopup.AddItem("Export Video / Image Sequence...  [Ctrl+E]", 6);
+        filePopup.AddItem(Loc.T("menu.file.save", "Save Project (.mrender)  [Ctrl+S]"), 1);
+        filePopup.AddItem(Loc.T("menu.file.save_as", "Save As (.mrender)..."), 2);
+        filePopup.AddItem(Loc.T("menu.file.save_self_contained", "Save Self-Contained (Bundle All)..."), 3);
+        filePopup.AddItem(Loc.T("menu.file.open", "Open Project (.mrender)...  [Ctrl+O]"), 4);
         filePopup.AddSeparator();
-        filePopup.AddItem("Reset Demo Scene", 5);
+        filePopup.AddItem(Loc.T("menu.file.export", "Export Video / Image Sequence...  [Ctrl+E]"), 6);
+        filePopup.AddSeparator();
+        filePopup.AddItem(Loc.T("menu.file.reset_demo", "Reset Demo Scene"), 5);
         filePopup.IdPressed += id =>
         {
             switch (id)
@@ -445,16 +548,24 @@ public partial class MainWorkspace : Control
                 case 6:
                     _exportDialog?.OpenWithTimeline(_compiledTimeline);
                     break;
+                case 7:
+                    _launcherOverlay?.ShowLauncher(canReturnToWorkspace: _hasActiveUserSession);
+                    break;
+                case 8:
+                    _packageController?.ClearCurrentProjectPath();
+                    LoadSceneProject(CreateEmptySceneProject(), emitStartupLogs: false);
+                    _hasActiveUserSession = true;
+                    break;
             }
         };
         row.AddChild(fileMenu);
 
-        var packsMenu = new MenuButton { Text = "Packs", Flat = false };
+        var packsMenu = new MenuButton { Text = Loc.T("menu.packs.title", "Packs"), Flat = false };
         var packsPopup = packsMenu.GetPopup();
-        packsPopup.AddItem("Import Pack / Animation (.mrpack, .mranim)...", 1);
+        packsPopup.AddItem(Loc.T("menu.packs.import", "Import Pack / Animation (.mrpack, .mranim)..."), 1);
         packsPopup.AddSeparator();
-        packsPopup.AddItem("Export Selected Animation (.mranim)...", 2);
-        packsPopup.AddItem("Export Active Pack (.mrpack)...", 3);
+        packsPopup.AddItem(Loc.T("menu.packs.export_selected", "Export Selected Animation (.mranim)..."), 2);
+        packsPopup.AddItem(Loc.T("menu.packs.export_active", "Export Active Pack (.mrpack)..."), 3);
         packsPopup.IdPressed += id =>
         {
             switch (id)
@@ -472,19 +583,19 @@ public partial class MainWorkspace : Control
         };
         row.AddChild(packsMenu);
 
-        _undoButton = new Button { Text = "Undo", Disabled = true };
+        _undoButton = new Button { Text = Loc.T("menu.edit.undo", "Undo"), Disabled = true };
         _undoButton.Pressed += () => _graphController?.Undo();
         row.AddChild(_undoButton);
 
-        _redoButton = new Button { Text = "Redo", Disabled = true };
+        _redoButton = new Button { Text = Loc.T("menu.edit.redo", "Redo"), Disabled = true };
         _redoButton.Pressed += () => _graphController?.Redo();
         row.AddChild(_redoButton);
 
         _viewMenuButton = new MenuButton
         {
-            Text = "View",
+            Text = Loc.T("menu.view.title", "View"),
             Flat = false,
-            TooltipText = "Show, retract, pin, or reset retractable workspace dock panels"
+            TooltipText = Loc.T("menu.view.tooltip", "Show, retract, pin, or reset retractable workspace dock panels")
         };
         var viewPopup = _viewMenuButton.GetPopup();
         viewPopup.IdPressed += OnViewMenuIdPressed;
@@ -496,27 +607,39 @@ public partial class MainWorkspace : Control
         // Instant Stylized <-> Real-Time PBR toggle + 5 1-Click Lookbook Studio Presets
         _tierFlipButton = new Button
         {
-            Text = "Tier: PBR <-> Stylized",
-            TooltipText = "Instant runtime switch between Real-Time PBR and Lightweight/Stylized shading"
+            Text = Loc.T("menu.lookbook.mode_pbr_to_stylized", "Mode: PBR -> Stylized"),
+            TooltipText = Loc.T("menu.lookbook.tier_flip_tooltip", "Instant runtime switch between Real-Time PBR and Lightweight/Stylized shading")
         };
         _tierFlipButton.Pressed += FlipRenderTier;
         row.AddChild(_tierFlipButton);
 
         _lookbookButtons.Clear();
-        AddLookbookQuickButton(row, LookbookPresetId.SoftStudioPbr, "Studio PBR");
-        AddLookbookQuickButton(row, LookbookPresetId.GoldenHourRim, "Golden Hour");
-        AddLookbookQuickButton(row, LookbookPresetId.HighContrastNoir, "Noir");
-        AddLookbookQuickButton(row, LookbookPresetId.AnimeCelInkOutlines, "Anime Cel");
-        AddLookbookQuickButton(row, LookbookPresetId.ClayMannequin, "Clay");
+        AddLookbookQuickButton(row, LookbookPresetId.SoftStudioPbr, Loc.T("menu.lookbook.studio_pbr", "Studio PBR"));
+        AddLookbookQuickButton(row, LookbookPresetId.GoldenHourRim, Loc.T("menu.lookbook.golden_hour", "Golden Hour"));
+        AddLookbookQuickButton(row, LookbookPresetId.HighContrastNoir, Loc.T("menu.lookbook.noir", "Noir"));
+        AddLookbookQuickButton(row, LookbookPresetId.AnimeCelInkOutlines, Loc.T("menu.lookbook.anime_cel", "Anime Cel"));
+        AddLookbookQuickButton(row, LookbookPresetId.ClayMannequin, Loc.T("menu.lookbook.clay", "Clay"));
 
         _statusLabel = new Label
         {
-            Text = "Initializing...",
+            Text = Loc.T("app.initializing", "Initializing..."),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             HorizontalAlignment = HorizontalAlignment.Right,
             ClipText = true
         };
         row.AddChild(_statusLabel);
+    }
+
+    private void OnDockLayoutChanged()
+    {
+        RefreshViewMenuItems();
+
+        if (_dockHost is not null &&
+            _notificationsPanel is not null &&
+            _dockHost.Panels.Any(p => p.PanelId == "notifications" && p.State != DockPanelState.Retracted))
+        {
+            _notificationsPanel.MarkAllRead();
+        }
     }
 
     private void RefreshViewMenuItems()
@@ -533,18 +656,24 @@ public partial class MainWorkspace : Control
             var p = panels[i];
             var stateTag = p.State switch
             {
-                DockPanelState.Pinned => $"Pinned - {p.Zone}",
-                DockPanelState.OpenFlyout => $"Open - {p.Zone}",
-                _ => $"Retracted - {p.Zone}"
+                DockPanelState.Pinned => Loc.FormatFallback("dock.state_pinned", "Pinned - {0}", p.Zone),
+                DockPanelState.OpenFlyout => Loc.FormatFallback("dock.state_open", "Open - {0}", p.Zone),
+                _ => Loc.FormatFallback("dock.state_retracted", "Retracted - {0}", p.Zone)
             };
             popup.AddCheckItem($"{p.Title}  [{stateTag}]", i);
             popup.SetItemChecked(popup.ItemCount - 1, p.State != DockPanelState.Retracted);
         }
 
         popup.AddSeparator();
-        popup.AddItem("Retract All Panels (Focus 3D Viewport)", 100);
-        popup.AddItem("Pin All Panels", 101);
-        popup.AddItem("Reset Default Layout", 102);
+        popup.AddItem(Loc.T("menu.view.retract_all", "Retract All Panels (Focus 3D Viewport)"), 100);
+        popup.AddItem(Loc.T("menu.view.pin_all", "Pin All Panels"), 101);
+        popup.AddItem(Loc.T("menu.view.reset_layout", "Reset Default Layout"), 102);
+
+        popup.AddSeparator();
+        var activeTheme = WorkspaceThemeManager.CurrentPalette;
+        var themeDisplay = Loc.T(activeTheme.DisplayNameKey, activeTheme.DefaultDisplayName);
+        popup.AddItem(Loc.FormatFallback("menu.view.theme_label", "Theme: {0}", themeDisplay), 200);
+        popup.SetItemDisabled(popup.ItemCount - 1, true);
     }
 
     private void OnViewMenuIdPressed(long id)
@@ -593,24 +722,24 @@ public partial class MainWorkspace : Control
         var controlsRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         vbox.AddChild(controlsRow);
 
-        _playPauseButton = new Button { Text = "Pause" };
+        _playPauseButton = new Button { Text = Loc.T("transport.pause", "Pause") };
         _playPauseButton.Pressed += TogglePlayPause;
         controlsRow.AddChild(_playPauseButton);
 
         var restartBtn = new Button { Text = "|<" };
-        restartBtn.TooltipText = "Restart playback at 0.00s";
+        restartBtn.TooltipText = Loc.T("transport.restart_tooltip", "Restart playback at 0.00s");
         restartBtn.Pressed += () => ScrubToTime(0f);
         controlsRow.AddChild(restartBtn);
 
-        _loopCheck = new CheckBox { Text = "Loop", ButtonPressed = _loopPlayback };
+        _loopCheck = new CheckBox { Text = Loc.T("transport.loop", "Loop"), ButtonPressed = _loopPlayback };
         _loopCheck.Toggled += enabled => _loopPlayback = enabled;
         controlsRow.AddChild(_loopCheck);
 
         _ghostsCheck = new CheckBox
         {
-            Text = "Ghosts (G)",
+            Text = Loc.T("transport.ghosts", "Ghosts (G)"),
             ButtonPressed = true,
-            TooltipText = "Toggle translucent Amber (outgoing) + Cyan (incoming) Transition Onion-Skin Ghosts"
+            TooltipText = Loc.T("transport.ghosts_tooltip", "Toggle translucent Amber (outgoing) + Cyan (incoming) Transition Onion-Skin Ghosts")
         };
         _ghostsCheck.Toggled += enabled =>
         {
@@ -624,16 +753,16 @@ public partial class MainWorkspace : Control
 
         _cameraModeButton = new Button
         {
-            Text = "Cam: Director (C)",
-            TooltipText = "Click or press C to toggle between Timeline Director Camera and Free Viewport Orbit (or right-drag in viewport)"
+            Text = Loc.T("transport.cam_director", "Cam: Director (C)"),
+            TooltipText = Loc.T("transport.cam_tooltip", "Click or press C to toggle between Timeline Director Camera and Free Viewport Orbit (or right-drag in viewport)")
         };
         _cameraModeButton.Pressed += ToggleViewportCameraPilot;
         controlsRow.AddChild(_cameraModeButton);
 
         var resetOrbitBtn = new Button
         {
-            Text = "Reset Orbit (F)",
-            TooltipText = "Switch to Free Orbit and reset framing"
+            Text = Loc.T("transport.reset_orbit", "Reset Orbit (F)"),
+            TooltipText = Loc.T("transport.reset_orbit_tooltip", "Switch to Free Orbit and reset framing")
         };
         resetOrbitBtn.Pressed += () =>
         {
@@ -686,18 +815,80 @@ public partial class MainWorkspace : Control
         return null;
     }
 
+    private void OnPackageStatusReported(string message, bool isError)
+    {
+        SetStatus(message, isError);
+        _diagnosticsPanel?.AddRuntimeMessage(
+            isError ? DiagnosticSeverity.Error : DiagnosticSeverity.Info,
+            "Package",
+            message,
+            isError ? "PKG_ERR" : "PKG");
+    }
+
+    private void OnExportRenderFinished(RenderJobResult result)
+    {
+        if (result.Succeeded)
+        {
+            _notificationsPanel?.Push(
+                NotificationLevel.Success,
+                Loc.T("export.title", "Export Video / Image Sequence"),
+                Loc.FormatFallback("export.complete", "Export complete: {0} frame(s) -> {1}", result.FramesRendered, result.OutputPath),
+                revealPath: result.OutputPath);
+        }
+        else if (result.Cancelled)
+        {
+            _notificationsPanel?.Push(
+                NotificationLevel.Warning,
+                Loc.T("export.title", "Export Video / Image Sequence"),
+                Loc.FormatFallback("export.cancelled", "Export cancelled after {0} frame(s).", result.FramesRendered));
+        }
+        else
+        {
+            var err = Loc.FormatFallback("export.failed", "Export failed: {0}", result.ErrorMessage);
+            _notificationsPanel?.Push(
+                NotificationLevel.Error,
+                Loc.T("export.title", "Export Video / Image Sequence"),
+                err);
+            _diagnosticsPanel?.AddRuntimeMessage(DiagnosticSeverity.Error, "Export", err, "EXPORT_ERR");
+        }
+    }
+
     private void OnLibraryPacksUpdated(string summaryMessage)
     {
         RebuildCompatibilityGraphAndRefresh();
         SetStatus(summaryMessage, isError: false);
+        _notificationsPanel?.Push(NotificationLevel.Success, Loc.T("menu.packs.title", "Packs"), summaryMessage);
     }
 
-    private void OnProjectLoadedFromArchive(SceneProject loadedProject, string _, ProjectLoadResult loadResult)
+    private void OnProjectSavedToArchive(SceneProject savedProject, string archivePath)
+    {
+        _recentProjects?.Record(savedProject.Name, archivePath);
+        _launcherOverlay?.RefreshRecentProjects();
+        _notificationsPanel?.Push(
+            NotificationLevel.Success,
+            Loc.T("menu.file.title", "File"),
+            Loc.FormatFallback("package.saved_project", "Saved project '{0}' ({1})", savedProject.Name, Path.GetFileName(archivePath)),
+            revealPath: archivePath);
+    }
+
+    private void OnProjectLoadedFromArchive(SceneProject loadedProject, string archivePath, ProjectLoadResult loadResult)
     {
         if (loadResult.LoadedEmbeddedPackIds.Count > 0)
             RebuildCompatibilityGraphAndRefresh();
 
         LoadSceneProject(loadedProject, emitStartupLogs: false);
+        _hasActiveUserSession = true;
+        _isPlaying = true;
+        UpdateTransportUi();
+        _launcherOverlay?.HideLauncher();
+
+        _recentProjects?.Record(loadedProject.Name, archivePath);
+        _launcherOverlay?.RefreshRecentProjects();
+        _notificationsPanel?.Push(
+            NotificationLevel.Info,
+            Loc.T("menu.file.title", "File"),
+            Loc.FormatFallback("package.opened_project", "Opened project '{0}' ({1} embedded pack(s) loaded)", loadedProject.Name, loadResult.LoadedEmbeddedPackIds.Count),
+            revealPath: archivePath);
     }
 
     private void RebuildCompatibilityGraphAndRefresh()
@@ -794,6 +985,7 @@ public partial class MainWorkspace : Control
             }
 
             _sequencerPanel.BindTimeline(_project, _compiledTimeline, _activeCharacterTrackId);
+            _diagnosticsPanel?.UpdateFromCompiledTimeline(_project, _compiledTimeline);
             UpdateLookbookToolbarVisuals(_project.EnvironmentTrack.DefaultPreset);
             UpdateCameraModeButton();
 
@@ -908,8 +1100,8 @@ public partial class MainWorkspace : Control
         {
             var def = LookbookPresetCatalog.Get(activeDefaultPreset);
             _tierFlipButton.Text = def.Tier == RenderTier.Stylized
-                ? "Mode: Stylized -> PBR"
-                : "Mode: PBR -> Stylized";
+                ? Loc.T("menu.lookbook.mode_stylized_to_pbr", "Mode: Stylized -> PBR")
+                : Loc.T("menu.lookbook.mode_pbr_to_stylized", "Mode: PBR -> Stylized");
         }
     }
 
@@ -1029,7 +1221,9 @@ public partial class MainWorkspace : Control
             return;
 
         var followingDirector = !_pilotFreeOrbit && _project.CameraTrack.Enabled;
-        _cameraModeButton.Text = followingDirector ? "Cam: Director (C)" : "Cam: Free Orbit (C)";
+        _cameraModeButton.Text = followingDirector
+            ? Loc.T("transport.cam_director", "Cam: Director (C)")
+            : Loc.T("transport.cam_free_orbit", "Cam: Free Orbit (C)");
     }
 
     private (SceneVec3 Position, SceneVec3 Target, float FovDegrees) CaptureViewportCameraState()
@@ -1051,7 +1245,7 @@ public partial class MainWorkspace : Control
     private void UpdateTransportUi()
     {
         if (_playPauseButton is not null)
-            _playPauseButton.Text = _isPlaying ? "Pause" : "Play";
+            _playPauseButton.Text = _isPlaying ? Loc.T("transport.pause", "Pause") : Loc.T("transport.play", "Play");
     }
 
     private void UpdateUndoRedoButtons()
@@ -1060,16 +1254,16 @@ public partial class MainWorkspace : Control
         {
             _undoButton.Disabled = !_commandHistory.CanUndo;
             _undoButton.TooltipText = _commandHistory.CanUndo
-                ? $"Undo: {_commandHistory.UndoDescription} (Ctrl/Cmd+Z)"
-                : "Nothing to undo";
+                ? Loc.FormatFallback("menu.edit.undo_tooltip", "Undo: {0} (Ctrl/Cmd+Z)", _commandHistory.UndoDescription)
+                : Loc.T("menu.edit.nothing_to_undo", "Nothing to undo");
         }
 
         if (_redoButton is not null)
         {
             _redoButton.Disabled = !_commandHistory.CanRedo;
             _redoButton.TooltipText = _commandHistory.CanRedo
-                ? $"Redo: {_commandHistory.RedoDescription} (Ctrl/Cmd+Y)"
-                : "Nothing to redo";
+                ? Loc.FormatFallback("menu.edit.redo_tooltip", "Redo: {0} (Ctrl/Cmd+Y)", _commandHistory.RedoDescription)
+                : Loc.T("menu.edit.nothing_to_redo", "Nothing to redo");
         }
     }
 
@@ -1155,6 +1349,49 @@ public partial class MainWorkspace : Control
 
         GD.Print($"CLI render complete: {result.FramesRendered} frame(s) -> {result.OutputPath}");
         GetTree().Quit(0);
+    }
+
+    private static string ResolveUserDataFilePath(string fileName)
+    {
+        try
+        {
+            return ProjectSettings.GlobalizePath($"user://{fileName}");
+        }
+        catch (Exception)
+        {
+            return Path.Combine(Path.GetTempPath(), "modular_render", fileName);
+        }
+    }
+
+    private static SceneProject CreateEmptySceneProject()
+    {
+        var project = new SceneProject("untitled_scene", "Untitled Scene", frameRate: 30);
+
+        var actorGraph = new SceneFlowGraph("graph_actor_1");
+        actorGraph.AddNode(new SceneFlowNode
+        {
+            NodeId = "n_idle",
+            AnimationId = "builtin_starter/idle:stand_relaxed",
+            Label = "Relaxed Stand",
+            Position = new GraphPosition(60, 120),
+            Parameters = new NodeParameters { DurationSeconds = 2.0f }
+        });
+        actorGraph.SetEntryNode("n_idle");
+
+        project.AddCharacterTrack(
+            new CharacterTrack
+            {
+                TrackId = "char_actor_1",
+                DisplayName = "Actor 1",
+                GraphId = "graph_actor_1",
+                StartOffsetSeconds = 0.0f,
+                InitialTransform = new SceneTransform(new SceneVec3(0f, 0f, 0f), yawDegrees: 0f, scale: 1.0f),
+                TintColor = CharacterAccentPalette[0]
+            },
+            actorGraph);
+
+        project.SetDefaultLookbookPreset(LookbookPresetId.SoftStudioPbr);
+        return project;
     }
 
     private static SceneProject CreateStarterDemoProject()

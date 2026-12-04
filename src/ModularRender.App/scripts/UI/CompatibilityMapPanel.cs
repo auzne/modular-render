@@ -23,6 +23,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
     private readonly Button _modeSplitBtn;
     private readonly Button _modeMapBtn;
     private readonly Button _modeListBtn;
+    private readonly Button _expandGroupsBtn;
     private readonly Label _contextLabel;
     private readonly VSplitContainer _vSplit;
     private readonly PanelContainer _mapContainer;
@@ -54,15 +55,25 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
 
         headerRow.AddChild(new Label
         {
-            Text = "Compatibility Map",
+            Text = Loc.T("map.title", "Compatibility Map"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            Modulate = new Color(0.92f, 0.96f, 1.0f)
+            Modulate = WorkspaceThemeManager.CurrentPalette.TextPrimary
         });
 
-        _modeSplitBtn = new Button { Text = "Split", ToggleMode = true, ButtonPressed = true };
-        _modeMapBtn = new Button { Text = "Graph", ToggleMode = true };
-        _modeListBtn = new Button { Text = "List", ToggleMode = true };
-        var fitBtn = new Button { Text = "Fit", TooltipText = "Reset visual map pan & zoom" };
+        _modeSplitBtn = new Button { Text = Loc.T("map.mode_split", "Split"), ToggleMode = true, ButtonPressed = true };
+        _modeMapBtn = new Button { Text = Loc.T("map.mode_graph", "Graph"), ToggleMode = true };
+        _modeListBtn = new Button { Text = Loc.T("map.mode_list", "List"), ToggleMode = true };
+        _expandGroupsBtn = new Button
+        {
+            Text = Loc.T("map.expand_groups", "Expand"),
+            ToggleMode = true,
+            TooltipText = Loc.T("map.expand_groups_tooltip", "Expand groups to inspect and arrange animation sub-nodes inside each group box")
+        };
+        var fitBtn = new Button
+        {
+            Text = Loc.T("map.fit", "Fit"),
+            TooltipText = Loc.T("map.fit_tooltip", "Reset visual map pan & zoom")
+        };
 
         _modeSplitBtn.Pressed += () => SetViewMode(0);
         _modeMapBtn.Pressed += () => SetViewMode(1);
@@ -70,13 +81,14 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         headerRow.AddChild(_modeSplitBtn);
         headerRow.AddChild(_modeMapBtn);
         headerRow.AddChild(_modeListBtn);
+        headerRow.AddChild(_expandGroupsBtn);
         headerRow.AddChild(fitBtn);
 
         _contextLabel = new Label
         {
-            Text = "Select a node to highlight outgoing compatibility & smart bridges.",
+            Text = Loc.T("map.context_default", "Select a node to highlight outgoing compatibility & smart bridges."),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = new Color(0.72f, 0.80f, 0.88f)
+            Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
         };
         rootVBox.AddChild(_contextLabel);
 
@@ -112,6 +124,12 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                 _controller.AddAnimationNode(anims[0].Id, connectFromSelected: connect);
             }
         };
+        _graphCanvas.AnimationDoubleClicked += animId =>
+        {
+            var connect = _controller.SelectedNodeId is not null;
+            _controller.AddAnimationNode(animId, connectFromSelected: connect);
+        };
+        _expandGroupsBtn.Toggled += expanded => _graphCanvas.SetGroupsExpanded(expanded);
         fitBtn.Pressed += () => _graphCanvas.ResetView();
         _mapContainer.AddChild(_graphCanvas);
         _vSplit.AddChild(_mapContainer);
@@ -129,7 +147,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
 
         _filterInput = new LineEdit
         {
-            PlaceholderText = "Filter name, group, or tag...",
+            PlaceholderText = Loc.T("map.filter_placeholder", "Filter animations, groups, or tags..."),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         _filterInput.TextChanged += _ => Refresh();
@@ -137,7 +155,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
 
         _clearGroupFilterBtn = new Button
         {
-            Text = "All Groups",
+            Text = Loc.T("map.clear_group", "Clear Group"),
             Visible = false
         };
         _clearGroupFilterBtn.Pressed += () =>
@@ -369,16 +387,24 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
 
     /// <summary>
     /// Custom-drawn interactive directed graph view over <see cref="CompatibilityGraph"/> groups,
-    /// supporting pan/zoom, live transition/bridge path highlighting, hover tooltips, and click-to-filter/spawn.
+    /// supporting pan/zoom, live transition/bridge path highlighting, expandable group containers
+    /// with constrained-draggable animation sub-nodes, hover tooltips, and click-to-filter/spawn.
     /// </summary>
     private sealed partial class CompatibilityGraphCanvas : Control
     {
-        private const float NodeWidth = 108f;
-        private const float NodeHeight = 36f;
+        private const float CompactNodeWidth = 108f;
+        private const float CompactNodeHeight = 36f;
+        private const float GroupHeaderHeight = 22f;
+        private const float GroupInnerPad = 8f;
+        private const float AnimNodeWidth = 128f;
+        private const float AnimNodeHeight = 26f;
+        private const float AnimNodeGap = 6f;
 
         private readonly CoreAnimationLibrary _library;
         private CompatibilityGraph _graph;
         private readonly Dictionary<string, Vector2> _groupPositions = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, Vector2> _groupSizes = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, Vector2> _animLocalOffsets = new(StringComparer.Ordinal);
         private IReadOnlyList<GroupCompatibilityEdge> _groupEdges = [];
 
         private ModularAnimation? _sourceAnim;
@@ -387,6 +413,13 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         private List<(string FromGroup, string ToGroup)> _highlightedRouteEdges = [];
         private string? _selectedFilterGroupId;
         private string? _hoveredGroupId;
+        private string? _hoveredAnimId;
+
+        private bool _groupsExpanded;
+        private string? _draggingAnimId;
+        private string? _draggingAnimGroupId;
+        private Vector2 _dragPointerOffset;
+        private bool _didDragAnim;
 
         private Vector2 _panOffset = new(14f, 18f);
         private float _zoom = 0.88f;
@@ -403,11 +436,24 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
 
         public event Action<string>? GroupClicked;
         public event Action<string>? GroupDoubleClicked;
+        public event Action<string>? AnimationDoubleClicked;
+
+        public void SetGroupsExpanded(bool expanded)
+        {
+            if (_groupsExpanded == expanded)
+                return;
+
+            _groupsExpanded = expanded;
+            _draggingAnimId = null;
+            _draggingAnimGroupId = null;
+            ComputeLayout();
+            QueueRedraw();
+        }
 
         public void ResetView()
         {
             _panOffset = new Vector2(14f, 18f);
-            _zoom = 0.88f;
+            _zoom = _groupsExpanded ? 0.72f : 0.88f;
             QueueRedraw();
         }
 
@@ -459,6 +505,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         private void ComputeLayout()
         {
             _groupPositions.Clear();
+            _groupSizes.Clear();
             _groupEdges = _graph.GetGroupEdges(includeIntraGroup: false);
 
             var groups = _graph.Groups.Keys.OrderBy(g => g, StringComparer.Ordinal).ToArray();
@@ -490,15 +537,86 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                 {
                     colMid.Add(g);
                 }
+
+                ComputeGroupSizeAndChildDefaults(g, anims);
             }
 
-            PlaceColumn(colLeft, x: 10f, ySpacing: 64f);
-            PlaceColumn(colMid, x: 142f, ySpacing: 68f);
-            PlaceColumn(colBridge, x: 278f, ySpacing: 64f);
-            PlaceColumn(colRight, x: 414f, ySpacing: 64f);
+            if (!_groupsExpanded)
+            {
+                PlaceCompactColumn(colLeft, x: 10f, ySpacing: 64f);
+                PlaceCompactColumn(colMid, x: 142f, ySpacing: 68f);
+                PlaceCompactColumn(colBridge, x: 278f, ySpacing: 64f);
+                PlaceCompactColumn(colRight, x: 414f, ySpacing: 64f);
+            }
+            else
+            {
+                var cursorX = 12f;
+                foreach (var col in new[] { colLeft, colMid, colBridge, colRight })
+                {
+                    if (col.Count == 0)
+                        continue;
+
+                    var maxColWidth = 0f;
+                    var cursorY = 12f;
+                    foreach (var g in col)
+                    {
+                        var size = _groupSizes[g];
+                        _groupPositions[g] = new Vector2(cursorX, cursorY);
+                        cursorY += size.Y + 26f;
+                        maxColWidth = MathF.Max(maxColWidth, size.X);
+                    }
+
+                    cursorX += maxColWidth + 44f;
+                }
+            }
         }
 
-        private void PlaceColumn(List<string> groupIds, float x, float ySpacing)
+        private void ComputeGroupSizeAndChildDefaults(string groupId, IReadOnlyList<ModularAnimation> anims)
+        {
+            if (!_groupsExpanded)
+            {
+                _groupSizes[groupId] = new Vector2(CompactNodeWidth, CompactNodeHeight);
+                return;
+            }
+
+            var count = Math.Max(1, anims.Count);
+            var cols = count >= 4 ? 2 : 1;
+            var rows = (int)MathF.Ceiling(count / (float)cols);
+
+            // Provide comfortable interior padding so animation sub-nodes can be freely rearranged inside the group box.
+            var width = (GroupInnerPad * 2f) + (cols * AnimNodeWidth) + ((cols - 1) * AnimNodeGap) + 28f;
+            var height = GroupHeaderHeight + (GroupInnerPad * 2f) + (rows * AnimNodeHeight) + ((rows - 1) * AnimNodeGap) + 20f;
+            var groupSize = new Vector2(MathF.Max(168f, width), MathF.Max(78f, height));
+            _groupSizes[groupId] = groupSize;
+
+            for (var i = 0; i < anims.Count; i++)
+            {
+                var anim = anims[i];
+                if (!_animLocalOffsets.TryGetValue(anim.Id, out var existing))
+                {
+                    var col = i % cols;
+                    var row = i / cols;
+                    existing = new Vector2(
+                        GroupInnerPad + col * (AnimNodeWidth + AnimNodeGap),
+                        GroupHeaderHeight + GroupInnerPad + row * (AnimNodeHeight + AnimNodeGap));
+                }
+
+                _animLocalOffsets[anim.Id] = ClampAnimLocalOffset(existing, groupSize);
+            }
+        }
+
+        private static Vector2 ClampAnimLocalOffset(Vector2 localOffset, Vector2 groupSize)
+        {
+            var minX = GroupInnerPad;
+            var maxX = MathF.Max(minX, groupSize.X - GroupInnerPad - AnimNodeWidth);
+            var minY = GroupHeaderHeight + GroupInnerPad;
+            var maxY = MathF.Max(minY, groupSize.Y - GroupInnerPad - AnimNodeHeight);
+            return new Vector2(
+                Mathf.Clamp(localOffset.X, minX, maxX),
+                Mathf.Clamp(localOffset.Y, minY, maxY));
+        }
+
+        private void PlaceCompactColumn(List<string> groupIds, float x, float ySpacing)
         {
             for (var i = 0; i < groupIds.Count; i++)
                 _groupPositions[groupIds[i]] = new Vector2(x, 12f + (i * ySpacing));
@@ -516,32 +634,70 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                     }
                     else if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelUp)
                     {
-                        _zoom = Mathf.Clamp(_zoom * 1.1f, 0.45f, 1.8f);
+                        _zoom = Mathf.Clamp(_zoom * 1.1f, 0.40f, 1.8f);
                         QueueRedraw();
                         AcceptEvent();
                     }
                     else if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelDown)
                     {
-                        _zoom = Mathf.Clamp(_zoom * 0.9f, 0.45f, 1.8f);
+                        _zoom = Mathf.Clamp(_zoom * 0.9f, 0.40f, 1.8f);
                         QueueRedraw();
                         AcceptEvent();
                     }
-                    else if (mb.Pressed && mb.ButtonIndex == MouseButton.Left)
+                    else if (mb.ButtonIndex == MouseButton.Left)
                     {
-                        var hit = HitTestGroup(mb.Position);
-                        if (hit is not null)
+                        if (mb.Pressed)
                         {
-                            if (mb.DoubleClick)
-                                GroupDoubleClicked?.Invoke(hit);
-                            else
-                                GroupClicked?.Invoke(hit);
-                        }
-                        else if (_selectedFilterGroupId is not null)
-                        {
-                            GroupClicked?.Invoke(_selectedFilterGroupId);
-                        }
+                            if (_groupsExpanded && HitTestAnimationNode(mb.Position, out var animGroupId, out var animId, out var animTopLeft))
+                            {
+                                if (mb.DoubleClick)
+                                {
+                                    _draggingAnimId = null;
+                                    _draggingAnimGroupId = null;
+                                    AnimationDoubleClicked?.Invoke(animId);
+                                }
+                                else
+                                {
+                                    var graphPos = (mb.Position - _panOffset) / _zoom;
+                                    _draggingAnimId = animId;
+                                    _draggingAnimGroupId = animGroupId;
+                                    _dragPointerOffset = graphPos - animTopLeft;
+                                    _didDragAnim = false;
+                                }
 
-                        AcceptEvent();
+                                AcceptEvent();
+                                return;
+                            }
+
+                            var hit = HitTestGroup(mb.Position);
+                            if (hit is not null)
+                            {
+                                if (mb.DoubleClick)
+                                    GroupDoubleClicked?.Invoke(hit);
+                                else
+                                    GroupClicked?.Invoke(hit);
+                            }
+                            else if (_selectedFilterGroupId is not null)
+                            {
+                                GroupClicked?.Invoke(_selectedFilterGroupId);
+                            }
+
+                            AcceptEvent();
+                        }
+                        else if (_draggingAnimId is not null)
+                        {
+                            var draggedGroup = _draggingAnimGroupId;
+                            var wasDrag = _didDragAnim;
+                            _draggingAnimId = null;
+                            _draggingAnimGroupId = null;
+                            _didDragAnim = false;
+
+                            if (!wasDrag && draggedGroup is not null)
+                                GroupClicked?.Invoke(draggedGroup);
+
+                            QueueRedraw();
+                            AcceptEvent();
+                        }
                     }
 
                     break;
@@ -553,13 +709,38 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                         QueueRedraw();
                         AcceptEvent();
                     }
+                    else if (_draggingAnimId is not null &&
+                             _draggingAnimGroupId is not null &&
+                             _groupPositions.TryGetValue(_draggingAnimGroupId, out var grpPos) &&
+                             _groupSizes.TryGetValue(_draggingAnimGroupId, out var grpSize))
+                    {
+                        var graphPos = (mm.Position - _panOffset) / _zoom;
+                        var desiredLocal = graphPos - grpPos - _dragPointerOffset;
+                        _animLocalOffsets[_draggingAnimId] = ClampAnimLocalOffset(desiredLocal, grpSize);
+                        _didDragAnim = true;
+                        QueueRedraw();
+                        AcceptEvent();
+                    }
                     else
                     {
-                        var hovered = HitTestGroup(mm.Position);
-                        if (!string.Equals(hovered, _hoveredGroupId, StringComparison.Ordinal))
+                        string? hoveredAnim = null;
+                        string? hoveredGroup = null;
+                        if (_groupsExpanded && HitTestAnimationNode(mm.Position, out var hitAnimGroup, out var hitAnimId, out _))
                         {
-                            _hoveredGroupId = hovered;
-                            TooltipText = BuildHoverTooltip(hovered);
+                            hoveredAnim = hitAnimId;
+                            hoveredGroup = hitAnimGroup;
+                        }
+                        else
+                        {
+                            hoveredGroup = HitTestGroup(mm.Position);
+                        }
+
+                        if (!string.Equals(hoveredGroup, _hoveredGroupId, StringComparison.Ordinal) ||
+                            !string.Equals(hoveredAnim, _hoveredAnimId, StringComparison.Ordinal))
+                        {
+                            _hoveredGroupId = hoveredGroup;
+                            _hoveredAnimId = hoveredAnim;
+                            TooltipText = BuildHoverTooltip(hoveredGroup, hoveredAnim);
                             QueueRedraw();
                         }
                     }
@@ -568,12 +749,46 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
             }
         }
 
+        private bool HitTestAnimationNode(Vector2 screenPos, out string groupId, out string animId, out Vector2 animGraphTopLeft)
+        {
+            var graphPos = (screenPos - _panOffset) / _zoom;
+            foreach (var (gId, gPos) in _groupPositions)
+            {
+                if (!_graph.Groups.TryGetValue(gId, out var anims))
+                    continue;
+
+                // Reverse order so top-drawn items win overlap hits
+                for (var i = anims.Count - 1; i >= 0; i--)
+                {
+                    var anim = anims[i];
+                    if (!_animLocalOffsets.TryGetValue(anim.Id, out var localOffset))
+                        continue;
+
+                    var topLeft = gPos + localOffset;
+                    var rect = new Rect2(topLeft, new Vector2(AnimNodeWidth, AnimNodeHeight));
+                    if (rect.HasPoint(graphPos))
+                    {
+                        groupId = gId;
+                        animId = anim.Id;
+                        animGraphTopLeft = topLeft;
+                        return true;
+                    }
+                }
+            }
+
+            groupId = string.Empty;
+            animId = string.Empty;
+            animGraphTopLeft = Vector2.Zero;
+            return false;
+        }
+
         private string? HitTestGroup(Vector2 screenPos)
         {
             var graphPos = (screenPos - _panOffset) / _zoom;
             foreach (var (groupId, topLeft) in _groupPositions)
             {
-                var rect = new Rect2(topLeft, new Vector2(NodeWidth, NodeHeight));
+                var size = _groupSizes.TryGetValue(groupId, out var s) ? s : new Vector2(CompactNodeWidth, CompactNodeHeight);
+                var rect = new Rect2(topLeft, size);
                 if (rect.HasPoint(graphPos))
                     return groupId;
             }
@@ -581,10 +796,20 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
             return null;
         }
 
-        private string BuildHoverTooltip(string? groupId)
+        private string BuildHoverTooltip(string? groupId, string? animId)
         {
+            if (animId is not null && _library.TryGetAnimation(animId, out var anim) && anim is not null)
+            {
+                var stance = $"{anim.EntryStance ?? "any"}->{anim.EffectiveExitStance ?? "any"}";
+                return $"{anim.EffectiveDisplayName} ({anim.Id})\nGroup: {anim.GroupId} | Stance: {stance}\nDrag to arrange inside group box | Double-click to spawn/chain";
+            }
+
             if (groupId is null || !_graph.Groups.TryGetValue(groupId, out var anims))
-                return "Right-drag to pan | Scroll to zoom | Click group to filter | Double-click to spawn";
+            {
+                return _groupsExpanded
+                    ? Loc.T("map.legend_expanded", "Drag animations inside group boxes | Double-click to spawn | Right/Mid-drag pan | Wheel zoom")
+                    : Loc.T("map.legend_collapsed", "Click group to filter | Double-click to spawn | Right/Mid-drag pan | Wheel zoom");
+            }
 
             var names = string.Join(", ", anims.Select(a => a.EffectiveDisplayName));
             var stances = string.Join(
@@ -627,6 +852,9 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                     continue;
                 }
 
+                var srcSize = _groupSizes.TryGetValue(edge.SourceGroupId, out var ss) ? ss : new Vector2(CompactNodeWidth, CompactNodeHeight);
+                var dstSize = _groupSizes.TryGetValue(edge.TargetGroupId, out var ds) ? ds : new Vector2(CompactNodeWidth, CompactNodeHeight);
+
                 var isRouteEdge = _highlightedRouteEdges.Any(r =>
                     string.Equals(r.FromGroup, edge.SourceGroupId, StringComparison.Ordinal) &&
                     string.Equals(r.ToGroup, edge.TargetGroupId, StringComparison.Ordinal));
@@ -645,15 +873,14 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                                 : new Color(0.45f, 0.52f, 0.62f, 0.35f);
 
                 var thickness = isRouteEdge ? 2.6f : (isDirectFromSelected ? 1.9f : 1.2f);
-                DrawDirectedGroupArrow(srcPos, dstPos, color, thickness);
+                DrawDirectedGroupArrow(srcPos, srcSize, dstPos, dstSize, color, thickness);
             }
 
-            // 2. Draw Group Nodes
+            // 2. Draw Group Boxes (compact or expanded with top header + constrained animation sub-nodes)
             foreach (var (groupId, pos) in _groupPositions)
             {
-                var screenRect = new Rect2(
-                    _panOffset + (pos * _zoom),
-                    new Vector2(NodeWidth * _zoom, NodeHeight * _zoom));
+                var groupSize = _groupSizes.TryGetValue(groupId, out var gs) ? gs : new Vector2(CompactNodeWidth, CompactNodeHeight);
+                var screenRect = new Rect2(_panOffset + (pos * _zoom), groupSize * _zoom);
 
                 var isSource = string.Equals(groupId, sourceGroup, StringComparison.Ordinal);
                 var isBridgeHop = _bridgeGroupSet.Contains(groupId);
@@ -684,41 +911,125 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                                 ? new Color(0.92f, 0.95f, 1.0f)
                                 : new Color(0.36f, 0.44f, 0.54f);
 
-                DrawRect(screenRect, fill);
-                DrawRect(screenRect, border, filled: false, width: (isSource || isBridgeHop || isFiltered) ? 2.2f : 1.2f);
+                var shortGroup = groupId.StartsWith("bridge.", StringComparison.OrdinalIgnoreCase)
+                    ? groupId["bridge.".Length..]
+                    : groupId;
+                var anims = _graph.Groups[groupId];
 
-                if (font is not null && _zoom >= 0.55f)
+                if (!_groupsExpanded)
                 {
-                    var shortGroup = groupId.StartsWith("bridge.", StringComparison.OrdinalIgnoreCase)
-                        ? groupId["bridge.".Length..]
-                        : groupId;
-                    var count = _graph.Groups[groupId].Count;
-                    var fontSize = Math.Max(10, (int)MathF.Round(12f * _zoom));
+                    DrawRect(screenRect, fill);
+                    DrawRect(screenRect, border, filled: false, width: (isSource || isBridgeHop || isFiltered) ? 2.2f : 1.2f);
 
-                    DrawString(
-                        font,
-                        new Vector2(screenRect.Position.X + (5f * _zoom), screenRect.Position.Y + (22f * _zoom)),
-                        $"{shortGroup} ({count})",
-                        HorizontalAlignment.Left,
-                        screenRect.Size.X - (8f * _zoom),
-                        fontSize,
-                        new Color(0.95f, 0.97f, 1.0f));
+                    if (font is not null && _zoom >= 0.55f)
+                    {
+                        var fontSize = Math.Max(10, (int)MathF.Round(12f * _zoom));
+                        DrawString(
+                            font,
+                            new Vector2(screenRect.Position.X + (5f * _zoom), screenRect.Position.Y + (22f * _zoom)),
+                            $"{shortGroup} ({anims.Count})",
+                            HorizontalAlignment.Left,
+                            screenRect.Size.X - (8f * _zoom),
+                            fontSize,
+                            new Color(0.95f, 0.97f, 1.0f));
+                    }
+                }
+                else
+                {
+                    // Expanded container box: shaded body + distinct header strip at the top with group name & count
+                    var bodyFill = new Color(fill.R * 0.58f, fill.G * 0.58f, fill.B * 0.58f, 0.90f);
+                    DrawRect(screenRect, bodyFill);
+
+                    var headerScreenRect = new Rect2(
+                        screenRect.Position,
+                        new Vector2(screenRect.Size.X, GroupHeaderHeight * _zoom));
+                    DrawRect(headerScreenRect, fill);
+                    DrawLine(
+                        new Vector2(headerScreenRect.Position.X, headerScreenRect.End.Y),
+                        new Vector2(headerScreenRect.End.X, headerScreenRect.End.Y),
+                        border,
+                        1.0f);
+                    DrawRect(screenRect, border, filled: false, width: (isSource || isBridgeHop || isFiltered) ? 2.2f : 1.4f);
+
+                    if (font is not null && _zoom >= 0.45f)
+                    {
+                        var headerFontSize = Math.Max(10, (int)MathF.Round(12f * _zoom));
+                        DrawString(
+                            font,
+                            new Vector2(headerScreenRect.Position.X + (6f * _zoom), headerScreenRect.Position.Y + (15f * _zoom)),
+                            $"{shortGroup} ({anims.Count})",
+                            HorizontalAlignment.Left,
+                            headerScreenRect.Size.X - (10f * _zoom),
+                            headerFontSize,
+                            new Color(0.96f, 0.98f, 1.0f));
+                    }
+
+                    // Draw individual draggable animation sub-nodes inside the group container
+                    for (var i = 0; i < anims.Count; i++)
+                    {
+                        var anim = anims[i];
+                        if (!_animLocalOffsets.TryGetValue(anim.Id, out var localOffset))
+                            continue;
+
+                        var animScreenRect = new Rect2(
+                            _panOffset + ((pos + localOffset) * _zoom),
+                            new Vector2(AnimNodeWidth * _zoom, AnimNodeHeight * _zoom));
+
+                        var isAnimSelectedSource = _sourceAnim is not null && string.Equals(_sourceAnim.Id, anim.Id, StringComparison.Ordinal);
+                        var isAnimHovered = string.Equals(_hoveredAnimId, anim.Id, StringComparison.Ordinal);
+                        var isAnimDragging = string.Equals(_draggingAnimId, anim.Id, StringComparison.Ordinal);
+
+                        var subFill = isAnimDragging
+                            ? new Color(0.24f, 0.48f, 0.72f, 0.98f)
+                            : isAnimSelectedSource
+                                ? new Color(0.20f, 0.44f, 0.62f, 0.98f)
+                                : isAnimHovered
+                                    ? new Color(0.24f, 0.30f, 0.39f, 0.98f)
+                                    : new Color(0.15f, 0.19f, 0.25f, 0.96f);
+
+                        var subBorder = isAnimDragging || isAnimSelectedSource
+                            ? new Color(0.54f, 0.90f, 1.0f)
+                            : isAnimHovered
+                                ? new Color(0.84f, 0.90f, 0.98f)
+                                : new Color(0.36f, 0.45f, 0.56f);
+
+                        DrawRect(animScreenRect, subFill);
+                        DrawRect(animScreenRect, subBorder, filled: false, width: (isAnimDragging || isAnimSelectedSource) ? 1.8f : 1.0f);
+
+                        if (font is not null && _zoom >= 0.45f)
+                        {
+                            var subFontSize = Math.Max(9, (int)MathF.Round(11f * _zoom));
+                            DrawString(
+                                font,
+                                new Vector2(animScreenRect.Position.X + (6f * _zoom), animScreenRect.Position.Y + (17f * _zoom)),
+                                anim.EffectiveDisplayName,
+                                HorizontalAlignment.Left,
+                                animScreenRect.Size.X - (10f * _zoom),
+                                subFontSize,
+                                new Color(0.93f, 0.96f, 1.0f));
+                        }
+                    }
                 }
             }
         }
 
-        private void DrawDirectedGroupArrow(Vector2 srcNodeTopLeft, Vector2 dstNodeTopLeft, Color color, float width)
+        private void DrawDirectedGroupArrow(
+            Vector2 srcNodeTopLeft,
+            Vector2 srcNodeSize,
+            Vector2 dstNodeTopLeft,
+            Vector2 dstNodeSize,
+            Color color,
+            float width)
         {
-            var nodeSize = new Vector2(NodeWidth, NodeHeight);
-            var srcCenter = srcNodeTopLeft + (nodeSize * 0.5f);
-            var dstCenter = dstNodeTopLeft + (nodeSize * 0.5f);
+            var srcCenter = srcNodeTopLeft + (srcNodeSize * 0.5f);
+            var dstCenter = dstNodeTopLeft + (dstNodeSize * 0.5f);
 
             // Offset bidirectional edges slightly perpendicular to their direction so both arrows stay legible!
             var dir = (dstCenter - srcCenter).Normalized();
             var perp = new Vector2(-dir.Y, dir.X) * 5.0f;
 
-            var pStart = _panOffset + ((ClipToRectBorder(srcCenter + perp, srcNodeTopLeft, nodeSize, dir)) * _zoom);
-            var pEnd = _panOffset + ((ClipToRectBorder(dstCenter + perp, dstNodeTopLeft, nodeSize, -dir)) * _zoom);
+            var pStart = _panOffset + (ClipToRectBorder(srcCenter + perp, srcNodeTopLeft, srcNodeSize, dir) * _zoom);
+            var pEnd = _panOffset + (ClipToRectBorder(dstCenter + perp, dstNodeTopLeft, dstNodeSize, -dir) * _zoom);
 
             DrawLine(pStart, pEnd, color, width);
 

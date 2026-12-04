@@ -1,0 +1,296 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using ModularRender.Core.Compiler;
+using ModularRender.Core.Timeline;
+
+namespace ModularRender.App.UI;
+
+/// <summary>
+/// Docked Diagnostics (Problems) panel displaying Errors, Warnings, and Info emitted by
+/// <see cref="CompiledTimeline"/> compilation as well as runtime/packaging messages,
+/// replacing the cramped single-line banner previously embedded in the Timeline toolbar.
+/// </summary>
+public sealed partial class DiagnosticsDockPanel : PanelContainer
+{
+    public sealed record DiagnosticEntry(
+        DiagnosticSeverity Severity,
+        string Code,
+        string Source,
+        string Message,
+        string? CharacterTrackId = null,
+        string? NodeId = null,
+        bool IsRuntimeLog = false);
+
+    private readonly List<DiagnosticEntry> _compilerEntries = [];
+    private readonly List<DiagnosticEntry> _runtimeEntries = [];
+
+    private readonly Button _errorsToggle;
+    private readonly Button _warningsToggle;
+    private readonly Button _infoToggle;
+    private readonly LineEdit _searchEdit;
+    private readonly VBoxContainer _listBox;
+
+    private bool _showErrors = true;
+    private bool _showWarnings = true;
+    private bool _showInfo = true;
+
+    public DiagnosticsDockPanel()
+    {
+        SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        SizeFlagsVertical = SizeFlags.ExpandFill;
+
+        var root = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill
+        };
+        AddChild(root);
+
+        var toolbar = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        root.AddChild(toolbar);
+
+        _errorsToggle = new Button
+        {
+            ToggleMode = true,
+            ButtonPressed = true,
+            Text = Loc.FormatFallback("diagnostics.errors_filter", "Errors ({0})", 0)
+        };
+        _errorsToggle.Toggled += on =>
+        {
+            _showErrors = on;
+            RebuildList();
+        };
+        toolbar.AddChild(_errorsToggle);
+
+        _warningsToggle = new Button
+        {
+            ToggleMode = true,
+            ButtonPressed = true,
+            Text = Loc.FormatFallback("diagnostics.warnings_filter", "Warnings ({0})", 0)
+        };
+        _warningsToggle.Toggled += on =>
+        {
+            _showWarnings = on;
+            RebuildList();
+        };
+        toolbar.AddChild(_warningsToggle);
+
+        _infoToggle = new Button
+        {
+            ToggleMode = true,
+            ButtonPressed = true,
+            Text = Loc.FormatFallback("diagnostics.info_filter", "Info ({0})", 0)
+        };
+        _infoToggle.Toggled += on =>
+        {
+            _showInfo = on;
+            RebuildList();
+        };
+        toolbar.AddChild(_infoToggle);
+
+        _searchEdit = new LineEdit
+        {
+            PlaceholderText = Loc.T("diagnostics.filter_placeholder", "Filter diagnostics..."),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            ClearButtonEnabled = true
+        };
+        _searchEdit.TextChanged += _ => RebuildList();
+        toolbar.AddChild(_searchEdit);
+
+        var clearBtn = new Button { Text = Loc.T("common.clear", "Clear") };
+        clearBtn.Pressed += () =>
+        {
+            _runtimeEntries.Clear();
+            RefreshCountsAndList();
+        };
+        toolbar.AddChild(clearBtn);
+
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+        };
+        root.AddChild(scroll);
+
+        _listBox = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        scroll.AddChild(_listBox);
+
+        RefreshCountsAndList();
+    }
+
+    public event Action<string?, string?>? DiagnosticActivated;
+    public event Action<int, int, int>? CountsChanged;
+
+    public void UpdateFromCompiledTimeline(SceneProject project, CompiledTimeline compiled)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(compiled);
+
+        _compilerEntries.Clear();
+        var seenCharDiags = new HashSet<(DiagnosticSeverity, string, string?, string?)>();
+
+        foreach (var compiledChar in compiled.CharacterTracks)
+        {
+            foreach (var d in compiledChar.CompiledGraphTrack.Diagnostics)
+            {
+                seenCharDiags.Add((d.Severity, d.Code, d.NodeId, d.LinkId));
+                _compilerEntries.Add(new DiagnosticEntry(
+                    d.Severity,
+                    d.Code,
+                    compiledChar.Track.DisplayName,
+                    d.Message,
+                    CharacterTrackId: compiledChar.Track.TrackId,
+                    NodeId: d.NodeId,
+                    IsRuntimeLog: false));
+            }
+        }
+
+        foreach (var d in compiled.Diagnostics)
+        {
+            if (seenCharDiags.Contains((d.Severity, d.Code, d.NodeId, d.LinkId)))
+                continue;
+
+            _compilerEntries.Add(new DiagnosticEntry(
+                d.Severity,
+                d.Code,
+                "Timeline",
+                d.Message,
+                CharacterTrackId: null,
+                NodeId: d.NodeId,
+                IsRuntimeLog: false));
+        }
+
+        RefreshCountsAndList();
+    }
+
+    public void AddRuntimeMessage(DiagnosticSeverity severity, string source, string message, string code = "APP")
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            return;
+
+        _runtimeEntries.Insert(0, new DiagnosticEntry(
+            severity,
+            code,
+            source,
+            message,
+            IsRuntimeLog: true));
+
+        if (_runtimeEntries.Count > 100)
+            _runtimeEntries.RemoveAt(_runtimeEntries.Count - 1);
+
+        RefreshCountsAndList();
+    }
+
+    private void RefreshCountsAndList()
+    {
+        var all = EnumerateAll().ToList();
+        var errorCount = all.Count(e => e.Severity == DiagnosticSeverity.Error);
+        var warnCount = all.Count(e => e.Severity == DiagnosticSeverity.Warning);
+        var infoCount = all.Count(e => e.Severity == DiagnosticSeverity.Info);
+
+        var palette = WorkspaceThemeManager.CurrentPalette;
+        _errorsToggle.Text = Loc.FormatFallback("diagnostics.errors_filter", "Errors ({0})", errorCount);
+        _errorsToggle.Modulate = errorCount > 0 ? palette.SeverityError : palette.TextSecondary;
+
+        _warningsToggle.Text = Loc.FormatFallback("diagnostics.warnings_filter", "Warnings ({0})", warnCount);
+        _warningsToggle.Modulate = warnCount > 0 ? palette.SeverityWarning : palette.TextSecondary;
+
+        _infoToggle.Text = Loc.FormatFallback("diagnostics.info_filter", "Info ({0})", infoCount);
+        _infoToggle.Modulate = infoCount > 0 ? palette.SeverityInfo : palette.TextSecondary;
+
+        CountsChanged?.Invoke(errorCount, warnCount, infoCount);
+        RebuildList();
+    }
+
+    private void RebuildList()
+    {
+        foreach (var child in _listBox.GetChildren())
+        {
+            _listBox.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        var query = _searchEdit.Text.Trim();
+        var filtered = EnumerateAll().Where(entry =>
+        {
+            var sevOk = entry.Severity switch
+            {
+                DiagnosticSeverity.Error => _showErrors,
+                DiagnosticSeverity.Warning => _showWarnings,
+                _ => _showInfo
+            };
+            if (!sevOk)
+                return false;
+
+            if (string.IsNullOrEmpty(query))
+                return true;
+
+            return entry.Message.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                   entry.Code.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                   entry.Source.Contains(query, StringComparison.OrdinalIgnoreCase);
+        }).ToList();
+
+        var palette = WorkspaceThemeManager.CurrentPalette;
+        if (filtered.Count == 0)
+        {
+            var isClean = _compilerEntries.Count == 0 && _runtimeEntries.Count == 0;
+            _listBox.AddChild(new Label
+            {
+                Text = isClean
+                    ? Loc.T("diagnostics.healthy", "Timeline compiled cleanly with 0 errors and 0 warnings.")
+                    : Loc.T("diagnostics.empty", "No diagnostics matching current filters."),
+                Modulate = isClean ? palette.SeveritySuccess : palette.TextMuted
+            });
+            return;
+        }
+
+        foreach (var entry in filtered)
+        {
+            var (badge, color) = entry.Severity switch
+            {
+                DiagnosticSeverity.Error => ("[ERR]", palette.SeverityError),
+                DiagnosticSeverity.Warning => ("[WARN]", palette.SeverityWarning),
+                _ => ("[INFO]", palette.SeverityInfo)
+            };
+
+            var rowText = $"{badge} [{entry.Source} · {entry.Code}] {entry.Message}";
+            var canJump = entry.CharacterTrackId is not null || entry.NodeId is not null;
+
+            var rowBtn = new Button
+            {
+                Text = rowText,
+                Alignment = HorizontalAlignment.Left,
+                Flat = true,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                Modulate = color,
+                Disabled = !canJump,
+                TooltipText = canJump
+                    ? Loc.T("diagnostics.jump_tooltip", "Click to select character/node in workspace")
+                    : entry.Message
+            };
+
+            if (canJump)
+            {
+                var capturedTrack = entry.CharacterTrackId;
+                var capturedNode = entry.NodeId;
+                rowBtn.Pressed += () => DiagnosticActivated?.Invoke(capturedTrack, capturedNode);
+            }
+
+            _listBox.AddChild(rowBtn);
+        }
+    }
+
+    private IEnumerable<DiagnosticEntry> EnumerateAll()
+    {
+        foreach (var c in _compilerEntries)
+            yield return c;
+        foreach (var r in _runtimeEntries)
+            yield return r;
+    }
+}
