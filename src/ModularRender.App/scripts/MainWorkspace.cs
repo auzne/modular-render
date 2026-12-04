@@ -91,25 +91,49 @@ public partial class MainWorkspace : Control
     private bool _isRebuildingProjectState;
     private bool _isRenderingExport;
     private bool _hasActiveUserSession;
+    private string _appVersion = "0.8.0";
+    private bool _isHeadless;
+    private string _cleanProjectJson = string.Empty;
+    private bool _isProjectDirty;
+    private ConfirmationDialog? _unsavedDialog;
+    private Action? _pendingActionAfterSavePrompt;
+    private bool _awaitingSaveBeforePendingAction;
 
     public override void _Ready()
     {
         Loc.Initialize();
         WorkspaceThemeManager.ApplyTo(this);
 
-        var appVersion = ProjectSettings.GetSetting("application/config/version", "0.8.0").AsString();
-        GD.Print($"Modular Render v{appVersion} initialized (ModularAnimation schema v{ModularAnimation.CurrentSchemaVersion}).");
+        _appVersion = ProjectSettings.GetSetting("application/config/version", "0.8.0").AsString();
+        GD.Print($"Modular Render v{_appVersion} initialized (ModularAnimation schema v{ModularAnimation.CurrentSchemaVersion}).");
 
         string[] cliArgs = [.. OS.GetCmdlineUserArgs(), .. OS.GetCmdlineArgs()];
         var parsedCli = CliRenderArguments.Parse(cliArgs);
-        var isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
+        _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
 
-        InitializeWorkspace(appVersion, showStartupLauncher: !parsedCli.IsRenderCommand && !isHeadless);
+        if (!_isHeadless && !parsedCli.IsRenderCommand)
+            GetTree().AutoAcceptQuit = false;
+
+        InitializeWorkspace(_appVersion, showStartupLauncher: !parsedCli.IsRenderCommand && !_isHeadless);
 
         if (parsedCli.IsRenderCommand)
         {
             _isPlaying = false;
             RunCliRenderAndQuit(parsedCli);
+        }
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == (int)NotificationWMCloseRequest)
+        {
+            if (_isHeadless || !_hasActiveUserSession || !_isProjectDirty)
+            {
+                GetTree().Quit(0);
+                return;
+            }
+
+            ConfirmDiscardUnsavedChanges(() => GetTree().Quit(0));
         }
     }
 
@@ -180,7 +204,7 @@ public partial class MainWorkspace : Control
 
             if (keyEvent.Keycode == Key.O)
             {
-                _packageController?.PromptOpenProject();
+                ConfirmDiscardUnsavedChanges(() => _packageController?.PromptOpenProject());
                 GetViewport().SetInputAsHandled();
                 return;
             }
@@ -361,9 +385,53 @@ public partial class MainWorkspace : Control
         _packageController.LibraryPacksUpdated += OnLibraryPacksUpdated;
         _packageController.ProjectLoaded += OnProjectLoadedFromArchive;
         _packageController.ProjectSaved += OnProjectSavedToArchive;
+        _packageController.SaveAborted += () =>
+        {
+            _awaitingSaveBeforePendingAction = false;
+            _pendingActionAfterSavePrompt = null;
+        };
 
         if (GetWindow() is Window window)
-            window.FilesDropped += files => _packageController.HandleDroppedFiles(files);
+        {
+            window.FilesDropped += files =>
+            {
+                var hasProjectFile = files.Any(f => f.EndsWith(ProjectPackager.FileExtension, StringComparison.OrdinalIgnoreCase));
+                if (hasProjectFile && _hasActiveUserSession && _isProjectDirty)
+                    ConfirmDiscardUnsavedChanges(() => _packageController.HandleDroppedFiles(files));
+                else
+                    _packageController.HandleDroppedFiles(files);
+            };
+        }
+
+        _unsavedDialog = new ConfirmationDialog
+        {
+            Title = Loc.T("unsaved.title", "Unsaved Changes"),
+            OkButtonText = Loc.T("unsaved.save", "Save"),
+            CancelButtonText = Loc.T("unsaved.cancel", "Cancel")
+        };
+        _unsavedDialog.AddButton(Loc.T("unsaved.discard", "Don't Save"), right: false, action: "discard");
+        _unsavedDialog.Confirmed += () =>
+        {
+            _awaitingSaveBeforePendingAction = true;
+            _packageController?.QuickSaveOrPrompt();
+        };
+        _unsavedDialog.CustomAction += action =>
+        {
+            if (string.Equals(action.ToString(), "discard", StringComparison.Ordinal))
+            {
+                _unsavedDialog.Hide();
+                var next = _pendingActionAfterSavePrompt;
+                _pendingActionAfterSavePrompt = null;
+                _awaitingSaveBeforePendingAction = false;
+                next?.Invoke();
+            }
+        };
+        _unsavedDialog.Canceled += () =>
+        {
+            _pendingActionAfterSavePrompt = null;
+            _awaitingSaveBeforePendingAction = false;
+        };
+        AddChild(_unsavedDialog);
 
         // 5. Setup Graph Controller, Compatibility Map Spawner, Node Inspector, Timeline, Diagnostics, and Notifications
         _graphController = new AnimationGraphController(
@@ -503,27 +571,37 @@ public partial class MainWorkspace : Control
         _launcherOverlay = new ProjectLauncherOverlay(appVersion, _recentProjects);
         _launcherOverlay.NewEmptyProjectRequested += () =>
         {
-            _packageController?.ClearCurrentProjectPath();
-            LoadSceneProject(CreateEmptySceneProject(), emitStartupLogs: false);
-            _hasActiveUserSession = true;
-            _isPlaying = true;
-            UpdateTransportUi();
-            _launcherOverlay.HideLauncher();
+            ConfirmDiscardUnsavedChanges(() =>
+            {
+                _packageController?.ClearCurrentProjectPath();
+                LoadSceneProject(CreateEmptySceneProject(), emitStartupLogs: false);
+                _hasActiveUserSession = true;
+                _isPlaying = true;
+                UpdateTransportUi();
+                _launcherOverlay.HideLauncher();
+            });
         };
         _launcherOverlay.StarterDemoRequested += () =>
         {
-            _packageController?.ClearCurrentProjectPath();
-            LoadSceneProject(CreateStarterDemoProject(), emitStartupLogs: false);
-            _hasActiveUserSession = true;
-            _isPlaying = true;
-            UpdateTransportUi();
-            _launcherOverlay.HideLauncher();
+            ConfirmDiscardUnsavedChanges(() =>
+            {
+                _packageController?.ClearCurrentProjectPath();
+                LoadSceneProject(CreateStarterDemoProject(), emitStartupLogs: false);
+                _hasActiveUserSession = true;
+                _isPlaying = true;
+                UpdateTransportUi();
+                _launcherOverlay.HideLauncher();
+            });
         };
-        _launcherOverlay.OpenProjectDialogRequested += () => _packageController?.PromptOpenProject();
+        _launcherOverlay.OpenProjectDialogRequested += () =>
+            ConfirmDiscardUnsavedChanges(() => _packageController?.PromptOpenProject());
         _launcherOverlay.OpenRecentProjectRequested += path =>
         {
-            if (_packageController?.OpenProjectFromPath(path) == true)
-                _launcherOverlay.HideLauncher();
+            ConfirmDiscardUnsavedChanges(() =>
+            {
+                if (_packageController?.OpenProjectFromPath(path) == true)
+                    _launcherOverlay.HideLauncher();
+            });
         };
         _launcherOverlay.DismissRequested += () => _launcherOverlay.HideLauncher();
         AddChild(_launcherOverlay);
@@ -585,11 +663,14 @@ public partial class MainWorkspace : Control
                     _packageController?.PromptSaveProject(ProjectBundleMode.SelfContainedBundleAll);
                     break;
                 case 4:
-                    _packageController?.PromptOpenProject();
+                    ConfirmDiscardUnsavedChanges(() => _packageController?.PromptOpenProject());
                     break;
                 case 5:
-                    _packageController?.ClearCurrentProjectPath();
-                    LoadSceneProject(CreateStarterDemoProject(), emitStartupLogs: false);
+                    ConfirmDiscardUnsavedChanges(() =>
+                    {
+                        _packageController?.ClearCurrentProjectPath();
+                        LoadSceneProject(CreateStarterDemoProject(), emitStartupLogs: false);
+                    });
                     break;
                 case 6:
                     _exportDialog?.OpenWithTimeline(_compiledTimeline);
@@ -598,9 +679,12 @@ public partial class MainWorkspace : Control
                     _launcherOverlay?.ShowLauncher(canReturnToWorkspace: _hasActiveUserSession);
                     break;
                 case 8:
-                    _packageController?.ClearCurrentProjectPath();
-                    LoadSceneProject(CreateEmptySceneProject(), emitStartupLogs: false);
-                    _hasActiveUserSession = true;
+                    ConfirmDiscardUnsavedChanges(() =>
+                    {
+                        _packageController?.ClearCurrentProjectPath();
+                        LoadSceneProject(CreateEmptySceneProject(), emitStartupLogs: false);
+                        _hasActiveUserSession = true;
+                    });
                     break;
             }
         };
@@ -908,6 +992,7 @@ public partial class MainWorkspace : Control
 
     private void OnProjectSavedToArchive(SceneProject savedProject, string archivePath)
     {
+        MarkProjectClean();
         _recentProjects?.Record(savedProject.Name, archivePath);
         _launcherOverlay?.RefreshRecentProjects();
         _notificationsPanel?.Push(
@@ -915,6 +1000,61 @@ public partial class MainWorkspace : Control
             Loc.T("menu.file.title", "File"),
             Loc.FormatFallback("package.saved_project", "Saved project '{0}' ({1})", savedProject.Name, Path.GetFileName(archivePath)),
             revealPath: archivePath);
+
+        if (_awaitingSaveBeforePendingAction)
+        {
+            var next = _pendingActionAfterSavePrompt;
+            _awaitingSaveBeforePendingAction = false;
+            _pendingActionAfterSavePrompt = null;
+            next?.Invoke();
+        }
+    }
+
+    private void ConfirmDiscardUnsavedChanges(Action proceedAction)
+    {
+        if (_isHeadless || !_hasActiveUserSession || !_isProjectDirty || _unsavedDialog is null)
+        {
+            proceedAction();
+            return;
+        }
+
+        _pendingActionAfterSavePrompt = proceedAction;
+        _awaitingSaveBeforePendingAction = false;
+        _unsavedDialog.DialogText = Loc.FormatFallback(
+            "unsaved.message",
+            "Project '{0}' has unsaved changes. Would you like to save before continuing?",
+            _project.Name);
+        _unsavedDialog.PopupCentered();
+    }
+
+    private void MarkProjectClean()
+    {
+        _cleanProjectJson = _project.ToJson();
+        _isProjectDirty = false;
+        UpdateWindowTitle();
+    }
+
+    private void RefreshDirtyState()
+    {
+        var dirtyNow = !string.Equals(_project.ToJson(), _cleanProjectJson, StringComparison.Ordinal);
+        if (dirtyNow != _isProjectDirty)
+        {
+            _isProjectDirty = dirtyNow;
+            UpdateWindowTitle();
+        }
+    }
+
+    private void UpdateWindowTitle()
+    {
+        if (_isHeadless)
+            return;
+
+        if (GetWindow() is Window window)
+        {
+            window.Title = _isProjectDirty
+                ? Loc.FormatFallback("unsaved.window_title_dirty", "Modular Render v{0} — {1} *", _appVersion, _project.Name)
+                : Loc.FormatFallback("unsaved.window_title", "Modular Render v{0} — {1}", _appVersion, _project.Name);
+        }
     }
 
     private void OnProjectLoadedFromArchive(SceneProject loadedProject, string archivePath, ProjectLoadResult loadResult)
@@ -958,6 +1098,7 @@ public partial class MainWorkspace : Control
         _commandHistory.Clear();
         RebuildAndSyncAll(emitStartupLogs);
         UpdateUndoRedoButtons();
+        MarkProjectClean();
     }
 
     private void OnHistoryOrProjectMutated()
@@ -967,6 +1108,7 @@ public partial class MainWorkspace : Control
 
         RebuildAndSyncAll(emitStartupLogs: false);
         UpdateUndoRedoButtons();
+        RefreshDirtyState();
     }
 
     private void RebuildAndSyncAll(bool emitStartupLogs)

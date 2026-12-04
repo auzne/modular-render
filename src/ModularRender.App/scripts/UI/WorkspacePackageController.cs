@@ -52,6 +52,7 @@ public sealed class WorkspacePackageController
 
     public event Action<SceneProject, string, ProjectLoadResult>? ProjectLoaded;
     public event Action<SceneProject, string>? ProjectSaved;
+    public event Action? SaveAborted;
     public event Action<string>? LibraryPacksUpdated;
     public event Action<string, bool>? StatusReported;
 
@@ -230,6 +231,7 @@ public sealed class WorkspacePackageController
             var err = $"Failed to save project '{path}': {ex.Message}";
             StatusReported?.Invoke(err, true);
             GD.PushError(err);
+            SaveAborted?.Invoke();
             return false;
         }
     }
@@ -315,9 +317,12 @@ public sealed class WorkspacePackageController
         dialog.FileSelected += OnDialogFileSelected;
         dialog.Canceled += () =>
         {
+            var wasSave = _pendingAction is DialogAction.SaveProjectDefault or DialogAction.SaveProjectSelfContained;
             dialog.QueueFree();
             if (ReferenceEquals(_activeDialog, dialog))
                 _activeDialog = null;
+            if (wasSave)
+                SaveAborted?.Invoke();
         };
 
         _activeDialog = dialog;

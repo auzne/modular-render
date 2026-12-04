@@ -394,6 +394,15 @@
       "jump_to_source": "Jump to Source",
       "copy_message": "Copy Message",
       "clear_runtime_logs": "Clear Runtime Messages"
+    },
+    "unsaved": {
+      "title": "Unsaved Changes",
+      "message": "Project '{0}' has unsaved changes. Would you like to save before continuing?",
+      "save": "Save",
+      "discard": "Don't Save",
+      "cancel": "Cancel",
+      "window_title": "Modular Render v{0} — {1}",
+      "window_title_dirty": "Modular Render v{0} — {1} *"
     }
   }
 }
