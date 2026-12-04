@@ -1,7 +1,8 @@
 # Active Context
 
 ## Current Stage
-**Phase 3 — Step 3.2 Complete (`v0.8.0`)** — Built on top of Step 3.1 (`v0.7.0`):
+**Phase 3 — Step 3.2 Complete (`v0.8.1`)** — Built on top of Step 3.1 (`v0.7.0`):
+- **Workspace UX Polish (`v0.8.1`)**: Right-click context menus & atomic graph clipboard (`Ctrl/Cmd+X/C/V/D/A`) across Scene Flow Graph, Timeline Sequencer, Compatibility Map, and Diagnostics Dock (positioned accurately via `WorkspaceContextMenuHelper` / `PopupOnParent`); unsaved-changes Save/Don't Save/Cancel confirmation & dirty `*` window title; stopped-by-default playback on startup and project loads.
 - **Step 3.2 (`v0.8.0`)**:
   - **Prop Interaction Anchors ("Walk to Chair & Sit")**: `SceneProp` (`Chair`/`Stool`/`Table`/`Door`/`CustomMesh`), `PropAnchor`, `PropSteeringSolver` (deterministic approach path + yaw alignment + seat Contact IK), `PropStageController` (procedural meshes + editor-only 3D anchor gizmos hidden during export), `+ Prop` UI & `NodeInspectorPanel` anchor linker, and live Studio Chair wired to `Lead`'s `n_sit` in Starter Demo.
   - **Height / Contact IK Adjustments**: Pure-C# zero-iteration `ContactIkSolver` (`ComputeSeatedHipsDeltaY` + analytical 3D 2-bone `SolveTwoBoneIk` verified `< 1mm` in xUnit) applied in `CompiledTrackPlayer`.

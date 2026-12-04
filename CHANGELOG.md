@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-04
+
 ### Added
 - **Workspace Right-Click Context Menus & Graph Clipboard** (`AnimationGraphController`, `TimelineSequencerPanel`, `CompatibilityMapPanel`, `DiagnosticsDockPanel`):
   - **Scene Flow Graph**: Added full Cut (`Ctrl/Cmd+X`), Copy (`Ctrl/Cmd+C`), Paste (`Ctrl/Cmd+V`), Duplicate (`Ctrl/Cmd+D`), Select All (`Ctrl/Cmd+A`), Disconnect Links, Set as Entry Node, Expand Smart Bridge, Delete, and canvas **Add Animation** submenu (spawning directly at the right-clicked graph position) — all backed by atomic `CommandHistory` Undo/Redo and preserving internal links/parameters across multi-node copies.
@@ -18,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Stopped-by-Default Playback**: Workspace startup, new projects, starter demo resets, and opened `.mrender` projects now always start with timeline playback stopped at `t = 0.00s` (with the transport button showing `Play`) until the user explicitly starts playback.
+
+### Fixed
+- **Context Menu Positioning** (`WorkspaceContextMenuHelper`): Positioned `PopupMenu` context menus in parent window viewport coordinates via `PopupOnParent` instead of global screen coordinates so menus open directly at the cursor and clamp cleanly inside window bounds across window offsets, multi-monitor setups, and display scaling.
 
 ## [0.8.0] - 2026-12-04
 
