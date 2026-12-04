@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-04
+
 ### Added
 - **Affected Body Parts (`BodyPartMask`)** (`ModularRender.Core.Animations`):
   - Added `[Flags]` `BodyPartMask` enum (`HipsRoot`, `SpineTorso`, `Head`, `FaceBlendshapes`, `LeftArm`, `LeftHand`, `RightArm`, `RightHand`, `LeftLeg`, `RightLeg`, plus `LowerBody`, `UpperBody`, `ArmsAndHands`, and `FullBody` presets), snake_case JSON array/token converter (`affected_body_parts` on `ModularAnimation`, defaulting to `FullBody` when omitted for full backward compatibility), `BodyPartMaskUtility` bone classification and left/right mirroring, and propagation onto `CompiledSegment.AffectedBodyParts` (mirror-adjusted when `Mirror = true`).
