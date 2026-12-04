@@ -5,10 +5,26 @@ on:
     branches:
       - master
       - main
+    paths:
+      - "src/**"
+      - "assets/**"
+      - "ModularRender.sln"
+      - "*.props"
+      - "*.targets"
+      - "global.json"
+      - ".github/workflows/ci.yml"
   pull_request:
     branches:
       - master
       - main
+    paths:
+      - "src/**"
+      - "assets/**"
+      - "ModularRender.sln"
+      - "*.props"
+      - "*.targets"
+      - "global.json"
+      - ".github/workflows/ci.yml"
   workflow_dispatch:
 
 concurrency:
