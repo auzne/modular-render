@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-04
+
 ### Added
 - **Startup Project Launcher Screen** (`ProjectLauncherOverlay` & `RecentProjectsStore`):
   - Launches on desktop startup (skipped automatically in `--headless` and CLI `--render` modes) with **New Empty Project**, **Open Starter Demo**, **Open Project (`.mrender`)...**, persisted **Recent Projects** history (`user://recent_projects.json`), version badge, and a clickable GitHub repository link, plus `File → Project Launcher...` and `File → New Empty Project`.

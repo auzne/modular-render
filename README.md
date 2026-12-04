@@ -2,7 +2,7 @@
 
 An open-source, cross-platform 3D rendering and scene-creation studio featuring built-in modular animations and character models. Build full 3D scenes without scripting using a **Node Graph + Timeline Hybrid** workflow.
 
-> **Current Status:** **v0.6.2 Alpha (Phase 2 Complete)** — see [CHANGELOG.md](CHANGELOG.md) and [memory-bank/roadmap.md](memory-bank/roadmap.md).
+> **Current Status:** **v0.6.3 Alpha (Phase 2 Complete)** — see [CHANGELOG.md](CHANGELOG.md) and [memory-bank/roadmap.md](memory-bank/roadmap.md).
 
 ## Key Features (Available in Alpha)
 - **No-Code Modular Animation Graph**: Chain modular animations visually in a Godot `GraphEdit` with automatic `enter`/`exit` transitions, multi-point `neutral_points` switching, crossfade blending, creator-defined typed animation parameters (`float`/`bool`/`enum`), and project-wide Undo/Redo.
