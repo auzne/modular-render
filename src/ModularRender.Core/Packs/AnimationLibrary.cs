@@ -6,6 +6,14 @@ using ModularRender.Core.Animations;
 namespace ModularRender.Core.Packs;
 
 /// <summary>
+/// A character model registered via a loaded <see cref="AnimationPackManifest"/>.
+/// </summary>
+public sealed record PackCharacterAsset(string PackId, string PackName, CharacterModelEntry Entry)
+{
+    public string Id => $"{PackId}/{Entry.CharacterId}";
+}
+
+/// <summary>
 /// In-memory registry of loaded animation packs and modular animations, supporting
 /// pack-qualified ID lookups, shared global group queries, and tag filtering.
 /// </summary>
@@ -17,6 +25,14 @@ public sealed class AnimationLibrary
 
     public IReadOnlyDictionary<string, AnimationPackManifest> Packs => _packs;
     public IReadOnlyDictionary<string, ModularAnimation> Animations => _animations;
+
+    public IReadOnlyList<PackCharacterAsset> GetAllCharacters()
+    {
+        return _packs.Values
+            .OrderBy(p => p.PackId, StringComparer.Ordinal)
+            .SelectMany(p => p.Characters.Select(c => new PackCharacterAsset(p.PackId, p.Name, c)))
+            .ToArray();
+    }
 
     /// <summary>
     /// Validates and registers an entire pack manifest, stamping <see cref="AnimationPackManifest.PackId"/>

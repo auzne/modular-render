@@ -1,0 +1,270 @@
+{
+  "schema_version": 1,
+  "pack_id": "builtin_expressive",
+  "name": "Studio Expressive & Action Pack",
+  "version": "1.0.0",
+  "author": "modular-render contributors",
+  "license": "CC0-1.0",
+  "description": "Curated CC0 modular emotes, upper-body gestures, relaxed jog, seated talk, and athletic jump clips.",
+  "animations": [
+    {
+      "schema_version": 1,
+      "group_id": "emote",
+      "animation_id": "cheer_celebrate",
+      "display_name": "Cheer & Celebrate",
+      "loop": false,
+      "motion_mode": "in_place",
+      "affected_body_parts": [
+        "upper_body"
+      ],
+      "main": {
+        "file": "clips/cheer_celebrate.glb",
+        "clip": "CheerCelebrate",
+        "duration_seconds": 1.8
+      },
+      "neutral_points": [
+        0.0
+      ],
+      "default_blend_seconds": 0.16,
+      "parent_groups": [
+        "idle",
+        "locomotion"
+      ],
+      "entry_stance": "standing",
+      "exit_stance": "standing",
+      "tags": [
+        "emote",
+        "celebration",
+        "happy",
+        "upper_body"
+      ],
+      "parameters": [
+        {
+          "name": "pose_intensity",
+          "display_name": "Cheer Energy",
+          "type": "float",
+          "min": 0.5,
+          "max": 1.5,
+          "step": 0.05,
+          "default_float": 1.0
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "group_id": "emote",
+      "animation_id": "nod_agree",
+      "display_name": "Nod & Agree",
+      "loop": false,
+      "motion_mode": "in_place",
+      "affected_body_parts": [
+        "head",
+        "spine_torso"
+      ],
+      "main": {
+        "file": "clips/nod_agree.glb",
+        "clip": "NodAgree",
+        "duration_seconds": 1.2
+      },
+      "neutral_points": [
+        0.0
+      ],
+      "default_blend_seconds": 0.14,
+      "parent_groups": [
+        "idle",
+        "chair_sit"
+      ],
+      "entry_stance": "standing",
+      "exit_stance": "standing",
+      "tags": [
+        "emote",
+        "dialogue",
+        "subtle",
+        "head"
+      ]
+    },
+    {
+      "schema_version": 1,
+      "group_id": "emote",
+      "animation_id": "point_forward",
+      "display_name": "Point & Direct",
+      "loop": false,
+      "motion_mode": "in_place",
+      "affected_body_parts": [
+        "right_arm",
+        "right_hand",
+        "head",
+        "spine_torso"
+      ],
+      "main": {
+        "file": "clips/point_forward.glb",
+        "clip": "PointForward",
+        "duration_seconds": 1.5
+      },
+      "neutral_points": [
+        0.0
+      ],
+      "default_blend_seconds": 0.15,
+      "parent_groups": [
+        "idle",
+        "locomotion"
+      ],
+      "entry_stance": "standing",
+      "exit_stance": "standing",
+      "tags": [
+        "emote",
+        "gesture",
+        "direction"
+      ]
+    },
+    {
+      "schema_version": 1,
+      "group_id": "emote",
+      "animation_id": "bow_polite",
+      "display_name": "Polite Bow",
+      "loop": false,
+      "motion_mode": "in_place",
+      "main": {
+        "file": "clips/bow_polite.glb",
+        "clip": "BowPolite",
+        "duration_seconds": 1.6
+      },
+      "neutral_points": [
+        0.0
+      ],
+      "default_blend_seconds": 0.16,
+      "parent_groups": [
+        "idle"
+      ],
+      "entry_stance": "standing",
+      "exit_stance": "standing",
+      "tags": [
+        "emote",
+        "formal",
+        "greeting"
+      ]
+    },
+    {
+      "schema_version": 1,
+      "group_id": "locomotion",
+      "animation_id": "jog_relaxed",
+      "display_name": "Relaxed Jog",
+      "loop": true,
+      "motion_mode": "root_motion",
+      "root_velocity_mps": 1.95,
+      "main": {
+        "file": "clips/jog_relaxed.glb",
+        "clip": "JogRelaxed",
+        "duration_seconds": 0.95
+      },
+      "enter": {
+        "file": "clips/jog_enter.glb",
+        "clip": "JogEnter",
+        "duration_seconds": 0.32
+      },
+      "exit": {
+        "file": "clips/jog_exit.glb",
+        "clip": "JogExit",
+        "duration_seconds": 0.36
+      },
+      "neutral_points": [
+        0.0,
+        0.5
+      ],
+      "default_blend_seconds": 0.14,
+      "parent_groups": [
+        "idle"
+      ],
+      "entry_stance": "standing",
+      "exit_stance": "standing",
+      "tags": [
+        "locomotion",
+        "athletic",
+        "jog"
+      ]
+    },
+    {
+      "schema_version": 1,
+      "group_id": "action",
+      "animation_id": "jump_hop",
+      "display_name": "Standing Hop",
+      "loop": false,
+      "motion_mode": "in_place",
+      "main": {
+        "file": "clips/jump_hop.glb",
+        "clip": "JumpHop",
+        "duration_seconds": 1.1
+      },
+      "neutral_points": [
+        0.0
+      ],
+      "default_blend_seconds": 0.14,
+      "parent_groups": [
+        "idle",
+        "locomotion"
+      ],
+      "entry_stance": "standing",
+      "exit_stance": "standing",
+      "tags": [
+        "action",
+        "athletic",
+        "jump"
+      ]
+    },
+    {
+      "schema_version": 1,
+      "group_id": "chair_sit",
+      "animation_id": "sit_talk",
+      "display_name": "Seated Talk & Gesture",
+      "loop": true,
+      "motion_mode": "in_place",
+      "main": {
+        "file": "clips/sit_talk.glb",
+        "clip": "SitTalk",
+        "duration_seconds": 2.2
+      },
+      "neutral_points": [
+        0.0,
+        0.5
+      ],
+      "default_blend_seconds": 0.18,
+      "parent_groups": [
+        "bridge.stand_to_sit"
+      ],
+      "entry_stance": "sitting",
+      "exit_stance": "sitting",
+      "tags": [
+        "seated",
+        "dialogue",
+        "casual"
+      ]
+    },
+    {
+      "schema_version": 1,
+      "group_id": "idle",
+      "animation_id": "think_ponder",
+      "display_name": "Thoughtful Pose",
+      "loop": true,
+      "motion_mode": "in_place",
+      "main": {
+        "file": "clips/think_ponder.glb",
+        "clip": "ThinkPonder",
+        "duration_seconds": 2.4
+      },
+      "neutral_points": [
+        0.0
+      ],
+      "default_blend_seconds": 0.18,
+      "parent_groups": [
+        "idle"
+      ],
+      "entry_stance": "standing",
+      "exit_stance": "standing",
+      "tags": [
+        "idle",
+        "thinking",
+        "dialogue"
+      ]
+    }
+  ]
+}

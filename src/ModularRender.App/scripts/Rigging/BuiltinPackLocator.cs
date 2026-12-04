@@ -1,4 +1,7 @@
+using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Godot;
 
 namespace ModularRender.App.Rigging;
@@ -31,6 +34,19 @@ public static class BuiltinPackLocator
         }
 
         return null;
+    }
+
+    public static IReadOnlyList<string> FindAllBuiltinPackDirectories()
+    {
+        var packsRoot = FindBuiltinPacksDirectory();
+        if (packsRoot is null)
+            return [];
+
+        return Directory.GetDirectories(packsRoot)
+            .Where(dir => File.Exists(Path.Combine(dir, "manifest.json")))
+            .OrderByDescending(dir => string.Equals(Path.GetFileName(dir), StarterPackFolderName, StringComparison.OrdinalIgnoreCase))
+            .ThenBy(dir => Path.GetFileName(dir), StringComparer.OrdinalIgnoreCase)
+            .ToArray();
     }
 
     public static string? FindStarterPackDirectory()

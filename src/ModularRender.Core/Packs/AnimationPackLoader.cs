@@ -332,6 +332,9 @@ public static class AnimationPackLoader
             CollectFile(anim.Exit?.File);
         }
 
+        foreach (var character in manifest.Characters)
+            CollectFile(character.File);
+
         CollectFile(manifest.Thumbnail);
 
         if (extraRelativeFiles is not null)
@@ -438,6 +441,28 @@ public static class AnimationPackLoader
             CheckClip(animation.Main, $"{animation.Id} (main)");
             CheckClip(animation.Enter, $"{animation.Id} (enter)");
             CheckClip(animation.Exit, $"{animation.Id} (exit)");
+        }
+
+        foreach (var character in manifest.Characters)
+        {
+            if (string.IsNullOrWhiteSpace(character.File))
+                continue;
+
+            if (HasPathTraversal(character.File) || Path.IsPathRooted(character.File))
+            {
+                errors.Add($"Character '{character.CharacterId}' references unsafe path '{character.File}'.");
+                continue;
+            }
+
+            var normalized = NormalizeRelativePath(character.File);
+            if (!checkedPaths.Add(normalized))
+                continue;
+
+            var (exists, escapesRoot) = fileChecker(normalized);
+            if (escapesRoot)
+                errors.Add($"Character '{character.CharacterId}' escapes pack root: '{character.File}'.");
+            else if (!exists)
+                warnings.Add($"Character '{character.CharacterId}' references missing model file '{character.File}'.");
         }
 
         if (!string.IsNullOrWhiteSpace(manifest.Thumbnail))

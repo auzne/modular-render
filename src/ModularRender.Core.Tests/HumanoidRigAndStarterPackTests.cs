@@ -133,4 +133,39 @@ public sealed class HumanoidRigAndStarterPackTests
         Assert.Contains(track.Segments, s => s.Role == ClipRole.ReversedEnterExit && s.AnimationId == "builtin_starter/locomotion:run_energetic");
         Assert.Contains(track.Segments, s => s.IsBridgeSegment && s.AnimationId == "builtin_starter/bridge.stand_to_sit:stand_to_sit");
     }
+
+    [Fact]
+    public void AllBuiltinLibraryPacks_LoadCleanlyWithCharactersAndCrossPackCompatibility()
+    {
+        var repoRoot = FindRepoRoot();
+        var starterDir = Path.Combine(repoRoot, "assets", "builtin-packs", "starter-humanoid");
+        var expressiveDir = Path.Combine(repoRoot, "assets", "builtin-packs", "studio-expressive");
+
+        var starter = AnimationPackLoader.LoadFromDirectory(starterDir, verifyReferencedFiles: true);
+        Assert.True(starter.IsSuccess, string.Join("; ", starter.Errors));
+        Assert.Empty(starter.Warnings);
+        Assert.NotNull(starter.Manifest);
+        Assert.Equal(4, starter.Manifest.Characters.Count);
+
+        var expressive = AnimationPackLoader.LoadFromDirectory(expressiveDir, verifyReferencedFiles: true);
+        Assert.True(expressive.IsSuccess, string.Join("; ", expressive.Errors));
+        Assert.Empty(expressive.Warnings);
+        Assert.NotNull(expressive.Manifest);
+        Assert.Equal("builtin_expressive", expressive.Manifest.PackId);
+        Assert.Equal(8, expressive.NormalizedAnimations.Count);
+
+        var library = new AnimationLibrary();
+        library.RegisterPack(starter.Manifest);
+        library.RegisterPack(expressive.Manifest);
+        Assert.Equal(4, library.GetAllCharacters().Count);
+        Assert.Equal(16, library.Animations.Count);
+
+        var compat = CompatibilityGraph.Build(library);
+        var jogToSitTalk = AutoConnector.FindPath(
+            compat,
+            "builtin_expressive/locomotion:jog_relaxed",
+            "builtin_expressive/chair_sit:sit_talk");
+        Assert.True(jogToSitTalk.IsSuccess);
+        Assert.Equal(["builtin_starter/bridge.stand_to_sit:stand_to_sit"], jogToSitTalk.IntermediateAnimationIds);
+    }
 }

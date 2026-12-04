@@ -6,6 +6,30 @@ using ModularRender.Core.Animations;
 namespace ModularRender.Core.Packs;
 
 /// <summary>
+/// Describes a rigged character model (<c>.glb</c>/<c>.gltf</c>) bundled inside an animation/character pack.
+/// </summary>
+public sealed record CharacterModelEntry
+{
+    [JsonPropertyName("character_id")]
+    public required string CharacterId { get; init; }
+
+    [JsonPropertyName("display_name")]
+    public required string DisplayName { get; init; }
+
+    [JsonPropertyName("file")]
+    public required string File { get; init; }
+
+    [JsonPropertyName("description")]
+    public string? Description { get; init; }
+
+    [JsonPropertyName("tags")]
+    public IReadOnlyList<string> Tags { get; init; } = [];
+
+    [JsonPropertyName("default_scale")]
+    public float DefaultScale { get; init; } = 1.0f;
+}
+
+/// <summary>
 /// Unified manifest format for both single-animation (<c>.mranim</c>) and multi-animation (<c>.mrpack</c>) bundles,
 /// as well as loose built-in asset pack directories.
 /// </summary>
@@ -36,6 +60,9 @@ public sealed record AnimationPackManifest
 
     [JsonPropertyName("thumbnail")]
     public string? Thumbnail { get; init; }
+
+    [JsonPropertyName("characters")]
+    public IReadOnlyList<CharacterModelEntry> Characters { get; init; } = [];
 
     [JsonPropertyName("animations")]
     public IReadOnlyList<ModularAnimation> Animations { get; init; } = [];
@@ -77,6 +104,24 @@ public sealed record AnimationPackManifest
 
         if (string.IsNullOrWhiteSpace(Version))
             errors.Add("manifest version must not be empty.");
+
+        if (Characters is { Count: > 0 })
+        {
+            var seenChars = new HashSet<string>(StringComparer.Ordinal);
+            for (var i = 0; i < Characters.Count; i++)
+            {
+                var c = Characters[i];
+                ModularAnimation.ValidateIdentifier(c.CharacterId, $"characters[{i}].character_id", errors);
+                if (string.IsNullOrWhiteSpace(c.DisplayName))
+                    errors.Add($"characters[{i}] display_name must not be empty.");
+                if (string.IsNullOrWhiteSpace(c.File))
+                    errors.Add($"characters[{i}] file must not be empty.");
+                if (c.DefaultScale <= 0f || !float.IsFinite(c.DefaultScale))
+                    errors.Add($"characters[{i}] default_scale must be > 0.");
+                if (!seenChars.Add(c.CharacterId))
+                    errors.Add($"Duplicate character_id '{c.CharacterId}' in pack '{PackId}'.");
+            }
+        }
 
         if (Animations is null || Animations.Count == 0)
         {

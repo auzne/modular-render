@@ -370,7 +370,11 @@
             "clip": "WalkCasual",
             "duration_seconds": 1.2
           },
-          "relative_offset": { "x": 0.0, "y": 0.0, "z": 0.0 },
+          "relative_offset": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
           "relative_yaw_degrees": 0.0,
           "contact_bone": "RightHand"
         },
@@ -381,11 +385,65 @@
             "clip": "WalkCasual",
             "duration_seconds": 1.2
           },
-          "relative_offset": { "x": 0.68, "y": 0.0, "z": 0.0 },
+          "relative_offset": {
+            "x": 0.68,
+            "y": 0.0,
+            "z": 0.0
+          },
           "relative_yaw_degrees": 0.0,
           "contact_bone": "LeftHand"
         }
       ]
+    }
+  ],
+  "characters": [
+    {
+      "character_id": "humanoid_mannequin",
+      "display_name": "Studio Mannequin",
+      "file": "characters/humanoid_mannequin.glb",
+      "description": "Balanced CC0 humanoid reference mannequin on SkeletonProfileHumanoid.",
+      "tags": [
+        "mannequin",
+        "balanced",
+        "starter"
+      ],
+      "default_scale": 1.0
+    },
+    {
+      "character_id": "stylized_hero",
+      "display_name": "Stylized Hero",
+      "file": "characters/stylized_hero.glb",
+      "description": "Athletic taller stylized humanoid with cobalt/cream/gold blocking.",
+      "tags": [
+        "stylized",
+        "hero",
+        "tall"
+      ],
+      "default_scale": 1.0
+    },
+    {
+      "character_id": "chibi_companion",
+      "display_name": "Compact Companion",
+      "file": "characters/chibi_companion.glb",
+      "description": "Compact stylized companion ideal for retargeting and height-compensated IK.",
+      "tags": [
+        "stylized",
+        "compact",
+        "companion"
+      ],
+      "default_scale": 1.0
+    },
+    {
+      "character_id": "studio_robot",
+      "display_name": "Studio Bot",
+      "file": "characters/studio_robot.glb",
+      "description": "Articulated geometric robotics mannequin with cyan optical visor.",
+      "tags": [
+        "robot",
+        "scifi",
+        "metallic"
+      ],
+      "default_scale": 1.0
     }
   ]
 }
