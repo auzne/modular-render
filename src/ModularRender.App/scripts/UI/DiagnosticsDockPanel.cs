@@ -32,10 +32,16 @@ public sealed partial class DiagnosticsDockPanel : PanelContainer
     private readonly Button _infoToggle;
     private readonly LineEdit _searchEdit;
     private readonly VBoxContainer _listBox;
+    private readonly PopupMenu _contextMenu;
+    private DiagnosticEntry? _contextEntry;
 
     private bool _showErrors = true;
     private bool _showWarnings = true;
     private bool _showInfo = true;
+
+    private const int MenuJump = 1;
+    private const int MenuCopy = 2;
+    private const int MenuClearRuntime = 3;
 
     public DiagnosticsDockPanel()
     {
@@ -122,7 +128,47 @@ public sealed partial class DiagnosticsDockPanel : PanelContainer
         };
         scroll.AddChild(_listBox);
 
+        _contextMenu = new PopupMenu { Name = "DiagnosticsContextMenu" };
+        _contextMenu.IdPressed += OnContextMenuIdPressed;
+        AddChild(_contextMenu);
+
         RefreshCountsAndList();
+    }
+
+    private void ShowRowContextMenu(DiagnosticEntry entry)
+    {
+        _contextEntry = entry;
+        _contextMenu.Clear();
+
+        var canJump = entry.CharacterTrackId is not null || entry.NodeId is not null;
+        if (canJump)
+            _contextMenu.AddItem(Loc.T("context_menu.jump_to_source", "Jump to Source"), MenuJump);
+
+        _contextMenu.AddItem(Loc.T("context_menu.copy_message", "Copy Message"), MenuCopy);
+        _contextMenu.AddSeparator();
+        _contextMenu.AddItem(Loc.T("context_menu.clear_runtime_logs", "Clear Runtime Messages"), MenuClearRuntime);
+        _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuClearRuntime), _runtimeEntries.Count == 0);
+
+        _contextMenu.ResetSize();
+        _contextMenu.Position = DisplayServer.MouseGetPosition();
+        _contextMenu.Popup();
+    }
+
+    private void OnContextMenuIdPressed(long id)
+    {
+        switch ((int)id)
+        {
+            case MenuJump when _contextEntry is DiagnosticEntry e:
+                DiagnosticActivated?.Invoke(e.CharacterTrackId, e.LayerId, e.NodeId);
+                break;
+            case MenuCopy when _contextEntry is DiagnosticEntry e:
+                DisplayServer.ClipboardSet($"[{e.Severity}] [{e.Source} · {e.Code}] {e.Message}");
+                break;
+            case MenuClearRuntime:
+                _runtimeEntries.Clear();
+                RefreshCountsAndList();
+                break;
+        }
     }
 
     public event Action<string?, string?, string?>? DiagnosticActivated;
@@ -304,6 +350,16 @@ public sealed partial class DiagnosticsDockPanel : PanelContainer
                 TooltipText = canJump
                     ? Loc.T("diagnostics.jump_tooltip", "Click to select character/node in workspace")
                     : entry.Message
+            };
+
+            var capturedEntry = entry;
+            rowBtn.GuiInput += @event =>
+            {
+                if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
+                {
+                    ShowRowContextMenu(capturedEntry);
+                    rowBtn.AcceptEvent();
+                }
             };
 
             if (canJump)

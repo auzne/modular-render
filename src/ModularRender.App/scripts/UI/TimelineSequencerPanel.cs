@@ -42,6 +42,10 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     private readonly ScrollContainer _horizontalScroll;
     private readonly SequencerCanvas _canvas;
     private readonly SequencerInspectorPanel _inspector;
+    private readonly PopupMenu _contextMenu;
+    private readonly PopupMenu _addShotSubmenu;
+    private readonly Dictionary<int, Action> _contextActions = [];
+    private float _contextClickTime;
 
     private SceneProject? _project;
     private CompiledTimeline? _compiledTimeline;
@@ -236,12 +240,31 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _canvas = new SequencerCanvas(_library, _history);
         _canvas.ScrubRequested += time => ScrubRequested?.Invoke(time);
         _canvas.SelectionRequested += OnCanvasSelectionRequested;
+        _canvas.ContextMenuRequested += ShowCanvasContextMenu;
         _canvas.GraphNodeFocusRequested += (charTrackId, layerId, nodeId) =>
         {
             SelectActiveGraph(charTrackId, layerId, selectInInspector: false);
             GraphNodeFocusRequested?.Invoke(charTrackId, layerId, nodeId);
         };
         _horizontalScroll.AddChild(_canvas);
+
+        _contextMenu = new PopupMenu { Name = "TimelineContextMenu" };
+        _contextMenu.IdPressed += id =>
+        {
+            if (_contextActions.TryGetValue((int)id, out var action))
+                action();
+        };
+        _addShotSubmenu = new PopupMenu { Name = "TimelineAddShotSubmenu" };
+        _addShotSubmenu.AddItem(Loc.T("timeline.shot_wide", "Establishing Wide [Chest]"), (int)DirectorShotPreset.EstablishingWide);
+        _addShotSubmenu.AddItem(Loc.T("timeline.shot_medium", "Medium Tracking [Chest]"), (int)DirectorShotPreset.MediumTracking);
+        _addShotSubmenu.AddItem(Loc.T("timeline.shot_ots", "Over-the-Shoulder [Head]"), (int)DirectorShotPreset.OverTheShoulder);
+        _addShotSubmenu.AddItem(Loc.T("timeline.shot_portrait", "Close-Up Portrait [Head]"), (int)DirectorShotPreset.CloseUpPortrait);
+        _addShotSubmenu.AddItem(Loc.T("timeline.shot_orbit", "Hero Orbit [Chest]"), (int)DirectorShotPreset.HeroOrbit);
+        _addShotSubmenu.AddSeparator();
+        _addShotSubmenu.AddItem(Loc.T("timeline.shot_manual", "Manual Keyframed Shot"), (int)DirectorShotPreset.ManualKeyframes);
+        _addShotSubmenu.IdPressed += id => AddCameraShotAtTime((DirectorShotPreset)id, _contextClickTime);
+        _contextMenu.AddChild(_addShotSubmenu);
+        AddChild(_contextMenu);
 
         _zoomSlider.ValueChanged += val =>
         {
@@ -566,6 +589,14 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     : $"Edit '{ct.DisplayName}' in Scene Flow Graph (Start +{ct.StartOffsetSeconds:0.00}s)"
             };
             selectBtn.Pressed += () => SelectActiveCharacter(capturedTrackId, selectInInspector: true);
+            selectBtn.GuiInput += @event =>
+            {
+                if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
+                {
+                    ShowCharacterHeaderContextMenu(capturedTrackId);
+                    selectBtn.AcceptEvent();
+                }
+            };
             rowBox.AddChild(selectBtn);
 
             var addLayerBtn = new Button
@@ -633,6 +664,14 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     TooltipText = $"Timeline {layerIdx} (Priority {layerIdx}{(layerIdx == 0 ? " - Highest" : "")}) — click to edit Scene Flow Graph"
                 };
                 layerBtn.Pressed += () => SelectActiveGraph(capturedTrackId, capturedLayerId, selectInInspector: true, inspectLayerInsteadOfCharacter: true);
+                layerBtn.GuiInput += @event =>
+                {
+                    if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
+                    {
+                        ShowLayerHeaderContextMenu(capturedTrackId, capturedLayerId, capturedLayerIdx, compiledChar.Layers.Count);
+                        layerBtn.AcceptEvent();
+                    }
+                };
                 layerRow.AddChild(layerBtn);
 
                 var upBtn = new Button
@@ -743,6 +782,14 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 _canvas.SetSelection(_selection);
                 _inspector.Bind(_project, _selection);
                 RebuildHeadersAndRows();
+            };
+            propBtn.GuiInput += @event =>
+            {
+                if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
+                {
+                    ShowPropContextMenu(capturedPropId);
+                    propBtn.AcceptEvent();
+                }
             };
             propRow.AddChild(propBtn);
 
@@ -864,12 +911,14 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _canvas.BindData(_project, _compiledTimeline, rows, _activeCharacterTrackId, _activeLayerId, _selection, _pixelsPerSecond, _playbackTime);
     }
 
-    private void AddCameraShotAtPlayhead(DirectorShotPreset preset)
+    private void AddCameraShotAtPlayhead(DirectorShotPreset preset) => AddCameraShotAtTime(preset, _playbackTime);
+
+    private void AddCameraShotAtTime(DirectorShotPreset preset, float timeSeconds)
     {
         if (_project is null)
             return;
 
-        var startTime = MathF.Round(_playbackTime, 2);
+        var startTime = MathF.Round(MathF.Max(0f, timeSeconds), 2);
         var shotId = AllocateId("shot");
         var shot = new CameraShot
         {
@@ -887,7 +936,9 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _inspector.Bind(_project, _selection);
     }
 
-    private void AddEnvironmentCueAtPlayhead()
+    private void AddEnvironmentCueAtPlayhead() => AddEnvironmentCueAtTime(_playbackTime);
+
+    private void AddEnvironmentCueAtTime(float timeSeconds)
     {
         if (_project is null)
             return;
@@ -896,7 +947,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         var cue = new EnvironmentCue
         {
             CueId = cueId,
-            StartTime = MathF.Round(_playbackTime, 2),
+            StartTime = MathF.Round(MathF.Max(0f, timeSeconds), 2),
             TransitionDurationSeconds = 0.4f,
             Preset = _project.EnvironmentTrack.DefaultPreset
         };
@@ -907,12 +958,16 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _inspector.Bind(_project, _selection);
     }
 
-    private void AddAudioClipAtPlayhead()
+    private void AddAudioClipAtPlayhead() => AddAudioClipAtTime(_playbackTime, targetTrackId: null);
+
+    private void AddAudioClipAtTime(float timeSeconds, string? targetTrackId)
     {
         if (_project is null)
             return;
 
-        var targetTrack = _project.AudioTracks.FirstOrDefault();
+        var targetTrack = targetTrackId is not null
+            ? _project.AudioTracks.FirstOrDefault(t => string.Equals(t.TrackId, targetTrackId, StringComparison.Ordinal))
+            : _project.AudioTracks.FirstOrDefault();
         if (targetTrack is null)
         {
             var newTrack = new AudioTrack
@@ -931,7 +986,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             ClipId = clipId,
             Label = $"Cue {_nextGeneratedId}",
             AssetPath = "audio/cue_placeholder.ogg",
-            StartTime = MathF.Round(_playbackTime, 2),
+            StartTime = MathF.Round(MathF.Max(0f, timeSeconds), 2),
             DurationSeconds = 2.0f,
             FadeInSeconds = 0.15f,
             FadeOutSeconds = 0.25f,
@@ -960,7 +1015,9 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _inspector.Bind(_project, _selection);
     }
 
-    private void AddSyncGroupAtPlayhead()
+    private void AddSyncGroupAtPlayhead() => AddSyncGroupAtTime(_playbackTime);
+
+    private void AddSyncGroupAtTime(float timeSeconds)
     {
         if (_project is null || _project.CharacterTracks.Count < 2)
             return;
@@ -976,7 +1033,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             SyncId = syncId,
             Label = "Hand-Hold Sync",
             AnimationId = "builtin_starter/locomotion:hand_hold_walk",
-            StartTime = MathF.Round(_playbackTime, 2),
+            StartTime = MathF.Round(MathF.Max(0f, timeSeconds), 2),
             DurationSeconds = 2.0f,
             BlendSeconds = 0.25f,
             LeaderCharacterTrackId = leaderId,
@@ -990,6 +1047,311 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _selection = new SequencerSelection(SequencerSelectionKind.SyncGroup, ItemId: syncId);
         _canvas.SetSelection(_selection);
         _inspector.Bind(_project, _selection);
+    }
+
+    // --- Context Menus (Track Headers & Canvas Lanes) ---
+
+    private void BeginContextMenu(out int nextId)
+    {
+        _contextMenu.Clear();
+        _contextActions.Clear();
+        nextId = 1;
+    }
+
+    private void AddContextItem(ref int nextId, string label, Action action, bool disabled = false)
+    {
+        var id = nextId++;
+        _contextMenu.AddItem(label, id);
+        if (disabled)
+            _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(id), true);
+        _contextActions[id] = action;
+    }
+
+    private void PopupContextMenuAtCursor()
+    {
+        if (_contextMenu.ItemCount == 0)
+            return;
+
+        _contextMenu.ResetSize();
+        _contextMenu.Position = DisplayServer.MouseGetPosition();
+        _contextMenu.Popup();
+    }
+
+    private void ShowCharacterHeaderContextMenu(string trackId)
+    {
+        if (_project is null || _project.TryGetCharacterTrack(trackId) is not CharacterTrack ct)
+            return;
+
+        BeginContextMenu(out var id);
+        AddContextItem(ref id, Loc.T("context_menu.add_layer", "Add Timeline Layer"), () => AppendTimelineLayer(trackId));
+        AddContextItem(ref id, Loc.T("context_menu.toggle_visibility", "Toggle Visibility"), () =>
+        {
+            if (_project.TryGetCharacterTrack(trackId) is CharacterTrack cur)
+                _history.Execute(new UpdateCharacterTrackCommand(_project, cur with { Visible = !cur.Visible }), allowMerge: false);
+        });
+        _contextMenu.AddSeparator();
+        AddContextItem(
+            ref id,
+            Loc.T("context_menu.remove_character", "Remove Character Track"),
+            () => _history.Execute(new RemoveCharacterTrackCommand(_project, trackId), allowMerge: false),
+            disabled: _project.CharacterTracks.Count <= 1);
+        PopupContextMenuAtCursor();
+    }
+
+    private void ShowLayerHeaderContextMenu(string trackId, string layerId, int layerIdx, int layerCount)
+    {
+        if (_project is null || _project.TryGetTimelineLayer(trackId, layerId) is not CharacterTimelineLayer layer)
+            return;
+
+        BeginContextMenu(out var id);
+        AddContextItem(ref id, Loc.T("context_menu.focus_node", "Focus Node in Scene Flow Graph"),
+            () => SelectActiveGraph(trackId, layerId, selectInInspector: true, inspectLayerInsteadOfCharacter: true));
+        AddContextItem(ref id, Loc.T("context_menu.add_layer", "Add Timeline Layer"), () => AppendTimelineLayer(trackId));
+        _contextMenu.AddSeparator();
+        AddContextItem(
+            ref id,
+            Loc.T("context_menu.move_layer_up", "Move Layer Up (Higher Priority)"),
+            () => _history.Execute(new ReorderCharacterTimelineLayerCommand(_project, trackId, layerIdx, layerIdx - 1), allowMerge: false),
+            disabled: layerIdx <= 0);
+        AddContextItem(
+            ref id,
+            Loc.T("context_menu.move_layer_down", "Move Layer Down (Lower Priority)"),
+            () => _history.Execute(new ReorderCharacterTimelineLayerCommand(_project, trackId, layerIdx, layerIdx + 1), allowMerge: false),
+            disabled: layerIdx >= layerCount - 1);
+        AddContextItem(ref id, Loc.T("context_menu.toggle_mute", "Toggle Mute"), () =>
+        {
+            if (_project.TryGetTimelineLayer(trackId, layerId) is CharacterTimelineLayer cur)
+                _history.Execute(new UpdateCharacterTimelineLayerCommand(_project, trackId, cur with { Muted = !cur.Muted }), allowMerge: false);
+        });
+        _contextMenu.AddSeparator();
+        AddContextItem(
+            ref id,
+            Loc.T("context_menu.remove_layer", "Remove Timeline Layer"),
+            () => _history.Execute(new RemoveCharacterTimelineLayerCommand(_project, trackId, layerId), allowMerge: false),
+            disabled: layerCount <= 1);
+        PopupContextMenuAtCursor();
+    }
+
+    private void ShowPropContextMenu(string propId)
+    {
+        if (_project is null || _project.TryGetProp(propId) is null)
+            return;
+
+        BeginContextMenu(out var id);
+        AddContextItem(ref id, Loc.T("context_menu.toggle_visibility", "Toggle Visibility"), () =>
+        {
+            if (_project.TryGetProp(propId) is SceneProp cur)
+                _history.Execute(new UpdateScenePropCommand(_project, cur with { Visible = !cur.Visible }), allowMerge: false);
+        });
+        _contextMenu.AddSeparator();
+        AddContextItem(ref id, Loc.T("context_menu.remove_prop", "Remove Prop"), () =>
+        {
+            _history.Execute(new RemoveScenePropCommand(_project, propId), allowMerge: false);
+            _selection = default;
+            _canvas.SetSelection(_selection);
+            _inspector.Bind(_project, _selection);
+        });
+        PopupContextMenuAtCursor();
+    }
+
+    private void ShowCanvasContextMenu(SequencerRowDescriptor? row, float clickedTime)
+    {
+        if (_project is null)
+            return;
+
+        _contextClickTime = MathF.Max(0f, clickedTime);
+        var roundedTime = MathF.Round(_contextClickTime, 2);
+        BeginContextMenu(out var id);
+
+        if (row is null)
+        {
+            AddContextItem(ref id, Loc.FormatFallback("context_menu.jump_playhead", "Jump Playhead Here ({0}s)", roundedTime.ToString("0.00", CultureInfo.InvariantCulture)),
+                () => ScrubRequested?.Invoke(_contextClickTime));
+            PopupContextMenuAtCursor();
+            return;
+        }
+
+        switch (row.Kind)
+        {
+            case SequencerRowKind.Character or SequencerRowKind.CharacterLayer when row.CompiledCharacter is CompiledCharacterTrack cct && row.CompiledLayer is CompiledCharacterTimelineLayer singleLayer:
+            {
+                var trackId = cct.Track.TrackId;
+                var layer = singleLayer.Layer;
+                var localTime = _contextClickTime - layer.StartOffsetSeconds;
+                var hitSeg = singleLayer.CompiledGraphTrack.Segments.LastOrDefault(
+                    s => localTime >= s.StartTime && localTime <= s.EndTime);
+
+                if (hitSeg is not null && !hitSeg.IsBridgeSegment)
+                {
+                    var capturedNode = hitSeg.SourceNodeId;
+                    AddContextItem(ref id, Loc.T("context_menu.focus_node", "Focus Node in Scene Flow Graph"), () =>
+                    {
+                        SelectActiveGraph(trackId, layer.LayerId, selectInInspector: true, inspectLayerInsteadOfCharacter: cct.Layers.Count > 1);
+                        GraphNodeFocusRequested?.Invoke(trackId, layer.LayerId, capturedNode);
+                    });
+                }
+
+                AddContextItem(ref id, Loc.T("context_menu.add_layer", "Add Timeline Layer"), () => AppendTimelineLayer(trackId));
+
+                if (cct.Layers.Count > 1)
+                {
+                    var layerIdx = singleLayer.PriorityIndex;
+                    _contextMenu.AddSeparator();
+                    AddContextItem(ref id, Loc.T("context_menu.move_layer_up", "Move Layer Up (Higher Priority)"),
+                        () => _history.Execute(new ReorderCharacterTimelineLayerCommand(_project, trackId, layerIdx, layerIdx - 1), allowMerge: false),
+                        disabled: layerIdx <= 0);
+                    AddContextItem(ref id, Loc.T("context_menu.move_layer_down", "Move Layer Down (Lower Priority)"),
+                        () => _history.Execute(new ReorderCharacterTimelineLayerCommand(_project, trackId, layerIdx, layerIdx + 1), allowMerge: false),
+                        disabled: layerIdx >= cct.Layers.Count - 1);
+                    AddContextItem(ref id, Loc.T("context_menu.toggle_mute", "Toggle Mute"), () =>
+                    {
+                        if (_project.TryGetTimelineLayer(trackId, layer.LayerId) is CharacterTimelineLayer cur)
+                            _history.Execute(new UpdateCharacterTimelineLayerCommand(_project, trackId, cur with { Muted = !cur.Muted }), allowMerge: false);
+                    });
+                    AddContextItem(ref id, Loc.T("context_menu.remove_layer", "Remove Timeline Layer"),
+                        () => _history.Execute(new RemoveCharacterTimelineLayerCommand(_project, trackId, layer.LayerId), allowMerge: false));
+                }
+                else
+                {
+                    AddContextItem(ref id, Loc.T("context_menu.toggle_visibility", "Toggle Visibility"), () =>
+                    {
+                        if (_project.TryGetCharacterTrack(trackId) is CharacterTrack cur)
+                            _history.Execute(new UpdateCharacterTrackCommand(_project, cur with { Visible = !cur.Visible }), allowMerge: false);
+                    });
+                }
+
+                break;
+            }
+
+            case SequencerRowKind.CharacterGroupHeader when row.CompiledCharacter is CompiledCharacterTrack groupCct:
+            {
+                var trackId = groupCct.Track.TrackId;
+                AddContextItem(ref id, Loc.T("context_menu.add_layer", "Add Timeline Layer"), () => AppendTimelineLayer(trackId));
+                AddContextItem(ref id, Loc.T("context_menu.toggle_visibility", "Toggle Visibility"), () =>
+                {
+                    if (_project.TryGetCharacterTrack(trackId) is CharacterTrack cur)
+                        _history.Execute(new UpdateCharacterTrackCommand(_project, cur with { Visible = !cur.Visible }), allowMerge: false);
+                });
+                break;
+            }
+
+            case SequencerRowKind.Camera:
+            {
+                var hitShot = _project.CameraTrack.Shots.LastOrDefault(s => _contextClickTime >= s.StartTime && _contextClickTime <= s.EndTime);
+                if (hitShot is not null)
+                {
+                    AddContextItem(ref id, Loc.T("context_menu.duplicate_shot", "Duplicate Camera Shot"), () =>
+                    {
+                        var dupId = AllocateId("shot");
+                        var dup = hitShot with { ShotId = dupId, StartTime = MathF.Round(hitShot.EndTime, 2) };
+                        _history.Execute(new AddCameraShotCommand(_project, dup), allowMerge: false);
+                    });
+                    AddContextItem(ref id, Loc.T("context_menu.delete_shot", "Delete Camera Shot"), () =>
+                    {
+                        _history.Execute(new RemoveCameraShotCommand(_project, hitShot.ShotId), allowMerge: false);
+                    });
+                }
+                else
+                {
+                    _contextMenu.AddSubmenuNodeItem(Loc.T("context_menu.add_shot_here", "Add Director Shot Here"), _addShotSubmenu);
+                    AddContextItem(ref id, Loc.T("context_menu.toggle_camera_track", "Toggle Camera Track"), () =>
+                    {
+                        var next = !_project.CameraTrack.Enabled;
+                        _history.Execute(new SetCameraTrackEnabledCommand(_project, next), allowMerge: false);
+                        CameraFollowChanged?.Invoke(next);
+                    });
+                }
+
+                break;
+            }
+
+            case SequencerRowKind.Environment:
+            {
+                var hitCue = _project.EnvironmentTrack.Cues.LastOrDefault(
+                    c => _contextClickTime >= c.StartTime && _contextClickTime <= c.StartTime + MathF.Max(0.25f, c.TransitionDurationSeconds));
+                if (hitCue is not null)
+                {
+                    AddContextItem(ref id, Loc.T("context_menu.delete_cue", "Delete Lookbook Cue"),
+                        () => _history.Execute(new RemoveEnvironmentCueCommand(_project, hitCue.CueId), allowMerge: false));
+                }
+                else
+                {
+                    AddContextItem(ref id, Loc.T("context_menu.add_cue_here", "Add Lookbook Cue Here"),
+                        () => AddEnvironmentCueAtTime(_contextClickTime));
+                }
+
+                break;
+            }
+
+            case SequencerRowKind.Audio when row.AudioTrack is AudioTrack audTrack:
+            {
+                var hitClip = audTrack.Clips.LastOrDefault(c => _contextClickTime >= c.StartTime && _contextClickTime <= c.EndTime);
+                if (hitClip is not null)
+                {
+                    AddContextItem(ref id, Loc.T("context_menu.duplicate_audio", "Duplicate Audio Clip"), () =>
+                    {
+                        var dupId = AllocateId("aclip");
+                        var dup = hitClip with { ClipId = dupId, StartTime = MathF.Round(hitClip.EndTime, 2) };
+                        _history.Execute(new AddAudioClipCommand(_project, audTrack.TrackId, dup), allowMerge: false);
+                    });
+                    AddContextItem(ref id, Loc.T("context_menu.delete_audio", "Delete Audio Clip"),
+                        () => _history.Execute(new RemoveAudioClipCommand(_project, audTrack.TrackId, hitClip.ClipId), allowMerge: false));
+                }
+                else
+                {
+                    AddContextItem(ref id, Loc.T("context_menu.add_audio_here", "Add Audio Clip Here"),
+                        () => AddAudioClipAtTime(_contextClickTime, audTrack.TrackId));
+                }
+
+                break;
+            }
+
+            case SequencerRowKind.SyncGroup:
+            {
+                var hitSync = _project.SyncGroups.LastOrDefault(s => _contextClickTime >= s.StartTime && _contextClickTime <= s.EndTime);
+                if (hitSync is not null)
+                {
+                    AddContextItem(ref id, Loc.T("context_menu.duplicate_sync", "Duplicate Sync Lock"), () =>
+                    {
+                        var dupId = AllocateId("sync");
+                        var dup = hitSync with { SyncId = dupId, StartTime = MathF.Round(hitSync.EndTime, 2) };
+                        _history.Execute(new AddSyncGroupCommand(_project, dup), allowMerge: false);
+                    });
+                    AddContextItem(ref id, Loc.T("context_menu.delete_sync", "Delete Sync Lock"),
+                        () => _history.Execute(new RemoveSyncGroupCommand(_project, hitSync.SyncId), allowMerge: false));
+                }
+                else
+                {
+                    AddContextItem(
+                        ref id,
+                        Loc.T("context_menu.add_sync_here", "Add Sync Lock Here"),
+                        () => AddSyncGroupAtTime(_contextClickTime),
+                        disabled: _project.CharacterTracks.Count < 2);
+                }
+
+                break;
+            }
+
+            case SequencerRowKind.SceneProp when row.SceneProp is SceneProp prop:
+            {
+                AddContextItem(ref id, Loc.T("context_menu.toggle_visibility", "Toggle Visibility"), () =>
+                {
+                    if (_project.TryGetProp(prop.PropId) is SceneProp cur)
+                        _history.Execute(new UpdateScenePropCommand(_project, cur with { Visible = !cur.Visible }), allowMerge: false);
+                });
+                AddContextItem(ref id, Loc.T("context_menu.remove_prop", "Remove Prop"),
+                    () => _history.Execute(new RemoveScenePropCommand(_project, prop.PropId), allowMerge: false));
+                break;
+            }
+        }
+
+        _contextMenu.AddSeparator();
+        AddContextItem(
+            ref id,
+            Loc.FormatFallback("context_menu.jump_playhead", "Jump Playhead Here ({0}s)", roundedTime.ToString("0.00", CultureInfo.InvariantCulture)),
+            () => ScrubRequested?.Invoke(_contextClickTime));
+
+        PopupContextMenuAtCursor();
     }
 
     private string AllocateId(string prefix)
@@ -1071,6 +1433,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         public event Action<float>? ScrubRequested;
         public event Action<SequencerSelection>? SelectionRequested;
         public event Action<string, string, string>? GraphNodeFocusRequested;
+        public event Action<SequencerRowDescriptor?, float>? ContextMenuRequested;
 
         public void BindData(
             SceneProject project,
@@ -1136,11 +1499,30 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     AcceptEvent();
                     break;
 
+                case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } rmb:
+                    HandleRightClick(rmb.Position);
+                    AcceptEvent();
+                    break;
+
                 case InputEventMouseMotion mm when _dragOp.Mode != DragMode.None:
                     ContinueDrag(mm.Position);
                     AcceptEvent();
                     break;
             }
+        }
+
+        private void HandleRightClick(Vector2 pos)
+        {
+            var clickedTime = MathF.Max(0f, pos.X / _pixelsPerSecond);
+            if (pos.Y <= RulerHeight)
+            {
+                ContextMenuRequested?.Invoke(null, clickedTime);
+                return;
+            }
+
+            var rowIdx = (int)MathF.Floor((pos.Y - RulerHeight) / TrackRowHeight);
+            var row = rowIdx >= 0 && rowIdx < _rows.Count ? _rows[rowIdx] : null;
+            ContextMenuRequested?.Invoke(row, clickedTime);
         }
 
         private void BeginLeftClick(Vector2 pos)

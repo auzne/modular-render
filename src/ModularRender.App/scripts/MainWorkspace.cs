@@ -191,6 +191,40 @@ public partial class MainWorkspace : Control
                 GetViewport().SetInputAsHandled();
                 return;
             }
+
+            if (GetViewport().GuiGetFocusOwner() is not (LineEdit or TextEdit))
+            {
+                if (keyEvent.Keycode == Key.X && _graphController?.CutSelectedNodes() == true)
+                {
+                    GetViewport().SetInputAsHandled();
+                    return;
+                }
+
+                if (keyEvent.Keycode == Key.C && _graphController?.CopySelectedNodes() == true)
+                {
+                    GetViewport().SetInputAsHandled();
+                    return;
+                }
+
+                if (keyEvent.Keycode == Key.V && _graphController?.PasteNodes() == true)
+                {
+                    GetViewport().SetInputAsHandled();
+                    return;
+                }
+
+                if (keyEvent.Keycode == Key.D && _graphController?.DuplicateSelectedNodes() == true)
+                {
+                    GetViewport().SetInputAsHandled();
+                    return;
+                }
+
+                if (keyEvent.Keycode == Key.A && _graphController is not null)
+                {
+                    _graphController.SelectAllNodes();
+                    GetViewport().SetInputAsHandled();
+                    return;
+                }
+            }
         }
 
         if (GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)

@@ -26,10 +26,30 @@ public sealed class AnimationGraphController
     private readonly Dictionary<string, NodeVisual> _nodeVisuals = new(StringComparer.Ordinal);
     private readonly Dictionary<string, GraphPosition> _dragStartPositions = new(StringComparer.Ordinal);
     private readonly HashSet<(string FromId, string ToId)> _activeConnections = [];
+    private readonly PopupMenu _contextMenu;
+    private readonly PopupMenu _addAnimSubmenu;
+    private readonly List<string> _addAnimMenuIds = [];
+
+    private List<SceneFlowNode> _clipboardNodes = [];
+    private List<SceneFlowLink> _clipboardLinks = [];
+    private GraphPosition _lastContextGraphPos;
+    private string? _contextTargetNodeId;
 
     private int _nextNodeCounter = 1;
     private int _nextLinkCounter = 1;
     private bool _isSyncing;
+
+    private const int MenuCut = 1;
+    private const int MenuCopy = 2;
+    private const int MenuPaste = 3;
+    private const int MenuDuplicate = 4;
+    private const int MenuSetEntry = 5;
+    private const int MenuDisconnect = 6;
+    private const int MenuExpandBridge = 7;
+    private const int MenuDelete = 8;
+    private const int MenuSelectAll = 9;
+    private const int MenuUndo = 10;
+    private const int MenuRedo = 11;
 
     public AnimationGraphController(
         GraphEdit graphEdit,
@@ -45,6 +65,14 @@ public sealed class AnimationGraphController
 
         Graph = new SceneFlowGraph("character_main");
         History = sharedHistory ?? new CommandHistory();
+
+        _contextMenu = new PopupMenu { Name = "SceneFlowContextMenu" };
+        _contextMenu.IdPressed += OnContextMenuIdPressed;
+
+        _addAnimSubmenu = new PopupMenu { Name = "AddAnimationSubmenu" };
+        _addAnimSubmenu.IdPressed += OnAddAnimationSubmenuPressed;
+        _contextMenu.AddChild(_addAnimSubmenu);
+        _graphEdit.AddChild(_contextMenu);
 
         WireGraphEditSignals();
         History.HistoryChanged += (_, _) => OnModelChanged();
@@ -91,13 +119,13 @@ public sealed class AnimationGraphController
         SelectionChanged?.Invoke(SelectedNodeId);
     }
 
-    public string AddAnimationNode(string animationId, bool connectFromSelected = false)
+    public string AddAnimationNode(string animationId, bool connectFromSelected = false, GraphPosition? explicitPosition = null)
     {
         if (!_library.TryGetAnimation(animationId, out var anim) || anim is null)
             throw new KeyNotFoundException($"Animation '{animationId}' was not found in the library.");
 
         var nodeId = AllocateNodeId(anim.AnimationId);
-        var spawnPos = ComputeNextSpawnPosition(connectFromSelected ? SelectedNodeId : null);
+        var spawnPos = explicitPosition ?? ComputeNextSpawnPosition(connectFromSelected ? SelectedNodeId : null);
 
         var newNode = new SceneFlowNode
         {
@@ -217,6 +245,171 @@ public sealed class AnimationGraphController
         SelectionChanged?.Invoke(SelectedNodeId);
     }
 
+    public bool HasClipboardNodes => _clipboardNodes.Count > 0;
+
+    public IReadOnlyList<string> GetSelectedNodeIds()
+    {
+        var selected = _nodeVisuals
+            .Where(kvp => kvp.Value.Control.Selected && Graph.Nodes.ContainsKey(kvp.Key))
+            .Select(kvp => kvp.Key)
+            .ToList();
+
+        if (selected.Count == 0 && SelectedNodeId is not null && Graph.Nodes.ContainsKey(SelectedNodeId))
+            selected.Add(SelectedNodeId);
+
+        return selected;
+    }
+
+    public bool CopySelectedNodes()
+    {
+        var ids = GetSelectedNodeIds();
+        if (ids.Count == 0)
+            return false;
+
+        var idSet = new HashSet<string>(ids, StringComparer.Ordinal);
+        _clipboardNodes = ids.Select(id => Graph.Nodes[id]).ToList();
+        _clipboardLinks = Graph.Links.Values
+            .Where(l => idSet.Contains(l.FromNodeId) && idSet.Contains(l.ToNodeId))
+            .ToList();
+        return true;
+    }
+
+    public bool CutSelectedNodes()
+    {
+        if (!CopySelectedNodes())
+            return false;
+
+        DeleteSelectedNodes();
+        return true;
+    }
+
+    public bool PasteNodes(GraphPosition? targetPosition = null)
+    {
+        if (_clipboardNodes.Count == 0)
+            return false;
+
+        var minX = _clipboardNodes.Min(n => n.Position.X);
+        var minY = _clipboardNodes.Min(n => n.Position.Y);
+        var originX = targetPosition?.X ?? (minX + 42f);
+        var originY = targetPosition?.Y ?? (minY + 42f);
+
+        var commands = new List<IEditCommand>(_clipboardNodes.Count + _clipboardLinks.Count);
+        var idRemap = new Dictionary<string, string>(StringComparer.Ordinal);
+        var pastedIds = new List<string>(_clipboardNodes.Count);
+
+        foreach (var src in _clipboardNodes)
+        {
+            var animLeaf = src.AnimationId.Contains(':')
+                ? src.AnimationId[(src.AnimationId.LastIndexOf(':') + 1)..]
+                : src.AnimationId;
+            var newId = AllocateNodeId(animLeaf);
+            idRemap[src.NodeId] = newId;
+            pastedIds.Add(newId);
+
+            var newPos = new GraphPosition(
+                originX + (src.Position.X - minX),
+                originY + (src.Position.Y - minY));
+
+            var copy = src with
+            {
+                NodeId = newId,
+                Position = newPos
+            };
+            commands.Add(new AddNodeCommand(Graph, copy, setAsEntryIfEmpty: true));
+        }
+
+        foreach (var srcLink in _clipboardLinks)
+        {
+            if (idRemap.TryGetValue(srcLink.FromNodeId, out var newFrom) &&
+                idRemap.TryGetValue(srcLink.ToNodeId, out var newTo))
+            {
+                var newLink = srcLink with
+                {
+                    LinkId = AllocateLinkId(),
+                    FromNodeId = newFrom,
+                    ToNodeId = newTo
+                };
+                commands.Add(new AddLinkCommand(Graph, newLink));
+            }
+        }
+
+        var label = pastedIds.Count == 1 ? "Paste node" : $"Paste {pastedIds.Count} nodes";
+        History.Execute(new CompositeCommand(label, commands));
+
+        if (pastedIds.Count > 0)
+        {
+            SelectedNodeId = pastedIds[0];
+            var pastedSet = new HashSet<string>(pastedIds, StringComparer.Ordinal);
+            foreach (var (id, visual) in _nodeVisuals)
+                visual.Control.Selected = pastedSet.Contains(id);
+            SelectionChanged?.Invoke(SelectedNodeId);
+        }
+
+        return true;
+    }
+
+    public bool DuplicateSelectedNodes()
+    {
+        if (!CopySelectedNodes())
+            return false;
+
+        return PasteNodes(targetPosition: null);
+    }
+
+    public void DeleteSelectedNodes()
+    {
+        var ids = GetSelectedNodeIds();
+        if (ids.Count == 0)
+            return;
+
+        if (ids.Count == 1)
+        {
+            RemoveNode(ids[0]);
+            return;
+        }
+
+        var commands = ids.Select(id => (IEditCommand)new RemoveNodeCommand(Graph, id)).ToArray();
+        History.Execute(new CompositeCommand($"Delete {ids.Count} nodes", commands));
+
+        if (SelectedNodeId is not null && !Graph.Nodes.ContainsKey(SelectedNodeId))
+        {
+            SelectedNodeId = Graph.EntryNodeId ?? Graph.Nodes.Keys.FirstOrDefault();
+            SelectionChanged?.Invoke(SelectedNodeId);
+        }
+    }
+
+    public void DisconnectSelectedNodes()
+    {
+        var ids = GetSelectedNodeIds();
+        if (ids.Count == 0)
+            return;
+
+        var idSet = new HashSet<string>(ids, StringComparer.Ordinal);
+        var linksToRemove = Graph.Links.Values
+            .Where(l => idSet.Contains(l.FromNodeId) || idSet.Contains(l.ToNodeId))
+            .Select(l => (IEditCommand)new RemoveLinkCommand(Graph, l.LinkId))
+            .ToArray();
+
+        if (linksToRemove.Length == 0)
+            return;
+
+        History.Execute(linksToRemove.Length == 1
+            ? linksToRemove[0]
+            : new CompositeCommand($"Disconnect {linksToRemove.Length} links", linksToRemove));
+    }
+
+    public void SelectAllNodes()
+    {
+        foreach (var (_, visual) in _nodeVisuals)
+            visual.Control.Selected = true;
+
+        if (SelectedNodeId is null)
+        {
+            SelectedNodeId = Graph.EntryNodeId ?? Graph.Nodes.Keys.FirstOrDefault();
+            SelectionChanged?.Invoke(SelectedNodeId);
+        }
+    }
+
     public void Undo()
     {
         if (!History.Undo())
@@ -250,6 +443,157 @@ public sealed class AnimationGraphController
         _graphEdit.EndNodeMove += OnEndNodeMove;
         _graphEdit.NodeSelected += OnGraphNodeSelected;
         _graphEdit.NodeDeselected += OnGraphNodeDeselected;
+        _graphEdit.PopupRequest += OnGraphPopupRequest;
+    }
+
+    private void OnGraphPopupRequest(Vector2 atPosition)
+    {
+        var graphPos = (atPosition + _graphEdit.ScrollOffset) / MathF.Max(0.1f, _graphEdit.Zoom);
+        _lastContextGraphPos = new GraphPosition(graphPos.X, graphPos.Y);
+        OpenContextMenu(targetNodeId: null);
+    }
+
+    private void OpenContextMenu(string? targetNodeId)
+    {
+        _contextTargetNodeId = targetNodeId;
+        _contextMenu.Clear();
+        _addAnimSubmenu.Clear();
+        _addAnimMenuIds.Clear();
+
+        if (targetNodeId is not null && Graph.Nodes.ContainsKey(targetNodeId))
+        {
+            // Ensure right-clicked node is selected (preserving multi-selection if already part of it).
+            if (_nodeVisuals.TryGetValue(targetNodeId, out var vis) && !vis.Control.Selected)
+                SelectNode(targetNodeId);
+
+            var selectedIds = GetSelectedNodeIds();
+            var idSet = new HashSet<string>(selectedIds, StringComparer.Ordinal);
+            var hasAnyLinks = Graph.Links.Values.Any(l => idSet.Contains(l.FromNodeId) || idSet.Contains(l.ToNodeId));
+            var isEntry = string.Equals(Graph.EntryNodeId, targetNodeId, StringComparison.Ordinal);
+            var outgoingBridge = LastCompiledTrack?.ResolvedBridges
+                .FirstOrDefault(b => string.Equals(b.FromNodeId, targetNodeId, StringComparison.Ordinal));
+
+            _contextMenu.AddItem(Loc.T("context_menu.cut", "Cut  [Ctrl+X]"), MenuCut);
+            _contextMenu.AddItem(Loc.T("context_menu.copy", "Copy  [Ctrl+C]"), MenuCopy);
+            _contextMenu.AddItem(Loc.T("context_menu.paste", "Paste  [Ctrl+V]"), MenuPaste);
+            _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuPaste), !HasClipboardNodes);
+            _contextMenu.AddItem(Loc.T("context_menu.duplicate", "Duplicate  [Ctrl+D]"), MenuDuplicate);
+
+            _contextMenu.AddSeparator();
+            _contextMenu.AddItem(Loc.T("context_menu.set_entry", "Set as Entry Node"), MenuSetEntry);
+            _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuSetEntry), isEntry);
+
+            _contextMenu.AddItem(Loc.T("context_menu.disconnect_links", "Disconnect Links"), MenuDisconnect);
+            _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuDisconnect), !hasAnyLinks);
+
+            if (outgoingBridge is not null)
+                _contextMenu.AddItem(Loc.T("context_menu.expand_bridge", "Expand Smart Bridge into Nodes"), MenuExpandBridge);
+
+            _contextMenu.AddSeparator();
+            _contextMenu.AddItem(Loc.T("context_menu.delete", "Delete  [Del]"), MenuDelete);
+        }
+        else
+        {
+            _contextMenu.AddItem(Loc.T("context_menu.paste_here", "Paste Here  [Ctrl+V]"), MenuPaste);
+            _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuPaste), !HasClipboardNodes);
+
+            var grouped = _library.GetAllGroups()
+                .SelectMany(g => _library.GetByGroup(g))
+                .OrderBy(a => a.GroupId, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(a => a.EffectiveDisplayName, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (grouped.Count > 0)
+            {
+                string? lastGroup = null;
+                foreach (var anim in grouped)
+                {
+                    if (lastGroup is not null && !string.Equals(lastGroup, anim.GroupId, StringComparison.OrdinalIgnoreCase))
+                        _addAnimSubmenu.AddSeparator();
+                    lastGroup = anim.GroupId;
+
+                    var idx = _addAnimMenuIds.Count;
+                    _addAnimMenuIds.Add(anim.Id);
+                    _addAnimSubmenu.AddItem($"[{anim.GroupId}] {anim.EffectiveDisplayName}", idx);
+                }
+
+                _contextMenu.AddSubmenuNodeItem(Loc.T("context_menu.add_animation", "Add Animation"), _addAnimSubmenu);
+            }
+
+            _contextMenu.AddSeparator();
+            _contextMenu.AddItem(Loc.T("context_menu.select_all", "Select All  [Ctrl+A]"), MenuSelectAll);
+            _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuSelectAll), Graph.Nodes.Count == 0);
+
+            _contextMenu.AddSeparator();
+            var undoLabel = History.CanUndo
+                ? $"{Loc.T("menu.edit.undo", "Undo")}: {History.UndoDescription}"
+                : Loc.T("menu.edit.undo", "Undo");
+            var redoLabel = History.CanRedo
+                ? $"{Loc.T("menu.edit.redo", "Redo")}: {History.RedoDescription}"
+                : Loc.T("menu.edit.redo", "Redo");
+            _contextMenu.AddItem(undoLabel, MenuUndo);
+            _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuUndo), !History.CanUndo);
+            _contextMenu.AddItem(redoLabel, MenuRedo);
+            _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuRedo), !History.CanRedo);
+        }
+
+        _contextMenu.ResetSize();
+        _contextMenu.Position = DisplayServer.MouseGetPosition();
+        _contextMenu.Popup();
+    }
+
+    private void OnContextMenuIdPressed(long id)
+    {
+        switch ((int)id)
+        {
+            case MenuCut:
+                CutSelectedNodes();
+                break;
+            case MenuCopy:
+                CopySelectedNodes();
+                break;
+            case MenuPaste:
+                PasteNodes(_contextTargetNodeId is null ? _lastContextGraphPos : null);
+                break;
+            case MenuDuplicate:
+                DuplicateSelectedNodes();
+                break;
+            case MenuSetEntry:
+                if (_contextTargetNodeId is not null)
+                    SetEntryNode(_contextTargetNodeId);
+                break;
+            case MenuDisconnect:
+                DisconnectSelectedNodes();
+                break;
+            case MenuExpandBridge:
+                if (_contextTargetNodeId is not null &&
+                    LastCompiledTrack?.ResolvedBridges.FirstOrDefault(
+                        b => string.Equals(b.FromNodeId, _contextTargetNodeId, StringComparison.Ordinal)) is ResolvedBridgeInfo bridge)
+                {
+                    ExpandResolvedBridge(bridge.LinkId);
+                }
+                break;
+            case MenuDelete:
+                DeleteSelectedNodes();
+                break;
+            case MenuSelectAll:
+                SelectAllNodes();
+                break;
+            case MenuUndo:
+                Undo();
+                break;
+            case MenuRedo:
+                Redo();
+                break;
+        }
+    }
+
+    private void OnAddAnimationSubmenuPressed(long id)
+    {
+        var idx = (int)id;
+        if (idx < 0 || idx >= _addAnimMenuIds.Count)
+            return;
+
+        AddAnimationNode(_addAnimMenuIds[idx], connectFromSelected: false, explicitPosition: _lastContextGraphPos);
     }
 
     private void OnConnectionRequest(StringName fromNodeName, long fromPort, StringName toNodeName, long toPort)
@@ -479,6 +823,15 @@ public sealed class AnimationGraphController
             Name = node.NodeId,
             Resizable = false,
             CustomMinimumSize = new Vector2(210, 0)
+        };
+        var capturedNodeId = node.NodeId;
+        graphNode.GuiInput += @event =>
+        {
+            if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
+            {
+                OpenContextMenu(capturedNodeId);
+                graphNode.AcceptEvent();
+            }
         };
 
         var slotLabel = new Label

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Workspace Right-Click Context Menus & Graph Clipboard** (`AnimationGraphController`, `TimelineSequencerPanel`, `CompatibilityMapPanel`, `DiagnosticsDockPanel`):
+  - **Scene Flow Graph**: Added full Cut (`Ctrl/Cmd+X`), Copy (`Ctrl/Cmd+C`), Paste (`Ctrl/Cmd+V`), Duplicate (`Ctrl/Cmd+D`), Select All (`Ctrl/Cmd+A`), Disconnect Links, Set as Entry Node, Expand Smart Bridge, Delete, and canvas **Add Animation** submenu (spawning directly at the right-clicked graph position) — all backed by atomic `CommandHistory` Undo/Redo and preserving internal links/parameters across multi-node copies.
+  - **Timeline Sequencer**: Added right-click context menus across track headers (Character, Layer, Prop) and timeline canvas items/empty lanes (focus graph node, add/reorder/mute/remove timeline layers, add/duplicate/delete camera shots, lookbook cues, audio clips, sync locks, toggle/remove props, and jump playhead).
+  - **Compatibility Map & Diagnostics**: Added right-click menus on animation spawner items & map canvas (distinguishing quick right-click from right-drag pan: Spawn, Chain After Selected, Filter/Clear Group, Expand Groups, Fit View) and Diagnostics rows (Jump to Source, Copy Message, Clear Runtime Messages), with all strings routed through `Resources/Locales/en.json`.
+
 ## [0.8.0] - 2026-12-04
 
 ### Added

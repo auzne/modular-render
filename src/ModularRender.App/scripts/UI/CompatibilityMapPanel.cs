@@ -32,6 +32,8 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
     private readonly LineEdit _filterInput;
     private readonly Button _clearGroupFilterBtn;
     private readonly VBoxContainer _listContainer;
+    private readonly PopupMenu _contextMenu;
+    private readonly Dictionary<int, Action> _contextActions = [];
 
     private string? _selectedMapGroupId;
 
@@ -129,10 +131,19 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
             var connect = _controller.SelectedNodeId is not null;
             _controller.AddAnimationNode(animId, connectFromSelected: connect);
         };
+        _graphCanvas.ContextMenuRequested += ShowMapContextMenu;
         _expandGroupsBtn.Toggled += expanded => _graphCanvas.SetGroupsExpanded(expanded);
         fitBtn.Pressed += () => _graphCanvas.ResetView();
         _mapContainer.AddChild(_graphCanvas);
         _vSplit.AddChild(_mapContainer);
+
+        _contextMenu = new PopupMenu { Name = "CompatibilityMapContextMenu" };
+        _contextMenu.IdPressed += id =>
+        {
+            if (_contextActions.TryGetValue((int)id, out var action))
+                action();
+        };
+        AddChild(_contextMenu);
 
         // 2. Searchable Animation Spawner List
         _spawnerContainer = new VBoxContainer
@@ -292,6 +303,16 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         AutoConnectOptions bridgeOptions)
     {
         var box = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var capturedAnimId = anim.Id;
+        var capturedGroupId = anim.GroupId;
+        box.GuiInput += @event =>
+        {
+            if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
+            {
+                ShowAnimationContextMenu(capturedAnimId, capturedGroupId);
+                box.AcceptEvent();
+            }
+        };
         var topRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         box.AddChild(topRow);
 
@@ -332,6 +353,104 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         box.AddChild(statusLabel);
 
         return box;
+    }
+
+    private void ShowAnimationContextMenu(string animationId, string groupId)
+    {
+        _contextMenu.Clear();
+        _contextActions.Clear();
+        var id = 1;
+
+        void AddItem(string label, Action action, bool disabled = false)
+        {
+            var itemId = id++;
+            _contextMenu.AddItem(label, itemId);
+            if (disabled)
+                _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(itemId), true);
+            _contextActions[itemId] = action;
+        }
+
+        AddItem(Loc.T("context_menu.spawn_in_graph", "Spawn in Scene Flow Graph"),
+            () => _controller.AddAnimationNode(animationId, connectFromSelected: false));
+        AddItem(
+            Loc.T("context_menu.chain_after_selected", "Chain After Selected Node"),
+            () => _controller.AddAnimationNode(animationId, connectFromSelected: true),
+            disabled: _controller.SelectedNodeId is null);
+        _contextMenu.AddSeparator();
+        AddItem(Loc.FormatFallback("context_menu.filter_by_group", "Filter by Group '{0}'", groupId), () =>
+        {
+            _selectedMapGroupId = groupId;
+            Refresh();
+        });
+
+        _contextMenu.ResetSize();
+        _contextMenu.Position = DisplayServer.MouseGetPosition();
+        _contextMenu.Popup();
+    }
+
+    private void ShowMapContextMenu(string? hitGroupId, string? hitAnimationId)
+    {
+        _contextMenu.Clear();
+        _contextActions.Clear();
+        var id = 1;
+
+        void AddItem(string label, Action action, bool disabled = false)
+        {
+            var itemId = id++;
+            _contextMenu.AddItem(label, itemId);
+            if (disabled)
+                _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(itemId), true);
+            _contextActions[itemId] = action;
+        }
+
+        var targetAnimId = hitAnimationId;
+        if (targetAnimId is null && hitGroupId is not null)
+            targetAnimId = _library.GetByGroup(hitGroupId).FirstOrDefault()?.Id;
+
+        if (targetAnimId is not null)
+        {
+            var animToSpawn = targetAnimId;
+            AddItem(Loc.T("context_menu.spawn_in_graph", "Spawn in Scene Flow Graph"),
+                () => _controller.AddAnimationNode(animToSpawn, connectFromSelected: false));
+            AddItem(
+                Loc.T("context_menu.chain_after_selected", "Chain After Selected Node"),
+                () => _controller.AddAnimationNode(animToSpawn, connectFromSelected: true),
+                disabled: _controller.SelectedNodeId is null);
+        }
+
+        if (hitGroupId is not null)
+        {
+            var grp = hitGroupId;
+            if (_contextMenu.ItemCount > 0)
+                _contextMenu.AddSeparator();
+            AddItem(Loc.FormatFallback("context_menu.filter_by_group", "Filter by Group '{0}'", grp), () =>
+            {
+                _selectedMapGroupId = grp;
+                Refresh();
+            });
+        }
+
+        if (_selectedMapGroupId is not null)
+        {
+            AddItem(Loc.T("context_menu.clear_group_filter", "Clear Group Filter"), () =>
+            {
+                _selectedMapGroupId = null;
+                Refresh();
+            });
+        }
+
+        if (_contextMenu.ItemCount > 0)
+            _contextMenu.AddSeparator();
+
+        AddItem(Loc.T("context_menu.toggle_expand_groups", "Toggle Expand Groups"), () =>
+        {
+            _expandGroupsBtn.ButtonPressed = !_expandGroupsBtn.ButtonPressed;
+        });
+        AddItem(Loc.T("context_menu.fit_map_view", "Fit View"), () => _graphCanvas.ResetView());
+
+        _contextMenu.ResetSize();
+        _contextMenu.Position = DisplayServer.MouseGetPosition();
+        _contextMenu.Popup();
     }
 
     private (string Text, Color Color) DescribeCompatibility(
@@ -424,6 +543,9 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         private Vector2 _panOffset = new(14f, 18f);
         private float _zoom = 0.88f;
         private bool _panning;
+        private bool _rightButtonDown;
+        private Vector2 _rightPressPos;
+        private bool _rightDragged;
 
         public CompatibilityGraphCanvas(CoreAnimationLibrary library, CompatibilityGraph graph)
         {
@@ -437,6 +559,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         public event Action<string>? GroupClicked;
         public event Action<string>? GroupDoubleClicked;
         public event Action<string>? AnimationDoubleClicked;
+        public event Action<string?, string?>? ContextMenuRequested;
 
         public void SetGroupsExpanded(bool expanded)
         {
@@ -627,7 +750,41 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
             switch (@event)
             {
                 case InputEventMouseButton mb:
-                    if (mb.ButtonIndex is MouseButton.Right or MouseButton.Middle)
+                    if (mb.ButtonIndex == MouseButton.Right)
+                    {
+                        if (mb.Pressed)
+                        {
+                            _panning = true;
+                            _rightButtonDown = true;
+                            _rightPressPos = mb.Position;
+                            _rightDragged = false;
+                        }
+                        else
+                        {
+                            _panning = false;
+                            var wasQuickClick = _rightButtonDown && !_rightDragged;
+                            _rightButtonDown = false;
+                            if (wasQuickClick)
+                            {
+                                string? hitAnimId = null;
+                                string? hitGrpId = null;
+                                if (_groupsExpanded && HitTestAnimationNode(mb.Position, out var animGrp, out var aId, out _))
+                                {
+                                    hitGrpId = animGrp;
+                                    hitAnimId = aId;
+                                }
+                                else
+                                {
+                                    hitGrpId = HitTestGroup(mb.Position);
+                                }
+
+                                ContextMenuRequested?.Invoke(hitGrpId, hitAnimId);
+                            }
+                        }
+
+                        AcceptEvent();
+                    }
+                    else if (mb.ButtonIndex == MouseButton.Middle)
                     {
                         _panning = mb.Pressed;
                         AcceptEvent();
@@ -705,6 +862,8 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                 case InputEventMouseMotion mm:
                     if (_panning)
                     {
+                        if (_rightButtonDown && mm.Position.DistanceTo(_rightPressPos) > 5f)
+                            _rightDragged = true;
                         _panOffset += mm.Relative;
                         QueueRedraw();
                         AcceptEvent();
