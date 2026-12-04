@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-04
+
 ### Added
 - **Automated Pose Continuity Scoring** (`ModularRender.Core.Graph.PoseContinuityEvaluator` & `GltfPoseContinuityProvider`):
   - Computes rig-independent canonical boundary bone-angle deltas (`WeightedMeanAngleDegrees`, `MaxBoneAngleDegrees`, `WorstBone`) and normalized hip-height deltas across clip boundaries (scoped by shared `BodyPartMask`), classifying transitions as **`Smooth`**, **`Minor Pop`**, or **`Hard Cut`**.

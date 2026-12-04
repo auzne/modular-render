@@ -1,8 +1,8 @@
 # Active Context
 
 ## Current Stage
-**Phase 3 — Step 3.3 Complete (unreleased; ready for `v0.9.0`)** — Built on top of Step 3.1 (`v0.7.0`) & Step 3.2 (`v0.8.0`–`v0.8.2`):
-- **Step 3.3**:
+**Phase 3 — Step 3.3 Complete (`v0.9.0`)** — Built on top of Step 3.1 (`v0.7.0`) & Step 3.2 (`v0.8.0`–`v0.8.2`):
+- **Step 3.3 (`v0.9.0`)**:
   - **Automated Pose Continuity Scoring**: Pure-C# `PoseContinuityEvaluator` (`Smooth` / `Minor Pop` / `Hard Cut` over canonical bone rotations & normalized hip height, scoped by shared `BodyPartMask`) + cached `GltfPoseContinuityProvider` surfaced in `CompatibilityMapPanel`, `AssetBrowserPanel`, `DiagnosticsDockPanel` (`POSE_CONTINUITY_HARD_CUT`), and `PackCreatorDialog`.
   - **Expanded Built-in CC0 Library**: First-class `CharacterModelEntry` on `AnimationPackManifest` + `BuiltinPackLocator.FindAllBuiltinPackDirectories()` auto-discovery; 4 CC0 humanoid characters (`Studio Mannequin`, `Stylized Hero`, `Compact Companion`, `Studio Bot`) in `starter-humanoid`; new `builtin_expressive` (`assets/builtin-packs/studio-expressive/`) pack with 8 modular animations (`cheer_celebrate`, `nod_agree`, `point_forward`, `bow_polite`, `jog_relaxed`, `jump_hop`, `sit_talk`, `think_ponder`).
   - **Asset Browser Dock (`AssetBrowserPanel`)**: Retractable dock panel (Animations / Characters / Props / Packs) with search & pack filters, isolated `OwnWorld3D` live 3D turntable preview (auto-disabled when minimized), drag-to-Flow-Graph, and 1-click Undo/Redo character swapping & prop spawning.
