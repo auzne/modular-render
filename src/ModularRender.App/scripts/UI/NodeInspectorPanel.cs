@@ -4,7 +4,9 @@ using System.Linq;
 using Godot;
 using ModularRender.Core.Animations;
 using ModularRender.Core.Graph;
+using ModularRender.Core.Interactions;
 using ModularRender.Core.SceneGraph;
+using ModularRender.Core.Timeline;
 using CoreAnimationLibrary = ModularRender.Core.Packs.AnimationLibrary;
 
 namespace ModularRender.App.UI;
@@ -38,6 +40,13 @@ public sealed partial class NodeInspectorPanel : PanelContainer
     private readonly SpinBox _blendOverrideSpin;
     private readonly CheckButton _mirrorToggle;
     private readonly OptionButton _motionModeOption;
+
+    // Prop Interaction Anchor section
+    private readonly OptionButton _propAnchorOption;
+    private readonly CheckBox _propAlignYawCheck;
+    private readonly CheckBox _propContactIkCheck;
+    private readonly List<(string PropId, string AnchorId)?> _propAnchorEntries = [];
+    private SceneProject? _project;
 
     // Auto-generated Creator-Defined Custom Parameters section
     private readonly VBoxContainer _customParamsSection;
@@ -180,6 +189,37 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         _motionModeOption.AddItem("In Place", 2);
         _motionModeOption.ItemSelected += _ => ApplyNodeParametersFromUi();
         _contentBox.AddChild(MakeLabeledRow(Loc.T("inspector.motion_mode", "Motion Mode"), _motionModeOption));
+
+        // Prop Interaction Anchor ("Walk to Chair & Sit" steering + Contact IK)
+        _contentBox.AddChild(new HSeparator());
+        _contentBox.AddChild(new Label
+        {
+            Text = Loc.T("inspector.prop_anchor_section", "Prop Interaction Anchor"),
+            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+        });
+
+        _propAnchorOption = new OptionButton();
+        _propAnchorOption.ItemSelected += _ => ApplyNodeParametersFromUi();
+        _contentBox.AddChild(MakeLabeledRow(Loc.T("inspector.prop_anchor_target", "Target Anchor"), _propAnchorOption));
+
+        var propFlagsRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _propAlignYawCheck = new CheckBox
+        {
+            Text = Loc.T("inspector.prop_align_yaw", "Align Facing Yaw"),
+            ButtonPressed = true,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _propAlignYawCheck.Toggled += _ => ApplyNodeParametersFromUi();
+        _propContactIkCheck = new CheckBox
+        {
+            Text = Loc.T("inspector.prop_contact_ik", "Enable Contact IK"),
+            ButtonPressed = true,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _propContactIkCheck.Toggled += _ => ApplyNodeParametersFromUi();
+        propFlagsRow.AddChild(_propAlignYawCheck);
+        propFlagsRow.AddChild(_propContactIkCheck);
+        _contentBox.AddChild(propFlagsRow);
 
         // Auto-generated Creator-Defined Custom Parameters
         _customParamsSection = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
@@ -356,6 +396,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
                 _ => 0
             };
 
+            RefreshPropAnchorControls(p.PropAnchorTarget);
             RefreshCustomParametersSection(anim, p);
             RefreshLinkSection(node);
         }
@@ -363,6 +404,48 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         {
             _suppressEvents = false;
         }
+    }
+
+    public void BindProject(SceneProject? project)
+    {
+        _project = project;
+        Refresh();
+    }
+
+    private void RefreshPropAnchorControls(PropAnchorTarget? currentTarget)
+    {
+        _propAnchorOption.Clear();
+        _propAnchorEntries.Clear();
+
+        _propAnchorOption.AddItem(Loc.T("inspector.prop_anchor_none", "(None)"));
+        _propAnchorEntries.Add(null);
+
+        var selectedIdx = 0;
+        if (_project is not null)
+        {
+            foreach (var prop in _project.Props)
+            {
+                foreach (var anchor in prop.Anchors)
+                {
+                    var idx = _propAnchorEntries.Count;
+                    _propAnchorOption.AddItem($"{prop.DisplayName}: {anchor.Label}");
+                    _propAnchorEntries.Add((prop.PropId, anchor.AnchorId));
+                    if (currentTarget is not null &&
+                        string.Equals(currentTarget.PropId, prop.PropId, StringComparison.Ordinal) &&
+                        string.Equals(currentTarget.AnchorId, anchor.AnchorId, StringComparison.Ordinal))
+                    {
+                        selectedIdx = idx;
+                    }
+                }
+            }
+        }
+
+        _propAnchorOption.Selected = selectedIdx;
+        var hasTarget = selectedIdx > 0;
+        _propAlignYawCheck.ButtonPressed = currentTarget?.AlignYaw ?? true;
+        _propContactIkCheck.ButtonPressed = currentTarget?.EnableContactIk ?? true;
+        _propAlignYawCheck.Disabled = !hasTarget;
+        _propContactIkCheck.Disabled = !hasTarget;
     }
 
     private void RefreshCustomParametersSection(ModularAnimation? anim, NodeParameters p)
@@ -596,6 +679,18 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         };
 
         var customDict = CollectCustomParametersFromUi(node.Parameters.CustomParameters);
+        PropAnchorTarget? propTarget = null;
+        if (_propAnchorOption.Selected > 0 && _propAnchorOption.Selected < _propAnchorEntries.Count &&
+            _propAnchorEntries[_propAnchorOption.Selected] is var (propId, anchorId))
+        {
+            propTarget = new PropAnchorTarget
+            {
+                PropId = propId,
+                AnchorId = anchorId,
+                AlignYaw = _propAlignYawCheck.ButtonPressed,
+                EnableContactIk = _propContactIkCheck.ButtonPressed
+            };
+        }
 
         var updated = new NodeParameters
         {
@@ -606,6 +701,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
             BlendSecondsOverride = _blendOverrideCheck.ButtonPressed ? (float)_blendOverrideSpin.Value : null,
             Mirror = _mirrorToggle.ButtonPressed,
             MotionModeOverride = motionOverride,
+            PropAnchorTarget = propTarget,
             CustomParameters = customDict
         };
 

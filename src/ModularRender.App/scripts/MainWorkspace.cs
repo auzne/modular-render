@@ -13,6 +13,7 @@ using ModularRender.Core.Commands;
 using ModularRender.Core.Compiler;
 using ModularRender.Core.Export;
 using ModularRender.Core.Graph;
+using ModularRender.Core.Interactions;
 using ModularRender.Core.Packaging;
 using ModularRender.Core.Packs;
 using ModularRender.Core.SceneGraph;
@@ -44,6 +45,7 @@ public partial class MainWorkspace : Control
     private FileLipSyncDataProvider? _lipSyncDataProvider;
     private OrbitCameraRig? _orbitCamera;
     private CharacterStageController? _characterStage;
+    private PropStageController? _propStage;
     private TransitionGhostController? _transitionGhosts;
     private LookbookViewportController? _lookbookController;
     private AnimationGraphController? _graphController;
@@ -291,6 +293,7 @@ public partial class MainWorkspace : Control
         _clipMetadataProvider = new GltfClipMetadataProvider(_rigAdapter, _assetResolver);
         _lipSyncDataProvider = new FileLipSyncDataProvider(_assetResolver, loadResult.Manifest.PackId);
         _characterStage = new CharacterStageController(sceneViewport, _rigAdapter, _assetResolver, humanoidPath);
+        _propStage = new PropStageController(sceneViewport);
         _transitionGhosts = new TransitionGhostController(sceneViewport, _rigAdapter, _assetResolver);
 
         _recentProjects = new RecentProjectsStore(ResolveUserDataFilePath("recent_projects.json"));
@@ -302,7 +305,8 @@ public partial class MainWorkspace : Control
             _orbitCamera,
             _characterStage,
             _lookbookController,
-            _transitionGhosts);
+            _transitionGhosts,
+            _propStage);
         _exportDialog = new ExportRenderDialog(
             _sceneRenderer,
             () => _compiledTimeline,
@@ -968,6 +972,8 @@ public partial class MainWorkspace : Control
                 lipSyncDataProvider: _lipSyncDataProvider);
 
             _characterStage.SyncTracks(_project, _compiledTimeline);
+            _propStage?.SyncProps(_project);
+            _inspectorPanel?.BindProject(_project);
 
             if (emitStartupLogs && _activeCharacterTrackId is not null)
             {
@@ -1155,6 +1161,7 @@ public partial class MainWorkspace : Control
             _orbitCamera?.ApplyEvaluatedCamera(sample.Camera);
 
         _lookbookController.Apply(sample.Environment, sample.Camera, _characterStage.EnumerateActorMeshes());
+        _propStage?.ApplyLookbookStyle(sample.Environment);
 
         if (_transitionGhosts is not null)
         {
@@ -1434,7 +1441,15 @@ public partial class MainWorkspace : Control
     {
         var project = new SceneProject("starter_scene", "Starter Hybrid Studio", frameRate: 30);
 
-        // Character 1: Lead (auto-bridged Stand -> Walk -> Run -> [stand_to_sit] -> Sit)
+        // Interactive Studio Chair prop for Lead's "Walk to Chair & Sit" steering + seat Contact IK
+        var studioChair = SceneProp.CreatePreset(
+            "prop_chair_1",
+            ScenePropKind.Chair,
+            new SceneTransform(new SceneVec3(0.45f, 0f, 2.85f), yawDegrees: -150f, scale: 1.0f),
+            displayName: "Studio Chair");
+        project.AddProp(studioChair);
+
+        // Character 1: Lead (auto-bridged Stand -> Walk -> Run -> [stand_to_sit] -> Sit on Studio Chair!)
         var leadGraph = new SceneFlowGraph("graph_lead");
         leadGraph.AddNode(new SceneFlowNode
         {
@@ -1462,7 +1477,17 @@ public partial class MainWorkspace : Control
             NodeId = "n_sit",
             AnimationId = "builtin_starter/chair_sit:sit_idle",
             Position = new GraphPosition(850, 110),
-            Parameters = new NodeParameters { DurationSeconds = 1.6f }
+            Parameters = new NodeParameters
+            {
+                DurationSeconds = 1.6f,
+                PropAnchorTarget = new PropAnchorTarget
+                {
+                    PropId = "prop_chair_1",
+                    AnchorId = "seat",
+                    AlignYaw = true,
+                    EnableContactIk = true
+                }
+            }
         });
         leadGraph.AddLink(new SceneFlowLink { LinkId = "l1", FromNodeId = "n_stand", ToNodeId = "n_walk" });
         leadGraph.AddLink(new SceneFlowLink { LinkId = "l2", FromNodeId = "n_walk", ToNodeId = "n_run" });

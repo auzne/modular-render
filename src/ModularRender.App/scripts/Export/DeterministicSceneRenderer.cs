@@ -45,6 +45,7 @@ public sealed class DeterministicSceneRenderer
     private readonly CharacterStageController _characterStage;
     private readonly LookbookViewportController _lookbookController;
     private readonly TransitionGhostController? _transitionGhosts;
+    private readonly PropStageController? _propStage;
 
     public DeterministicSceneRenderer(
         Node hostNode,
@@ -53,7 +54,8 @@ public sealed class DeterministicSceneRenderer
         OrbitCameraRig orbitCamera,
         CharacterStageController characterStage,
         LookbookViewportController lookbookController,
-        TransitionGhostController? transitionGhosts = null)
+        TransitionGhostController? transitionGhosts = null,
+        PropStageController? propStage = null)
     {
         _hostNode = hostNode ?? throw new ArgumentNullException(nameof(hostNode));
         _sourceSceneViewport = sourceSceneViewport ?? throw new ArgumentNullException(nameof(sourceSceneViewport));
@@ -62,6 +64,7 @@ public sealed class DeterministicSceneRenderer
         _characterStage = characterStage ?? throw new ArgumentNullException(nameof(characterStage));
         _lookbookController = lookbookController ?? throw new ArgumentNullException(nameof(lookbookController));
         _transitionGhosts = transitionGhosts;
+        _propStage = propStage;
     }
 
     public async Task<RenderJobResult> RenderAsync(
@@ -91,6 +94,7 @@ public sealed class DeterministicSceneRenderer
         var isHeadlessDisplay = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
         var isExr = settings.OutputKind == RenderOutputKind.ExrSequence;
         var priorGhostsEnabled = _transitionGhosts?.Enabled ?? false;
+        var priorPropGizmos = _propStage?.ShowAnchorGizmos ?? false;
 
         SubViewport? captureViewport = null;
         Camera3D? captureCamera = null;
@@ -105,6 +109,9 @@ public sealed class DeterministicSceneRenderer
                 _transitionGhosts.Enabled = false;
                 _transitionGhosts.Update(null, null, 0f, null);
             }
+
+            if (_propStage is not null)
+                _propStage.ShowAnchorGizmos = false;
 
             if (settings.IsVideo)
             {
@@ -291,6 +298,8 @@ public sealed class DeterministicSceneRenderer
 
             if (_transitionGhosts is not null)
                 _transitionGhosts.Enabled = priorGhostsEnabled;
+            if (_propStage is not null)
+                _propStage.ShowAnchorGizmos = priorPropGizmos;
         }
     }
 

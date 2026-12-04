@@ -5,6 +5,7 @@ using Godot;
 using ModularRender.Core.Abstractions;
 using ModularRender.Core.Audio;
 using ModularRender.Core.Commands;
+using ModularRender.Core.Interactions;
 using ModularRender.Core.Timeline;
 
 namespace ModularRender.App.UI;
@@ -14,6 +15,8 @@ public enum SequencerSelectionKind
     None,
     CharacterTrack,
     CharacterLayer,
+    SceneProp,
+    SyncGroup,
     CameraShot,
     EnvironmentDefault,
     EnvironmentCue,
@@ -163,6 +166,35 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     private readonly List<string?> _audioCharTrackIds = [];
     private readonly FileDialog _audioFileDialog;
     private readonly FileDialog _rhubarbFileDialog;
+
+    // Scene Prop section
+    private readonly VBoxContainer _propBox;
+    private readonly LineEdit _propNameEdit;
+    private readonly SpinBox _propPosXSpin;
+    private readonly SpinBox _propPosYSpin;
+    private readonly SpinBox _propPosZSpin;
+    private readonly SpinBox _propYawSpin;
+    private readonly SpinBox _propScaleSpin;
+    private readonly Control _propSeatHeightRow;
+    private readonly SpinBox _propSeatHeightSpin;
+    private readonly CheckBox _propVisibleCheck;
+    private readonly Button _removePropBtn;
+
+    // Multi-Character Sync Group section
+    private readonly VBoxContainer _syncBox;
+    private readonly LineEdit _syncLabelEdit;
+    private readonly OptionButton _syncLeaderOption;
+    private readonly OptionButton _syncFollowerOption;
+    private readonly SpinBox _syncStartSpin;
+    private readonly SpinBox _syncDurationSpin;
+    private readonly SpinBox _syncBlendSpin;
+    private readonly SpinBox _syncOffsetXSpin;
+    private readonly SpinBox _syncOffsetZSpin;
+    private readonly SpinBox _syncYawSpin;
+    private readonly CheckBox _syncHandIkCheck;
+    private readonly SpinBox _syncHeightRatioSpin;
+    private readonly Button _removeSyncBtn;
+    private readonly List<string> _syncCharTrackIds = [];
 
     public SequencerInspectorPanel(
         CommandHistory history,
@@ -659,6 +691,115 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             }
         };
         _audioBox.AddChild(_deleteAudioClipBtn);
+
+        // --- Scene Prop UI ---
+        _propBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        root.AddChild(_propBox);
+
+        _propNameEdit = new LineEdit();
+        _propNameEdit.TextSubmitted += _ => ApplyPropFromUi();
+        _propNameEdit.FocusExited += ApplyPropFromUi;
+        _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.prop_name", "Name"), _propNameEdit));
+
+        _propPosXSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m" };
+        _propPosXSpin.ValueChanged += _ => ApplyPropFromUi();
+        _propBox.AddChild(MakeRow("Pos X", _propPosXSpin));
+
+        _propPosYSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.05, Suffix = "m" };
+        _propPosYSpin.ValueChanged += _ => ApplyPropFromUi();
+        _propBox.AddChild(MakeRow("Pos Y", _propPosYSpin));
+
+        _propPosZSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m" };
+        _propPosZSpin.ValueChanged += _ => ApplyPropFromUi();
+        _propBox.AddChild(MakeRow("Pos Z", _propPosZSpin));
+
+        _propYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _propYawSpin.ValueChanged += _ => ApplyPropFromUi();
+        _propBox.AddChild(MakeRow("Facing Yaw", _propYawSpin));
+
+        _propScaleSpin = new SpinBox { MinValue = 0.25, MaxValue = 3.0, Step = 0.05, Value = 1.0, Suffix = "x" };
+        _propScaleSpin.ValueChanged += _ => ApplyPropFromUi();
+        _propBox.AddChild(MakeRow("Scale", _propScaleSpin));
+
+        _propSeatHeightSpin = new SpinBox { MinValue = 0.22, MaxValue = 1.15, Step = 0.02, Value = 0.46, Suffix = "m" };
+        _propSeatHeightSpin.ValueChanged += _ => ApplyPropFromUi();
+        _propSeatHeightRow = MakeRow(Loc.T("sequencer_inspector.prop_seat_height", "Seat Height"), _propSeatHeightSpin);
+        _propBox.AddChild(_propSeatHeightRow);
+
+        _propVisibleCheck = new CheckBox { Text = Loc.T("sequencer_inspector.prop_visible", "Visible"), ButtonPressed = true };
+        _propVisibleCheck.Toggled += _ => ApplyPropFromUi();
+        _propBox.AddChild(_propVisibleCheck);
+
+        _removePropBtn = new Button { Text = Loc.T("sequencer_inspector.prop_remove", "Remove Prop") };
+        _removePropBtn.Pressed += () =>
+        {
+            if (_project is not null && _selection.ItemId is string propId)
+            {
+                _history.Execute(new RemoveScenePropCommand(_project, propId), allowMerge: false);
+                SelectionDeleted?.Invoke();
+            }
+        };
+        _propBox.AddChild(_removePropBtn);
+
+        // --- Multi-Character Sync Lock UI ---
+        _syncBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        root.AddChild(_syncBox);
+
+        _syncLabelEdit = new LineEdit();
+        _syncLabelEdit.TextSubmitted += _ => ApplySyncGroupFromUi();
+        _syncLabelEdit.FocusExited += ApplySyncGroupFromUi;
+        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_label", "Label"), _syncLabelEdit));
+
+        _syncLeaderOption = new OptionButton();
+        _syncLeaderOption.ItemSelected += _ => ApplySyncGroupFromUi();
+        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_leader", "Leader"), _syncLeaderOption));
+
+        _syncFollowerOption = new OptionButton();
+        _syncFollowerOption.ItemSelected += _ => ApplySyncGroupFromUi();
+        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_follower", "Follower"), _syncFollowerOption));
+
+        _syncStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
+        _syncStartSpin.ValueChanged += _ => ApplySyncGroupFromUi();
+        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_start", "Start"), _syncStartSpin));
+
+        _syncDurationSpin = new SpinBox { MinValue = 0.1, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
+        _syncDurationSpin.ValueChanged += _ => ApplySyncGroupFromUi();
+        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_duration", "Duration"), _syncDurationSpin));
+
+        _syncBlendSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Suffix = "s" };
+        _syncBlendSpin.ValueChanged += _ => ApplySyncGroupFromUi();
+        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_blend", "Blend"), _syncBlendSpin));
+
+        _syncOffsetXSpin = new SpinBox { MinValue = -3.0, MaxValue = 3.0, Step = 0.04, Suffix = "m" };
+        _syncOffsetXSpin.ValueChanged += _ => ApplySyncGroupFromUi();
+        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_offset_x", "Offset X"), _syncOffsetXSpin));
+
+        _syncOffsetZSpin = new SpinBox { MinValue = -3.0, MaxValue = 3.0, Step = 0.04, Suffix = "m" };
+        _syncOffsetZSpin.ValueChanged += _ => ApplySyncGroupFromUi();
+        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_offset_z", "Offset Z"), _syncOffsetZSpin));
+
+        _syncYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _syncYawSpin.ValueChanged += _ => ApplySyncGroupFromUi();
+        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_yaw", "Rel. Yaw"), _syncYawSpin));
+
+        _syncHandIkCheck = new CheckBox { Text = Loc.T("sequencer_inspector.sync_hand_ik", "Hand Contact IK"), ButtonPressed = true };
+        _syncHandIkCheck.Toggled += _ => ApplySyncGroupFromUi();
+        _syncBox.AddChild(_syncHandIkCheck);
+
+        _syncHeightRatioSpin = new SpinBox { MinValue = 0.0, MaxValue = 1.0, Step = 0.05, Value = 0.5 };
+        _syncHeightRatioSpin.ValueChanged += _ => ApplySyncGroupFromUi();
+        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_height_ratio", "Height Ratio"), _syncHeightRatioSpin));
+
+        _removeSyncBtn = new Button { Text = Loc.T("sequencer_inspector.sync_remove", "Delete Sync Lock") };
+        _removeSyncBtn.Pressed += () =>
+        {
+            if (_project is not null && _selection.ItemId is string syncId)
+            {
+                _history.Execute(new RemoveSyncGroupCommand(_project, syncId), allowMerge: false);
+                SelectionDeleted?.Invoke();
+            }
+        };
+        _syncBox.AddChild(_removeSyncBtn);
     }
 
     public event Action? SelectionDeleted;
@@ -678,6 +819,8 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         {
             _charBox.Visible = false;
             _layerBox.Visible = false;
+            _propBox.Visible = false;
+            _syncBox.Visible = false;
             _camBox.Visible = false;
             _envBox.Visible = false;
             _audioBox.Visible = false;
@@ -697,6 +840,12 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
                     break;
                 case SequencerSelectionKind.CharacterLayer:
                     RefreshLayerInspector();
+                    break;
+                case SequencerSelectionKind.SceneProp:
+                    RefreshPropInspector();
+                    break;
+                case SequencerSelectionKind.SyncGroup:
+                    RefreshSyncGroupInspector();
                     break;
                 case SequencerSelectionKind.CameraShot:
                     RefreshCameraShotInspector();
@@ -947,6 +1096,145 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _audioLipSyncModeOption.Selected = modeIdx >= 0 ? modeIdx : 0;
         _audioRhubarbPathEdit.Text = clip.LipSyncDataPath ?? string.Empty;
         _audioLipSyncGainSpin.Value = clip.LipSyncGain;
+    }
+
+    private void RefreshPropInspector()
+    {
+        if (_project is null || _selection.ItemId is not string propId ||
+            _project.TryGetProp(propId) is not SceneProp prop)
+        {
+            _emptyLabel.Visible = true;
+            return;
+        }
+
+        _headerLabel.Text = Loc.FormatFallback("sequencer_inspector.prop_header", "Prop: {0}", prop.DisplayName);
+        _propBox.Visible = true;
+
+        _propNameEdit.Text = prop.DisplayName;
+        _propPosXSpin.Value = prop.Transform.Position.X;
+        _propPosYSpin.Value = prop.Transform.Position.Y;
+        _propPosZSpin.Value = prop.Transform.Position.Z;
+        _propYawSpin.Value = prop.Transform.YawDegrees;
+        _propScaleSpin.Value = prop.Transform.Scale;
+        _propVisibleCheck.ButtonPressed = prop.Visible;
+
+        var primaryAnchor = prop.Anchors.FirstOrDefault();
+        var hasSeat = primaryAnchor?.SeatHeightMeters.HasValue == true;
+        _propSeatHeightRow.Visible = hasSeat;
+        if (hasSeat)
+            _propSeatHeightSpin.Value = primaryAnchor!.SeatHeightMeters!.Value;
+    }
+
+    private void RefreshSyncGroupInspector()
+    {
+        if (_project is null || _selection.ItemId is not string syncId ||
+            _project.TryGetSyncGroup(syncId) is not MultiCharacterSyncGroup sync)
+        {
+            _emptyLabel.Visible = true;
+            return;
+        }
+
+        _headerLabel.Text = Loc.FormatFallback("sequencer_inspector.sync_header", "Sync Lock: {0}", sync.Label);
+        _syncBox.Visible = true;
+
+        _syncLabelEdit.Text = sync.Label;
+        _syncStartSpin.Value = sync.StartTime;
+        _syncDurationSpin.Value = sync.DurationSeconds;
+        _syncBlendSpin.Value = sync.BlendSeconds;
+        _syncOffsetXSpin.Value = sync.RelativeOffset.X;
+        _syncOffsetZSpin.Value = sync.RelativeOffset.Z;
+        _syncYawSpin.Value = sync.RelativeYawDegrees;
+        _syncHandIkCheck.ButtonPressed = sync.EnableHandContactIk;
+        _syncHeightRatioSpin.Value = sync.ContactHeightRatio;
+        _syncHeightRatioSpin.Editable = sync.EnableHandContactIk;
+
+        _syncLeaderOption.Clear();
+        _syncFollowerOption.Clear();
+        _syncCharTrackIds.Clear();
+
+        var leaderIdx = 0;
+        var followerIdx = 0;
+        for (var i = 0; i < _project.CharacterTracks.Count; i++)
+        {
+            var ct = _project.CharacterTracks[i];
+            _syncCharTrackIds.Add(ct.TrackId);
+            _syncLeaderOption.AddItem(ct.DisplayName);
+            _syncFollowerOption.AddItem(ct.DisplayName);
+            if (string.Equals(ct.TrackId, sync.LeaderCharacterTrackId, StringComparison.Ordinal))
+                leaderIdx = i;
+            if (string.Equals(ct.TrackId, sync.FollowerCharacterTrackId, StringComparison.Ordinal))
+                followerIdx = i;
+        }
+
+        if (_syncCharTrackIds.Count > 0)
+        {
+            _syncLeaderOption.Selected = leaderIdx;
+            _syncFollowerOption.Selected = followerIdx;
+        }
+    }
+
+    private void ApplyPropFromUi()
+    {
+        if (_suppressEvents || _project is null || _selection.ItemId is not string propId)
+            return;
+
+        var existing = _project.TryGetProp(propId);
+        if (existing is null)
+            return;
+
+        var anchors = existing.Anchors;
+        if (_propSeatHeightRow.Visible && anchors.Count > 0 && anchors[0].SeatHeightMeters.HasValue)
+        {
+            var updatedAnchors = anchors.ToArray();
+            updatedAnchors[0] = updatedAnchors[0] with { SeatHeightMeters = (float)_propSeatHeightSpin.Value };
+            anchors = updatedAnchors;
+        }
+
+        var updated = existing with
+        {
+            DisplayName = string.IsNullOrWhiteSpace(_propNameEdit.Text) ? existing.DisplayName : _propNameEdit.Text.Trim(),
+            Transform = new SceneTransform(
+                new SceneVec3((float)_propPosXSpin.Value, (float)_propPosYSpin.Value, (float)_propPosZSpin.Value),
+                yawDegrees: (float)_propYawSpin.Value,
+                scale: (float)_propScaleSpin.Value),
+            Visible = _propVisibleCheck.ButtonPressed,
+            Anchors = anchors
+        };
+
+        if (updated != existing)
+            _history.Execute(new UpdateScenePropCommand(_project, updated));
+    }
+
+    private void ApplySyncGroupFromUi()
+    {
+        if (_suppressEvents || _project is null || _selection.ItemId is not string syncId)
+            return;
+
+        var existing = _project.TryGetSyncGroup(syncId);
+        if (existing is null || _syncCharTrackIds.Count < 2)
+            return;
+
+        var leaderId = _syncCharTrackIds[Math.Clamp(_syncLeaderOption.Selected, 0, _syncCharTrackIds.Count - 1)];
+        var followerId = _syncCharTrackIds[Math.Clamp(_syncFollowerOption.Selected, 0, _syncCharTrackIds.Count - 1)];
+        if (string.Equals(leaderId, followerId, StringComparison.Ordinal))
+            return;
+
+        var updated = existing with
+        {
+            Label = string.IsNullOrWhiteSpace(_syncLabelEdit.Text) ? existing.Label : _syncLabelEdit.Text.Trim(),
+            LeaderCharacterTrackId = leaderId,
+            FollowerCharacterTrackId = followerId,
+            StartTime = (float)_syncStartSpin.Value,
+            DurationSeconds = (float)_syncDurationSpin.Value,
+            BlendSeconds = (float)_syncBlendSpin.Value,
+            RelativeOffset = new SceneVec3((float)_syncOffsetXSpin.Value, existing.RelativeOffset.Y, (float)_syncOffsetZSpin.Value),
+            RelativeYawDegrees = (float)_syncYawSpin.Value,
+            EnableHandContactIk = _syncHandIkCheck.ButtonPressed,
+            ContactHeightRatio = (float)_syncHeightRatioSpin.Value
+        };
+
+        if (updated != existing)
+            _history.Execute(new UpdateSyncGroupCommand(_project, updated));
     }
 
     private void PopulateCharacterDropdown(

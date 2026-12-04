@@ -8,6 +8,8 @@ using ModularRender.Core.Audio;
 using ModularRender.Core.Compiler;
 using ModularRender.Core.Packs;
 using ModularRender.Core.Timeline;
+using NumQuaternion = System.Numerics.Quaternion;
+using NumVector3 = System.Numerics.Vector3;
 
 namespace ModularRender.App.Rigging;
 
@@ -40,6 +42,10 @@ public sealed class CompiledTrackPlayer
     private readonly int _chestBoneIdx;
     private readonly int _headBoneIdx;
     private readonly int _jawBoneIdx;
+    private readonly (int Upper, int Lower, int End) _leftArmChain;
+    private readonly (int Upper, int Lower, int End) _rightArmChain;
+    private readonly (int Upper, int Lower, int End) _leftLegChain;
+    private readonly (int Upper, int Lower, int End) _rightLegChain;
 
     private readonly List<(MeshInstance3D Mesh, int BlendIdx, string NameLower)> _blendShapeBindings = [];
     private readonly bool[] _claimedBlendShapes;
@@ -70,6 +76,10 @@ public sealed class CompiledTrackPlayer
         _chestBoneIdx = FindMappedBone(HumanoidBone.Chest);
         _headBoneIdx = FindMappedBone(HumanoidBone.Head);
         _jawBoneIdx = FindJawBone(_rig.Skeleton, _boneCount);
+        _leftArmChain = (FindMappedBone(HumanoidBone.LeftUpperArm), FindMappedBone(HumanoidBone.LeftLowerArm), FindMappedBone(HumanoidBone.LeftHand));
+        _rightArmChain = (FindMappedBone(HumanoidBone.RightUpperArm), FindMappedBone(HumanoidBone.RightLowerArm), FindMappedBone(HumanoidBone.RightHand));
+        _leftLegChain = (FindMappedBone(HumanoidBone.LeftUpperLeg), FindMappedBone(HumanoidBone.LeftLowerLeg), FindMappedBone(HumanoidBone.LeftFoot));
+        _rightLegChain = (FindMappedBone(HumanoidBone.RightUpperLeg), FindMappedBone(HumanoidBone.RightLowerLeg), FindMappedBone(HumanoidBone.RightFoot));
 
         CacheBlendShapeBindings(_rig.RootNode);
         _claimedBlendShapes = new bool[_blendShapeBindings.Count];
@@ -108,7 +118,10 @@ public sealed class CompiledTrackPlayer
     /// order (<c>Timeline 0</c> overrides <c>Timeline 1</c>, etc.) according to each segment's
     /// <see cref="BodyPartMask"/>, and applies deterministic audio-driven lip-sync (blendshapes or jaw/head fallback).
     /// </summary>
-    public void ApplyEvaluatedState(EvaluatedCharacterState state)
+    public void ApplyEvaluatedState(
+        EvaluatedCharacterState state,
+        Transform3D? skeletonWorldTransform = null,
+        float characterScale = 1.0f)
     {
         ArgumentNullException.ThrowIfNull(state);
 
@@ -123,22 +136,148 @@ public sealed class CompiledTrackPlayer
         if (state.LayerStates.Count > 0)
         {
             ApplyLayers(state.LayerStates, state.LipSyncPose);
-            return;
+        }
+        else
+        {
+            _rig.Skeleton.ResetBonePoses();
+            ResetAllBlendShapes();
+            Array.Clear(_claimedBones, 0, _boneCount);
+            Array.Clear(_claimedBlendShapes, 0, _claimedBlendShapes.Length);
+
+            var applied = 0;
+            if (state.PoseSample is { Primary: not null } sample)
+                applied = CompositeTrackSampleLayer(sample);
+
+            LastAppliedBoneCount = applied;
+            ApplyLipSyncPose(state.LipSyncPose);
         }
 
-        // Fallback for legacy single-sample states constructed without LayerStates.
-        _rig.Skeleton.ResetBonePoses();
-        ResetAllBlendShapes();
-        Array.Clear(_claimedBones, 0, _boneCount);
-        Array.Clear(_claimedBlendShapes, 0, _claimedBlendShapes.Length);
-
-        var applied = 0;
-        if (state.PoseSample is { Primary: not null } sample)
-            applied = CompositeTrackSampleLayer(sample);
-
-        LastAppliedBoneCount = applied;
-        ApplyLipSyncPose(state.LipSyncPose);
+        if (state.ContactIkTargets.Count > 0 && skeletonWorldTransform is Transform3D skelWorld)
+            ApplyContactIkTargets(state.ContactIkTargets, skelWorld, characterScale);
     }
+
+    /// <summary>
+    /// Applies deterministic world-space Contact IK adjustments (seated <c>HipsHeight</c> and analytical
+    /// 2-bone limb IK for hands/feet) directly onto the posed <see cref="Skeleton3D"/>.
+    /// </summary>
+    public void ApplyContactIkTargets(
+        IReadOnlyList<ContactIkTarget> targets,
+        Transform3D skeletonWorldTransform,
+        float characterScale = 1.0f)
+    {
+        if (targets.Count == 0)
+            return;
+
+        // Pass 1: Hips/seat height adjustments first so limb chains reflect updated pelvis elevation.
+        for (var i = 0; i < targets.Count; i++)
+        {
+            var t = targets[i];
+            if (t.Limb == ContactIkLimb.HipsHeight)
+                ApplyHipsHeightIk(t, skeletonWorldTransform, characterScale);
+        }
+
+        // Pass 2: Analytical 2-bone limb Contact IK.
+        for (var i = 0; i < targets.Count; i++)
+        {
+            var t = targets[i];
+            if (t.Limb != ContactIkLimb.HipsHeight)
+                ApplyTwoBoneLimbIk(t, skeletonWorldTransform);
+        }
+    }
+
+    public bool TryGetLimbEndWorldPosition(ContactIkLimb limb, Transform3D skeletonWorldTransform, out Vector3 worldPosition)
+    {
+        var endIdx = limb switch
+        {
+            ContactIkLimb.LeftHand => _leftArmChain.End,
+            ContactIkLimb.RightHand => _rightArmChain.End,
+            ContactIkLimb.LeftFoot => _leftLegChain.End,
+            ContactIkLimb.RightFoot => _rightLegChain.End,
+            _ => _hipsBoneIdx
+        };
+
+        if (endIdx < 0 || endIdx >= _boneCount)
+        {
+            worldPosition = Vector3.Zero;
+            return false;
+        }
+
+        worldPosition = skeletonWorldTransform * _rig.Skeleton.GetBoneGlobalPose(endIdx).Origin;
+        return true;
+    }
+
+    private void ApplyHipsHeightIk(ContactIkTarget target, Transform3D skeletonWorldTransform, float characterScale)
+    {
+        if (_hipsBoneIdx < 0 || _hipsBoneIdx >= _boneCount || target.Weight <= 1e-4f)
+            return;
+
+        var hipsGlobal = _rig.Skeleton.GetBoneGlobalPose(_hipsBoneIdx);
+        var hipsWorldY = (skeletonWorldTransform * hipsGlobal.Origin).Y;
+        var deltaWorldY = ContactIkSolver.ComputeSeatedHipsDeltaY(hipsWorldY, target.WorldTarget.Y, characterScale, target.Weight);
+        if (MathF.Abs(deltaWorldY) <= 1e-4f)
+            return;
+
+        var parentIdx = _rig.Skeleton.GetBoneParent(_hipsBoneIdx);
+        var parentWorldBasis = parentIdx >= 0
+            ? skeletonWorldTransform.Basis * _rig.Skeleton.GetBoneGlobalPose(parentIdx).Basis
+            : skeletonWorldTransform.Basis;
+
+        var deltaLocal = parentWorldBasis.Inverse() * new Vector3(0f, deltaWorldY, 0f);
+        var curLocalPos = _rig.Skeleton.GetBonePosePosition(_hipsBoneIdx);
+        _rig.Skeleton.SetBonePosePosition(_hipsBoneIdx, curLocalPos + deltaLocal);
+    }
+
+    private void ApplyTwoBoneLimbIk(ContactIkTarget target, Transform3D skeletonWorldTransform)
+    {
+        var (upperIdx, lowerIdx, endIdx) = target.Limb switch
+        {
+            ContactIkLimb.LeftHand => _leftArmChain,
+            ContactIkLimb.RightHand => _rightArmChain,
+            ContactIkLimb.LeftFoot => _leftLegChain,
+            ContactIkLimb.RightFoot => _rightLegChain,
+            _ => (-1, -1, -1)
+        };
+
+        if (upperIdx < 0 || lowerIdx < 0 || endIdx < 0 || target.Weight <= 1e-4f)
+            return;
+
+        var rootWorld = skeletonWorldTransform * _rig.Skeleton.GetBoneGlobalPose(upperIdx).Origin;
+        var midWorld = skeletonWorldTransform * _rig.Skeleton.GetBoneGlobalPose(lowerIdx).Origin;
+        var endWorld = skeletonWorldTransform * _rig.Skeleton.GetBoneGlobalPose(endIdx).Origin;
+
+        var solved = ContactIkSolver.SolveTwoBoneIk(
+            ToNumVec(rootWorld),
+            ToNumVec(midWorld),
+            ToNumVec(endWorld),
+            target.WorldTarget,
+            target.PoleDirectionWorld,
+            target.Weight);
+
+        if (!solved.IsValid)
+            return;
+
+        ApplyWorldRotationDeltaToBone(upperIdx, ToGodotQuat(solved.UpperDeltaWorld), skeletonWorldTransform);
+        ApplyWorldRotationDeltaToBone(lowerIdx, ToGodotQuat(solved.LowerDeltaWorld), skeletonWorldTransform);
+    }
+
+    private void ApplyWorldRotationDeltaToBone(int boneIdx, Quaternion worldDelta, Transform3D skeletonWorldTransform)
+    {
+        var curWorldRot = (skeletonWorldTransform.Basis * _rig.Skeleton.GetBoneGlobalPose(boneIdx).Basis)
+            .Orthonormalized()
+            .GetRotationQuaternion();
+        var newWorldRot = (worldDelta * curWorldRot).Normalized();
+
+        var parentIdx = _rig.Skeleton.GetBoneParent(boneIdx);
+        var parentWorldRot = parentIdx >= 0
+            ? (skeletonWorldTransform.Basis * _rig.Skeleton.GetBoneGlobalPose(parentIdx).Basis).Orthonormalized().GetRotationQuaternion()
+            : skeletonWorldTransform.Basis.Orthonormalized().GetRotationQuaternion();
+
+        var newLocalRot = (parentWorldRot.Inverse() * newWorldRot).Normalized();
+        _rig.Skeleton.SetBonePoseRotation(boneIdx, newLocalRot);
+    }
+
+    private static NumVector3 ToNumVec(Vector3 v) => new(v.X, v.Y, v.Z);
+    private static Quaternion ToGodotQuat(NumQuaternion q) => new(q.X, q.Y, q.Z, q.W);
 
     /// <summary>
     /// Deterministically composites an ordered list of evaluated layers (index <c>0</c> = highest priority)

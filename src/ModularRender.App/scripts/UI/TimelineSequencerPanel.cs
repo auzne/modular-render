@@ -6,6 +6,7 @@ using Godot;
 using ModularRender.Core.Animations;
 using ModularRender.Core.Commands;
 using ModularRender.Core.Compiler;
+using ModularRender.Core.Interactions;
 using ModularRender.Core.SceneGraph;
 using ModularRender.Core.Timeline;
 using CoreAnimationLibrary = ModularRender.Core.Packs.AnimationLibrary;
@@ -33,6 +34,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     private readonly CheckButton _cameraTrackToggle;
     private readonly Button _addEnvCueButton;
     private readonly Button _addAudioClipButton;
+    private readonly MenuButton _addPropMenu;
+    private readonly Button _addSyncGroupButton;
     private readonly HSlider _zoomSlider;
     private readonly Label _rulerCornerTimeLabel;
     private readonly VBoxContainer _headersColumn;
@@ -147,6 +150,28 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         };
         _addAudioClipButton.Pressed += AddAudioClipAtPlayhead;
         toolbar.AddChild(_addAudioClipButton);
+
+        _addPropMenu = new MenuButton
+        {
+            Text = Loc.T("timeline.add_prop", "+ Prop"),
+            Flat = false,
+            TooltipText = Loc.T("timeline.add_prop_tooltip", "Add a 3D studio prop with spatial interaction anchors (Chair, Stool, Table, Door)")
+        };
+        var propPopup = _addPropMenu.GetPopup();
+        propPopup.AddItem(Loc.T("timeline.prop_chair", "Studio Chair (Seat Anchor)"), (int)ScenePropKind.Chair);
+        propPopup.AddItem(Loc.T("timeline.prop_stool", "Bar Stool (High Seat)"), (int)ScenePropKind.Stool);
+        propPopup.AddItem(Loc.T("timeline.prop_table", "Studio Table (Front Anchor)"), (int)ScenePropKind.Table);
+        propPopup.AddItem(Loc.T("timeline.prop_door", "Doorway (Handle Anchor)"), (int)ScenePropKind.Door);
+        propPopup.IdPressed += id => AddSceneProp((ScenePropKind)id);
+        toolbar.AddChild(_addPropMenu);
+
+        _addSyncGroupButton = new Button
+        {
+            Text = Loc.T("timeline.add_sync", "+ Sync Lock"),
+            TooltipText = Loc.T("timeline.add_sync_tooltip", "Add a multi-character synchronization lock with optional Hand Contact IK")
+        };
+        _addSyncGroupButton.Pressed += AddSyncGroupAtPlayhead;
+        toolbar.AddChild(_addSyncGroupButton);
 
         toolbar.AddChild(new Label { Text = Loc.T("timeline.zoom", "Zoom:") });
         _zoomSlider = new HSlider
@@ -421,6 +446,10 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             SequencerSelectionKind.CharacterLayer =>
                 _selection.TrackId is string ltid && _selection.ItemId is string lid &&
                 _project.TryGetTimelineLayer(ltid, lid) is not null,
+            SequencerSelectionKind.SceneProp =>
+                _selection.ItemId is string pid && _project.TryGetProp(pid) is not null,
+            SequencerSelectionKind.SyncGroup =>
+                _selection.ItemId is string sgid && _project.TryGetSyncGroup(sgid) is not null,
             SequencerSelectionKind.CameraShot =>
                 _selection.ItemId is string sid && _project.CameraTrack.Shots.Any(s => string.Equals(s.ShotId, sid, StringComparison.Ordinal)),
             SequencerSelectionKind.EnvironmentDefault => true,
@@ -672,6 +701,68 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             }
         }
 
+        // Multi-Character Sync Locks Row (shown when any sync group exists)
+        if (_project.SyncGroups.Count > 0)
+        {
+            var syncCell = CreateHeaderCell(TrackRowHeight, palette.SurfaceElevated);
+            var syncRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            syncCell.AddChild(syncRow);
+            syncRow.AddChild(new Label
+            {
+                Text = Loc.T("timeline.sync_row_label", "Actor Sync Locks"),
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                Modulate = palette.SeverityInfo,
+                ClipText = true
+            });
+            _headersColumn.AddChild(syncCell);
+            rows.Add(new SequencerRowDescriptor(SequencerRowKind.SyncGroup, "sync_locks"));
+        }
+
+        // Interactive Props Rows (shown when any scene prop exists)
+        foreach (var prop in _project.Props)
+        {
+            var capturedPropId = prop.PropId;
+            var isSelectedProp = _selection.Kind == SequencerSelectionKind.SceneProp &&
+                                 string.Equals(_selection.ItemId, prop.PropId, StringComparison.Ordinal);
+            var propCell = CreateHeaderCell(TrackRowHeight, isSelectedProp ? palette.ButtonPressed : palette.SurfacePanel);
+            var propRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            propCell.AddChild(propRow);
+
+            var propBtn = new Button
+            {
+                Text = $"Prop: {prop.DisplayName}",
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                Alignment = HorizontalAlignment.Left,
+                ClipText = true,
+                Flat = !isSelectedProp,
+                TooltipText = $"Inspect prop '{prop.DisplayName}' ({prop.Kind}, {prop.Anchors.Count} anchor(s))"
+            };
+            propBtn.Pressed += () =>
+            {
+                _selection = new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: capturedPropId);
+                _canvas.SetSelection(_selection);
+                _inspector.Bind(_project, _selection);
+                RebuildHeadersAndRows();
+            };
+            propRow.AddChild(propBtn);
+
+            var propVisBtn = new Button
+            {
+                Text = prop.Visible ? "V" : "-",
+                TooltipText = "Toggle visibility",
+                CustomMinimumSize = new Vector2(26, 0)
+            };
+            propVisBtn.Pressed += () =>
+            {
+                if (_project?.TryGetProp(capturedPropId) is SceneProp cur)
+                    _history.Execute(new UpdateScenePropCommand(_project, cur with { Visible = !cur.Visible }), allowMerge: false);
+            };
+            propRow.AddChild(propVisBtn);
+
+            _headersColumn.AddChild(propCell);
+            rows.Add(new SequencerRowDescriptor(SequencerRowKind.SceneProp, prop.PropId, SceneProp: prop));
+        }
+
         // Camera Track Row
         {
             var camCell = CreateHeaderCell(TrackRowHeight, new Color(0.17f, 0.16f, 0.22f));
@@ -853,6 +944,54 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _inspector.Bind(_project, _selection);
     }
 
+    private void AddSceneProp(ScenePropKind kind)
+    {
+        if (_project is null)
+            return;
+
+        var propId = AllocateId("prop");
+        var offsetIdx = _project.Props.Count;
+        var pos = new SceneVec3(0.6f + (offsetIdx * 0.9f), 0f, 1.5f);
+        var prop = SceneProp.CreatePreset(propId, kind, new SceneTransform(pos, yawDegrees: 180f, scale: 1.0f));
+
+        _history.Execute(new AddScenePropCommand(_project, prop), allowMerge: false);
+        _selection = new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: propId);
+        _canvas.SetSelection(_selection);
+        _inspector.Bind(_project, _selection);
+    }
+
+    private void AddSyncGroupAtPlayhead()
+    {
+        if (_project is null || _project.CharacterTracks.Count < 2)
+            return;
+
+        var leaderId = _activeCharacterTrackId ?? _project.CharacterTracks[0].TrackId;
+        var follower = _project.CharacterTracks.FirstOrDefault(t => !string.Equals(t.TrackId, leaderId, StringComparison.Ordinal));
+        if (follower is null)
+            return;
+
+        var syncId = AllocateId("sync");
+        var sync = new MultiCharacterSyncGroup
+        {
+            SyncId = syncId,
+            Label = "Hand-Hold Sync",
+            AnimationId = "builtin_starter/locomotion:hand_hold_walk",
+            StartTime = MathF.Round(_playbackTime, 2),
+            DurationSeconds = 2.0f,
+            BlendSeconds = 0.25f,
+            LeaderCharacterTrackId = leaderId,
+            FollowerCharacterTrackId = follower.TrackId,
+            RelativeOffset = new SceneVec3(0.68f, 0f, 0f),
+            RelativeYawDegrees = 0f,
+            EnableHandContactIk = true
+        };
+
+        _history.Execute(new AddSyncGroupCommand(_project, sync), allowMerge: false);
+        _selection = new SequencerSelection(SequencerSelectionKind.SyncGroup, ItemId: syncId);
+        _canvas.SetSelection(_selection);
+        _inspector.Bind(_project, _selection);
+    }
+
     private string AllocateId(string prefix)
     {
         return $"{prefix}_{_nextGeneratedId++}";
@@ -886,6 +1025,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         Character,
         CharacterGroupHeader,
         CharacterLayer,
+        SyncGroup,
+        SceneProp,
         Camera,
         Environment,
         Audio
@@ -896,7 +1037,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         string TrackId,
         CompiledCharacterTrack? CompiledCharacter = null,
         CompiledCharacterTimelineLayer? CompiledLayer = null,
-        AudioTrack? AudioTrack = null);
+        AudioTrack? AudioTrack = null,
+        SceneProp? SceneProp = null);
 
     /// <summary>
     /// Custom-drawn time-proportional multi-track lane canvas with interactive ruler scrubbing,
@@ -1040,6 +1182,15 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     HandleLayerLaneClick(layerCct, compiledLayer, isMultiLayer: true, pos.X, clickedTime);
                     break;
 
+                case SequencerRowKind.SyncGroup:
+                    HandleSyncLaneClick(pos.X, clickedTime);
+                    break;
+
+                case SequencerRowKind.SceneProp when row.SceneProp is SceneProp prop:
+                    SelectionRequested?.Invoke(new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: prop.PropId));
+                    ScrubRequested?.Invoke(clickedTime);
+                    break;
+
                 case SequencerRowKind.Camera:
                     HandleCameraLaneClick(pos.X, clickedTime);
                     break;
@@ -1098,6 +1249,26 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             }
 
             SelectionRequested?.Invoke(selection);
+            ScrubRequested?.Invoke(clickedTime);
+        }
+
+        private void HandleSyncLaneClick(float mouseX, float clickedTime)
+        {
+            if (_project is null)
+                return;
+
+            var hitSync = _project.SyncGroups.LastOrDefault(s => clickedTime >= s.StartTime && clickedTime <= s.EndTime);
+            if (hitSync is not null)
+            {
+                SelectionRequested?.Invoke(new SequencerSelection(SequencerSelectionKind.SyncGroup, ItemId: hitSync.SyncId));
+                var rightEdgePx = hitSync.EndTime * _pixelsPerSecond;
+                if (MathF.Abs(mouseX - rightEdgePx) <= 9f)
+                    _dragOp = new DragOperation(DragMode.ResizeSyncGroup, string.Empty, hitSync.SyncId, mouseX, hitSync.StartTime, hitSync.DurationSeconds);
+                else
+                    _dragOp = new DragOperation(DragMode.MoveSyncGroup, string.Empty, hitSync.SyncId, mouseX, hitSync.StartTime, hitSync.DurationSeconds);
+                return;
+            }
+
             ScrubRequested?.Invoke(clickedTime);
         }
 
@@ -1199,6 +1370,32 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                         var newOffset = MathF.Round(MathF.Max(0f, _dragOp.InitialStart + deltaSeconds), 2);
                         if (MathF.Abs(newOffset - layer.StartOffsetSeconds) > 0.005f)
                             _history.Execute(new UpdateCharacterTimelineLayerCommand(_project, _dragOp.TrackId, layer with { StartOffsetSeconds = newOffset }));
+                    }
+
+                    break;
+                }
+
+                case DragMode.MoveSyncGroup:
+                {
+                    var sync = _project.TryGetSyncGroup(_dragOp.ItemId);
+                    if (sync is not null)
+                    {
+                        var newStart = MathF.Round(MathF.Max(0f, _dragOp.InitialStart + deltaSeconds), 2);
+                        if (MathF.Abs(newStart - sync.StartTime) > 0.005f)
+                            _history.Execute(new UpdateSyncGroupCommand(_project, sync with { StartTime = newStart }));
+                    }
+
+                    break;
+                }
+
+                case DragMode.ResizeSyncGroup:
+                {
+                    var sync = _project.TryGetSyncGroup(_dragOp.ItemId);
+                    if (sync is not null)
+                    {
+                        var newDur = MathF.Round(MathF.Max(0.2f, _dragOp.InitialDuration + deltaSeconds), 2);
+                        if (MathF.Abs(newDur - sync.DurationSeconds) > 0.005f)
+                            _history.Execute(new UpdateSyncGroupCommand(_project, sync with { DurationSeconds = newDur }));
                     }
 
                     break;
@@ -1344,6 +1541,14 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                         DrawCharacterLayerLane(font, layerCct, compiledLayer, yTop);
                         break;
 
+                    case SequencerRowKind.SyncGroup:
+                        DrawSyncGroupLane(font, _project.SyncGroups, yTop);
+                        break;
+
+                    case SequencerRowKind.SceneProp when row.SceneProp is SceneProp prop:
+                        DrawPropSummaryLane(font, prop, yTop, size.X);
+                        break;
+
                     case SequencerRowKind.Camera:
                         DrawCameraLane(font, _project.CameraTrack, yTop);
                         break;
@@ -1481,6 +1686,66 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 var cx0 = conflict.StartTime * _pixelsPerSecond;
                 var cw = MathF.Max(4f, (conflict.EndTime - conflict.StartTime) * _pixelsPerSecond);
                 DrawRect(new Rect2(cx0, yTop + TrackRowHeight - 8f, cw, 4f), palette.SeverityWarning);
+            }
+        }
+
+        private void DrawSyncGroupLane(Font? font, IReadOnlyList<MultiCharacterSyncGroup> syncGroups, float yTop)
+        {
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            foreach (var sync in syncGroups)
+            {
+                var x0 = sync.StartTime * _pixelsPerSecond;
+                var w = MathF.Max(8f, sync.DurationSeconds * _pixelsPerSecond);
+                var rect = new Rect2(x0, yTop + 4f, w, TrackRowHeight - 8f);
+                var isSelected = _selection.Kind == SequencerSelectionKind.SyncGroup &&
+                                 string.Equals(_selection.ItemId, sync.SyncId, StringComparison.Ordinal);
+
+                var fill = new Color(palette.AccentPrimary.R * 0.65f, palette.AccentPrimary.G * 0.72f, palette.AccentPrimary.B * 0.85f, 0.85f);
+                DrawRect(rect, fill);
+                DrawRect(
+                    rect,
+                    isSelected ? palette.SeverityWarning : palette.AccentHover,
+                    filled: false,
+                    width: isSelected ? 2f : 1f);
+
+                if (font is not null && w > 24f)
+                {
+                    var ikBadge = sync.EnableHandContactIk ? " [IK]" : string.Empty;
+                    DrawString(
+                        font,
+                        new Vector2(x0 + 5f, yTop + 24f),
+                        $"{sync.Label}{ikBadge}",
+                        HorizontalAlignment.Left,
+                        w - 10f,
+                        12,
+                        palette.TextPrimary);
+                }
+            }
+        }
+
+        private void DrawPropSummaryLane(Font? font, SceneProp prop, float yTop, float totalWidth)
+        {
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            var rect = new Rect2(0, yTop + 8f, totalWidth, TrackRowHeight - 16f);
+            var fill = prop.Visible
+                ? new Color(prop.Color.R * 0.55f, prop.Color.G * 0.55f, prop.Color.B * 0.55f, 0.35f)
+                : new Color(palette.SurfaceElevated.R, palette.SurfaceElevated.G, palette.SurfaceElevated.B, 0.25f);
+            DrawRect(rect, fill);
+
+            if (font is not null)
+            {
+                var anchorSummary = prop.Anchors.FirstOrDefault() is PropAnchor a
+                    ? $"Anchor '{a.Label}' @ ({prop.Transform.Position.X:0.0}, {prop.Transform.Position.Z:0.0}) yaw {prop.Transform.YawDegrees:0}deg" +
+                      (a.SeatHeightMeters is float sh ? $" | Seat {sh:0.00}m" : string.Empty)
+                    : $"{prop.Kind}";
+                DrawString(
+                    font,
+                    new Vector2(8f, yTop + 24f),
+                    anchorSummary,
+                    HorizontalAlignment.Left,
+                    totalWidth - 16f,
+                    11,
+                    palette.TextSecondary);
             }
         }
 
@@ -1640,6 +1905,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             ScrubRuler,
             MoveCharacterOffset,
             MoveLayerOffset,
+            MoveSyncGroup,
+            ResizeSyncGroup,
             MoveCameraShot,
             ResizeCameraShot,
             MoveEnvironmentCue,

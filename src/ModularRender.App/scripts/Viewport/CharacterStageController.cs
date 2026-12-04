@@ -7,6 +7,7 @@ using ModularRender.App.Rigging;
 using ModularRender.Core.Abstractions;
 using ModularRender.Core.Packs;
 using ModularRender.Core.Timeline;
+using NumVector3 = System.Numerics.Vector3;
 
 namespace ModularRender.App.Viewport;
 
@@ -125,6 +126,11 @@ public sealed class CharacterStageController
         ArgumentNullException.ThrowIfNull(sample);
         _boneAnchorBuffer.Clear();
 
+        var actorWorldTransforms = new Dictionary<string, (RuntimeActor Actor, EvaluatedCharacterState State, Transform3D SkelWorld)>(
+            sample.CharacterStates.Count,
+            StringComparer.Ordinal);
+
+        // Pass 1: Pose all characters (multi-layer + lip-sync + prop seat Contact IK).
         foreach (var charState in sample.CharacterStates)
         {
             if (!_actors.TryGetValue(charState.TrackId, out var actor))
@@ -138,13 +144,64 @@ public sealed class CharacterStageController
             var rootWorld = new Transform3D(rootBasis, new Vector3(wt.Position.X, wt.Position.Y, wt.Position.Z));
             actor.Rig.RootNode.Transform = rootWorld;
 
+            var skelWorld = rootWorld * actor.SkeletonLocalToRoot;
             if (charState.IsVisible && !charState.IsMuted)
-                actor.Player.ApplyEvaluatedState(charState);
+                actor.Player.ApplyEvaluatedState(charState, skelWorld, wt.Scale);
             else
                 actor.Rig.Skeleton.ResetBonePoses();
 
-            // Compute exact world-space Head and Chest bone positions directly from posed Skeleton3D.
-            var skelWorld = rootWorld * actor.SkeletonLocalToRoot;
+            actorWorldTransforms[charState.TrackId] = (actor, charState, skelWorld);
+        }
+
+        // Pass 2: Multi-character synchronized hand/limb Contact IK across differing character heights.
+        for (var i = 0; i < sample.ActiveSyncPairs.Count; i++)
+        {
+            var sync = sample.ActiveSyncPairs[i];
+            if (!sync.EnableHandContactIk || sync.Weight <= 1e-4f)
+                continue;
+
+            if (!actorWorldTransforms.TryGetValue(sync.LeaderCharacterTrackId, out var leaderEntry) ||
+                !actorWorldTransforms.TryGetValue(sync.FollowerCharacterTrackId, out var followerEntry))
+            {
+                continue;
+            }
+
+            if (!leaderEntry.State.IsVisible || leaderEntry.State.IsMuted ||
+                !followerEntry.State.IsVisible || followerEntry.State.IsMuted)
+            {
+                continue;
+            }
+
+            if (!leaderEntry.Actor.Player.TryGetLimbEndWorldPosition(sync.LeaderContactLimb, leaderEntry.SkelWorld, out var leadHandWorld) ||
+                !followerEntry.Actor.Player.TryGetLimbEndWorldPosition(sync.FollowerContactLimb, followerEntry.SkelWorld, out var followHandWorld))
+            {
+                continue;
+            }
+
+            var meetX = (leadHandWorld.X + followHandWorld.X) * 0.5f;
+            var meetY = Mathf.Lerp(leadHandWorld.Y, followHandWorld.Y, sync.ContactHeightRatio);
+            var meetZ = (leadHandWorld.Z + followHandWorld.Z) * 0.5f;
+            var meetWorld = new NumVector3(meetX, meetY, meetZ);
+
+            var leadFwd = leaderEntry.State.WorldTransform.GetForwardVector();
+            var leadPole = new NumVector3(-leadFwd.X * 0.4f, -0.85f, -leadFwd.Z * 0.4f);
+            leaderEntry.Actor.Player.ApplyContactIkTargets(
+                [new ContactIkTarget(sync.LeaderContactLimb, meetWorld, leadPole, sync.Weight)],
+                leaderEntry.SkelWorld,
+                leaderEntry.State.WorldTransform.Scale);
+
+            var followFwd = followerEntry.State.WorldTransform.GetForwardVector();
+            var followPole = new NumVector3(-followFwd.X * 0.4f, -0.85f, -followFwd.Z * 0.4f);
+            followerEntry.Actor.Player.ApplyContactIkTargets(
+                [new ContactIkTarget(sync.FollowerContactLimb, meetWorld, followPole, sync.Weight)],
+                followerEntry.SkelWorld,
+                followerEntry.State.WorldTransform.Scale);
+        }
+
+        // Pass 3: Compute exact world-space Head and Chest bone positions directly from final posed Skeleton3D.
+        foreach (var (trackId, (actor, charState, skelWorld)) in actorWorldTransforms)
+        {
+            var wt = charState.WorldTransform;
             var chestWorld = actor.ChestBoneIndex >= 0
                 ? ToSceneVec3(skelWorld * actor.Rig.Skeleton.GetBoneGlobalPose(actor.ChestBoneIndex).Origin)
                 : charState.DefaultAnchors.WorldChestPosition;
@@ -153,7 +210,7 @@ public sealed class CharacterStageController
                 ? ToSceneVec3(skelWorld * actor.Rig.Skeleton.GetBoneGlobalPose(actor.HeadBoneIndex).Origin)
                 : charState.DefaultAnchors.WorldHeadPosition;
 
-            _boneAnchorBuffer[charState.TrackId] = new CharacterBoneAnchors(
+            _boneAnchorBuffer[trackId] = new CharacterBoneAnchors(
                 WorldRootPosition: wt.Position,
                 WorldYawDegrees: wt.YawDegrees,
                 WorldChestPosition: chestWorld,
