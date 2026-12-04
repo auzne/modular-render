@@ -19,6 +19,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
     private readonly CoreAnimationLibrary _library;
     private CompatibilityGraph _compatibilityGraph;
     private readonly AnimationGraphController _controller;
+    private readonly IPoseContinuityProvider? _continuityProvider;
 
     private readonly Button _modeSplitBtn;
     private readonly Button _modeMapBtn;
@@ -40,11 +41,13 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
     public CompatibilityMapPanel(
         CoreAnimationLibrary library,
         CompatibilityGraph compatibilityGraph,
-        AnimationGraphController controller)
+        AnimationGraphController controller,
+        IPoseContinuityProvider? continuityProvider = null)
     {
         _library = library ?? throw new ArgumentNullException(nameof(library));
         _compatibilityGraph = compatibilityGraph ?? throw new ArgumentNullException(nameof(compatibilityGraph));
         _controller = controller ?? throw new ArgumentNullException(nameof(controller));
+        _continuityProvider = continuityProvider;
 
         CustomMinimumSize = new Vector2(270, 0);
         SizeFlagsVertical = SizeFlags.ExpandFill;
@@ -109,7 +112,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
             SizeFlagsVertical = SizeFlags.ExpandFill,
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
-        _graphCanvas = new CompatibilityGraphCanvas(_library, _compatibilityGraph);
+        _graphCanvas = new CompatibilityGraphCanvas(_library, _compatibilityGraph, _continuityProvider);
         _graphCanvas.GroupClicked += groupId =>
         {
             _selectedMapGroupId = string.Equals(_selectedMapGroupId, groupId, StringComparison.Ordinal)
@@ -530,7 +533,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
 
         if (_compatibilityGraph.TryGetDirectEdge(fromAnim.Id, targetAnim.Id, out var direct) && direct is not null)
         {
-            return direct.Reason switch
+            var (baseText, baseColor) = direct.Reason switch
             {
                 CompatibilityReason.SameGroup when direct.HasStanceMismatchWarning =>
                     ("  Same group (stance mismatch warning)", new Color(0.95f, 0.72f, 0.30f)),
@@ -543,6 +546,21 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                 _ =>
                     ("  Direct: Stance match", new Color(0.56f, 0.82f, 0.94f))
             };
+
+            var score = _continuityProvider?.ScoreTransition(fromAnim, targetAnim);
+            if (score is not null && score.Rating != PoseContinuityRating.Unknown)
+            {
+                var badgeColor = score.Rating switch
+                {
+                    PoseContinuityRating.Smooth => baseColor,
+                    PoseContinuityRating.MinorPop => new Color(0.96f, 0.78f, 0.34f),
+                    PoseContinuityRating.HardCut => new Color(0.96f, 0.45f, 0.42f),
+                    _ => baseColor
+                };
+                return ($"{baseText} | [{score.ShortBadge}]", badgeColor);
+            }
+
+            return (baseText, baseColor);
         }
 
         var path = AutoConnector.FindPath(_compatibilityGraph, fromAnim.Id, targetAnim.Id, bridgeOptions);
@@ -584,6 +602,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
 
         private readonly CoreAnimationLibrary _library;
         private CompatibilityGraph _graph;
+        private readonly IPoseContinuityProvider? _continuityProvider;
         private readonly Dictionary<string, Vector2> _groupPositions = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Vector2> _groupSizes = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Vector2> _animLocalOffsets = new(StringComparer.Ordinal);
@@ -613,10 +632,14 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         private Vector2 _rightPressPos;
         private bool _rightDragged;
 
-        public CompatibilityGraphCanvas(CoreAnimationLibrary library, CompatibilityGraph graph)
+        public CompatibilityGraphCanvas(
+            CoreAnimationLibrary library,
+            CompatibilityGraph graph,
+            IPoseContinuityProvider? continuityProvider = null)
         {
             _library = library;
             _graph = graph;
+            _continuityProvider = continuityProvider;
             ClipContents = true;
             MouseFilter = MouseFilterEnum.Stop;
             ComputeLayout();
@@ -1075,7 +1098,15 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
             if (animId is not null && _library.TryGetAnimation(animId, out var anim) && anim is not null)
             {
                 var stance = $"{anim.EntryStance ?? "any"}->{anim.EffectiveExitStance ?? "any"}";
-                return $"{anim.EffectiveDisplayName} ({anim.Id})\nGroup: {anim.GroupId} | Stance: {stance}\nDrag outside box to Flow Graph (or inside to arrange) | Double-click to spawn/chain";
+                var continuityLine = string.Empty;
+                if (_sourceAnim is not null && !string.Equals(_sourceAnim.Id, anim.Id, StringComparison.Ordinal))
+                {
+                    var score = _continuityProvider?.ScoreTransition(_sourceAnim, anim);
+                    if (score is not null && score.Rating != PoseContinuityRating.Unknown)
+                        continuityLine = $"\nContinuity from '{_sourceAnim.EffectiveDisplayName}': {score.Summary}";
+                }
+
+                return $"{anim.EffectiveDisplayName} ({anim.Id})\nGroup: {anim.GroupId} | Stance: {stance}{continuityLine}\nDrag outside box to Flow Graph (or inside to arrange) | Double-click to spawn/chain";
             }
 
             if (groupId is null || !_graph.Groups.TryGetValue(groupId, out var anims))

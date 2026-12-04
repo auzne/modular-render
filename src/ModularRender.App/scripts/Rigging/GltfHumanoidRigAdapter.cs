@@ -107,6 +107,72 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
         return GetOrLoadRawClipBundle(glbPath).Clips;
     }
 
+    /// <summary>
+    /// Samples a rig-independent canonical <see cref="ModularRender.Core.Graph.BoundaryPoseSnapshot"/>
+    /// from <paramref name="clipFilePath"/> / <paramref name="clipName"/> at <paramref name="normalizedTime"/> in [0, 1].
+    /// </summary>
+    public ModularRender.Core.Graph.BoundaryPoseSnapshot? SampleCanonicalBoundaryPose(
+        string clipFilePath,
+        string clipName,
+        float normalizedTime)
+    {
+        if (string.IsNullOrWhiteSpace(clipFilePath) || !File.Exists(clipFilePath))
+            return null;
+
+        var bundle = GetOrLoadRawClipBundle(clipFilePath);
+        if (!TrySelectClip(bundle.Clips, clipName, out var clip) || clip is null)
+            return null;
+
+        var sampleTime = Math.Clamp(normalizedTime, 0f, 1f) * MathF.Max(0f, (float)clip.Length);
+        var rotations = new Dictionary<HumanoidBone, NumQuaternion>();
+        float? normalizedHipsHeight = null;
+
+        var trackCount = clip.GetTrackCount();
+        for (var t = 0; t < trackCount; t++)
+        {
+            var trackType = clip.TrackGetType(t);
+            if (trackType is not (Animation.TrackType.Rotation3D or Animation.TrackType.Position3D))
+                continue;
+
+            var rawBoneName = ExtractBoneNameFromTrackPath(clip.TrackGetPath(t));
+            if (string.IsNullOrWhiteSpace(rawBoneName) || !HumanoidBoneMap.TryMatchBoneName(rawBoneName, out var canonical))
+                continue;
+
+            if (clip.TrackGetKeyCount(t) == 0)
+                continue;
+
+            if (trackType == Animation.TrackType.Rotation3D)
+            {
+                var rawRot = ToNumerics(clip.RotationTrackInterpolate(t, sampleTime));
+                if (bundle.SourceRests.TryGetValue(canonical, out var sourceRest))
+                {
+                    rotations[canonical] = HumanoidRetargetMath.RetargetLocalRotation(
+                        sourceLocalRotation: rawRot,
+                        sourceParentWorldRest: sourceRest.ParentWorldRestRotation,
+                        sourceBoneWorldRest: sourceRest.BoneWorldRestRotation,
+                        targetParentWorldRest: NumQuaternion.Identity,
+                        targetBoneWorldRest: NumQuaternion.Identity,
+                        mirror: false);
+                }
+                else
+                {
+                    rotations[canonical] = rawRot;
+                }
+            }
+            else if (trackType == Animation.TrackType.Position3D && canonical == HumanoidBone.Hips)
+            {
+                var pos = clip.PositionTrackInterpolate(t, sampleTime);
+                if (bundle.SourceHipHeight > 1e-3f)
+                    normalizedHipsHeight = pos.Y / bundle.SourceHipHeight;
+            }
+        }
+
+        if (normalizedHipsHeight is null && bundle.SourceHipHeight > 1e-3f)
+            normalizedHipsHeight = 1.0f;
+
+        return new ModularRender.Core.Graph.BoundaryPoseSnapshot(rotations, normalizedHipsHeight);
+    }
+
     private RawClipBundle GetOrLoadRawClipBundle(string glbPath)
     {
         var fullPath = Path.GetFullPath(glbPath);

@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using ModularRender.Core.Compiler;
+using ModularRender.Core.Graph;
+using ModularRender.Core.SceneGraph;
 using ModularRender.Core.Timeline;
 
 namespace ModularRender.App.UI;
@@ -172,7 +174,10 @@ public sealed partial class DiagnosticsDockPanel : PanelContainer
     public event Action<string?, string?, string?>? DiagnosticActivated;
     public event Action<int, int, int>? CountsChanged;
 
-    public void UpdateFromCompiledTimeline(SceneProject project, CompiledTimeline compiled)
+    public void UpdateFromCompiledTimeline(
+        SceneProject project,
+        CompiledTimeline compiled,
+        IPoseContinuityProvider? continuityProvider = null)
     {
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(compiled);
@@ -204,6 +209,39 @@ public sealed partial class DiagnosticsDockPanel : PanelContainer
                         LayerId: layer.Layer.LayerId,
                         NodeId: d.NodeId,
                         IsRuntimeLog: false));
+                }
+
+                if (continuityProvider is not null && project.CharacterGraphs.TryGetValue(layer.Layer.GraphId, out var layerGraph))
+                {
+                    var bridgedLinkIds = new HashSet<string>(
+                        layer.CompiledGraphTrack.ResolvedBridges.Select(b => b.LinkId),
+                        StringComparer.Ordinal);
+                    foreach (var link in layerGraph.Links.Values)
+                    {
+                        if (bridgedLinkIds.Contains(link.LinkId))
+                            continue;
+
+                        if (!layerGraph.Nodes.TryGetValue(link.FromNodeId, out var fromNode) ||
+                            !layerGraph.Nodes.TryGetValue(link.ToNodeId, out var toNode))
+                        {
+                            continue;
+                        }
+
+                        var score = continuityProvider.ScoreTransitionById(fromNode.AnimationId, toNode.AnimationId);
+                        if (score is { Rating: PoseContinuityRating.HardCut })
+                        {
+                            var msg = $"Transition '{fromNode.Label ?? fromNode.NodeId}' -> '{toNode.Label ?? toNode.NodeId}' has a pose continuity hard cut ({score.Summary}). Consider adjusting neutral points, blend duration, or adding a bridge.";
+                            _compilerEntries.Add(new DiagnosticEntry(
+                                DiagnosticSeverity.Warning,
+                                "POSE_CONTINUITY_HARD_CUT",
+                                sourceLabel,
+                                msg,
+                                CharacterTrackId: compiledChar.Track.TrackId,
+                                LayerId: layer.Layer.LayerId,
+                                NodeId: toNode.NodeId,
+                                IsRuntimeLog: false));
+                        }
+                    }
                 }
             }
 
