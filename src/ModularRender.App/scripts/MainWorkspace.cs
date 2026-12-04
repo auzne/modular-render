@@ -85,7 +85,7 @@ public partial class MainWorkspace : Control
     private Label? _activeReadoutLabel;
 
     private float _playbackTime;
-    private bool _isPlaying = true;
+    private bool _isPlaying;
     private bool _loopPlayback = true;
     private bool _suppressScrubSignal;
     private bool _isRebuildingProjectState;
@@ -576,8 +576,6 @@ public partial class MainWorkspace : Control
                 _packageController?.ClearCurrentProjectPath();
                 LoadSceneProject(CreateEmptySceneProject(), emitStartupLogs: false);
                 _hasActiveUserSession = true;
-                _isPlaying = true;
-                UpdateTransportUi();
                 _launcherOverlay.HideLauncher();
             });
         };
@@ -588,8 +586,6 @@ public partial class MainWorkspace : Control
                 _packageController?.ClearCurrentProjectPath();
                 LoadSceneProject(CreateStarterDemoProject(), emitStartupLogs: false);
                 _hasActiveUserSession = true;
-                _isPlaying = true;
-                UpdateTransportUi();
                 _launcherOverlay.HideLauncher();
             });
         };
@@ -852,7 +848,7 @@ public partial class MainWorkspace : Control
         var controlsRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         vbox.AddChild(controlsRow);
 
-        _playPauseButton = new Button { Text = Loc.T("transport.pause", "Pause") };
+        _playPauseButton = new Button { Text = Loc.T("transport.play", "Play") };
         _playPauseButton.Pressed += TogglePlayPause;
         controlsRow.AddChild(_playPauseButton);
 
@@ -1064,8 +1060,6 @@ public partial class MainWorkspace : Control
 
         LoadSceneProject(loadedProject, emitStartupLogs: false);
         _hasActiveUserSession = true;
-        _isPlaying = true;
-        UpdateTransportUi();
         _launcherOverlay?.HideLauncher();
 
         _recentProjects?.Record(loadedProject.Name, archivePath);
@@ -1093,10 +1087,12 @@ public partial class MainWorkspace : Control
         _activeLayerId = firstTrack?.EffectiveTimelines.FirstOrDefault()?.LayerId;
         _pilotFreeOrbit = false;
         _playbackTime = 0f;
+        _isPlaying = false;
         _addedActorCounter = _project.CharacterTracks.Count + 1;
 
         _commandHistory.Clear();
         RebuildAndSyncAll(emitStartupLogs);
+        UpdateTransportUi();
         UpdateUndoRedoButtons();
         MarkProjectClean();
     }

@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Tracks exact project dirty state against the last saved/loaded snapshot (clearing cleanly if edits are undone back to the saved state) and reflects unsaved changes with a `*` indicator in the window title.
   - Intercepts window close (`NotificationWMCloseRequest` with `AutoAcceptQuit = false` in interactive desktop mode), `New Empty Project`, `Open Project`, `Reset Demo Scene`, Project Launcher transitions, and `.mrender` drag-and-drop with a localized **Save / Don't Save / Cancel** dialog (automatically completing the pending action after saving, or aborting cleanly if the Save dialog is canceled).
 
+### Changed
+- **Stopped-by-Default Playback**: Workspace startup, new projects, starter demo resets, and opened `.mrender` projects now always start with timeline playback stopped at `t = 0.00s` (with the transport button showing `Play`) until the user explicitly starts playback.
+
 ## [0.8.0] - 2026-12-04
 
 ### Added
