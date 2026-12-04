@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-04
+
 ### Changed
 - **Data-Driven Starter Demo Example (`assets/examples/starter_demo.mrender`)**: Moved the Starter Demo scene out of hardcoded C# (`MainWorkspace.CreateStarterDemoProject`) into a real portable `.mrender` example project loaded via `ProjectPackager.LoadFromArchive` (so the demo can be edited, saved, dragged-and-dropped, or CLI-rendered directly), and updated `.github/workflows/release-alpha.yml` to package all built-in packs and `assets/examples/`.
 
