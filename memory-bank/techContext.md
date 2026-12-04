@@ -9,7 +9,7 @@
 - **Licensing**:
   - **Code**: **GPL-3.0** with an explicit user-output exception (user-created scenes, projects, and rendered outputs belong solely to the user).
   - **Built-in Assets (Models & Modular Animations)**: **CC0 1.0 (Public Domain)** (`ASSETS_LICENSE.md`).
-- **Scene Authoring UX**: **Node Graph + Timeline Hybrid** — Node Graph chains modular animations and transition logic; Timeline coordinates multiple characters, cameras, lights, and audio.
+- **Scene Authoring UX**: **Node Graph + Timeline Hybrid** inside a Visual Studio–style retractable/movable dock shell (`WorkspaceDockHost`) with a startup Project Launcher, dedicated Diagnostics & Notifications docks, structured JSON localization (`Resources/Locales/en.json` embedded + external `locales/*.json`), and theme compatibility (`WorkspaceThemeManager`, Dark Studio default).
 - **3D Asset & Rigging Standard**:
   - **Initial**: **glTF 2.0 (`.glb`/`.gltf`) + Godot `SkeletonProfileHumanoid`** (compatible with Mixamo, Blender Rigify, and standard humanoid rigs).
   - **Evolution Note**: Keep the character/rig import & retargeting layer abstracted (`ICharacterRigAdapter`) so the project can adopt or pivot to **VRM** later if VRM proves to be a better fit (e.g., for standardized blendshapes, spring physics, or community models).

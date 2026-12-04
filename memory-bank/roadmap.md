@@ -15,17 +15,17 @@
   - Built-in per-node parameters: `speed`, `loop_count`/duration, `neutral_point_override`, `blend_seconds`, `mirror`, and motion mode (`root_motion` vs. `in_place`), plus `CommandHistory` Undo/Redo for graph edits.
   - Live real-time playback, deterministic scrubbing, orbit camera, and compiled track preview bar.
 
-## Phase 2: Timeline Hybrid, Smart Bridges, Packaging & Video/Image Export *(Completed — v0.6.0)*
+## Phase 2: Timeline Hybrid, Smart Bridges, Packaging & Video/Image Export *(Completed — v0.6.0; Alpha UX Polish — v0.6.3)*
 - [x] Build the **Timeline Sequencer** synchronized with compiled Scene Flow Graphs (with shared Undo/Redo command history):
   - Multi-character tracks, Camera track (cuts, paths, and **"Director Assist" Smart Camera Presets** like *Establishing Wide*, *Medium Tracking*, *Over-the-Shoulder*, *Close-Up Portrait*, and *Hero Orbit* auto-targeting `Head`/`Chest` bones with smooth damping & Rule-of-Thirds framing), Lighting/Environment presets (instant runtime **Lightweight/Stylized ↔ Real-Time PBR** switching with 1-click **"Lookbook" Studio Presets**: *Anime Cel + Ink Outlines*, *Clay Mannequin*, *Soft Studio PBR*, *Golden Hour Rim*, *High-Contrast Noir*; OpenGL backend low priority), and Audio track.
-- [x] Upgrade the **Auto-Connector** with **Seeded Random Bridge** UX refinements (tag constraints UI, link blend override, coalesced link edits), interactive visual **Animation Compatibility Map** graph view, and **Transition Ghost / Onion-Skin Preview** (translucent outgoing amber + incoming cyan pose ghosts at transition points while tuning neutral points & blends).
+- [x] Upgrade the **Auto-Connector** with **Seeded Random Bridge** UX refinements (tag constraints UI, link blend override, coalesced link edits), interactive visual **Animation Compatibility Map** graph view (including expandable group containers with constrained-draggable animation sub-nodes), and **Transition Ghost / Onion-Skin Preview** (translucent outgoing amber + incoming cyan pose ghosts at transition points while tuning neutral points & blends).
 - [x] Add **Creator-Defined Animation Parameters** (typed `float`/`bool`/`enum` controls auto-generated on nodes, crossfade interpolation, blendshape & posture evaluation).
 - [x] Save/Load portable **`.mrender`** ZIP project files (referencing built-in packs by ID+version while embedding custom assets by default, plus a **"Save Self-Contained / Bundle All"** option) and drag-and-drop **`.mranim`/`.mrpack`** import/export.
 - [x] Implement **Deterministic Renderer & Export**:
   - `PNG` and `EXR` image sequence export.
-  - `MP4`, `WebM`, and `MKV` video export via `IVideoEncoder` (FFmpeg CLI raw-frame piping).
+  - `MP4`, `WebM`, and `MKV` video export via `IVideoEncoder` (FFmpeg CLI raw-frame piping) with `480p`/`720p`/`1080p`/`1440p`/`2160p` resolution presets and `24`/`30`/`60`/Custom FPS presets.
   - **Headless CLI Render Mode** (`--render <scene.mrender> --out <path> --fps <N>`) for deterministic overnight, batch, and CI rendering.
-- [x] Package first alpha builds for **Linux and Windows** (`.github/workflows/release-alpha.yml` + `docs/export-and-packaging.md`).
+- [x] Package first alpha builds for **Linux and Windows** (`.github/workflows/release-alpha.yml` + `docs/export-and-packaging.md`) and polish workspace UX (`v0.6.2`–`v0.6.3`): Visual Studio–style retractable/movable dock panels with remembered pin state & layout persistence, dedicated Diagnostics & Notifications docks, startup Project Launcher with Recent Projects, structured JSON localization & Dark Studio theme infrastructure, Godot boot-splash removal, and path-filtered Node 24 CI workflows.
 
 ## Phase 3: Layering, Usability, Secondary Motion & Built-In Content Library
 - Add **Affected Body Parts (`BodyPartMask`) & Multiple Character Timelines** (ordered per-character animation layers where **Timeline `0` = highest priority**, new timelines append below lowest and can be reordered/swapped, overlapping body-part conflict checks warn in the Diagnostics dock with higher priority winning contested bones) plus **Upper-Body/Facial Layering** and **Audio-Driven Auto Lip-Sync** (amplitude/viseme analysis and Rhubarb Lip Sync JSON import driving jaw/mouth blendshapes from the Timeline Audio Track).
