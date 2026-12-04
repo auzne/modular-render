@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Affected Body Parts (`BodyPartMask`)** (`ModularRender.Core.Animations`):
+  - Added `[Flags]` `BodyPartMask` enum (`HipsRoot`, `SpineTorso`, `Head`, `FaceBlendshapes`, `LeftArm`, `LeftHand`, `RightArm`, `RightHand`, `LeftLeg`, `RightLeg`, plus `LowerBody`, `UpperBody`, `ArmsAndHands`, and `FullBody` presets), snake_case JSON array/token converter (`affected_body_parts` on `ModularAnimation`, defaulting to `FullBody` when omitted for full backward compatibility), `BodyPartMaskUtility` bone classification and left/right mirroring, and propagation onto `CompiledSegment.AffectedBodyParts` (mirror-adjusted when `Mirror = true`).
+  - Updated `builtin_starter` pack's `wave_hello` to `["right_arm", "right_hand", "head"]` so it layers cleanly on top of locomotion while remaining standalone-compatible, and added a read-only `Body Parts` summary to `NodeInspectorPanel`.
+- **Multiple Character Timelines / Layers & Conflict Detection** (`ModularRender.Core.Timeline` & `TimelineSequencerPanel`):
+  - Added `CharacterTimelineLayer` and optional `timelines` list on `CharacterTrack` (preserving 100% backward compatibility with legacy single-graph projects via `EffectiveTimelines`) with ascending priority (`Timeline 0` = highest priority; newly added layers append below lowest priority).
+  - Added reversible `CommandHistory` commands (`AddCharacterTimelineLayerCommand`, `RemoveCharacterTimelineLayerCommand`, `UpdateCharacterTimelineLayerCommand`, `ReorderCharacterTimelineLayerCommand`) and multi-layer UX in `TimelineSequencerPanel` & `SequencerInspectorPanel` (compact single row with `+L` expanding into grouped `T0`/`T1`... rows with `^`/`v` priority reorder, `M` mute, `x` remove, per-layer offset drag, and active graph switching).
+  - Added compile-time `BODY_PART_CONFLICT` warning detection in `TimelineCompiler` checking overlapping active windows across a character's non-muted timelines, reporting contested body parts and priority winner to `DiagnosticsDockPanel` (with click-to-jump layer/node focus) and highlighting contested spans on the sequencer canvas.
+- **Upper-Body & Facial Layering + Deterministic Audio-Driven Auto Lip-Sync** (`ModularRender.Core.Audio` & `CompiledTrackPlayer`):
+  - Upgraded `CompiledTrackPlayer` to zero-allocation ascending-priority per-bone and per-blendshape compositing (`ApplyEvaluatedState` / `ApplyLayers`), applying custom parameters only to bones/blendshapes owned by each layer and letting the highest-priority `HipsRoot` layer drive root displacement.
+  - Added engine-agnostic `RhubarbLipSyncParser` (standard 9-shape `A–H, X` JSON `mouthCues` with smooth boundary ramps), pure-C# `WavLipSyncAnalyzer` (8/16/24-bit PCM & 32-bit IEEE float RIFF/WAVE RMS + ZCR envelope/viseme analyzer), `ILipSyncDataProvider` / `FileLipSyncDataProvider`, and `AudioTrackClip` lip-sync fields (`lip_sync_mode`, `lip_sync_data_path`, `lip_sync_gain`, plus `.mrender` archive embedding/remapping in `ProjectPackager`).
+  - Wired deterministic lip-sync evaluation into `CompiledTimeline.Evaluate(...)` and `CompiledTrackPlayer` (driving standard VRM/ARKit/Oculus mouth blendshapes with automatic `Jaw` bone or subtle deterministic `Head` speech-cadence fallback on rigs without mouth morph targets), working identically during scrubbing and offline video/image export.
+  - Added CC0 sample `assets/builtin-packs/starter-humanoid/audio/wave_greeting.wav` and `wave_greeting.rhubarb.json` wired to `Partner`'s 2-layer walk+wave demo in the Starter Scene, plus audio/Rhubarb file browser & lip-sync inspector controls in `SequencerInspectorPanel`.
+  - Added `LayeringAndLipSyncTests` xUnit test suite covering `BodyPartMask`, multi-timeline commands, conflict detection, Rhubarb JSON parsing, WAV analysis, and `.mrender` lip-sync packaging (65/65 tests passing).
+
 ## [0.6.3] - 2026-12-04
 
 ### Added

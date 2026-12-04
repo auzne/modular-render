@@ -48,10 +48,10 @@ modular-render/
 - **Scene Flow Graph Panel** (Godot `GraphEdit`/`GraphNode`): Per-character visual authoring of modular animation chains, per-node parameters, smart bridges (with expand/reroll), and transition overrides.
 - **Animation Compatibility Map / Spawner (`CompatibilityMapPanel`)**: Visual pan/zoomable directed group graph with an **Expand** mode turning groups into framed containers holding constrained-draggable animation sub-nodes, paired with a filterable spawner list.
 - **Timeline Panel (`TimelineSequencerPanel`)**: Multi-track sequencer synchronizing:
-  - Character tracks (displaying compiled animation blocks from each character's Scene Flow Graph)
+  - Character tracks (supporting single-layer compact rows and multi-layer ordered `CharacterTimelineLayer` stacks with `Timeline 0` highest priority, `^`/`v` reorder, mute/remove, `BODY_PART_CONFLICT` stripes, and per-layer Scene Flow Graph switching)
   - Camera tracks (cuts, smooth paths, FOV/DOF keyframes, and **"Director Assist" Smart Camera Presets** auto-targeting character `Head`/`Chest` bones)
   - Lighting & Environment tracks (sun angle, 1-click **"Lookbook" Studio Presets**, stylized vs. PBR look)
-  - Audio tracks (dialogue, music, SFX, plus Phase 3 **Audio-Driven Auto Lip-Sync**)
+  - Audio tracks (dialogue, music, SFX, plus deterministic **Audio-Driven Auto Lip-Sync** via WAV amplitude/viseme envelope analysis and Rhubarb Lip Sync JSON cue import)
 - **Diagnostics & Notifications Docks (`DiagnosticsDockPanel` & `NotificationsDockPanel`)**: Dedicated bottom tool windows for live compiler/runtime Errors/Warnings/Info (with click-to-jump node focus) and timestamped activity/job history (with 1-click **Open Folder** on exports).
 - **3D Viewport**: Interactive camera, transform/path gizmos, live real-time PBR/stylized preview, Phase 2 **Transition Ghost / Onion-Skin Preview**, plus Phase 3–4 **Prop Interaction Anchors**, **Contact IK** (height/prop contact adjustments), and deterministic cached **Hair/SpringBone Simulation** (model-defined spring bones + software solver).
 
