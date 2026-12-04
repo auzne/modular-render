@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Drag from Compatibility Map to Scene Flow Graph** (`CompatibilityMapPanel` & `AnimationGraphController`): Added drag-and-drop spawning from both the Compatibility Map spawner list rows and interactive map nodes (compact groups or expanded animation sub-nodes dragged past their group box) directly onto the Scene Flow Graph at the drop position, alongside existing double-click spawning.
+- **Starter Demo Hand-Holding Sync Example** (`MainWorkspace`): Added a live `Hand-Hold Walk` (`MultiCharacterSyncGroup`) pairing `Lead` (`RightHand`) and `Partner` (`LeftHand`, `scale = 0.94`) with height-compensated two-pass Hand Contact IK while `Partner`'s free right arm performs the layered `Wave Overlay` and lip-sync greeting.
+
+### Changed
+- **Non-Pinned Dock Windows Start Minimized** (`WorkspaceDockHost`): Unpinned dock panels now always start retracted to their edge rails (both on initial registration and when restoring persisted layouts), keeping the 3D viewport unobstructed until opened.
+
 ## [0.8.1] - 2026-12-04
 
 ### Added

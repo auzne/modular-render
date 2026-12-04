@@ -41,6 +41,9 @@
 - Community marketplace/repository integration (pack discovery, versioning, checksum verification), **Executable Signing** (Windows Authenticode, macOS Developer ID signing/notarization, SHA-256 checksums), and full macOS support (promoted from Phase 3 experimental builds).
 
 ## Backlog / Low-Priority Future Ideas
+- **GitHub Wiki** — community-accessible wiki documenting getting started, workspace workflows, shortcuts, and troubleshooting.
+- **Creator Documentation (Compatible Animations & Character Models)** — step-by-step user/creator guide for rigging compatible humanoid models (`glTF 2.0` / `SkeletonProfileHumanoid`), authoring modular clips (`enter`/`exit`/`neutral_points`, `affected_body_parts`, `participants`), and packaging `.mranim`/`.mrpack` bundles.
+- **Starter Demo Analysis & Animation Polish** — audit and refine the Starter Demo choreography and built-in animation clips (smoothing currently clunky transitions and poses) once major features are implemented.
 - **GitHub Pages Project Site** — static showcase, user/creator documentation (`.mrpack`/`.mranim` format reference, rigging & export guides), and release download portal hosted via GitHub Pages.
 - **UI Improvements & Additional Themes** — visual polish, custom vector icons, high-DPI refinements, and Light / High-Contrast / custom themes built on top of `WorkspaceThemeManager` (currently Dark Studio only).
 - **Community Translations (Localization Catalogs)** — non-English JSON locale catalogs (`Resources/Locales/*.json` / external `locales/`) built on top of `LocalizationCatalog` & `Loc`.

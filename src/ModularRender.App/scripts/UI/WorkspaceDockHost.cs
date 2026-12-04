@@ -282,7 +282,12 @@ public sealed partial class WorkspaceDockHost : Control
         if (content.GetParent() is Node existingParent)
             existingParent.RemoveChild(content);
 
-        var entry = new DockEntry(panelId, title, shortTabLabel, content, defaultZone, defaultState, defaultFlyoutExtent);
+        // Non-pinned panels always start minimized (retracted to their edge rail).
+        var initialState = defaultState == DockPanelState.Pinned
+            ? DockPanelState.Pinned
+            : DockPanelState.Retracted;
+
+        var entry = new DockEntry(panelId, title, shortTabLabel, content, defaultZone, initialState, defaultFlyoutExtent);
         entry.Frame = new DockPanelFrame(
             entry,
             onPinToggled: () => TogglePinState(panelId),
@@ -632,7 +637,10 @@ public sealed partial class WorkspaceDockHost : Control
                         continue;
 
                     entry.Zone = saved.Zone;
-                    entry.State = saved.State;
+                    // Non-pinned windows always start minimized (retracted) instead of opening as flyouts on startup.
+                    entry.State = saved.State == DockPanelState.Pinned
+                        ? DockPanelState.Pinned
+                        : DockPanelState.Retracted;
                     entry.WasPinned = saved.WasPinned;
                     entry.FlyoutExtent = saved.Zone == DockZone.Bottom
                         ? Mathf.Clamp(saved.FlyoutExtent, MinFlyoutBottomHeight, MaxFlyoutBottomHeight)

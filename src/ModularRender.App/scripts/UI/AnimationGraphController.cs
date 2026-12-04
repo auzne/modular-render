@@ -19,6 +19,22 @@ namespace ModularRender.App.UI;
 /// </summary>
 public sealed class AnimationGraphController
 {
+    public const string AnimationDragPayloadPrefix = "mr_anim_id:";
+
+    public static string CreateAnimationDragPayload(string animationId) =>
+        AnimationDragPayloadPrefix + animationId;
+
+    public static string? TryParseAnimationDragPayload(Variant data)
+    {
+        if (data.VariantType != Variant.Type.String)
+            return null;
+
+        var raw = data.AsString();
+        return raw.StartsWith(AnimationDragPayloadPrefix, StringComparison.Ordinal)
+            ? raw[AnimationDragPayloadPrefix.Length..]
+            : null;
+    }
+
     private readonly GraphEdit _graphEdit;
     private readonly CoreAnimationLibrary _library;
     private CompatibilityGraph _compatibilityGraph;
@@ -444,6 +460,27 @@ public sealed class AnimationGraphController
         _graphEdit.NodeSelected += OnGraphNodeSelected;
         _graphEdit.NodeDeselected += OnGraphNodeDeselected;
         _graphEdit.PopupRequest += OnGraphPopupRequest;
+        _graphEdit.SetDragForwarding(
+            Callable.From<Vector2, Variant>(_ => default),
+            Callable.From<Vector2, Variant, bool>(CanDropAnimationData),
+            Callable.From<Vector2, Variant>(DropAnimationData));
+    }
+
+    private bool CanDropAnimationData(Vector2 atPosition, Variant data)
+    {
+        var animId = TryParseAnimationDragPayload(data);
+        return animId is not null && _library.TryGetAnimation(animId, out _);
+    }
+
+    private void DropAnimationData(Vector2 atPosition, Variant data)
+    {
+        var animId = TryParseAnimationDragPayload(data);
+        if (animId is null || !_library.TryGetAnimation(animId, out _))
+            return;
+
+        var graphPos = (atPosition + _graphEdit.ScrollOffset) / MathF.Max(0.1f, _graphEdit.Zoom);
+        var centered = new GraphPosition(graphPos.X - 105f, graphPos.Y - 24f);
+        AddAnimationNode(animId, connectFromSelected: false, explicitPosition: centered);
     }
 
     private void OnGraphPopupRequest(Vector2 atPosition)
@@ -831,6 +868,10 @@ public sealed class AnimationGraphController
                 graphNode.AcceptEvent();
             }
         };
+        graphNode.SetDragForwarding(
+            Callable.From<Vector2, Variant>(_ => default),
+            Callable.From<Vector2, Variant, bool>(CanDropAnimationData),
+            Callable.From<Vector2, Variant>((_, data) => DropAnimationData(_graphEdit.GetLocalMousePosition(), data)));
 
         var slotLabel = new Label
         {

@@ -302,7 +302,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         ModularAnimation? selectedAnim,
         AutoConnectOptions bridgeOptions)
     {
-        var box = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var box = new DraggableAnimationRow(anim);
         var capturedAnimId = anim.Id;
         var capturedGroupId = anim.GroupId;
         box.GuiInput += @event =>
@@ -312,18 +312,31 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                 ShowAnimationContextMenu(capturedAnimId, capturedGroupId);
                 box.AcceptEvent();
             }
+            else if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true, DoubleClick: true })
+            {
+                var connect = _controller.SelectedNodeId is not null;
+                _controller.AddAnimationNode(capturedAnimId, connectFromSelected: connect);
+                box.AcceptEvent();
+            }
         };
-        var topRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var topRow = new HBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            MouseFilter = MouseFilterEnum.Pass
+        };
         box.AddChild(topRow);
 
         var paramBadge = anim.Parameters.Count > 0 ? $" ({anim.Parameters.Count}p)" : string.Empty;
+        var baseTip = anim.Tags.Count > 0 ? $"Tags: {string.Join(", ", anim.Tags)}" : anim.Id;
         var nameLabel = new Label
         {
             Text = $"{anim.EffectiveDisplayName}{paramBadge}",
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             ClipText = true,
-            TooltipText = anim.Tags.Count > 0 ? $"Tags: {string.Join(", ", anim.Tags)}" : anim.Id
+            MouseFilter = MouseFilterEnum.Ignore,
+            TooltipText = baseTip
         };
+        box.TooltipText = $"{baseTip}\nDrag onto Scene Flow Graph or double-click to spawn";
         topRow.AddChild(nameLabel);
 
         var addBtn = new Button
@@ -348,11 +361,65 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         {
             Text = statusText,
             Modulate = statusColor,
+            MouseFilter = MouseFilterEnum.Ignore,
             AutowrapMode = TextServer.AutowrapMode.WordSmart
         };
         box.AddChild(statusLabel);
 
         return box;
+    }
+
+    private static Control CreateAnimationDragPreview(ModularAnimation anim)
+    {
+        var palette = WorkspaceThemeManager.CurrentPalette;
+        var panel = new PanelContainer
+        {
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+        var style = new StyleBoxFlat
+        {
+            BgColor = palette.SurfaceElevated,
+            BorderColor = palette.BorderAccent,
+            BorderWidthLeft = 2,
+            BorderWidthRight = 2,
+            BorderWidthTop = 2,
+            BorderWidthBottom = 2,
+            CornerRadiusTopLeft = 4,
+            CornerRadiusTopRight = 4,
+            CornerRadiusBottomLeft = 4,
+            CornerRadiusBottomRight = 4,
+            ContentMarginLeft = 8,
+            ContentMarginRight = 8,
+            ContentMarginTop = 4,
+            ContentMarginBottom = 4
+        };
+        panel.AddThemeStyleboxOverride("panel", style);
+        panel.AddChild(new Label
+        {
+            Text = $"[{anim.GroupId}] {anim.EffectiveDisplayName}",
+            Modulate = palette.TextPrimary,
+            MouseFilter = MouseFilterEnum.Ignore
+        });
+        return panel;
+    }
+
+    private sealed partial class DraggableAnimationRow : VBoxContainer
+    {
+        private readonly ModularAnimation _animation;
+
+        public DraggableAnimationRow(ModularAnimation animation)
+        {
+            _animation = animation;
+            SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            MouseFilter = MouseFilterEnum.Stop;
+            MouseDefaultCursorShape = CursorShape.PointingHand;
+        }
+
+        public override Variant _GetDragData(Vector2 atPosition)
+        {
+            SetDragPreview(CreateAnimationDragPreview(_animation));
+            return AnimationGraphController.CreateAnimationDragPayload(_animation.Id);
+        }
     }
 
     private void ShowAnimationContextMenu(string animationId, string groupId)
@@ -534,7 +601,10 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         private string? _draggingAnimId;
         private string? _draggingAnimGroupId;
         private Vector2 _dragPointerOffset;
+        private Vector2 _dragAnimStartLocalOffset;
         private bool _didDragAnim;
+        private string? _pendingGroupDragId;
+        private Vector2 _leftPressPos;
 
         private Vector2 _panOffset = new(14f, 18f);
         private float _zoom = 0.88f;
@@ -801,6 +871,9 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                     {
                         if (mb.Pressed)
                         {
+                            _leftPressPos = mb.Position;
+                            _pendingGroupDragId = null;
+
                             if (_groupsExpanded && HitTestAnimationNode(mb.Position, out var animGroupId, out var animId, out var animTopLeft))
                             {
                                 if (mb.DoubleClick)
@@ -815,6 +888,9 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                                     _draggingAnimId = animId;
                                     _draggingAnimGroupId = animGroupId;
                                     _dragPointerOffset = graphPos - animTopLeft;
+                                    _dragAnimStartLocalOffset = _animLocalOffsets.TryGetValue(animId, out var startOff)
+                                        ? startOff
+                                        : Vector2.Zero;
                                     _didDragAnim = false;
                                 }
 
@@ -828,7 +904,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                                 if (mb.DoubleClick)
                                     GroupDoubleClicked?.Invoke(hit);
                                 else
-                                    GroupClicked?.Invoke(hit);
+                                    _pendingGroupDragId = hit;
                             }
                             else if (_selectedFilterGroupId is not null)
                             {
@@ -851,6 +927,13 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                             QueueRedraw();
                             AcceptEvent();
                         }
+                        else if (_pendingGroupDragId is not null)
+                        {
+                            var clickedGroup = _pendingGroupDragId;
+                            _pendingGroupDragId = null;
+                            GroupClicked?.Invoke(clickedGroup);
+                            AcceptEvent();
+                        }
                     }
 
                     break;
@@ -870,10 +953,36 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                              _groupSizes.TryGetValue(_draggingAnimGroupId, out var grpSize))
                     {
                         var graphPos = (mm.Position - _panOffset) / _zoom;
-                        var desiredLocal = graphPos - grpPos - _dragPointerOffset;
-                        _animLocalOffsets[_draggingAnimId] = ClampAnimLocalOffset(desiredLocal, grpSize);
-                        _didDragAnim = true;
-                        QueueRedraw();
+                        var groupRect = new Rect2(grpPos, grpSize).Grow(8f);
+                        var insideCanvas = new Rect2(Vector2.Zero, Size).HasPoint(mm.Position);
+
+                        if (!insideCanvas || !groupRect.HasPoint(graphPos))
+                        {
+                            var dragAnimId = _draggingAnimId;
+                            _animLocalOffsets[dragAnimId] = _dragAnimStartLocalOffset;
+                            _draggingAnimId = null;
+                            _draggingAnimGroupId = null;
+                            _didDragAnim = false;
+                            QueueRedraw();
+                            StartAnimationDragToGraph(dragAnimId);
+                            AcceptEvent();
+                        }
+                        else
+                        {
+                            var desiredLocal = graphPos - grpPos - _dragPointerOffset;
+                            _animLocalOffsets[_draggingAnimId] = ClampAnimLocalOffset(desiredLocal, grpSize);
+                            _didDragAnim = true;
+                            QueueRedraw();
+                            AcceptEvent();
+                        }
+                    }
+                    else if (_pendingGroupDragId is not null && mm.Position.DistanceTo(_leftPressPos) > 6f)
+                    {
+                        var dragGroupId = _pendingGroupDragId;
+                        _pendingGroupDragId = null;
+                        var anims = _library.GetByGroup(dragGroupId);
+                        if (anims.Count > 0)
+                            StartAnimationDragToGraph(anims[0].Id);
                         AcceptEvent();
                     }
                     else
@@ -951,26 +1060,36 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
             return null;
         }
 
+        private void StartAnimationDragToGraph(string animationId)
+        {
+            if (!_library.TryGetAnimation(animationId, out var anim) || anim is null)
+                return;
+
+            ForceDrag(
+                AnimationGraphController.CreateAnimationDragPayload(anim.Id),
+                CreateAnimationDragPreview(anim));
+        }
+
         private string BuildHoverTooltip(string? groupId, string? animId)
         {
             if (animId is not null && _library.TryGetAnimation(animId, out var anim) && anim is not null)
             {
                 var stance = $"{anim.EntryStance ?? "any"}->{anim.EffectiveExitStance ?? "any"}";
-                return $"{anim.EffectiveDisplayName} ({anim.Id})\nGroup: {anim.GroupId} | Stance: {stance}\nDrag to arrange inside group box | Double-click to spawn/chain";
+                return $"{anim.EffectiveDisplayName} ({anim.Id})\nGroup: {anim.GroupId} | Stance: {stance}\nDrag outside box to Flow Graph (or inside to arrange) | Double-click to spawn/chain";
             }
 
             if (groupId is null || !_graph.Groups.TryGetValue(groupId, out var anims))
             {
                 return _groupsExpanded
-                    ? Loc.T("map.legend_expanded", "Drag animations inside group boxes | Double-click to spawn | Right/Mid-drag pan | Wheel zoom")
-                    : Loc.T("map.legend_collapsed", "Click group to filter | Double-click to spawn | Right/Mid-drag pan | Wheel zoom");
+                    ? Loc.T("map.legend_expanded", "Drag animations out to Flow Graph (or inside box to arrange) | Double-click to spawn | Right/Mid-drag pan | Wheel zoom")
+                    : Loc.T("map.legend_collapsed", "Click group to filter | Drag or double-click to spawn in Flow Graph | Right/Mid-drag pan | Wheel zoom");
             }
 
             var names = string.Join(", ", anims.Select(a => a.EffectiveDisplayName));
             var stances = string.Join(
                 ", ",
                 anims.Select(a => $"{a.EntryStance ?? "any"}->{a.EffectiveExitStance ?? "any"}").Distinct());
-            return $"Group [{groupId}]\nAnimations ({anims.Count}): {names}\nStances: {stances}";
+            return $"Group [{groupId}]\nAnimations ({anims.Count}): {names}\nStances: {stances}\nDrag to Scene Flow Graph or double-click to spawn";
         }
 
         public override void _Draw()

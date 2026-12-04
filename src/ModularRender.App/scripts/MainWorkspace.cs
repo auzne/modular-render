@@ -1715,7 +1715,7 @@ public partial class MainWorkspace : Control
                 DisplayName = "Partner",
                 GraphId = "graph_partner_wave",
                 StartOffsetSeconds = 1.45f,
-                InitialTransform = new SceneTransform(new SceneVec3(0.95f, 0f, 1.35f), yawDegrees: -150f, scale: 1.0f),
+                InitialTransform = new SceneTransform(new SceneVec3(-1.07f, 0f, -1.6f), yawDegrees: 0f, scale: 0.94f),
                 TintColor = CharacterAccentPalette[1],
                 Timelines =
                 [
@@ -1731,11 +1731,31 @@ public partial class MainWorkspace : Control
                         LayerId = "char_partner_tl1",
                         Name = "Walk Base",
                         GraphId = "graph_partner",
-                        StartOffsetSeconds = 0.45f
+                        StartOffsetSeconds = 0.20f
                     }
                 ]
             },
             partnerWaveGraph);
+
+        // Multi-Character Sync Lock: Lead (RightHand) & Partner (LeftHand) walk hand-in-hand with height-compensated Contact IK
+        // while Partner's RightArm/RightHand stays free for the layered Wave Overlay & lip-sync greeting.
+        project.AddSyncGroup(new MultiCharacterSyncGroup
+        {
+            SyncId = "sync_hand_hold",
+            Label = "Hand-Hold Walk",
+            AnimationId = "builtin_starter/locomotion:hand_hold_walk",
+            StartTime = 1.20f,
+            DurationSeconds = 1.85f,
+            BlendSeconds = 0.25f,
+            LeaderCharacterTrackId = "char_lead",
+            FollowerCharacterTrackId = "char_partner",
+            RelativeOffset = new SceneVec3(-0.62f, 0f, 0f),
+            RelativeYawDegrees = 0f,
+            EnableHandContactIk = true,
+            LeaderContactLimb = ModularRender.Core.Abstractions.ContactIkLimb.RightHand,
+            FollowerContactLimb = ModularRender.Core.Abstractions.ContactIkLimb.LeftHand,
+            ContactHeightRatio = 0.5f
+        });
 
         // Director Assist Camera Cuts (Wide -> Medium Tracking w/ Rule-of-Thirds -> Portrait following Head as Lead sits!)
         project.AddCameraShot(new CameraShot

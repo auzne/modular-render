@@ -208,8 +208,8 @@
       "add_button": "+ Add",
       "chain_button": "+ Chain",
       "no_matches": "No animations match the current filter.",
-      "legend_expanded": "Drag animations inside group boxes | Double-click to spawn | Right/Mid-drag pan | Wheel zoom",
-      "legend_collapsed": "Click group to filter | Double-click to spawn | Right/Mid-drag pan | Wheel zoom"
+      "legend_expanded": "Drag animations out to Flow Graph (or inside box to arrange) | Double-click to spawn | Right/Mid-drag pan | Wheel zoom",
+      "legend_collapsed": "Click group to filter | Drag or double-click to spawn in Flow Graph | Right/Mid-drag pan | Wheel zoom"
     },
     "diagnostics": {
       "errors_filter": "Errors ({0})",
