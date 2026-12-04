@@ -43,4 +43,5 @@
 - Community marketplace/repository integration (pack discovery, versioning, checksum verification) and full macOS support (promoted from Phase 3 experimental builds).
 
 ## Backlog / Low-Priority Future Ideas
+- **GitHub Pages Project Site** — static showcase, user/creator documentation (`.mrpack`/`.mranim` format reference, rigging & export guides), and release download portal hosted via GitHub Pages.
 - **Object Deformation** (e.g., couches/beds deforming under character weight) — low priority; if implemented later, favor deterministic contact-zone blendshapes or vertex-displacement shaders driven by character proximity + optional `weight` metadata rather than non-deterministic soft-body physics.

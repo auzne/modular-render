@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Visual Studio–style Retractable & Movable Dock Panels** (`WorkspaceDockHost`):
+  - Made **Compatibility Map**, **Scene Flow Graph**, **Node & Transition Inspector**, and **Timeline Sequencer** individually retractable to slim Left/Right/Bottom edge rails (with rotated vertical tabs on side rails and horizontal tabs on the bottom rail).
+  - Click-to-open persistent flyout drawers with resizable inner edges, Pin/Float toggling, drag-and-drop repositioning across Left/Right/Bottom drop guides, 1-click `Dock` side menus, and a top-bar `View` menu (`Retract All Panels`, `Pin All Panels`, `Reset Default Layout`).
+
+### Changed
+- Scoped `.github/workflows/ci.yml` `push` and `pull_request` triggers with `paths:` filters (`src/**`, `assets/**`, `ModularRender.sln`, `*.props`, `*.targets`, `global.json`, `.github/workflows/ci.yml`) so docs-only or memory-bank commits skip redundant CI runs.
+
+### Fixed
+- Fixed deterministic video and image-sequence rendering (`DeterministicSceneRenderer`) outputting solid grey frames by resolving the active 3D scene world via `SubViewport.FindWorld3D()` (required when `own_world_3d = true` in Godot 4), synchronizing `ProcessFrame` + `FramePostDraw` for `Skeleton3D` skin updates, copying MSAA/AA/cull settings, and pausing live viewport playback in `MainWorkspace` during active export jobs.
+
 ## [0.6.1] - 2026-12-03
 
 ### Changed

@@ -26,7 +26,7 @@ Full solution builds with 0 warnings/0 errors across `Debug` & `Release`, 54/54 
   - Phase 1: Full-body clips with Root Motion + In-Place-on-Path; Phase 3–4: Upper-body/facial layering, optional Contact IK (height adjustments), and model-defined + software-simulated hair physics (SpringBone).
   - Identity & groups: pack-qualified unique IDs (`<pack_id>/<group_id>:<animation_id>`) with **shared global groups** across packs (with stance-mismatch warnings).
   - Clip durations: hybrid cached `duration_seconds` in `AnimationClipRef` + `IClipMetadataProvider` runtime `.glb` fallback.
-  - Backlog / Low-priority: Object deformation (couches/beds via deterministic contact-zone blendshapes/shaders + character weight).
+  - Backlog / Low-priority: GitHub Pages project site (showcase, docs, release downloads); Object deformation (couches/beds via deterministic contact-zone blendshapes/shaders + character weight).
 
 ## Immediate Next Steps (Phase 3)
 1. **Step 3.1**: **Upper-Body & Facial Animation Layering** + **Audio-Driven Auto Lip-Sync** (amplitude/viseme analysis & Rhubarb Lip Sync JSON import driving jaw/mouth blendshapes from the Timeline Audio Track).
