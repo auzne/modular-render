@@ -149,9 +149,7 @@ public sealed partial class DiagnosticsDockPanel : PanelContainer
         _contextMenu.AddItem(Loc.T("context_menu.clear_runtime_logs", "Clear Runtime Messages"), MenuClearRuntime);
         _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuClearRuntime), _runtimeEntries.Count == 0);
 
-        _contextMenu.ResetSize();
-        _contextMenu.Position = DisplayServer.MouseGetPosition();
-        _contextMenu.Popup();
+        WorkspaceContextMenuHelper.ShowAtCursor(_contextMenu, this);
     }
 
     private void OnContextMenuIdPressed(long id)

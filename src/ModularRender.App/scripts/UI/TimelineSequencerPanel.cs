@@ -1072,9 +1072,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         if (_contextMenu.ItemCount == 0)
             return;
 
-        _contextMenu.ResetSize();
-        _contextMenu.Position = DisplayServer.MouseGetPosition();
-        _contextMenu.Popup();
+        WorkspaceContextMenuHelper.ShowAtCursor(_contextMenu, this);
     }
 
     private void ShowCharacterHeaderContextMenu(string trackId)

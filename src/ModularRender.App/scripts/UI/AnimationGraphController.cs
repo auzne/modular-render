@@ -536,9 +536,7 @@ public sealed class AnimationGraphController
             _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuRedo), !History.CanRedo);
         }
 
-        _contextMenu.ResetSize();
-        _contextMenu.Position = DisplayServer.MouseGetPosition();
-        _contextMenu.Popup();
+        WorkspaceContextMenuHelper.ShowAtCursor(_contextMenu, _graphEdit);
     }
 
     private void OnContextMenuIdPressed(long id)

@@ -383,9 +383,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
             Refresh();
         });
 
-        _contextMenu.ResetSize();
-        _contextMenu.Position = DisplayServer.MouseGetPosition();
-        _contextMenu.Popup();
+        WorkspaceContextMenuHelper.ShowAtCursor(_contextMenu, this);
     }
 
     private void ShowMapContextMenu(string? hitGroupId, string? hitAnimationId)
@@ -448,9 +446,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         });
         AddItem(Loc.T("context_menu.fit_map_view", "Fit View"), () => _graphCanvas.ResetView());
 
-        _contextMenu.ResetSize();
-        _contextMenu.Position = DisplayServer.MouseGetPosition();
-        _contextMenu.Popup();
+        WorkspaceContextMenuHelper.ShowAtCursor(_contextMenu, this);
     }
 
     private (string Text, Color Color) DescribeCompatibility(
