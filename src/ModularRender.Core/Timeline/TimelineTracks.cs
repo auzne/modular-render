@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 using ModularRender.Core.Abstractions;
+using ModularRender.Core.Audio;
 
 namespace ModularRender.Core.Timeline;
 
@@ -30,8 +31,55 @@ public enum AudioBusRole
 }
 
 /// <summary>
-/// Per-character timeline track referencing a <see cref="SceneGraph.SceneFlowGraph"/>
-/// along with timeline start offset, loop policy, and initial 3D studio transform.
+/// A single ordered animation timeline layer owned by a <see cref="CharacterTrack"/>.
+/// Priority is ascending by index: Timeline <c>0</c> has the highest priority (<c>0</c> overrides <c>1</c>, etc.).
+/// </summary>
+public sealed record CharacterTimelineLayer
+{
+    [JsonPropertyName("layer_id")]
+    public required string LayerId { get; init; }
+
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    [JsonPropertyName("graph_id")]
+    public required string GraphId { get; init; }
+
+    [JsonPropertyName("start_offset_seconds")]
+    public float StartOffsetSeconds { get; init; }
+
+    [JsonPropertyName("loop_layer")]
+    public bool LoopLayer { get; init; }
+
+    [JsonPropertyName("muted")]
+    public bool Muted { get; init; }
+
+    /// <summary>
+    /// Optional explicit override controlling whether this layer holds its boundary pose outside
+    /// its active <c>[start_offset_seconds, end_time]</c> window. When <c>null</c>, the lowest-priority
+    /// (base) layer holds its boundary pose while higher-priority overlay layers contribute only while active.
+    /// </summary>
+    [JsonPropertyName("hold_outside_window")]
+    public bool? HoldOutsideWindow { get; init; }
+
+    public IReadOnlyList<string> Validate(string characterTrackId)
+    {
+        var errors = new List<string>();
+        if (string.IsNullOrWhiteSpace(LayerId))
+            errors.Add($"CharacterTrack '{characterTrackId}' timeline layer_id must not be empty.");
+        if (string.IsNullOrWhiteSpace(Name))
+            errors.Add($"CharacterTrack '{characterTrackId}' timeline '{LayerId}' name must not be empty.");
+        if (string.IsNullOrWhiteSpace(GraphId))
+            errors.Add($"CharacterTrack '{characterTrackId}' timeline '{LayerId}' graph_id must not be empty.");
+        if (!float.IsFinite(StartOffsetSeconds) || StartOffsetSeconds < 0f)
+            errors.Add($"CharacterTrack '{characterTrackId}' timeline '{LayerId}' start_offset_seconds must be >= 0.");
+        return errors;
+    }
+}
+
+/// <summary>
+/// Per-character timeline track referencing one or more ordered <see cref="SceneGraph.SceneFlowGraph"/>
+/// animation timelines (layers), along with initial 3D studio transform and playback policy.
 /// </summary>
 public sealed record CharacterTrack
 {
@@ -43,6 +91,15 @@ public sealed record CharacterTrack
 
     [JsonPropertyName("graph_id")]
     public required string GraphId { get; init; }
+
+    /// <summary>
+    /// Optional ordered list of animation timelines owned by this character.
+    /// Index <c>0</c> is the highest priority (<c>0</c> overrides <c>1</c>, <c>1</c> overrides <c>2</c>, etc.).
+    /// When omitted or empty (legacy projects), a single Timeline 0 is synthesized from
+    /// <see cref="GraphId"/>, <see cref="StartOffsetSeconds"/>, and <see cref="LoopTrack"/>.
+    /// </summary>
+    [JsonPropertyName("timelines")]
+    public IReadOnlyList<CharacterTimelineLayer>? Timelines { get; init; }
 
     [JsonPropertyName("character_asset_path")]
     public string CharacterAssetPath { get; init; } = "characters/humanoid_mannequin.glb";
@@ -71,6 +128,29 @@ public sealed record CharacterTrack
     [JsonPropertyName("muted")]
     public bool Muted { get; init; }
 
+    /// <summary>
+    /// Returns the ordered timelines for this character (index <c>0</c> = highest priority).
+    /// Synthesizes a single Timeline 0 from the legacy scalar fields when <see cref="Timelines"/> is empty.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<CharacterTimelineLayer> EffectiveTimelines =>
+        Timelines is { Count: > 0 }
+            ? Timelines
+            :
+            [
+                new CharacterTimelineLayer
+                {
+                    LayerId = GetDefaultLayerId(TrackId),
+                    Name = "Timeline 0",
+                    GraphId = GraphId,
+                    StartOffsetSeconds = StartOffsetSeconds,
+                    LoopLayer = LoopTrack,
+                    Muted = false
+                }
+            ];
+
+    public static string GetDefaultLayerId(string trackId) => $"{trackId}_tl0";
+
     public IReadOnlyList<string> Validate()
     {
         var errors = new List<string>();
@@ -84,6 +164,19 @@ public sealed record CharacterTrack
             errors.Add($"CharacterTrack '{TrackId}' start_offset_seconds must be >= 0.");
         if (!float.IsFinite(InitialTransform.Scale) || InitialTransform.Scale <= 0f)
             errors.Add($"CharacterTrack '{TrackId}' initial_transform.scale must be > 0.");
+
+        if (Timelines is { Count: > 0 })
+        {
+            var seenLayerIds = new HashSet<string>(StringComparer.Ordinal);
+            for (var i = 0; i < Timelines.Count; i++)
+            {
+                var layer = Timelines[i];
+                if (!string.IsNullOrWhiteSpace(layer.LayerId) && !seenLayerIds.Add(layer.LayerId))
+                    errors.Add($"CharacterTrack '{TrackId}' contains duplicate timeline layer_id '{layer.LayerId}'.");
+                errors.AddRange(layer.Validate(TrackId));
+            }
+        }
+
         return errors;
     }
 }
@@ -352,6 +445,18 @@ public sealed record AudioTrackClip
     [JsonPropertyName("target_character_track_id")]
     public string? TargetCharacterTrackId { get; init; }
 
+    [JsonPropertyName("lip_sync_mode")]
+    public LipSyncMode LipSyncMode { get; init; } = LipSyncMode.Auto;
+
+    /// <summary>
+    /// Optional path to a Rhubarb Lip Sync JSON cue file (<c>mouthCues</c>) driving deterministic visemes.
+    /// </summary>
+    [JsonPropertyName("lip_sync_data_path")]
+    public string? LipSyncDataPath { get; init; }
+
+    [JsonPropertyName("lip_sync_gain")]
+    public float LipSyncGain { get; init; } = 1.0f;
+
     [JsonIgnore]
     public float EndTime => StartTime + DurationSeconds;
 
@@ -376,6 +481,8 @@ public sealed record AudioTrackClip
             errors.Add($"AudioTrackClip '{ClipId}' fade_in_seconds must be >= 0.");
         if (!float.IsFinite(FadeOutSeconds) || FadeOutSeconds < 0f)
             errors.Add($"AudioTrackClip '{ClipId}' fade_out_seconds must be >= 0.");
+        if (!float.IsFinite(LipSyncGain) || LipSyncGain < 0f || LipSyncGain > 2f)
+            errors.Add($"AudioTrackClip '{ClipId}' lip_sync_gain must be in [0, 2].");
         return errors;
     }
 }

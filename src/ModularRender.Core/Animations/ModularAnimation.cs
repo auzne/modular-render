@@ -54,6 +54,13 @@ public sealed record ModularAnimation
     [JsonPropertyName("motion_mode")]
     public MotionMode MotionMode { get; init; } = MotionMode.RootMotion;
 
+    /// <summary>
+    /// Anatomical body parts controlled by this animation. Defaults to <see cref="BodyPartMask.FullBody"/>
+    /// when omitted in JSON for full backward compatibility.
+    /// </summary>
+    [JsonPropertyName("affected_body_parts")]
+    public BodyPartMask AffectedBodyParts { get; init; } = BodyPartMask.FullBody;
+
     [JsonPropertyName("main")]
     public required AnimationClipRef Main { get; init; }
 
@@ -137,6 +144,9 @@ public sealed record ModularAnimation
 
         if (RootVelocityMetersPerSecond is float rootVel && (!float.IsFinite(rootVel) || rootVel < 0f))
             errors.Add("root_velocity_mps must be a finite value >= 0 when specified.");
+
+        if (!BodyPartMaskUtility.IsValidMask(AffectedBodyParts) || AffectedBodyParts == BodyPartMask.None)
+            errors.Add("affected_body_parts must specify at least one valid body-part flag.");
 
         if (NeutralPoints is null || NeutralPoints.Count == 0)
         {

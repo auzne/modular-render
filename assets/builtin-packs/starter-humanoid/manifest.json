@@ -281,6 +281,11 @@
       "display_name": "Wave Hello",
       "loop": false,
       "motion_mode": "in_place",
+      "affected_body_parts": [
+        "right_arm",
+        "right_hand",
+        "head"
+      ],
       "main": {
         "file": "clips/wave_hello.glb",
         "clip": "WaveHello",

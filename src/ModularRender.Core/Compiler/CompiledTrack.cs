@@ -66,6 +66,7 @@ public sealed record CompiledSegment
     public bool Reversed { get; init; }
     public bool Loop { get; init; }
     public bool Mirror { get; init; }
+    public BodyPartMask AffectedBodyParts { get; init; } = BodyPartMask.FullBody;
     public required MotionMode MotionMode { get; init; }
     public float? RootVelocityMetersPerSecond { get; init; }
     public float StartNormalizedTime { get; init; }

@@ -142,6 +142,9 @@ public static class SceneGraphCompiler
             var anim = current.Animation;
             var parameters = current.Node.Parameters;
             var effectiveMotionMode = parameters.MotionModeOverride ?? anim.MotionMode;
+            var effectiveBodyParts = parameters.Mirror
+                ? BodyPartMaskUtility.Mirror(anim.AffectedBodyParts)
+                : anim.AffectedBodyParts;
             var resolvedCustomParams = BuildResolvedParameters(anim, parameters);
 
             var incomingTransition = current.IncomingTransition;
@@ -214,6 +217,7 @@ public static class SceneGraphCompiler
                     Reversed = false,
                     Loop = false,
                     Mirror = parameters.Mirror,
+                    AffectedBodyParts = effectiveBodyParts,
                     MotionMode = effectiveMotionMode,
                     RootVelocityMetersPerSecond = anim.RootVelocityMetersPerSecond,
                     StartNormalizedTime = 0f,
@@ -297,6 +301,7 @@ public static class SceneGraphCompiler
                 Reversed = false,
                 Loop = anim.Loop,
                 Mirror = parameters.Mirror,
+                AffectedBodyParts = effectiveBodyParts,
                 MotionMode = effectiveMotionMode,
                 RootVelocityMetersPerSecond = anim.RootVelocityMetersPerSecond,
                 StartNormalizedTime = timing.StartNormalizedPhase,
@@ -361,6 +366,7 @@ public static class SceneGraphCompiler
                         Reversed = reversed,
                         Loop = false,
                         Mirror = parameters.Mirror,
+                        AffectedBodyParts = effectiveBodyParts,
                         MotionMode = effectiveMotionMode,
                         RootVelocityMetersPerSecond = anim.RootVelocityMetersPerSecond,
                         StartNormalizedTime = reversed ? 1f : 0f,

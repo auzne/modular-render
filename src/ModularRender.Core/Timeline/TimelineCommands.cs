@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ModularRender.Core.Commands;
 using ModularRender.Core.SceneGraph;
 
@@ -84,7 +85,7 @@ public sealed class RemoveCharacterTrackCommand : IEditCommand
     private readonly SceneProject _project;
     private readonly string _trackId;
     private CharacterTrack? _removedTrack;
-    private SceneFlowGraph? _removedGraph;
+    private IReadOnlyDictionary<string, SceneFlowGraph>? _removedGraphs;
     private int _originalIndex;
 
     public RemoveCharacterTrackCommand(SceneProject project, string trackId)
@@ -98,13 +99,27 @@ public sealed class RemoveCharacterTrackCommand : IEditCommand
 
     public void Execute()
     {
-        (_removedTrack, _removedGraph, _originalIndex) = _project.RemoveCharacterTrack(_trackId);
+        (_removedTrack, _removedGraphs, _originalIndex) = _project.RemoveCharacterTrackWithGraphs(_trackId);
     }
 
     public void Undo()
     {
-        if (_removedTrack is not null)
-            _project.AddCharacterTrack(_removedTrack, _removedGraph, _originalIndex);
+        if (_removedTrack is null)
+            return;
+
+        SceneFlowGraph? primaryGraph = null;
+        if (_removedGraphs is not null)
+        {
+            foreach (var (gid, g) in _removedGraphs)
+            {
+                if (string.Equals(gid, _removedTrack.GraphId, StringComparison.Ordinal))
+                    primaryGraph = g;
+                else
+                    _project.RegisterGraph(g);
+            }
+        }
+
+        _project.AddCharacterTrack(_removedTrack, primaryGraph, _originalIndex);
     }
 }
 
@@ -145,6 +160,144 @@ public sealed class UpdateCharacterTrackCommand : IEditCommand
         }
 
         return false;
+    }
+}
+
+public sealed class AddCharacterTimelineLayerCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _trackId;
+    private readonly CharacterTimelineLayer _layer;
+    private readonly SceneFlowGraph _graph;
+    private readonly int? _insertIndex;
+
+    public AddCharacterTimelineLayerCommand(
+        SceneProject project,
+        string trackId,
+        CharacterTimelineLayer layer,
+        SceneFlowGraph? graph = null,
+        int? insertIndex = null)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        _trackId = trackId;
+        _layer = layer ?? throw new ArgumentNullException(nameof(layer));
+        _graph = graph ?? new SceneFlowGraph(layer.GraphId);
+        _insertIndex = insertIndex;
+    }
+
+    public string Description => $"Add timeline layer '{_layer.Name}'";
+
+    public void Execute() => _project.AddCharacterTimelineLayer(_trackId, _layer, _graph, _insertIndex);
+
+    public void Undo() => _project.RemoveCharacterTimelineLayer(_trackId, _layer.LayerId);
+}
+
+public sealed class RemoveCharacterTimelineLayerCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _trackId;
+    private readonly string _layerId;
+    private CharacterTimelineLayer? _removedLayer;
+    private SceneFlowGraph? _removedGraph;
+    private int _originalIndex;
+
+    public RemoveCharacterTimelineLayerCommand(SceneProject project, string trackId, string layerId)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(layerId);
+        _trackId = trackId;
+        _layerId = layerId;
+    }
+
+    public string Description => $"Remove timeline layer '{_removedLayer?.Name ?? _layerId}'";
+
+    public void Execute()
+    {
+        (_removedLayer, _removedGraph, _originalIndex) = _project.RemoveCharacterTimelineLayer(_trackId, _layerId);
+    }
+
+    public void Undo()
+    {
+        if (_removedLayer is not null)
+            _project.AddCharacterTimelineLayer(_trackId, _removedLayer, _removedGraph, _originalIndex);
+    }
+}
+
+public sealed class UpdateCharacterTimelineLayerCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _trackId;
+    private CharacterTimelineLayer _updatedLayer;
+    private CharacterTimelineLayer? _previousLayer;
+
+    public UpdateCharacterTimelineLayerCommand(SceneProject project, string trackId, CharacterTimelineLayer updatedLayer)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        _trackId = trackId;
+        _updatedLayer = updatedLayer ?? throw new ArgumentNullException(nameof(updatedLayer));
+    }
+
+    public string Description => $"Update timeline layer '{_updatedLayer.Name}'";
+
+    public void Execute()
+    {
+        var prev = _project.UpdateCharacterTimelineLayer(_trackId, _updatedLayer);
+        _previousLayer ??= prev;
+    }
+
+    public void Undo()
+    {
+        if (_previousLayer is not null)
+            _project.UpdateCharacterTimelineLayer(_trackId, _previousLayer);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdateCharacterTimelineLayerCommand other &&
+            ReferenceEquals(_project, other._project) &&
+            string.Equals(_trackId, other._trackId, StringComparison.Ordinal) &&
+            string.Equals(_updatedLayer.LayerId, other._updatedLayer.LayerId, StringComparison.Ordinal))
+        {
+            _updatedLayer = other._updatedLayer;
+            return true;
+        }
+
+        return false;
+    }
+}
+
+public sealed class ReorderCharacterTimelineLayerCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _trackId;
+    private readonly int _fromIndex;
+    private readonly int _toIndex;
+    private int _actualFrom;
+    private int _actualTo;
+
+    public ReorderCharacterTimelineLayerCommand(SceneProject project, string trackId, int fromIndex, int toIndex)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        _trackId = trackId;
+        _fromIndex = fromIndex;
+        _toIndex = toIndex;
+    }
+
+    public string Description => $"Reorder timeline layer ({_fromIndex} -> {_toIndex})";
+
+    public void Execute()
+    {
+        (_actualFrom, _actualTo) = _project.ReorderCharacterTimelineLayer(_trackId, _fromIndex, _toIndex);
+    }
+
+    public void Undo()
+    {
+        if (_actualFrom != _actualTo)
+            _project.ReorderCharacterTimelineLayer(_trackId, _actualTo, _actualFrom);
     }
 }
 

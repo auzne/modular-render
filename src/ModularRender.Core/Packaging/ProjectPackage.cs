@@ -269,7 +269,11 @@ public static class ProjectPackager
         foreach (var audioTrack in project.AudioTracks)
         {
             foreach (var clip in audioTrack.Clips)
+            {
                 TryEmbedExternalFile(clip.AssetPath, "audio");
+                if (!string.IsNullOrWhiteSpace(clip.LipSyncDataPath))
+                    TryEmbedExternalFile(clip.LipSyncDataPath, "lipsync");
+            }
         }
 
         // 4. Write package_manifest.json
@@ -538,10 +542,32 @@ public static class ProjectPackager
         {
             foreach (var clip in at.Clips.ToArray())
             {
+                var newAssetPath = clip.AssetPath;
+                var newLipSyncPath = clip.LipSyncDataPath;
+                var changed = false;
+
                 if (!File.Exists(clip.AssetPath) &&
-                    extractedAssets.TryGetValue(clip.AssetPath, out var extracted))
+                    extractedAssets.TryGetValue(clip.AssetPath, out var extractedAudio))
                 {
-                    project.UpdateAudioClip(at.TrackId, clip with { AssetPath = extracted });
+                    newAssetPath = extractedAudio;
+                    changed = true;
+                }
+
+                if (!string.IsNullOrWhiteSpace(clip.LipSyncDataPath) &&
+                    !File.Exists(clip.LipSyncDataPath) &&
+                    extractedAssets.TryGetValue(clip.LipSyncDataPath, out var extractedLipSync))
+                {
+                    newLipSyncPath = extractedLipSync;
+                    changed = true;
+                }
+
+                if (changed)
+                {
+                    project.UpdateAudioClip(at.TrackId, clip with
+                    {
+                        AssetPath = newAssetPath,
+                        LipSyncDataPath = newLipSyncPath
+                    });
                 }
             }
         }

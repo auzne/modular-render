@@ -108,6 +108,15 @@ public sealed class SceneProject
 
     // --- Character Tracks & Graphs ---
 
+    public void RegisterGraph(SceneFlowGraph graph)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        if (_characterGraphs.TryGetValue(graph.GraphId, out var existing) && !ReferenceEquals(existing, graph))
+            throw new InvalidOperationException($"SceneFlowGraph '{graph.GraphId}' is already registered with a different instance.");
+
+        _characterGraphs[graph.GraphId] = graph;
+    }
+
     public void AddCharacterTrack(CharacterTrack track, SceneFlowGraph? graph = null, int? insertIndex = null)
     {
         ArgumentNullException.ThrowIfNull(track);
@@ -132,6 +141,12 @@ public sealed class SceneProject
             _characterGraphs[track.GraphId] = new SceneFlowGraph(track.GraphId);
         }
 
+        foreach (var layer in track.EffectiveTimelines)
+        {
+            if (!_characterGraphs.ContainsKey(layer.GraphId))
+                _characterGraphs[layer.GraphId] = new SceneFlowGraph(layer.GraphId);
+        }
+
         if (insertIndex is int idx)
         {
             var clampedIdx = Math.Clamp(idx, 0, _characterTracks.Count);
@@ -145,6 +160,13 @@ public sealed class SceneProject
 
     public (CharacterTrack RemovedTrack, SceneFlowGraph? RemovedOrphanGraph, int OriginalIndex) RemoveCharacterTrack(string trackId)
     {
+        var (removedTrack, removedGraphs, originalIndex) = RemoveCharacterTrackWithGraphs(trackId);
+        removedGraphs.TryGetValue(removedTrack.GraphId, out var primaryGraph);
+        return (removedTrack, primaryGraph, originalIndex);
+    }
+
+    public (CharacterTrack RemovedTrack, IReadOnlyDictionary<string, SceneFlowGraph> RemovedOrphanGraphs, int OriginalIndex) RemoveCharacterTrackWithGraphs(string trackId)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
 
         var index = _characterTracks.FindIndex(t => string.Equals(t.TrackId, trackId, StringComparison.Ordinal));
@@ -154,12 +176,18 @@ public sealed class SceneProject
         var removedTrack = _characterTracks[index];
         _characterTracks.RemoveAt(index);
 
-        SceneFlowGraph? orphanGraph = null;
-        var stillReferenced = _characterTracks.Any(t => string.Equals(t.GraphId, removedTrack.GraphId, StringComparison.Ordinal));
-        if (!stillReferenced && _characterGraphs.Remove(removedTrack.GraphId, out var g))
-            orphanGraph = g;
+        var candidateGraphIds = new HashSet<string>(StringComparer.Ordinal) { removedTrack.GraphId };
+        foreach (var layer in removedTrack.EffectiveTimelines)
+            candidateGraphIds.Add(layer.GraphId);
 
-        return (removedTrack, orphanGraph, index);
+        var removedOrphans = new Dictionary<string, SceneFlowGraph>(StringComparer.Ordinal);
+        foreach (var graphId in candidateGraphIds)
+        {
+            if (!IsGraphReferencedByAnyTrack(graphId) && _characterGraphs.Remove(graphId, out var g))
+                removedOrphans[graphId] = g;
+        }
+
+        return (removedTrack, removedOrphans, index);
     }
 
     public CharacterTrack UpdateCharacterTrack(CharacterTrack updated)
@@ -174,9 +202,166 @@ public sealed class SceneProject
         if (!_characterGraphs.ContainsKey(updated.GraphId))
             throw new KeyNotFoundException($"Referenced SceneFlowGraph '{updated.GraphId}' does not exist in project '{ProjectId}'.");
 
+        foreach (var layer in updated.EffectiveTimelines)
+        {
+            if (!_characterGraphs.ContainsKey(layer.GraphId))
+                throw new KeyNotFoundException($"Referenced SceneFlowGraph '{layer.GraphId}' for timeline '{layer.LayerId}' does not exist in project '{ProjectId}'.");
+        }
+
         var previous = _characterTracks[index];
-        _characterTracks[index] = updated;
+        var normalized = updated;
+        if (updated.Timelines is { Count: 1 } singleList &&
+            ReferenceEquals(previous.Timelines, updated.Timelines))
+        {
+            // Keep single-layer timeline synchronized when caller edits CharacterTrack scalar StartOffset/LoopTrack directly.
+            var first = singleList[0];
+            if (MathF.Abs(first.StartOffsetSeconds - updated.StartOffsetSeconds) > 1e-6f ||
+                first.LoopLayer != updated.LoopTrack ||
+                !string.Equals(first.GraphId, updated.GraphId, StringComparison.Ordinal))
+            {
+                normalized = updated with
+                {
+                    Timelines =
+                    [
+                        first with
+                        {
+                            GraphId = updated.GraphId,
+                            StartOffsetSeconds = updated.StartOffsetSeconds,
+                            LoopLayer = updated.LoopTrack
+                        }
+                    ]
+                };
+            }
+        }
+
+        _characterTracks[index] = normalized;
         return previous;
+    }
+
+    /// <summary>
+    /// Appends (by default, below lowest priority) or inserts an animation timeline layer onto <paramref name="trackId"/>.
+    /// </summary>
+    public void AddCharacterTimelineLayer(
+        string trackId,
+        CharacterTimelineLayer layer,
+        SceneFlowGraph? graph = null,
+        int? insertIndex = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        ArgumentNullException.ThrowIfNull(layer);
+        ArgumentException.ThrowIfNullOrWhiteSpace(layer.LayerId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(layer.GraphId);
+
+        var trackIdx = _characterTracks.FindIndex(t => string.Equals(t.TrackId, trackId, StringComparison.Ordinal));
+        if (trackIdx < 0)
+            throw new KeyNotFoundException($"CharacterTrack '{trackId}' does not exist in project '{ProjectId}'.");
+
+        var track = _characterTracks[trackIdx];
+        var layers = track.EffectiveTimelines.ToList();
+        if (layers.Any(l => string.Equals(l.LayerId, layer.LayerId, StringComparison.Ordinal)))
+            throw new InvalidOperationException($"Timeline layer '{layer.LayerId}' already exists on character '{trackId}'.");
+
+        if (graph is not null)
+        {
+            if (!string.Equals(graph.GraphId, layer.GraphId, StringComparison.Ordinal))
+                throw new InvalidOperationException($"Provided SceneFlowGraph '{graph.GraphId}' does not match layer.GraphId '{layer.GraphId}'.");
+
+            if (_characterGraphs.TryGetValue(graph.GraphId, out var existing) && !ReferenceEquals(existing, graph))
+                throw new InvalidOperationException($"SceneFlowGraph '{graph.GraphId}' is already registered with a different instance.");
+
+            _characterGraphs[graph.GraphId] = graph;
+        }
+        else if (!_characterGraphs.ContainsKey(layer.GraphId))
+        {
+            _characterGraphs[layer.GraphId] = new SceneFlowGraph(layer.GraphId);
+        }
+
+        if (insertIndex is int idx)
+            layers.Insert(Math.Clamp(idx, 0, layers.Count), layer);
+        else
+            layers.Add(layer);
+
+        _characterTracks[trackIdx] = SyncCharacterTrackWithLayers(track, layers);
+    }
+
+    public (CharacterTimelineLayer RemovedLayer, SceneFlowGraph? RemovedOrphanGraph, int OriginalIndex) RemoveCharacterTimelineLayer(
+        string trackId,
+        string layerId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(layerId);
+
+        var trackIdx = _characterTracks.FindIndex(t => string.Equals(t.TrackId, trackId, StringComparison.Ordinal));
+        if (trackIdx < 0)
+            throw new KeyNotFoundException($"CharacterTrack '{trackId}' does not exist in project '{ProjectId}'.");
+
+        var track = _characterTracks[trackIdx];
+        var layers = track.EffectiveTimelines.ToList();
+        if (layers.Count <= 1)
+            throw new InvalidOperationException($"Cannot remove the last remaining timeline layer on character '{trackId}'.");
+
+        var layerIdx = layers.FindIndex(l => string.Equals(l.LayerId, layerId, StringComparison.Ordinal));
+        if (layerIdx < 0)
+            throw new KeyNotFoundException($"Timeline layer '{layerId}' does not exist on character '{trackId}'.");
+
+        var removedLayer = layers[layerIdx];
+        layers.RemoveAt(layerIdx);
+        _characterTracks[trackIdx] = SyncCharacterTrackWithLayers(track, layers);
+
+        SceneFlowGraph? orphanGraph = null;
+        if (!IsGraphReferencedByAnyTrack(removedLayer.GraphId) && _characterGraphs.Remove(removedLayer.GraphId, out var g))
+            orphanGraph = g;
+
+        return (removedLayer, orphanGraph, layerIdx);
+    }
+
+    public CharacterTimelineLayer UpdateCharacterTimelineLayer(string trackId, CharacterTimelineLayer updatedLayer)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        ArgumentNullException.ThrowIfNull(updatedLayer);
+        ArgumentException.ThrowIfNullOrWhiteSpace(updatedLayer.LayerId);
+
+        var trackIdx = _characterTracks.FindIndex(t => string.Equals(t.TrackId, trackId, StringComparison.Ordinal));
+        if (trackIdx < 0)
+            throw new KeyNotFoundException($"CharacterTrack '{trackId}' does not exist in project '{ProjectId}'.");
+
+        if (!_characterGraphs.ContainsKey(updatedLayer.GraphId))
+            throw new KeyNotFoundException($"Referenced SceneFlowGraph '{updatedLayer.GraphId}' does not exist in project '{ProjectId}'.");
+
+        var track = _characterTracks[trackIdx];
+        var layers = track.EffectiveTimelines.ToList();
+        var layerIdx = layers.FindIndex(l => string.Equals(l.LayerId, updatedLayer.LayerId, StringComparison.Ordinal));
+        if (layerIdx < 0)
+            throw new KeyNotFoundException($"Timeline layer '{updatedLayer.LayerId}' does not exist on character '{trackId}'.");
+
+        var previous = layers[layerIdx];
+        layers[layerIdx] = updatedLayer;
+        _characterTracks[trackIdx] = SyncCharacterTrackWithLayers(track, layers);
+        return previous;
+    }
+
+    public (int FromIndex, int ToIndex) ReorderCharacterTimelineLayer(string trackId, int fromIndex, int toIndex)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+
+        var trackIdx = _characterTracks.FindIndex(t => string.Equals(t.TrackId, trackId, StringComparison.Ordinal));
+        if (trackIdx < 0)
+            throw new KeyNotFoundException($"CharacterTrack '{trackId}' does not exist in project '{ProjectId}'.");
+
+        var track = _characterTracks[trackIdx];
+        var layers = track.EffectiveTimelines.ToList();
+        if (fromIndex < 0 || fromIndex >= layers.Count)
+            throw new ArgumentOutOfRangeException(nameof(fromIndex));
+
+        var clampedTarget = Math.Clamp(toIndex, 0, layers.Count - 1);
+        if (fromIndex == clampedTarget)
+            return (fromIndex, clampedTarget);
+
+        var item = layers[fromIndex];
+        layers.RemoveAt(fromIndex);
+        layers.Insert(clampedTarget, item);
+        _characterTracks[trackIdx] = SyncCharacterTrackWithLayers(track, layers);
+        return (fromIndex, clampedTarget);
     }
 
     public CharacterTrack? TryGetCharacterTrack(string trackId)
@@ -184,15 +369,62 @@ public sealed class SceneProject
         return _characterTracks.FirstOrDefault(t => string.Equals(t.TrackId, trackId, StringComparison.Ordinal));
     }
 
+    public CharacterTimelineLayer? TryGetTimelineLayer(string trackId, string layerId)
+    {
+        var track = TryGetCharacterTrack(trackId);
+        return track?.EffectiveTimelines.FirstOrDefault(l => string.Equals(l.LayerId, layerId, StringComparison.Ordinal));
+    }
+
     public SceneFlowGraph GetGraphForTrack(string trackId)
+    {
+        return GetGraphForLayer(trackId, layerId: null);
+    }
+
+    public SceneFlowGraph GetGraphForLayer(string trackId, string? layerId = null)
     {
         var track = TryGetCharacterTrack(trackId)
             ?? throw new KeyNotFoundException($"CharacterTrack '{trackId}' does not exist in project '{ProjectId}'.");
 
-        if (!_characterGraphs.TryGetValue(track.GraphId, out var graph))
-            throw new KeyNotFoundException($"SceneFlowGraph '{track.GraphId}' for track '{trackId}' does not exist.");
+        var targetLayer = string.IsNullOrWhiteSpace(layerId)
+            ? track.EffectiveTimelines[0]
+            : track.EffectiveTimelines.FirstOrDefault(l => string.Equals(l.LayerId, layerId, StringComparison.Ordinal))
+              ?? throw new KeyNotFoundException($"Timeline layer '{layerId}' does not exist on CharacterTrack '{trackId}'.");
+
+        if (!_characterGraphs.TryGetValue(targetLayer.GraphId, out var graph))
+            throw new KeyNotFoundException($"SceneFlowGraph '{targetLayer.GraphId}' for track '{trackId}' layer '{targetLayer.LayerId}' does not exist.");
 
         return graph;
+    }
+
+    private bool IsGraphReferencedByAnyTrack(string graphId)
+    {
+        for (var i = 0; i < _characterTracks.Count; i++)
+        {
+            var t = _characterTracks[i];
+            if (string.Equals(t.GraphId, graphId, StringComparison.Ordinal))
+                return true;
+
+            var layers = t.EffectiveTimelines;
+            for (var j = 0; j < layers.Count; j++)
+            {
+                if (string.Equals(layers[j].GraphId, graphId, StringComparison.Ordinal))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static CharacterTrack SyncCharacterTrackWithLayers(CharacterTrack track, List<CharacterTimelineLayer> layers)
+    {
+        var primary = layers[0];
+        return track with
+        {
+            GraphId = primary.GraphId,
+            StartOffsetSeconds = primary.StartOffsetSeconds,
+            LoopTrack = primary.LoopLayer,
+            Timelines = layers.ToArray()
+        };
     }
 
     // --- Camera Track ---
@@ -438,6 +670,12 @@ public sealed class SceneProject
             errors.AddRange(track.Validate());
             if (!_characterGraphs.ContainsKey(track.GraphId))
                 errors.Add($"CharacterTrack '{track.TrackId}' references missing graph '{track.GraphId}'.");
+
+            foreach (var layer in track.EffectiveTimelines)
+            {
+                if (!_characterGraphs.ContainsKey(layer.GraphId))
+                    errors.Add($"CharacterTrack '{track.TrackId}' timeline '{layer.LayerId}' references missing graph '{layer.GraphId}'.");
+            }
         }
 
         foreach (var shot in CameraTrack.Shots)
@@ -478,17 +716,17 @@ public sealed class SceneProject
 
         var graphsById = new Dictionary<string, SceneFlowGraph>(StringComparer.Ordinal);
         foreach (var graphSnap in snapshot.CharacterGraphs)
-            graphsById[graphSnap.GraphId] = SceneFlowGraph.FromSnapshot(graphSnap);
+        {
+            var g = SceneFlowGraph.FromSnapshot(graphSnap);
+            graphsById[graphSnap.GraphId] = g;
+            project._characterGraphs[graphSnap.GraphId] = g;
+        }
 
         foreach (var track in snapshot.CharacterTracks)
         {
             graphsById.TryGetValue(track.GraphId, out var graph);
             project.AddCharacterTrack(track, graph);
         }
-
-        // Preserve any unattached graphs present in snapshot.
-        foreach (var (graphId, graph) in graphsById)
-            project._characterGraphs.TryAdd(graphId, graph);
 
         project.CameraTrack = new CameraTrack
         {

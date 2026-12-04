@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using ModularRender.Core.Abstractions;
 using ModularRender.Core.Animations;
+using ModularRender.Core.Audio;
 using ModularRender.Core.Compiler;
 using ModularRender.Core.Graph;
 using ModularRender.Core.Packs;
@@ -10,18 +11,194 @@ using ModularRender.Core.Packs;
 namespace ModularRender.Core.Timeline;
 
 /// <summary>
-/// Compiled representation of a single character track on a <see cref="CompiledTimeline"/>.
+/// Compile-time report of an overlapping time window where two non-muted timelines on the same character
+/// target intersecting <see cref="BodyPartMask"/> flags. The higher-priority timeline (smaller index) wins
+/// the contested bones during playback and deterministic export.
+/// </summary>
+public sealed record BodyPartConflict(
+    string CharacterTrackId,
+    int HigherPriorityIndex,
+    string HigherLayerId,
+    string HigherLayerName,
+    int LowerPriorityIndex,
+    string LowerLayerId,
+    string LowerLayerName,
+    float StartTime,
+    float EndTime,
+    BodyPartMask ConflictingParts,
+    string? HigherNodeId = null,
+    string? LowerNodeId = null);
+
+/// <summary>
+/// Compiled representation of one ordered animation timeline layer owned by a <see cref="CharacterTrack"/>.
+/// Priority is ascending by <see cref="PriorityIndex"/> (<c>0</c> = highest priority).
+/// </summary>
+public sealed record CompiledCharacterTimelineLayer
+{
+    public required CharacterTimelineLayer Layer { get; init; }
+    public required int PriorityIndex { get; init; }
+    public required CompiledTrack CompiledGraphTrack { get; init; }
+
+    public float StartTime => Layer.StartOffsetSeconds;
+    public float EndTime => Layer.StartOffsetSeconds + CompiledGraphTrack.TotalDuration;
+
+    public EvaluatedCharacterLayerState Evaluate(float sceneTimeSeconds, bool defaultHoldOutsideWindow)
+    {
+        if (Layer.Muted || CompiledGraphTrack.HasErrors || CompiledGraphTrack.TotalDuration <= 0f || CompiledGraphTrack.Segments.Count == 0)
+        {
+            return new EvaluatedCharacterLayerState
+            {
+                LayerId = Layer.LayerId,
+                LayerName = Layer.Name,
+                PriorityIndex = PriorityIndex,
+                IsMuted = Layer.Muted,
+                IsWithinClipWindow = false,
+                IsContributing = false,
+                LocalTrackTimeSeconds = 0f,
+                CompletedLoops = 0,
+                PoseSample = null
+            };
+        }
+
+        var duration = CompiledGraphTrack.TotalDuration;
+        var elapsed = sceneTimeSeconds - Layer.StartOffsetSeconds;
+        var holdOutside = Layer.HoldOutsideWindow ?? defaultHoldOutsideWindow;
+
+        float localTime;
+        var completedLoops = 0;
+        bool withinWindow;
+
+        if (elapsed < 0f)
+        {
+            localTime = 0f;
+            withinWindow = false;
+        }
+        else if (Layer.LoopLayer && elapsed > duration)
+        {
+            completedLoops = (int)MathF.Floor(elapsed / duration);
+            localTime = elapsed - (completedLoops * duration);
+            withinWindow = true;
+        }
+        else
+        {
+            localTime = Math.Clamp(elapsed, 0f, duration);
+            withinWindow = elapsed <= duration;
+        }
+
+        var isContributing = withinWindow || holdOutside;
+        var poseSample = isContributing ? CompiledGraphTrack.Evaluate(localTime) : null;
+
+        return new EvaluatedCharacterLayerState
+        {
+            LayerId = Layer.LayerId,
+            LayerName = Layer.Name,
+            PriorityIndex = PriorityIndex,
+            IsMuted = false,
+            IsWithinClipWindow = withinWindow,
+            IsContributing = isContributing,
+            LocalTrackTimeSeconds = localTime,
+            CompletedLoops = completedLoops,
+            PoseSample = poseSample
+        };
+    }
+}
+
+/// <summary>
+/// Deterministic evaluation result for a single timeline layer on a character at timestamp <c>t</c>.
+/// </summary>
+public sealed record EvaluatedCharacterLayerState
+{
+    public required string LayerId { get; init; }
+    public required string LayerName { get; init; }
+    public required int PriorityIndex { get; init; }
+    public required bool IsMuted { get; init; }
+    public required bool IsWithinClipWindow { get; init; }
+    public required bool IsContributing { get; init; }
+    public required float LocalTrackTimeSeconds { get; init; }
+    public int CompletedLoops { get; init; }
+    public TrackSample? PoseSample { get; init; }
+}
+
+/// <summary>
+/// Compiled representation of a single character track (and all its ordered timeline layers) on a <see cref="CompiledTimeline"/>.
 /// </summary>
 public sealed record CompiledCharacterTrack
 {
+    private readonly IReadOnlyList<CompiledCharacterTimelineLayer>? _layers;
+
     public required CharacterTrack Track { get; init; }
     public required CompiledTrack CompiledGraphTrack { get; init; }
 
-    public float StartTime => Track.StartOffsetSeconds;
-    public float EndTime => Track.StartOffsetSeconds + CompiledGraphTrack.TotalDuration;
+    /// <summary>
+    /// Ordered compiled timeline layers for this character (index <c>0</c> = highest priority).
+    /// </summary>
+    public IReadOnlyList<CompiledCharacterTimelineLayer> Layers
+    {
+        get => _layers is { Count: > 0 }
+            ? _layers
+            :
+            [
+                new CompiledCharacterTimelineLayer
+                {
+                    Layer = Track.EffectiveTimelines[0],
+                    PriorityIndex = 0,
+                    CompiledGraphTrack = CompiledGraphTrack
+                }
+            ];
+        init => _layers = value;
+    }
+
+    public IReadOnlyList<BodyPartConflict> BodyPartConflicts { get; init; } = [];
+
+    public float StartTime
+    {
+        get
+        {
+            var layers = Layers;
+            var min = layers[0].StartTime;
+            for (var i = 1; i < layers.Count; i++)
+            {
+                if (layers[i].StartTime < min)
+                    min = layers[i].StartTime;
+            }
+
+            return min;
+        }
+    }
+
+    public float EndTime
+    {
+        get
+        {
+            var layers = Layers;
+            var max = layers[0].EndTime;
+            for (var i = 1; i < layers.Count; i++)
+            {
+                if (layers[i].EndTime > max)
+                    max = layers[i].EndTime;
+            }
+
+            return max;
+        }
+    }
+
+    public CompiledCharacterTimelineLayer? TryGetLayer(string? layerId)
+    {
+        if (string.IsNullOrWhiteSpace(layerId))
+            return Layers[0];
+
+        var layers = Layers;
+        for (var i = 0; i < layers.Count; i++)
+        {
+            if (string.Equals(layers[i].Layer.LayerId, layerId, StringComparison.Ordinal))
+                return layers[i];
+        }
+
+        return null;
+    }
 
     /// <summary>
-    /// Deterministically evaluates the character's local animation time, pose sample, and 3D world root transform
+    /// Deterministically evaluates all ordered timeline layers, pose samples, and 3D world root transform
     /// at explicit scene timestamp <paramref name="sceneTimeSeconds"/>.
     /// </summary>
     public EvaluatedCharacterState Evaluate(float sceneTimeSeconds)
@@ -38,55 +215,66 @@ public sealed record CompiledCharacterTrack
                 LocalTrackTimeSeconds = 0f,
                 WorldTransform = Track.InitialTransform,
                 DefaultAnchors = CharacterBoneAnchors.FromRootTransform(Track.InitialTransform),
-                PoseSample = null
+                PoseSample = null,
+                LayerStates = []
             };
         }
 
-        var duration = CompiledGraphTrack.TotalDuration;
-        var elapsed = sceneTimeSeconds - Track.StartOffsetSeconds;
+        var layers = Layers;
+        var layerStates = new EvaluatedCharacterLayerState[layers.Count];
+        var anyWithinWindow = false;
 
-        if (duration <= 0f || CompiledGraphTrack.Segments.Count == 0)
+        // Lowest-priority (base) non-muted layer holds boundary pose outside its window by default,
+        // while higher-priority overlay layers contribute only while active so overlays don't freeze limbs.
+        var baseLayerIndex = layers.Count - 1;
+        for (var i = layers.Count - 1; i >= 0; i--)
         {
-            return new EvaluatedCharacterState
+            if (!layers[i].Layer.Muted && layers[i].CompiledGraphTrack.Segments.Count > 0)
             {
-                TrackId = Track.TrackId,
-                DisplayName = Track.DisplayName,
-                IsVisible = true,
-                IsMuted = false,
-                IsWithinClipWindow = false,
-                LocalTrackTimeSeconds = 0f,
-                WorldTransform = Track.InitialTransform,
-                DefaultAnchors = CharacterBoneAnchors.FromRootTransform(Track.InitialTransform),
-                PoseSample = null
-            };
+                baseLayerIndex = i;
+                break;
+            }
         }
 
-        float localTime;
-        int completedLoops = 0;
-        bool withinWindow;
+        EvaluatedCharacterLayerState? primaryContributing = null;
 
-        if (elapsed < 0f)
+        for (var i = 0; i < layers.Count; i++)
         {
-            localTime = 0f;
-            withinWindow = false;
-        }
-        else if (Track.LoopTrack && elapsed > duration)
-        {
-            completedLoops = (int)MathF.Floor(elapsed / duration);
-            localTime = elapsed - (completedLoops * duration);
-            withinWindow = true;
-        }
-        else
-        {
-            localTime = Math.Clamp(elapsed, 0f, duration);
-            withinWindow = elapsed <= duration;
+            var state = layers[i].Evaluate(sceneTimeSeconds, defaultHoldOutsideWindow: i == baseLayerIndex);
+            layerStates[i] = state;
+
+            if (state.IsWithinClipWindow)
+                anyWithinWindow = true;
+
+            if (primaryContributing is null && state.IsContributing && state.PoseSample?.Primary is not null)
+                primaryContributing = state;
         }
 
-        var poseSample = CompiledGraphTrack.Evaluate(localTime);
-        var forwardMeters = Track.EnableRootMotion && elapsed > 0f
-            ? (completedLoops * IntegrateRootDisplacement(CompiledGraphTrack, duration)) +
-              IntegrateRootDisplacement(CompiledGraphTrack, localTime)
-            : 0f;
+        // Root motion is driven by the highest-priority non-muted layer whose segments include BodyPartMask.HipsRoot.
+        var forwardMeters = 0f;
+        if (Track.EnableRootMotion)
+        {
+            for (var i = 0; i < layers.Count; i++)
+            {
+                var compiledLayer = layers[i];
+                if (compiledLayer.Layer.Muted || compiledLayer.CompiledGraphTrack.HasErrors)
+                    continue;
+
+                if (!LayerHasHipsRootMotion(compiledLayer.CompiledGraphTrack))
+                    continue;
+
+                var elapsed = sceneTimeSeconds - compiledLayer.Layer.StartOffsetSeconds;
+                if (elapsed > 0f)
+                {
+                    var state = layerStates[i];
+                    var dur = compiledLayer.CompiledGraphTrack.TotalDuration;
+                    forwardMeters = (state.CompletedLoops * IntegrateRootDisplacement(compiledLayer.CompiledGraphTrack, dur)) +
+                                    IntegrateRootDisplacement(compiledLayer.CompiledGraphTrack, state.LocalTrackTimeSeconds);
+                }
+
+                break;
+            }
+        }
 
         var scale = float.IsFinite(Track.InitialTransform.Scale) && Track.InitialTransform.Scale > 0f
             ? Track.InitialTransform.Scale
@@ -100,12 +288,30 @@ public sealed record CompiledCharacterTrack
             DisplayName = Track.DisplayName,
             IsVisible = true,
             IsMuted = false,
-            IsWithinClipWindow = withinWindow,
-            LocalTrackTimeSeconds = localTime,
+            IsWithinClipWindow = anyWithinWindow,
+            LocalTrackTimeSeconds = primaryContributing?.LocalTrackTimeSeconds ?? layerStates[0].LocalTrackTimeSeconds,
             WorldTransform = worldTransform,
             DefaultAnchors = CharacterBoneAnchors.FromRootTransform(worldTransform),
-            PoseSample = poseSample
+            PoseSample = primaryContributing?.PoseSample,
+            LayerStates = layerStates
         };
+    }
+
+    private static bool LayerHasHipsRootMotion(CompiledTrack track)
+    {
+        var segments = track.Segments;
+        for (var i = 0; i < segments.Count; i++)
+        {
+            var seg = segments[i];
+            if (seg.AffectedBodyParts.HasFlag(BodyPartMask.HipsRoot) &&
+                seg.MotionMode == MotionMode.RootMotion &&
+                (seg.RootVelocityMetersPerSecond ?? 0f) > 0f)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static float IntegrateRootDisplacement(CompiledTrack track, float clampedLocalTime)
@@ -122,7 +328,7 @@ public sealed record CompiledCharacterTrack
             if (seg.StartTime >= clampedLocalTime)
                 break;
 
-            if (seg.MotionMode != MotionMode.RootMotion)
+            if (seg.MotionMode != MotionMode.RootMotion || !seg.AffectedBodyParts.HasFlag(BodyPartMask.HipsRoot))
                 continue;
 
             var baseVelocity = seg.RootVelocityMetersPerSecond ?? 0f;
@@ -143,7 +349,8 @@ public sealed record CompiledCharacterTrack
 }
 
 /// <summary>
-/// Deterministic per-character state at an explicit timeline timestamp.
+/// Deterministic per-character state at an explicit timeline timestamp, including all ordered
+/// animation layer states and audio-driven lip-sync pose weights.
 /// </summary>
 public sealed record EvaluatedCharacterState
 {
@@ -156,6 +363,8 @@ public sealed record EvaluatedCharacterState
     public required SceneTransform WorldTransform { get; init; }
     public required CharacterBoneAnchors DefaultAnchors { get; init; }
     public TrackSample? PoseSample { get; init; }
+    public IReadOnlyList<EvaluatedCharacterLayerState> LayerStates { get; init; } = [];
+    public LipSyncPoseSample? LipSyncPose { get; init; }
 }
 
 /// <summary>
@@ -295,7 +504,10 @@ public sealed record EvaluatedAudioClipSample(
     AudioBusRole Role,
     float SourceTimeSeconds,
     float EffectiveGain,
-    string? TargetCharacterTrackId);
+    string? TargetCharacterTrackId,
+    LipSyncMode LipSyncMode = LipSyncMode.Auto,
+    string? LipSyncDataPath = null,
+    float LipSyncGain = 1.0f);
 
 /// <summary>
 /// Complete deterministic scene snapshot evaluated at an explicit timestamp <see cref="TimeSeconds"/>.
@@ -324,32 +536,46 @@ public sealed record CompiledTimeline
     public required EnvironmentTrack EnvironmentTrack { get; init; }
     public required IReadOnlyList<AudioTrack> AudioTracks { get; init; }
     public required IReadOnlyList<CompileDiagnostic> Diagnostics { get; init; }
+    public ILipSyncDataProvider? DefaultLipSyncProvider { get; init; }
 
     public bool HasErrors => Diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error);
 
     /// <summary>
-    /// Deterministically evaluates all characters, camera shots (including Director Assist presets and cuts),
-    /// Lookbook environment cues, and audio clips at explicit timestamp <paramref name="timeSeconds"/>.
+    /// Deterministically evaluates all characters (including multi-timeline layers and audio-driven lip-sync),
+    /// camera shots (including Director Assist presets and cuts), Lookbook environment cues, and audio clips
+    /// at explicit timestamp <paramref name="timeSeconds"/>.
     /// </summary>
     public TimelineEvaluationSample Evaluate(
         float timeSeconds,
-        IReadOnlyDictionary<string, CharacterBoneAnchors>? liveBoneAnchors = null)
+        IReadOnlyDictionary<string, CharacterBoneAnchors>? liveBoneAnchors = null,
+        ILipSyncDataProvider? lipSyncProvider = null)
     {
         var clampedTime = TotalDuration > 0f ? Math.Clamp(timeSeconds, 0f, TotalDuration) : 0f;
         var frameIndex = (int)MathF.Floor((clampedTime * FrameRate) + 1e-4f);
+
+        var activeAudio = EvaluateAudioAt(clampedTime);
+        var provider = lipSyncProvider ?? DefaultLipSyncProvider;
+        var lipSyncByChar = EvaluateLipSyncByCharacter(activeAudio, provider);
 
         var charList = new List<EvaluatedCharacterState>(CharacterTracks.Count);
         var charById = new Dictionary<string, EvaluatedCharacterState>(CharacterTracks.Count, StringComparer.Ordinal);
         for (var i = 0; i < CharacterTracks.Count; i++)
         {
             var eval = CharacterTracks[i].Evaluate(clampedTime);
+            if (eval.IsVisible && !eval.IsMuted &&
+                lipSyncByChar is not null &&
+                lipSyncByChar.TryGetValue(eval.TrackId, out var lipPose) &&
+                lipPose.IsActive)
+            {
+                eval = eval with { LipSyncPose = lipPose };
+            }
+
             charList.Add(eval);
             charById[eval.TrackId] = eval;
         }
 
         var camera = EvaluateCameraAt(clampedTime, charList, charById, liveBoneAnchors);
         var environment = EvaluateEnvironmentAt(clampedTime);
-        var activeAudio = EvaluateAudioAt(clampedTime);
 
         return new TimelineEvaluationSample
         {
@@ -361,6 +587,70 @@ public sealed record CompiledTimeline
             Environment = environment,
             ActiveAudioClips = activeAudio
         };
+    }
+
+    private static Dictionary<string, LipSyncPoseSample>? EvaluateLipSyncByCharacter(
+        List<EvaluatedAudioClipSample> activeAudio,
+        ILipSyncDataProvider? provider)
+    {
+        if (activeAudio.Count == 0 || provider is null)
+            return null;
+
+        Dictionary<string, LipSyncPoseSample>? map = null;
+        for (var i = 0; i < activeAudio.Count; i++)
+        {
+            var clip = activeAudio[i];
+            if (string.IsNullOrWhiteSpace(clip.TargetCharacterTrackId) ||
+                clip.LipSyncMode == LipSyncMode.Off ||
+                clip.EffectiveGain <= 1e-4f ||
+                clip.LipSyncGain <= 1e-4f)
+            {
+                continue;
+            }
+
+            var gain = Math.Clamp(clip.EffectiveGain * clip.LipSyncGain, 0f, 2f);
+            LipSyncPoseSample? sample = null;
+
+            switch (clip.LipSyncMode)
+            {
+                case LipSyncMode.RhubarbJson:
+                    if (!string.IsNullOrWhiteSpace(clip.LipSyncDataPath) &&
+                        provider.TryGetRhubarbTrack(clip.LipSyncDataPath, out var rTrack) &&
+                        rTrack is not null)
+                    {
+                        sample = rTrack.Evaluate(clip.SourceTimeSeconds, gain);
+                    }
+                    break;
+
+                case LipSyncMode.AudioEnvelope:
+                    if (provider.TryGetAudioEnvelope(clip.AssetPath, out var env) && env is not null)
+                        sample = env.Evaluate(clip.SourceTimeSeconds, gain);
+                    break;
+
+                case LipSyncMode.Auto:
+                    if (!string.IsNullOrWhiteSpace(clip.LipSyncDataPath) &&
+                        provider.TryGetRhubarbTrack(clip.LipSyncDataPath, out var autoRhubarb) &&
+                        autoRhubarb is not null)
+                    {
+                        sample = autoRhubarb.Evaluate(clip.SourceTimeSeconds, gain);
+                    }
+                    else if (provider.TryGetAudioEnvelope(clip.AssetPath, out var autoEnv) && autoEnv is not null)
+                    {
+                        sample = autoEnv.Evaluate(clip.SourceTimeSeconds, gain);
+                    }
+                    break;
+            }
+
+            if (sample is null || !sample.IsActive)
+                continue;
+
+            map ??= new Dictionary<string, LipSyncPoseSample>(StringComparer.Ordinal);
+            map[clip.TargetCharacterTrackId] = map.TryGetValue(clip.TargetCharacterTrackId, out var existing)
+                ? LipSyncPoseSample.Combine(existing, sample)
+                : sample;
+        }
+
+        return map;
     }
 
     private EvaluatedCameraState EvaluateCameraAt(
@@ -522,7 +812,10 @@ public sealed record CompiledTimeline
                     Role: track.Role,
                     SourceTimeSeconds: clip.TrimStartSeconds + localElapsed,
                     EffectiveGain: effectiveGain,
-                    TargetCharacterTrackId: clip.TargetCharacterTrackId));
+                    TargetCharacterTrackId: clip.TargetCharacterTrackId,
+                    LipSyncMode: clip.LipSyncMode,
+                    LipSyncDataPath: clip.LipSyncDataPath,
+                    LipSyncGain: clip.LipSyncGain));
             }
         }
 
@@ -532,6 +825,7 @@ public sealed record CompiledTimeline
 
 /// <summary>
 /// Compiles a <see cref="SceneProject"/> and all referenced per-character <see cref="SceneGraph.SceneFlowGraph"/>s
+/// (including multiple ordered timeline layers and compile-time <c>BODY_PART_CONFLICT</c> warnings)
 /// into a deterministic <see cref="CompiledTimeline"/>.
 /// </summary>
 public static class TimelineCompiler
@@ -541,7 +835,8 @@ public static class TimelineCompiler
         AnimationLibrary library,
         CompatibilityGraph? compatibilityGraph = null,
         IClipMetadataProvider? clipMetadataProvider = null,
-        CompileOptions? options = null)
+        CompileOptions? options = null,
+        ILipSyncDataProvider? lipSyncDataProvider = null)
     {
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(library);
@@ -562,39 +857,66 @@ public static class TimelineCompiler
 
         foreach (var charTrack in project.CharacterTracks)
         {
-            if (!project.CharacterGraphs.TryGetValue(charTrack.GraphId, out var graph))
-            {
-                diagnostics.Add(new CompileDiagnostic(
-                    DiagnosticSeverity.Error,
-                    "MISSING_CHARACTER_GRAPH",
-                    $"CharacterTrack '{charTrack.TrackId}' references missing graph '{charTrack.GraphId}'."));
-                continue;
-            }
+            var effectiveLayers = charTrack.EffectiveTimelines;
+            var compiledLayers = new List<CompiledCharacterTimelineLayer>(effectiveLayers.Count);
 
-            var compiledGraph = SceneGraphCompiler.Compile(
-                graph,
-                library,
-                compatibilityGraph,
-                clipMetadataProvider,
-                options);
-
-            foreach (var diag in compiledGraph.Diagnostics)
+            for (var layerIdx = 0; layerIdx < effectiveLayers.Count; layerIdx++)
             {
-                diagnostics.Add(diag with
+                var layer = effectiveLayers[layerIdx];
+                if (!project.CharacterGraphs.TryGetValue(layer.GraphId, out var graph))
                 {
-                    Message = $"[{charTrack.DisplayName}] {diag.Message}"
-                });
+                    diagnostics.Add(new CompileDiagnostic(
+                        DiagnosticSeverity.Error,
+                        "MISSING_CHARACTER_GRAPH",
+                        $"CharacterTrack '{charTrack.TrackId}' timeline '{layer.LayerId}' references missing graph '{layer.GraphId}'."));
+                    continue;
+                }
+
+                var compiledGraph = SceneGraphCompiler.Compile(
+                    graph,
+                    library,
+                    compatibilityGraph,
+                    clipMetadataProvider,
+                    options);
+
+                var layerPrefix = effectiveLayers.Count > 1
+                    ? $"[{charTrack.DisplayName} / T{layerIdx} {layer.Name}]"
+                    : $"[{charTrack.DisplayName}]";
+
+                foreach (var diag in compiledGraph.Diagnostics)
+                {
+                    diagnostics.Add(diag with
+                    {
+                        Message = $"{layerPrefix} {diag.Message}"
+                    });
+                }
+
+                var compiledLayer = new CompiledCharacterTimelineLayer
+                {
+                    Layer = layer,
+                    PriorityIndex = layerIdx,
+                    CompiledGraphTrack = compiledGraph
+                };
+                compiledLayers.Add(compiledLayer);
+
+                if (compiledGraph.Segments.Count > 0 && compiledLayer.EndTime > maxEndTime)
+                    maxEndTime = compiledLayer.EndTime;
             }
+
+            if (compiledLayers.Count == 0)
+                continue;
+
+            var charHorizon = compiledLayers.Max(l => l.EndTime);
+            var conflicts = DetectBodyPartConflicts(charTrack, compiledLayers, MathF.Max(charHorizon, project.DurationOverrideSeconds ?? 0f), diagnostics);
 
             var compiledChar = new CompiledCharacterTrack
             {
                 Track = charTrack,
-                CompiledGraphTrack = compiledGraph
+                CompiledGraphTrack = compiledLayers[0].CompiledGraphTrack,
+                Layers = compiledLayers,
+                BodyPartConflicts = conflicts
             };
             compiledCharacters.Add(compiledChar);
-
-            if (compiledGraph.Segments.Count > 0 && compiledChar.EndTime > maxEndTime)
-                maxEndTime = compiledChar.EndTime;
         }
 
         foreach (var shot in project.CameraTrack.Shots)
@@ -630,7 +952,156 @@ public static class TimelineCompiler
             CameraTrack = project.CameraTrack,
             EnvironmentTrack = project.EnvironmentTrack,
             AudioTracks = project.AudioTracks.ToArray(),
-            Diagnostics = diagnostics
+            Diagnostics = diagnostics,
+            DefaultLipSyncProvider = lipSyncDataProvider
         };
+    }
+
+    private readonly record struct WorldSegmentSpan(
+        float StartTime,
+        float EndTime,
+        BodyPartMask Mask,
+        string? NodeId);
+
+    private static IReadOnlyList<BodyPartConflict> DetectBodyPartConflicts(
+        CharacterTrack character,
+        List<CompiledCharacterTimelineLayer> layers,
+        float horizonSeconds,
+        List<CompileDiagnostic> diagnostics)
+    {
+        if (layers.Count < 2 || character.Muted)
+            return [];
+
+        var spansByLayer = new List<WorldSegmentSpan>[layers.Count];
+        for (var i = 0; i < layers.Count; i++)
+        {
+            spansByLayer[i] = BuildWorldSpans(layers[i], horizonSeconds);
+        }
+
+        var conflicts = new List<BodyPartConflict>();
+
+        for (var hi = 0; hi < layers.Count; hi++)
+        {
+            var hiLayer = layers[hi];
+            if (hiLayer.Layer.Muted || hiLayer.CompiledGraphTrack.HasErrors || spansByLayer[hi].Count == 0)
+                continue;
+
+            for (var lo = hi + 1; lo < layers.Count; lo++)
+            {
+                var loLayer = layers[lo];
+                if (loLayer.Layer.Muted || loLayer.CompiledGraphTrack.HasErrors || spansByLayer[lo].Count == 0)
+                    continue;
+
+                var pairRaw = new List<BodyPartConflict>();
+                var hiSpans = spansByLayer[hi];
+                var loSpans = spansByLayer[lo];
+
+                for (var a = 0; a < hiSpans.Count; a++)
+                {
+                    var sHi = hiSpans[a];
+                    for (var b = 0; b < loSpans.Count; b++)
+                    {
+                        var sLo = loSpans[b];
+                        var ovStart = MathF.Max(sHi.StartTime, sLo.StartTime);
+                        var ovEnd = MathF.Min(sHi.EndTime, sLo.EndTime);
+                        if (ovEnd - ovStart <= 1e-4f)
+                            continue;
+
+                        var contested = sHi.Mask & sLo.Mask;
+                        if (contested == BodyPartMask.None)
+                            continue;
+
+                        pairRaw.Add(new BodyPartConflict(
+                            CharacterTrackId: character.TrackId,
+                            HigherPriorityIndex: hi,
+                            HigherLayerId: hiLayer.Layer.LayerId,
+                            HigherLayerName: hiLayer.Layer.Name,
+                            LowerPriorityIndex: lo,
+                            LowerLayerId: loLayer.Layer.LayerId,
+                            LowerLayerName: loLayer.Layer.Name,
+                            StartTime: ovStart,
+                            EndTime: ovEnd,
+                            ConflictingParts: contested,
+                            HigherNodeId: sHi.NodeId,
+                            LowerNodeId: sLo.NodeId));
+                    }
+                }
+
+                // Coalesce contiguous windows with identical contested masks so transitions emit clean warnings.
+                pairRaw.Sort((x, y) => x.StartTime.CompareTo(y.StartTime));
+                for (var c = 0; c < pairRaw.Count; c++)
+                {
+                    var item = pairRaw[c];
+                    if (conflicts.Count > 0)
+                    {
+                        var prev = conflicts[^1];
+                        if (prev.HigherPriorityIndex == item.HigherPriorityIndex &&
+                            prev.LowerPriorityIndex == item.LowerPriorityIndex &&
+                            prev.ConflictingParts == item.ConflictingParts &&
+                            item.StartTime <= prev.EndTime + 1e-3f)
+                        {
+                            conflicts[^1] = prev with { EndTime = MathF.Max(prev.EndTime, item.EndTime) };
+                            continue;
+                        }
+                    }
+
+                    conflicts.Add(item);
+                }
+            }
+        }
+
+        for (var i = 0; i < conflicts.Count; i++)
+        {
+            var c = conflicts[i];
+            var partsText = BodyPartMaskUtility.FormatDisplay(c.ConflictingParts);
+            diagnostics.Add(new CompileDiagnostic(
+                DiagnosticSeverity.Warning,
+                "BODY_PART_CONFLICT",
+                $"[{character.DisplayName}] Timeline {c.HigherPriorityIndex} ('{c.HigherLayerName}') overlaps Timeline {c.LowerPriorityIndex} ('{c.LowerLayerName}') on [{c.StartTime:0.00}s..{c.EndTime:0.00}s] for {partsText}. Timeline {c.HigherPriorityIndex} overrides contested bones.",
+                NodeId: c.HigherNodeId));
+        }
+
+        return conflicts;
+    }
+
+    private static List<WorldSegmentSpan> BuildWorldSpans(CompiledCharacterTimelineLayer compiledLayer, float horizonSeconds)
+    {
+        var result = new List<WorldSegmentSpan>();
+        var track = compiledLayer.CompiledGraphTrack;
+        if (compiledLayer.Layer.Muted || track.HasErrors || track.TotalDuration <= 0f || track.Segments.Count == 0)
+            return result;
+
+        var offset = compiledLayer.Layer.StartOffsetSeconds;
+        var loopCount = 1;
+        if (compiledLayer.Layer.LoopLayer && horizonSeconds > offset + track.TotalDuration + 1e-4f)
+        {
+            loopCount = Math.Clamp((int)MathF.Ceiling((horizonSeconds - offset) / track.TotalDuration), 1, 64);
+        }
+
+        for (var loop = 0; loop < loopCount; loop++)
+        {
+            var loopBase = offset + (loop * track.TotalDuration);
+            for (var s = 0; s < track.Segments.Count; s++)
+            {
+                var seg = track.Segments[s];
+                var segStart = loopBase + seg.StartTime;
+                var segEnd = loopBase + seg.EndTime;
+                if (loop > 0 && horizonSeconds > 0f && segStart >= horizonSeconds)
+                    break;
+                if (loop > 0 && horizonSeconds > 0f && segEnd > horizonSeconds)
+                    segEnd = horizonSeconds;
+
+                if (segEnd - segStart > 1e-4f)
+                {
+                    result.Add(new WorldSegmentSpan(
+                        segStart,
+                        segEnd,
+                        seg.AffectedBodyParts,
+                        seg.IsBridgeSegment ? null : seg.SourceNodeId));
+                }
+            }
+        }
+
+        return result;
     }
 }

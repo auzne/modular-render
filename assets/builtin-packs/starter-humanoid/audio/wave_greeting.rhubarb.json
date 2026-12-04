@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "soundFile": "audio/wave_greeting.wav",
+    "duration": 1.60
+  },
+  "mouthCues": [
+    { "start": 0.00, "end": 0.12, "value": "X" },
+    { "start": 0.12, "end": 0.24, "value": "C" },
+    { "start": 0.24, "end": 0.36, "value": "H" },
+    { "start": 0.36, "end": 0.58, "value": "E" },
+    { "start": 0.58, "end": 0.72, "value": "F" },
+    { "start": 0.72, "end": 0.84, "value": "X" },
+    { "start": 0.84, "end": 0.96, "value": "B" },
+    { "start": 0.96, "end": 1.20, "value": "D" },
+    { "start": 1.20, "end": 1.38, "value": "C" },
+    { "start": 1.38, "end": 1.50, "value": "A" },
+    { "start": 1.50, "end": 1.60, "value": "X" }
+  ]
+}
