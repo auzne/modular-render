@@ -1,0 +1,922 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Godot;
+using ModularRender.App.Rigging;
+using ModularRender.Core.Abstractions;
+using ModularRender.Core.Animations;
+using ModularRender.Core.Compiler;
+using ModularRender.Core.Graph;
+using ModularRender.Core.Interactions;
+using ModularRender.Core.Packs;
+using ModularRender.Core.SceneGraph;
+using ModularRender.Core.Timeline;
+using CoreAnimationLibrary = ModularRender.Core.Packs.AnimationLibrary;
+
+namespace ModularRender.App.UI;
+
+/// <summary>
+/// Dockable Asset Browser panel with category filtering (Animations, Characters, Props, Packs),
+/// search/pack filtering, embedded isolated 3D live preview turntable (<c>OwnWorld3D = true</c>),
+/// drag-and-drop spawning onto the Scene Flow Graph, and 1-click character model swapping.
+/// </summary>
+public sealed partial class AssetBrowserPanel : PanelContainer
+{
+    private enum BrowserCategory
+    {
+        Animations = 0,
+        Characters = 1,
+        Props = 2,
+        Packs = 3
+    }
+
+    private readonly CoreAnimationLibrary _library;
+    private readonly GltfHumanoidRigAdapter _rigAdapter;
+    private readonly IPackAssetResolver _assetResolver;
+    private readonly string _defaultCharacterPath;
+    private readonly AnimationGraphController _graphController;
+    private readonly IPoseContinuityProvider? _continuityProvider;
+    private readonly IClipMetadataProvider? _clipMetadataProvider;
+
+    private readonly Button _tabAnimsBtn;
+    private readonly Button _tabCharsBtn;
+    private readonly Button _tabPropsBtn;
+    private readonly Button _tabPacksBtn;
+    private readonly LineEdit _searchInput;
+    private readonly OptionButton _packFilterOption;
+    private readonly VBoxContainer _listBox;
+    private readonly Label _previewCaption;
+    private readonly SubViewport _previewViewport;
+    private readonly Node3D _previewStageRoot;
+    private readonly Camera3D _previewCamera;
+
+    private BrowserCategory _activeCategory = BrowserCategory.Animations;
+    private string _selectedPackFilter = string.Empty;
+    private string? _selectedItemId;
+
+    private LoadedCharacterRig? _previewRig;
+    private string? _previewRigPath;
+    private CompiledTrackPlayer? _previewPlayer;
+    private CompiledTrack? _previewTrack;
+    private Node3D? _previewPropNode;
+    private float _previewTime;
+    private float _previewOrbitYaw = 28f;
+    private bool _orbitDragging;
+    private bool _isHeadless;
+
+    public AssetBrowserPanel(
+        CoreAnimationLibrary library,
+        GltfHumanoidRigAdapter rigAdapter,
+        IPackAssetResolver assetResolver,
+        string defaultCharacterPath,
+        AnimationGraphController graphController,
+        IPoseContinuityProvider? continuityProvider = null,
+        IClipMetadataProvider? clipMetadataProvider = null)
+    {
+        _library = library ?? throw new ArgumentNullException(nameof(library));
+        _rigAdapter = rigAdapter ?? throw new ArgumentNullException(nameof(rigAdapter));
+        _assetResolver = assetResolver ?? throw new ArgumentNullException(nameof(assetResolver));
+        _defaultCharacterPath = defaultCharacterPath;
+        _graphController = graphController ?? throw new ArgumentNullException(nameof(graphController));
+        _continuityProvider = continuityProvider;
+        _clipMetadataProvider = clipMetadataProvider;
+        _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
+
+        CustomMinimumSize = new Vector2(280, 0);
+        SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        SizeFlagsVertical = SizeFlags.ExpandFill;
+
+        var root = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill
+        };
+        AddChild(root);
+
+        // 1. Category tabs + Pack Creator shortcut
+        var tabsRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        root.AddChild(tabsRow);
+
+        _tabAnimsBtn = new Button { Text = Loc.T("browser.tab_animations", "Anims"), ToggleMode = true, ButtonPressed = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _tabCharsBtn = new Button { Text = Loc.T("browser.tab_characters", "Chars"), ToggleMode = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _tabPropsBtn = new Button { Text = Loc.T("browser.tab_props", "Props"), ToggleMode = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _tabPacksBtn = new Button { Text = Loc.T("browser.tab_packs", "Packs"), ToggleMode = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+        _tabAnimsBtn.Pressed += () => SetCategory(BrowserCategory.Animations);
+        _tabCharsBtn.Pressed += () => SetCategory(BrowserCategory.Characters);
+        _tabPropsBtn.Pressed += () => SetCategory(BrowserCategory.Props);
+        _tabPacksBtn.Pressed += () => SetCategory(BrowserCategory.Packs);
+
+        tabsRow.AddChild(_tabAnimsBtn);
+        tabsRow.AddChild(_tabCharsBtn);
+        tabsRow.AddChild(_tabPropsBtn);
+        tabsRow.AddChild(_tabPacksBtn);
+
+        // 2. Search & Pack filter bar
+        var filterRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        root.AddChild(filterRow);
+
+        _searchInput = new LineEdit
+        {
+            PlaceholderText = Loc.T("browser.search_placeholder", "Search assets, tags, groups..."),
+            ClearButtonEnabled = true,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _searchInput.TextChanged += _ => RebuildAssetList();
+        filterRow.AddChild(_searchInput);
+
+        _packFilterOption = new OptionButton
+        {
+            CustomMinimumSize = new Vector2(96, 0),
+            TooltipText = Loc.T("browser.pack_filter_tooltip", "Filter assets by installed pack")
+        };
+        _packFilterOption.ItemSelected += idx =>
+        {
+            var meta = _packFilterOption.GetItemMetadata((int)idx);
+            _selectedPackFilter = meta.VariantType == Variant.Type.String ? meta.AsString() : string.Empty;
+            RebuildAssetList();
+        };
+        filterRow.AddChild(_packFilterOption);
+
+        // 3. Embedded Live 3D Preview Turntable (isolated OwnWorld3D; sleeps when retracted)
+        var previewFrame = new PanelContainer
+        {
+            CustomMinimumSize = new Vector2(0, 175),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        root.AddChild(previewFrame);
+
+        var previewVBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+        previewFrame.AddChild(previewVBox);
+
+        var svContainer = new SubViewportContainer
+        {
+            Stretch = true,
+            CustomMinimumSize = new Vector2(0, 148),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill
+        };
+        svContainer.GuiInput += OnPreviewGuiInput;
+        previewVBox.AddChild(svContainer);
+
+        _previewViewport = new SubViewport
+        {
+            OwnWorld3D = true,
+            Size = new Vector2I(320, 160),
+            Msaa3D = Godot.Viewport.Msaa.Msaa2X,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled
+        };
+        svContainer.AddChild(_previewViewport);
+
+        (_previewStageRoot, _previewCamera) = BuildPreviewStage(_previewViewport);
+
+        _previewCaption = new Label
+        {
+            Text = Loc.T("browser.preview_hint", "Click any animation, character, or prop to preview live in 3D (drag preview to orbit)."),
+            ClipText = true,
+            Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+        };
+        previewVBox.AddChild(_previewCaption);
+
+        // 4. Scrollable Asset List
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+        };
+        root.AddChild(scroll);
+
+        _listBox = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _listBox.AddThemeConstantOverride("separation", 4);
+        scroll.AddChild(_listBox);
+
+        Refresh();
+    }
+
+    public event Action<PackCharacterAsset>? ApplyCharacterToActiveRequested;
+    public event Action<PackCharacterAsset>? SpawnCharacterTrackRequested;
+    public event Action<ScenePropKind>? AddPropRequested;
+    public event Action? OpenPackCreatorRequested;
+    public event Action? ImportPackRequested;
+
+    public override void _Process(double delta)
+    {
+        if (_isHeadless)
+            return;
+
+        var visible = IsVisibleInTree();
+        var desiredMode = visible ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Disabled;
+        if (_previewViewport.RenderTargetUpdateMode != desiredMode)
+            _previewViewport.RenderTargetUpdateMode = desiredMode;
+
+        if (!visible)
+            return;
+
+        var dt = (float)delta;
+        if (!_orbitDragging)
+            _previewOrbitYaw = (_previewOrbitYaw + dt * 16f) % 360f;
+        UpdatePreviewCameraTransform();
+
+        if (_previewPlayer is not null && _previewTrack is { TotalDuration: > 0.01f })
+        {
+            _previewTime = (_previewTime + dt) % _previewTrack.TotalDuration;
+            _previewPlayer.ApplyTime(_previewTime);
+            if (_previewRig is not null)
+                _previewRig.RootNode.Position = Vector3.Zero;
+        }
+    }
+
+    public void Refresh()
+    {
+        RebuildPackFilterOptions();
+        RebuildAssetList();
+    }
+
+    private void SetCategory(BrowserCategory category)
+    {
+        _activeCategory = category;
+        _tabAnimsBtn.ButtonPressed = category == BrowserCategory.Animations;
+        _tabCharsBtn.ButtonPressed = category == BrowserCategory.Characters;
+        _tabPropsBtn.ButtonPressed = category == BrowserCategory.Props;
+        _tabPacksBtn.ButtonPressed = category == BrowserCategory.Packs;
+        RebuildAssetList();
+    }
+
+    private void RebuildPackFilterOptions()
+    {
+        var previous = _selectedPackFilter;
+        _packFilterOption.Clear();
+        _packFilterOption.AddItem(Loc.T("browser.all_packs", "All Packs"), 0);
+        _packFilterOption.SetItemMetadata(0, string.Empty);
+
+        var idx = 1;
+        var selectedIdx = 0;
+        foreach (var pack in _library.Packs.Values.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            _packFilterOption.AddItem(pack.Name, idx);
+            _packFilterOption.SetItemMetadata(idx, pack.PackId);
+            if (string.Equals(pack.PackId, previous, StringComparison.Ordinal))
+                selectedIdx = idx;
+            idx++;
+        }
+
+        _packFilterOption.Selected = selectedIdx;
+        _selectedPackFilter = selectedIdx == 0 ? string.Empty : previous;
+    }
+
+    private void RebuildAssetList()
+    {
+        foreach (var child in _listBox.GetChildren())
+        {
+            _listBox.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        var query = (_searchInput.Text ?? string.Empty).Trim();
+
+        switch (_activeCategory)
+        {
+            case BrowserCategory.Animations:
+                PopulateAnimationsList(query);
+                break;
+            case BrowserCategory.Characters:
+                PopulateCharactersList(query);
+                break;
+            case BrowserCategory.Props:
+                PopulatePropsList(query);
+                break;
+            case BrowserCategory.Packs:
+                PopulatePacksList(query);
+                break;
+        }
+    }
+
+    private void PopulateAnimationsList(string query)
+    {
+        ModularAnimation? selectedGraphAnim = null;
+        if (_graphController.SelectedNodeId is string selNodeId &&
+            _graphController.Graph.Nodes.TryGetValue(selNodeId, out var selNode))
+        {
+            _library.TryGetAnimation(selNode.AnimationId, out selectedGraphAnim);
+        }
+
+        var anims = _library.Animations.Values
+            .Where(a => string.IsNullOrEmpty(_selectedPackFilter) || string.Equals(a.PackId, _selectedPackFilter, StringComparison.Ordinal))
+            .Where(a => MatchesAnimationQuery(a, query))
+            .OrderBy(a => a.GroupId, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(a => a.EffectiveDisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (anims.Length == 0)
+        {
+            _listBox.AddChild(new Label
+            {
+                Text = Loc.T("browser.no_matches", "No matching assets."),
+                Modulate = WorkspaceThemeManager.CurrentPalette.TextMuted
+            });
+            return;
+        }
+
+        foreach (var anim in anims)
+        {
+            var captured = anim;
+            var card = new DraggableBrowserCard(anim, () => PreviewAnimation(captured), () =>
+            {
+                var connect = _graphController.SelectedNodeId is not null;
+                _graphController.AddAnimationNode(captured.Id, connectFromSelected: connect);
+            });
+
+            var cardVBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Pass };
+            card.AddChild(cardVBox);
+
+            var topRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Pass };
+            cardVBox.AddChild(topRow);
+
+            var title = new Label
+            {
+                Text = $"{anim.EffectiveDisplayName}",
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                ClipText = true,
+                MouseFilter = MouseFilterEnum.Ignore,
+                Modulate = string.Equals(_selectedItemId, anim.Id, StringComparison.Ordinal)
+                    ? WorkspaceThemeManager.CurrentPalette.AccentHover
+                    : WorkspaceThemeManager.CurrentPalette.TextPrimary
+            };
+            topRow.AddChild(title);
+
+            var addBtn = new Button { Text = "+", TooltipText = $"Add '{anim.EffectiveDisplayName}' to Scene Flow Graph" };
+            addBtn.Pressed += () => _graphController.AddAnimationNode(captured.Id, connectFromSelected: false);
+            topRow.AddChild(addBtn);
+
+            var chainBtn = new Button
+            {
+                Text = "->",
+                TooltipText = "Add and connect after selected node",
+                Disabled = selectedGraphAnim is null
+            };
+            chainBtn.Pressed += () => _graphController.AddAnimationNode(captured.Id, connectFromSelected: true);
+            topRow.AddChild(chainBtn);
+
+            var partsSuffix = anim.AffectedBodyParts != BodyPartMask.FullBody
+                ? $" | {BodyPartMaskUtility.FormatDisplay(anim.AffectedBodyParts)}"
+                : string.Empty;
+            var metaText = $"[{anim.GroupId}] {anim.EntryStance ?? "any"}->{anim.EffectiveExitStance ?? "any"}{partsSuffix}";
+            var metaColor = WorkspaceThemeManager.CurrentPalette.TextSecondary;
+
+            if (selectedGraphAnim is not null && !string.Equals(selectedGraphAnim.Id, anim.Id, StringComparison.Ordinal))
+            {
+                var score = _continuityProvider?.ScoreTransition(selectedGraphAnim, anim);
+                if (score is not null && score.Rating != PoseContinuityRating.Unknown)
+                {
+                    metaText += $" | {score.ShortBadge}";
+                    metaColor = score.Rating switch
+                    {
+                        PoseContinuityRating.Smooth => new Color(0.45f, 0.88f, 0.62f),
+                        PoseContinuityRating.MinorPop => new Color(0.95f, 0.78f, 0.34f),
+                        PoseContinuityRating.HardCut => new Color(0.95f, 0.45f, 0.42f),
+                        _ => metaColor
+                    };
+                }
+            }
+
+            cardVBox.AddChild(new Label
+            {
+                Text = metaText,
+                Modulate = metaColor,
+                ClipText = true,
+                MouseFilter = MouseFilterEnum.Ignore
+            });
+
+            card.TooltipText = $"{anim.Id}\nDrag onto Scene Flow Graph, double-click to spawn, or click to preview in 3D.";
+            _listBox.AddChild(card);
+        }
+    }
+
+    private void PopulateCharactersList(string query)
+    {
+        var chars = _library.GetAllCharacters()
+            .Where(c => string.IsNullOrEmpty(_selectedPackFilter) || string.Equals(c.PackId, _selectedPackFilter, StringComparison.Ordinal))
+            .Where(c => string.IsNullOrEmpty(query) ||
+                        c.Entry.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                        c.Entry.CharacterId.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                        c.Entry.Tags.Any(t => t.Contains(query, StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+
+        if (chars.Length == 0)
+        {
+            _listBox.AddChild(new Label
+            {
+                Text = Loc.T("browser.no_characters", "No matching character models."),
+                Modulate = WorkspaceThemeManager.CurrentPalette.TextMuted
+            });
+            return;
+        }
+
+        foreach (var asset in chars)
+        {
+            var captured = asset;
+            var card = CreateCardShell();
+            card.GuiInput += @event =>
+            {
+                if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
+                {
+                    PreviewCharacter(captured);
+                    card.AcceptEvent();
+                }
+            };
+
+            var vbox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Pass };
+            card.AddChild(vbox);
+
+            var top = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Pass };
+            vbox.AddChild(top);
+
+            top.AddChild(new Label
+            {
+                Text = asset.Entry.DisplayName,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                ClipText = true,
+                MouseFilter = MouseFilterEnum.Ignore,
+                Modulate = string.Equals(_selectedItemId, asset.Id, StringComparison.Ordinal)
+                    ? WorkspaceThemeManager.CurrentPalette.AccentHover
+                    : WorkspaceThemeManager.CurrentPalette.TextPrimary
+            });
+
+            var applyBtn = new Button
+            {
+                Text = Loc.T("browser.apply_char", "Apply"),
+                TooltipText = Loc.T("browser.apply_char_tooltip", "Switch the currently selected character track to this model (Undoable)")
+            };
+            applyBtn.Pressed += () => ApplyCharacterToActiveRequested?.Invoke(captured);
+            top.AddChild(applyBtn);
+
+            var spawnBtn = new Button
+            {
+                Text = "+",
+                TooltipText = Loc.T("browser.spawn_char_tooltip", "Add a new character track using this model")
+            };
+            spawnBtn.Pressed += () => SpawnCharacterTrackRequested?.Invoke(captured);
+            top.AddChild(spawnBtn);
+
+            if (!string.IsNullOrWhiteSpace(asset.Entry.Description))
+            {
+                vbox.AddChild(new Label
+                {
+                    Text = asset.Entry.Description,
+                    AutowrapMode = TextServer.AutowrapMode.WordSmart,
+                    Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary,
+                    MouseFilter = MouseFilterEnum.Ignore
+                });
+            }
+
+            _listBox.AddChild(card);
+        }
+    }
+
+    private void PopulatePropsList(string query)
+    {
+        (ScenePropKind Kind, string Name, string Desc)[] presets =
+        [
+            (ScenePropKind.Chair, "Studio Chair", "Seat interaction anchor for 'Walk to Chair & Sit' + Contact IK."),
+            (ScenePropKind.Stool, "Bar Stool", "High seat anchor (0.68m) for seated height-compensated Contact IK."),
+            (ScenePropKind.Table, "Studio Table", "Tabletop surface with front standing/hand interaction anchor."),
+            (ScenePropKind.Door, "Doorway", "Door frame + handle interaction anchor.")
+        ];
+
+        foreach (var (kind, name, desc) in presets)
+        {
+            if (!string.IsNullOrEmpty(query) &&
+                !name.Contains(query, StringComparison.OrdinalIgnoreCase) &&
+                !desc.Contains(query, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var capturedKind = kind;
+            var card = CreateCardShell();
+            card.GuiInput += @event =>
+            {
+                if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
+                {
+                    PreviewProp(capturedKind, name);
+                    card.AcceptEvent();
+                }
+            };
+
+            var vbox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Pass };
+            card.AddChild(vbox);
+
+            var top = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Pass };
+            vbox.AddChild(top);
+            top.AddChild(new Label { Text = name, SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
+
+            var addBtn = new Button { Text = Loc.T("browser.add_prop", "+ Add") };
+            addBtn.Pressed += () => AddPropRequested?.Invoke(capturedKind);
+            top.AddChild(addBtn);
+
+            vbox.AddChild(new Label
+            {
+                Text = desc,
+                AutowrapMode = TextServer.AutowrapMode.WordSmart,
+                Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary,
+                MouseFilter = MouseFilterEnum.Ignore
+            });
+
+            _listBox.AddChild(card);
+        }
+    }
+
+    private void PopulatePacksList(string query)
+    {
+        var actionsRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var createBtn = new Button
+        {
+            Text = Loc.T("browser.open_pack_creator", "+ Pack Creator..."),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        createBtn.Pressed += () => OpenPackCreatorRequested?.Invoke();
+        actionsRow.AddChild(createBtn);
+
+        var importBtn = new Button
+        {
+            Text = Loc.T("browser.import_pack", "Import..."),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        importBtn.Pressed += () => ImportPackRequested?.Invoke();
+        actionsRow.AddChild(importBtn);
+        _listBox.AddChild(actionsRow);
+
+        foreach (var pack in _library.Packs.Values.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!string.IsNullOrEmpty(query) &&
+                !pack.Name.Contains(query, StringComparison.OrdinalIgnoreCase) &&
+                !pack.PackId.Contains(query, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var card = CreateCardShell();
+            var vbox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            card.AddChild(vbox);
+
+            vbox.AddChild(new Label
+            {
+                Text = $"{pack.Name}  v{pack.Version}",
+                Modulate = WorkspaceThemeManager.CurrentPalette.TextPrimary
+            });
+            vbox.AddChild(new Label
+            {
+                Text = $"{pack.PackId} | {pack.Animations.Count} anim(s), {pack.Characters.Count} char(s) | {pack.License ?? "Custom"}",
+                Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover,
+                ClipText = true
+            });
+            if (!string.IsNullOrWhiteSpace(pack.Description))
+            {
+                vbox.AddChild(new Label
+                {
+                    Text = pack.Description,
+                    AutowrapMode = TextServer.AutowrapMode.WordSmart,
+                    Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+                });
+            }
+
+            _listBox.AddChild(card);
+        }
+    }
+
+    private void PreviewAnimation(ModularAnimation anim)
+    {
+        _selectedItemId = anim.Id;
+        _previewCaption.Text = $"Preview: [{anim.GroupId}] {anim.EffectiveDisplayName}";
+        if (_isHeadless)
+            return;
+
+        ClearPreviewProp();
+        EnsurePreviewRig(_defaultCharacterPath);
+        if (_previewRig is null || _previewPlayer is null)
+            return;
+
+        var tempGraph = new SceneFlowGraph("preview_graph");
+        tempGraph.AddNode(new SceneFlowNode
+        {
+            NodeId = "p0",
+            AnimationId = anim.Id,
+            Parameters = new NodeParameters
+            {
+                LoopCount = anim.Loop ? 2 : 1,
+                MotionModeOverride = MotionMode.InPlace
+            }
+        });
+        tempGraph.SetEntryNode("p0");
+
+        var compat = CompatibilityGraph.Build(_library);
+        var compiled = SceneGraphCompiler.Compile(tempGraph, _library, compat, _clipMetadataProvider);
+        _previewTrack = compiled.HasErrors ? null : compiled;
+        _previewPlayer.SetTrack(_previewTrack);
+        _previewTime = 0f;
+        if (_previewTrack is not null)
+            _previewPlayer.ApplyTime(0f);
+    }
+
+    private void PreviewCharacter(PackCharacterAsset asset)
+    {
+        _selectedItemId = asset.Id;
+        _previewCaption.Text = $"Character: {asset.Entry.DisplayName} ({asset.PackName})";
+        if (_isHeadless)
+            return;
+
+        ClearPreviewProp();
+        string? resolved = null;
+        if (_assetResolver.TryResolveFilePath(asset.PackId, asset.Entry.File, out var found) && File.Exists(found))
+            resolved = found;
+        else if (File.Exists(asset.Entry.File))
+            resolved = asset.Entry.File;
+
+        if (resolved is null)
+            return;
+
+        EnsurePreviewRig(resolved);
+        if (_previewRig is null || _previewPlayer is null)
+            return;
+
+        // Play relaxed stand idle if available so the character breathes gently on the turntable.
+        if (_library.TryGetAnimation("builtin_starter/idle:stand_relaxed", out var idle) && idle is not null)
+        {
+            var tempGraph = new SceneFlowGraph("preview_char_idle");
+            tempGraph.AddNode(new SceneFlowNode { NodeId = "p0", AnimationId = idle.Id });
+            tempGraph.SetEntryNode("p0");
+            var compiled = SceneGraphCompiler.Compile(tempGraph, _library, CompatibilityGraph.Build(_library), _clipMetadataProvider);
+            _previewTrack = compiled.HasErrors ? null : compiled;
+            _previewPlayer.SetTrack(_previewTrack);
+            _previewTime = 0f;
+            if (_previewTrack is not null)
+                _previewPlayer.ApplyTime(0f);
+        }
+    }
+
+    private void PreviewProp(ScenePropKind kind, string displayName)
+    {
+        _selectedItemId = $"prop:{kind}";
+        _previewCaption.Text = $"Prop Preset: {displayName}";
+        if (_isHeadless)
+            return;
+
+        ClearPreviewRig();
+        ClearPreviewProp();
+
+        var prop = SceneProp.CreatePreset("preview_prop", kind, SceneTransform.Identity, displayName);
+        var holder = new Node3D { Name = "PreviewProp" };
+        var mat = new StandardMaterial3D { AlbedoColor = new Color(0.54f, 0.43f, 0.32f), Roughness = 0.6f };
+        var mesh = new MeshInstance3D { MaterialOverride = mat };
+        var (w, h, d) = kind switch
+        {
+            ScenePropKind.Stool => (0.42f, 0.68f, 0.42f),
+            ScenePropKind.Table => (1.10f, 0.74f, 0.68f),
+            ScenePropKind.Door => (0.95f, 1.95f, 0.14f),
+            _ => (0.50f, 0.90f, 0.50f)
+        };
+        mesh.Mesh = new BoxMesh { Size = new Vector3(w, h, d) };
+        mesh.Position = new Vector3(0f, h * 0.5f, 0f);
+        holder.AddChild(mesh);
+
+        foreach (var anchor in prop.Anchors)
+        {
+            var marker = new MeshInstance3D
+            {
+                Mesh = new SphereMesh { Radius = 0.06f, Height = 0.12f },
+                Position = new Vector3(anchor.LocalPosition.X, anchor.LocalPosition.Y, anchor.LocalPosition.Z),
+                MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.24f, 0.92f, 0.76f), EmissionEnabled = true, Emission = new Color(0.16f, 0.65f, 0.55f) }
+            };
+            holder.AddChild(marker);
+        }
+
+        _previewStageRoot.AddChild(holder);
+        _previewPropNode = holder;
+    }
+
+    private void EnsurePreviewRig(string modelPath)
+    {
+        if (_previewRig is not null && string.Equals(_previewRigPath, modelPath, StringComparison.Ordinal))
+            return;
+
+        ClearPreviewRig();
+        if (!File.Exists(modelPath))
+            return;
+
+        _previewRig = _rigAdapter.LoadCharacter(modelPath);
+        _previewRigPath = modelPath;
+        _previewStageRoot.AddChild(_previewRig.RootNode);
+        _previewPlayer = new CompiledTrackPlayer(_previewRig, _rigAdapter, _assetResolver)
+        {
+            ManageRootTransformInternally = false
+        };
+    }
+
+    private void ClearPreviewRig()
+    {
+        _previewTrack = null;
+        _previewPlayer = null;
+        _previewRigPath = null;
+        if (_previewRig is not null)
+        {
+            if (_previewRig.RootNode.GetParent() is Node p)
+                p.RemoveChild(_previewRig.RootNode);
+            _previewRig.RootNode.QueueFree();
+            _previewRig = null;
+        }
+    }
+
+    private void ClearPreviewProp()
+    {
+        if (_previewPropNode is not null)
+        {
+            if (_previewPropNode.GetParent() is Node p)
+                p.RemoveChild(_previewPropNode);
+            _previewPropNode.QueueFree();
+            _previewPropNode = null;
+        }
+    }
+
+    private void OnPreviewGuiInput(InputEvent @event)
+    {
+        switch (@event)
+        {
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left } mb:
+                _orbitDragging = mb.Pressed;
+                break;
+            case InputEventMouseMotion mm when _orbitDragging:
+                _previewOrbitYaw = (_previewOrbitYaw - mm.Relative.X * 0.7f) % 360f;
+                UpdatePreviewCameraTransform();
+                break;
+        }
+    }
+
+    private void UpdatePreviewCameraTransform()
+    {
+        var rad = Mathf.DegToRad(_previewOrbitYaw);
+        var dist = 2.65f;
+        var target = new Vector3(0f, 0.92f, 0f);
+        var camPos = new Vector3(MathF.Sin(rad) * dist, 1.32f, MathF.Cos(rad) * dist);
+        _previewCamera.LookAtFromPosition(camPos, target, Vector3.Up);
+    }
+
+    private static (Node3D StageRoot, Camera3D Camera) BuildPreviewStage(SubViewport viewport)
+    {
+        var stage = new Node3D { Name = "AssetPreviewStage" };
+        viewport.AddChild(stage);
+
+        var env = new Godot.Environment
+        {
+            BackgroundMode = Godot.Environment.BGMode.Color,
+            BackgroundColor = new Color(0.11f, 0.13f, 0.17f),
+            AmbientLightSource = Godot.Environment.AmbientSource.Color,
+            AmbientLightColor = new Color(0.75f, 0.80f, 0.90f),
+            AmbientLightEnergy = 0.55f
+        };
+        stage.AddChild(new WorldEnvironment { Environment = env });
+
+        var keyLight = new DirectionalLight3D { LightEnergy = 1.25f };
+        keyLight.RotationDegrees = new Vector3(-38f, 35f, 0f);
+        stage.AddChild(keyLight);
+
+        var fillLight = new DirectionalLight3D { LightEnergy = 0.45f, LightColor = new Color(0.78f, 0.86f, 1.0f) };
+        fillLight.RotationDegrees = new Vector3(-18f, -135f, 0f);
+        stage.AddChild(fillLight);
+
+        var disc = new MeshInstance3D
+        {
+            Mesh = new CylinderMesh { TopRadius = 0.95f, BottomRadius = 1.02f, Height = 0.04f, RadialSegments = 28 },
+            Position = new Vector3(0f, -0.02f, 0f),
+            MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.18f, 0.21f, 0.27f), Roughness = 0.72f }
+        };
+        stage.AddChild(disc);
+
+        var camera = new Camera3D { Fov = 42f, Current = true };
+        stage.AddChild(camera);
+        camera.LookAtFromPosition(new Vector3(1.25f, 1.32f, 2.35f), new Vector3(0f, 0.92f, 0f), Vector3.Up);
+        return (stage, camera);
+    }
+
+    private static PanelContainer CreateCardShell()
+    {
+        var palette = WorkspaceThemeManager.CurrentPalette;
+        var card = new PanelContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            MouseFilter = MouseFilterEnum.Stop
+        };
+        card.AddThemeStyleboxOverride("panel", new StyleBoxFlat
+        {
+            BgColor = palette.SurfacePanel,
+            BorderColor = palette.BorderSubtle,
+            BorderWidthLeft = 1,
+            BorderWidthRight = 1,
+            BorderWidthTop = 1,
+            BorderWidthBottom = 1,
+            CornerRadiusTopLeft = 4,
+            CornerRadiusTopRight = 4,
+            CornerRadiusBottomLeft = 4,
+            CornerRadiusBottomRight = 4,
+            ContentMarginLeft = 7,
+            ContentMarginRight = 7,
+            ContentMarginTop = 5,
+            ContentMarginBottom = 5
+        });
+        return card;
+    }
+
+    private static bool MatchesAnimationQuery(ModularAnimation anim, string query)
+    {
+        if (string.IsNullOrEmpty(query))
+            return true;
+
+        return anim.EffectiveDisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+               anim.AnimationId.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+               anim.GroupId.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+               anim.Tags.Any(t => t.Contains(query, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private sealed partial class DraggableBrowserCard : PanelContainer
+    {
+        private readonly ModularAnimation _animation;
+        private readonly Action _onClick;
+        private readonly Action _onDoubleClick;
+
+        public DraggableBrowserCard(ModularAnimation animation, Action onClick, Action onDoubleClick)
+        {
+            _animation = animation;
+            _onClick = onClick;
+            _onDoubleClick = onDoubleClick;
+            SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            MouseFilter = MouseFilterEnum.Stop;
+            MouseDefaultCursorShape = CursorShape.PointingHand;
+
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            AddThemeStyleboxOverride("panel", new StyleBoxFlat
+            {
+                BgColor = palette.SurfacePanel,
+                BorderColor = palette.BorderSubtle,
+                BorderWidthLeft = 1,
+                BorderWidthRight = 1,
+                BorderWidthTop = 1,
+                BorderWidthBottom = 1,
+                CornerRadiusTopLeft = 4,
+                CornerRadiusTopRight = 4,
+                CornerRadiusBottomLeft = 4,
+                CornerRadiusBottomRight = 4,
+                ContentMarginLeft = 7,
+                ContentMarginRight = 7,
+                ContentMarginTop = 5,
+                ContentMarginBottom = 5
+            });
+        }
+
+        public override void _GuiInput(InputEvent @event)
+        {
+            if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } mb)
+            {
+                if (mb.DoubleClick)
+                    _onDoubleClick();
+                else
+                    _onClick();
+                AcceptEvent();
+            }
+        }
+
+        public override Variant _GetDragData(Vector2 atPosition)
+        {
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            var preview = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+            preview.AddThemeStyleboxOverride("panel", new StyleBoxFlat
+            {
+                BgColor = palette.SurfaceElevated,
+                BorderColor = palette.BorderAccent,
+                BorderWidthLeft = 2,
+                BorderWidthRight = 2,
+                BorderWidthTop = 2,
+                BorderWidthBottom = 2,
+                CornerRadiusTopLeft = 4,
+                CornerRadiusTopRight = 4,
+                CornerRadiusBottomLeft = 4,
+                CornerRadiusBottomRight = 4,
+                ContentMarginLeft = 8,
+                ContentMarginRight = 8,
+                ContentMarginTop = 4,
+                ContentMarginBottom = 4
+            });
+            preview.AddChild(new Label
+            {
+                Text = $"[{_animation.GroupId}] {_animation.EffectiveDisplayName}",
+                Modulate = palette.TextPrimary,
+                MouseFilter = MouseFilterEnum.Ignore
+            });
+            SetDragPreview(preview);
+            return AnimationGraphController.CreateAnimationDragPayload(_animation.Id);
+        }
+    }
+}

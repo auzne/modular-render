@@ -1,7 +1,12 @@
 # Active Context
 
 ## Current Stage
-**Phase 3 — Step 3.2 Complete (`v0.8.2`)** — Built on top of Step 3.1 (`v0.7.0`):
+**Phase 3 — Step 3.3 Complete (unreleased; ready for `v0.9.0`)** — Built on top of Step 3.1 (`v0.7.0`) & Step 3.2 (`v0.8.0`–`v0.8.2`):
+- **Step 3.3**:
+  - **Automated Pose Continuity Scoring**: Pure-C# `PoseContinuityEvaluator` (`Smooth` / `Minor Pop` / `Hard Cut` over canonical bone rotations & normalized hip height, scoped by shared `BodyPartMask`) + cached `GltfPoseContinuityProvider` surfaced in `CompatibilityMapPanel`, `AssetBrowserPanel`, `DiagnosticsDockPanel` (`POSE_CONTINUITY_HARD_CUT`), and `PackCreatorDialog`.
+  - **Expanded Built-in CC0 Library**: First-class `CharacterModelEntry` on `AnimationPackManifest` + `BuiltinPackLocator.FindAllBuiltinPackDirectories()` auto-discovery; 4 CC0 humanoid characters (`Studio Mannequin`, `Stylized Hero`, `Compact Companion`, `Studio Bot`) in `starter-humanoid`; new `builtin_expressive` (`assets/builtin-packs/studio-expressive/`) pack with 8 modular animations (`cheer_celebrate`, `nod_agree`, `point_forward`, `bow_polite`, `jog_relaxed`, `jump_hop`, `sit_talk`, `think_ponder`).
+  - **Asset Browser Dock (`AssetBrowserPanel`)**: Retractable dock panel (Animations / Characters / Props / Packs) with search & pack filters, isolated `OwnWorld3D` live 3D turntable preview (auto-disabled when minimized), drag-to-Flow-Graph, and 1-click Undo/Redo character swapping & prop spawning.
+  - **In-App Pack Creator & Validator (`PackCreatorDialog`)**: Author or clone packs, browse `.glb` clips with auto clip detection, run live schema + file + Pose Continuity validation, export `.mrpack`/`.mranim`, and auto-import into the live library.
 - **Workspace UX & Demo Polish (`v0.8.1`–`v0.8.2`)**: Right-click context menus & atomic graph clipboard (`Ctrl/Cmd+X/C/V/D/A`) across Scene Flow Graph, Timeline Sequencer, Compatibility Map, and Diagnostics Dock (positioned accurately via `WorkspaceContextMenuHelper` / `PopupOnParent`); drag-and-drop from Compatibility Map (spawner list & interactive map nodes) directly onto the Scene Flow Graph alongside double-click spawning; non-pinned dock windows starting minimized; unsaved-changes Save/Don't Save/Cancel confirmation & dirty `*` window title; stopped-by-default playback; and live `Hand-Hold Walk` sync lock example in the Starter Demo.
 - **Step 3.2 (`v0.8.0`)**:
   - **Prop Interaction Anchors ("Walk to Chair & Sit")**: `SceneProp` (`Chair`/`Stool`/`Table`/`Door`/`CustomMesh`), `PropAnchor`, `PropSteeringSolver` (deterministic approach path + yaw alignment + seat Contact IK), `PropStageController` (procedural meshes + editor-only 3D anchor gizmos hidden during export), `+ Prop` UI & `NodeInspectorPanel` anchor linker, and live Studio Chair wired to `Lead`'s `n_sit` in Starter Demo.
@@ -13,7 +18,7 @@
   - **Upper-Body & Facial Layering + Audio-Driven Auto Lip-Sync**: Zero-allocation per-bone/blendshape priority compositing in `CompiledTrackPlayer`, pure-C# `RhubarbLipSyncParser` + `WavLipSyncAnalyzer` + `FileLipSyncDataProvider`, VRM/ARKit/Oculus mouth blendshape mapping with `Jaw`/`Head` fallback, `.mrender` embedding for Rhubarb JSON, and Starter Demo `Partner` 2-layer walk+wave + CC0 `wave_greeting.wav`/`wave_greeting.rhubarb.json`.
 - **Phase 2 Delivered (`v0.3.0`–`v0.6.3`)**: Multi-track Timeline, Director Assist & Lookbook presets, creator-defined custom parameters, Transition Ghosts, Compatibility Map expansion, portable `.mrender`/`.mranim`/`.mrpack` packaging, deterministic `PNG`/`EXR` & FFmpeg `MP4`/`WebM`/`MKV` export + CLI `--render`, retractable `WorkspaceDockHost`, Diagnostics/Notifications docks, Project Launcher, structured JSON localization, and Dark Studio theme.
 
-Full solution builds with 0 warnings/0 errors across `Debug` & `Release`, 69/69 xUnit tests pass (including `InteractionsAndContactIkTests`, `LayeringAndLipSyncTests`, live FFmpeg piping, and localization catalog tests), and Godot 4.7 headless smoke + end-to-end CLI `--render` checks are verified with 0 leaks.
+Full solution builds with 0 warnings/0 errors across `Debug` & `Release`, 75/75 xUnit tests pass (including `PoseContinuityTests`, expanded built-in library cross-pack tests, `InteractionsAndContactIkTests`, `LayeringAndLipSyncTests`, live FFmpeg piping, and localization catalog tests), and Godot 4.7 headless smoke checks are verified with 0 leaks.
 
 ## Completed Specifications
 - **Engine & Languages**: Godot 4 (.NET) with **C#** primary + **C++ (GDExtension)** for native/heavy modules (no GDScript).

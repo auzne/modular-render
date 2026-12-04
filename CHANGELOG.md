@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Automated Pose Continuity Scoring** (`ModularRender.Core.Graph.PoseContinuityEvaluator` & `GltfPoseContinuityProvider`):
+  - Computes rig-independent canonical boundary bone-angle deltas (`WeightedMeanAngleDegrees`, `MaxBoneAngleDegrees`, `WorstBone`) and normalized hip-height deltas across clip boundaries (scoped by shared `BodyPartMask`), classifying transitions as **`Smooth`**, **`Minor Pop`**, or **`Hard Cut`**.
+  - Displays live continuity badges and color-coded status in `CompatibilityMapPanel` (spawner rows & hover tooltips) and `AssetBrowserPanel`, and emits clickable `POSE_CONTINUITY_HARD_CUT` warnings in `DiagnosticsDockPanel` for abrupt direct links.
+- **Expanded Built-in CC0 Content Library** (`assets/builtin-packs/` & `tools/generate_library_packs.py`):
+  - Added first-class `CharacterModelEntry` (`characters`) support on `AnimationPackManifest`, `AnimationPackLoader`, and `AnimationLibrary`, plus automatic discovery of all built-in packs under `assets/builtin-packs/` via `BuiltinPackLocator.FindAllBuiltinPackDirectories()`.
+  - Added 3 new CC0 humanoid character rigs in `starter-humanoid/characters/` (**Stylized Hero**, **Compact Companion**, and **Studio Bot**, alongside **Studio Mannequin**) all on `SkeletonProfileHumanoid`.
+  - Added new built-in CC0 modular animation pack **`builtin_expressive`** (`assets/builtin-packs/studio-expressive/`) featuring 8 new animations across 10 `.glb` clips: `cheer_celebrate`, `nod_agree`, `point_forward`, `bow_polite`, `jog_relaxed` (with `enter`/`exit`), `jump_hop`, `sit_talk`, and `think_ponder`.
+- **Asset Browser Dock with Live 3D Previews** (`AssetBrowserPanel`):
+  - Added retractable **Asset Browser** dock panel (starting minimized on the Left rail) with **Animations**, **Characters**, **Props**, and **Packs** tabs, search & pack filtering, and an isolated `OwnWorld3D` 3D preview turntable (automatically disabled when minimized) playing selected animations, characters, and prop anchors live in 3D with mouse-drag orbit.
+  - Supports dragging animations directly onto the Scene Flow Graph, double-click spawning, 1-click Undo/Redo character model swapping (**Apply**) or new actor spawning, and 1-click prop spawning.
+- **In-App Pack Creator & Validator** (`PackCreatorDialog`):
+  - Accessible from **Packs -> Pack Creator & Validator...** and the Asset Browser **Packs** tab to author new packs or clone existing packs as templates, edit pack/animation metadata & body-part presets, browse `.glb` clips with automatic clip-name inspection, run live schema + file + **Pose Continuity** validation, export `.mrpack` or single `.mranim` archives, and optionally auto-import into the live workspace library.
+
 ## [0.8.2] - 2026-12-04
 
 ### Added

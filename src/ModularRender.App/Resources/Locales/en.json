@@ -46,6 +46,7 @@
       },
       "packs": {
         "title": "Packs",
+        "creator": "Pack Creator & Validator (.mrpack / .mranim)...",
         "import": "Import Pack / Animation (.mrpack, .mranim)...",
         "export_selected": "Export Selected Animation (.mranim)...",
         "export_active": "Export Active Pack (.mrpack)..."
@@ -99,6 +100,8 @@
     "dock": {
       "panel_map_title": "Compatibility Map",
       "panel_map_tab": "Map",
+      "panel_assets_title": "Asset Browser",
+      "panel_assets_tab": "Assets",
       "panel_graph_title": "Scene Flow Graph",
       "panel_graph_tab": "Graph",
       "panel_inspector_title": "Node & Transition Inspector",
@@ -403,6 +406,37 @@
       "cancel": "Cancel",
       "window_title": "Modular Render v{0} — {1}",
       "window_title_dirty": "Modular Render v{0} — {1} *"
+    },
+    "browser": {
+      "tab_animations": "Anims",
+      "tab_characters": "Chars",
+      "tab_props": "Props",
+      "tab_packs": "Packs",
+      "search_placeholder": "Search assets, tags, groups...",
+      "pack_filter_tooltip": "Filter assets by installed pack",
+      "preview_hint": "Click any animation, character, or prop to preview live in 3D (drag preview to orbit).",
+      "all_packs": "All Packs",
+      "no_matches": "No matching assets.",
+      "no_characters": "No matching character models.",
+      "apply_char": "Apply",
+      "apply_char_tooltip": "Switch the currently selected character track to this model (Undoable)",
+      "spawn_char_tooltip": "Add a new character track using this model",
+      "add_prop": "+ Add",
+      "open_pack_creator": "+ Pack Creator...",
+      "import_pack": "Import..."
+    },
+    "pack_creator": {
+      "title": "Animation Pack Creator & Validator (.mrpack / .mranim)",
+      "template_label": "Start From:",
+      "load_template": "Load Template",
+      "validate": "Validate & Score Continuity",
+      "export_mranim": "Export Selected (.mranim)...",
+      "export_mrpack": "Export Pack (.mrpack)...",
+      "pack_metadata": "Pack Metadata",
+      "animations": "Animations",
+      "selected_anim": "Selected Animation",
+      "validation_report": "Validation & Pose Continuity Report",
+      "import_after_export": "Auto-import exported archive into library"
     }
   }
 }

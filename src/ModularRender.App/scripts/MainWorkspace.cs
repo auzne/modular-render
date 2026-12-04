@@ -42,6 +42,7 @@ public partial class MainWorkspace : Control
 
     private CompatibilityGraph? _compatibilityGraph;
     private GltfClipMetadataProvider? _clipMetadataProvider;
+    private GltfPoseContinuityProvider? _poseContinuityProvider;
     private FileLipSyncDataProvider? _lipSyncDataProvider;
     private OrbitCameraRig? _orbitCamera;
     private CharacterStageController? _characterStage;
@@ -50,6 +51,8 @@ public partial class MainWorkspace : Control
     private LookbookViewportController? _lookbookController;
     private AnimationGraphController? _graphController;
     private CompatibilityMapPanel? _compatibilityPanel;
+    private AssetBrowserPanel? _assetBrowserPanel;
+    private PackCreatorDialog? _packCreatorDialog;
     private NodeInspectorPanel? _inspectorPanel;
     private TimelineSequencerPanel? _sequencerPanel;
     private DiagnosticsDockPanel? _diagnosticsPanel;
@@ -347,8 +350,27 @@ public partial class MainWorkspace : Control
         _animationLibrary.RegisterPack(loadResult.Manifest);
         _assetResolver.RegisterDirectoryPack(loadResult.Manifest.PackId, starterPackDir);
         _builtinPackIds.Add(loadResult.Manifest.PackId);
+
+        // Auto-load any additional built-in CC0 packs located under assets/builtin-packs/.
+        foreach (var extraPackDir in BuiltinPackLocator.FindAllBuiltinPackDirectories())
+        {
+            if (string.Equals(Path.GetFullPath(extraPackDir), Path.GetFullPath(starterPackDir), StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var extraResult = AnimationPackLoader.LoadFromDirectory(extraPackDir);
+            if (!extraResult.IsSuccess || extraResult.Manifest is null)
+            {
+                GD.PushWarning($"Skipped built-in pack '{extraPackDir}': {string.Join("; ", extraResult.Errors)}");
+                continue;
+            }
+
+            _animationLibrary.RegisterOrReplacePack(extraResult.Manifest);
+            _assetResolver.RegisterDirectoryPack(extraResult.Manifest.PackId, extraPackDir);
+            _builtinPackIds.Add(extraResult.Manifest.PackId);
+        }
         _compatibilityGraph = CompatibilityGraph.Build(_animationLibrary);
         _clipMetadataProvider = new GltfClipMetadataProvider(_rigAdapter, _assetResolver);
+        _poseContinuityProvider = new GltfPoseContinuityProvider(_rigAdapter, _animationLibrary, _assetResolver);
         _lipSyncDataProvider = new FileLipSyncDataProvider(_assetResolver, loadResult.Manifest.PackId);
         _characterStage = new CharacterStageController(sceneViewport, _rigAdapter, _assetResolver, humanoidPath);
         _propStage = new PropStageController(sceneViewport);
@@ -442,7 +464,40 @@ public partial class MainWorkspace : Control
             _commandHistory);
         _graphController.SelectionChanged += _ => ApplyPlaybackTime(_playbackTime);
 
-        _compatibilityPanel = new CompatibilityMapPanel(_animationLibrary, _compatibilityGraph, _graphController);
+        _compatibilityPanel = new CompatibilityMapPanel(_animationLibrary, _compatibilityGraph, _graphController, _poseContinuityProvider);
+        _assetBrowserPanel = new AssetBrowserPanel(
+            _animationLibrary,
+            _rigAdapter,
+            _assetResolver,
+            humanoidPath,
+            _graphController,
+            _poseContinuityProvider,
+            _clipMetadataProvider);
+        _assetBrowserPanel.ApplyCharacterToActiveRequested += ApplyCharacterModelToActiveTrack;
+        _assetBrowserPanel.SpawnCharacterTrackRequested += asset => SpawnNewCharacterTrack(asset);
+        _assetBrowserPanel.AddPropRequested += AddScenePropFromBrowser;
+        _assetBrowserPanel.OpenPackCreatorRequested += () => _packCreatorDialog?.OpenCreator();
+        _assetBrowserPanel.ImportPackRequested += () => _packageController?.PromptImportPack();
+        _graphController.SelectionChanged += _ => _assetBrowserPanel?.Refresh();
+
+        _packCreatorDialog = new PackCreatorDialog(
+            _animationLibrary,
+            _rigAdapter,
+            _assetResolver,
+            _poseContinuityProvider);
+        _packCreatorDialog.StatusReported += OnPackageStatusReported;
+        _packCreatorDialog.PackExportedAndRequestedImport += archivePath =>
+        {
+            if (_packageController is null)
+                return;
+
+            if (_packageController.TryImportPackArchive(archivePath, out var summary, out var err))
+                OnLibraryPacksUpdated(summary);
+            else if (!string.IsNullOrWhiteSpace(err))
+                OnPackageStatusReported(err, isError: true);
+        };
+        AddChild(_packCreatorDialog);
+
         _inspectorPanel = new NodeInspectorPanel(_animationLibrary, _graphController);
         _sequencerPanel = new TimelineSequencerPanel(
             _animationLibrary,
@@ -455,7 +510,7 @@ public partial class MainWorkspace : Control
             SwitchActiveGraph(trackId, layerId);
             _graphController.SelectNode(nodeId);
         };
-        _sequencerPanel.AddCharacterRequested += SpawnNewCharacterTrack;
+        _sequencerPanel.AddCharacterRequested += () => SpawnNewCharacterTrack();
         _sequencerPanel.CameraFollowChanged += enabled =>
         {
             _pilotFreeOrbit = !enabled;
@@ -511,6 +566,15 @@ public partial class MainWorkspace : Control
                 title: Loc.T("dock.panel_map_title", "Compatibility Map"),
                 shortTabLabel: Loc.T("dock.panel_map_tab", "Map"),
                 content: _compatibilityPanel,
+                defaultZone: DockZone.Left,
+                defaultState: DockPanelState.Retracted,
+                defaultFlyoutExtent: 340f);
+
+            _dockHost.RegisterPanel(
+                panelId: "asset_browser",
+                title: Loc.T("dock.panel_assets_title", "Asset Browser"),
+                shortTabLabel: Loc.T("dock.panel_assets_tab", "Assets"),
+                content: _assetBrowserPanel,
                 defaultZone: DockZone.Left,
                 defaultState: DockPanelState.Retracted,
                 defaultFlyoutExtent: 340f);
@@ -688,6 +752,8 @@ public partial class MainWorkspace : Control
 
         var packsMenu = new MenuButton { Text = Loc.T("menu.packs.title", "Packs"), Flat = false };
         var packsPopup = packsMenu.GetPopup();
+        packsPopup.AddItem(Loc.T("menu.packs.creator", "Pack Creator & Validator (.mrpack / .mranim)..."), 4);
+        packsPopup.AddSeparator();
         packsPopup.AddItem(Loc.T("menu.packs.import", "Import Pack / Animation (.mrpack, .mranim)..."), 1);
         packsPopup.AddSeparator();
         packsPopup.AddItem(Loc.T("menu.packs.export_selected", "Export Selected Animation (.mranim)..."), 2);
@@ -704,6 +770,9 @@ public partial class MainWorkspace : Control
                     break;
                 case 3:
                     _packageController?.PromptExportActivePack();
+                    break;
+                case 4:
+                    _packCreatorDialog?.OpenCreator();
                     break;
             }
         };
@@ -1073,9 +1142,11 @@ public partial class MainWorkspace : Control
 
     private void RebuildCompatibilityGraphAndRefresh()
     {
+        _poseContinuityProvider?.Invalidate();
         _compatibilityGraph = CompatibilityGraph.Build(_animationLibrary);
         _graphController?.UpdateCompatibilityGraph(_compatibilityGraph);
         _compatibilityPanel?.UpdateCompatibilityGraph(_compatibilityGraph);
+        _assetBrowserPanel?.Refresh();
         RebuildAndSyncAll(emitStartupLogs: false);
     }
 
@@ -1184,7 +1255,7 @@ public partial class MainWorkspace : Control
             }
 
             _sequencerPanel.BindTimeline(_project, _compiledTimeline, _activeCharacterTrackId, _activeLayerId);
-            _diagnosticsPanel?.UpdateFromCompiledTimeline(_project, _compiledTimeline);
+            _diagnosticsPanel?.UpdateFromCompiledTimeline(_project, _compiledTimeline, _poseContinuityProvider);
             UpdateLookbookToolbarVisuals(_project.EnvironmentTrack.DefaultPreset);
             UpdateCameraModeButton();
 
@@ -1228,7 +1299,39 @@ public partial class MainWorkspace : Control
         ApplyPlaybackTime(_playbackTime);
     }
 
-    private void SpawnNewCharacterTrack()
+    private void ApplyCharacterModelToActiveTrack(PackCharacterAsset characterAsset)
+    {
+        var targetTrackId = _activeCharacterTrackId ?? _project.CharacterTracks.FirstOrDefault()?.TrackId;
+        if (targetTrackId is null || _project.TryGetCharacterTrack(targetTrackId) is not CharacterTrack existing)
+            return;
+
+        var updated = existing with
+        {
+            PackId = characterAsset.PackId,
+            CharacterAssetPath = characterAsset.Entry.File,
+            InitialTransform = existing.InitialTransform with { Scale = characterAsset.Entry.DefaultScale }
+        };
+
+        _commandHistory.Execute(new UpdateCharacterTrackCommand(_project, updated), allowMerge: false);
+        SetStatus($"Applied '{characterAsset.Entry.DisplayName}' to '{existing.DisplayName}'.", isError: false);
+    }
+
+    private void AddScenePropFromBrowser(ScenePropKind kind)
+    {
+        var propIdx = _project.Props.Count + 1;
+        var propId = $"prop_{kind.ToString().ToLowerInvariant()}_{propIdx}";
+        while (_project.TryGetProp(propId) is not null)
+            propId = $"prop_{kind.ToString().ToLowerInvariant()}_{++propIdx}";
+
+        var offsetX = (propIdx - 1) * 0.9f;
+        var prop = SceneProp.CreatePreset(
+            propId,
+            kind,
+            new SceneTransform(new SceneVec3(offsetX, 0f, 1.5f), yawDegrees: 180f, scale: 1.0f));
+        _commandHistory.Execute(new AddScenePropCommand(_project, prop), allowMerge: false);
+    }
+
+    private void SpawnNewCharacterTrack(PackCharacterAsset? characterAsset = null)
     {
         var idx = _addedActorCounter++;
         var trackId = $"char_actor_{idx}";
@@ -1264,10 +1367,12 @@ public partial class MainWorkspace : Control
         var newTrack = new CharacterTrack
         {
             TrackId = trackId,
-            DisplayName = $"Actor {idx}",
+            DisplayName = characterAsset is not null ? $"{characterAsset.Entry.DisplayName} {idx}" : $"Actor {idx}",
             GraphId = graphId,
+            PackId = characterAsset?.PackId ?? "builtin_starter",
+            CharacterAssetPath = characterAsset?.Entry.File ?? "characters/humanoid_mannequin.glb",
             StartOffsetSeconds = MathF.Round(_playbackTime, 2),
-            InitialTransform = new SceneTransform(pos, yawDegrees: yaw, scale: 1.0f),
+            InitialTransform = new SceneTransform(pos, yawDegrees: yaw, scale: characterAsset?.Entry.DefaultScale ?? 1.0f),
             TintColor = tint
         };
 
