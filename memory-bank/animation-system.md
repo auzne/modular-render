@@ -36,12 +36,15 @@ Animations are authored as self-contained modular units combining animation clip
   - **Conflict detection**: `TimelineCompiler` checks overlapping active windows across non-muted timelines for intersecting `affected_body_parts` masks and emits `BODY_PART_CONFLICT` warnings in the Diagnostics dock while letting the higher-priority timeline win contested bones during playback and export. Root motion follows the highest-priority active layer including `HipsRoot`.
   - **Audio-Driven Auto Lip-Sync**: `AudioTrackClip` supports `lip_sync_mode` (`auto` | `audio_envelope` | `rhubarb_json` | `off`), `lip_sync_data_path` (Rhubarb JSON `mouthCues`), and `lip_sync_gain`, evaluated deterministically via `RhubarbLipSyncParser` and pure-C# `WavLipSyncAnalyzer` onto VRM/ARKit/Oculus mouth blendshapes (with `Jaw`/`Head` fallback).
 
-### Future Extension Fields (Phase 3.2+)
-- **Multi-Character Synchronized Animations (Phase 3.2)**: Animations declaring multiple named `participants` (e.g., hand holding, handshake, hug) with per-role clips, relative spatial offsets, and Timeline sync locks across characters (paired with Phase 3.2 Contact IK for differing character heights).
+### Prop Anchors, Contact IK & Multi-Character Sync (Implemented in Step 3.2)
+- **Prop Interaction Anchors (`SceneProp` / `PropAnchor` / `PropSteeringSolver`)**: Spatial `PropAnchor` markers (`local_position`, `local_yaw_degrees`, optional `seat_height_meters`) linked via `NodeParameters.PropAnchorTarget` so `PropSteeringSolver` deterministically steers preceding contiguous `RootMotion` locomotion spans and aligns yaw before stance transitions (`Walk to Chair & Sit`), emitting seated `HipsHeight` Contact IK targets.
+- **Height / Contact IK (`ContactIkSolver`)**: Pure-C# zero-iteration seated pelvis height adjustment + analytical 3D 2-bone limb IK (`LeftHand`, `RightHand`, `LeftFoot`, `RightFoot`) applied deterministically in `CompiledTrackPlayer`.
+- **Multi-Character Synchronized Animations (`participants` & `MultiCharacterSyncGroup`)**: Animations can declare named `participants` (`role`, `clip`, `relative_offset`, `relative_yaw_degrees`, `contact_bone`), paired with timeline-level `MultiCharacterSyncGroup` locks driving smooth follower spatial alignment and two-pass live midpoint Hand Contact IK across differing character heights.
+
+### Future Extension Fields (Phase 3.3+)
 - `tags`: Search/filter tags (also usable to constrain auto-connector / random bridge paths, e.g., `"casual"`, `"dramatic"`).
-- **Pose Continuity Analysis (Phase 3)**: Automated bone angular-delta scoring at neutral points and `enter`/`exit` boundaries to display `Smooth` / `Minor Pop` / `Hard Cut` quality badges in the Compatibility Map and creator pack validator.
-- **Prop Interaction Anchors (Phase 3)**: Spatial `PropAnchor` markers (position + facing yaw on chairs, doors, etc.) linked to animation nodes so the engine auto-steers preceding locomotion paths and yaw alignment before executing stance transitions.
-- **Animation Inheritance (Backlog)**: Optional `inherits` base reference (e.g., `hand-holding-walk` inheriting `walk` and overriding only affected body-part clips/parameters); details to be specified after Phase 3.1 layering lands.
+- **Pose Continuity Analysis (Phase 3.3)**: Automated bone angular-delta scoring at neutral points and `enter`/`exit` boundaries to display `Smooth` / `Minor Pop` / `Hard Cut` quality badges in the Compatibility Map and creator pack validator.
+- **Animation Inheritance (Backlog)**: Optional `inherits` base reference (e.g., `hand-holding-walk` inheriting `walk` and overriding only affected body-part clips/parameters).
 
 ## Compatibility Graph & Smart Auto-Connector
 

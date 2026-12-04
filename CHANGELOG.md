@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Prop Interaction Anchors ("Walk to Chair & Sit")** (`ModularRender.Core.Interactions` & `PropStageController`):
+  - Added `SceneProp` (`Chair`, `Stool`, `Table`, `Door`, `CustomMesh` presets), `PropAnchor` (local position, facing yaw, optional seat height), `PropAnchorTarget` on `NodeParameters` / `CompiledSegment`, and reversible `CommandHistory` commands (`AddScenePropCommand`, `RemoveScenePropCommand`, `UpdateScenePropCommand`).
+  - Added pure-C# deterministic `PropSteeringSolver` automatically steering preceding contiguous `RootMotion` locomotion spans along a smooth horizontal curve toward the target `PropAnchor`, aligning facing yaw across the approach/bridge transition before sitting/interacting, and emitting `MISSING_PROP_ANCHOR` diagnostics if an anchor is missing.
+  - Added `PropStageController` rendering procedural CC0 studio props (`Chair`, `Stool`, `Table`, `Door`) matching Lookbook shading plus editor-only 3D anchor ring/arrow gizmos (hidden automatically during offline export), `+ Prop` toolbar menu & inspector in `TimelineSequencerPanel` / `SequencerInspectorPanel`, a **Prop Interaction Anchor** selector on `NodeInspectorPanel`, and a live Studio Chair linked to `Lead`'s `n_sit` node in the Starter Demo.
+- **Deterministic Height / Contact IK Adjustments** (`ContactIkSolver` & `CompiledTrackPlayer`):
+  - Added pure-C# zero-iteration `ContactIkSolver` providing seated pelvis/seat height matching (`ComputeSeatedHipsDeltaY`) and analytical 3D law-of-cosines 2-bone limb IK (`SolveTwoBoneIk`) for `LeftHand`, `RightHand`, `LeftFoot`, and `RightFoot`, applied deterministically in `CompiledTrackPlayer` during live playback, scrubbing, and offline export.
+- **Multi-Character Synchronized Animations** (`SyncParticipantDefinition` & `MultiCharacterSyncGroup`):
+  - Added optional `participants` schema (`role`, `clip`, `relative_offset`, `relative_yaw_degrees`, `contact_bone`) on `ModularAnimation` and added `hand_hold_walk` (`leader` + `follower`) to `assets/builtin-packs/starter-humanoid/manifest.json`.
+  - Added `MultiCharacterSyncGroup` on `SceneProject.SyncGroups` with reversible commands (`AddSyncGroupCommand`, `RemoveSyncGroupCommand`, `UpdateSyncGroupCommand`), smooth follower spatial alignment, two-pass live midpoint **Hand Contact IK** in `CharacterStageController` compensating height differences across characters, and `+ Sync Lock` UI & draggable/resizable sync bars in `TimelineSequencerPanel` / `SequencerInspectorPanel`.
+  - Added `InteractionsAndContactIkTests` xUnit suite covering `< 1mm` analytical 2-bone IK reach, seat height scaling, "Walk to Chair & Sit" steering, and multi-character sync Undo/Redo & JSON round-trip (69/69 tests passing).
+
 ## [0.7.0] - 2026-12-04
 
 ### Added

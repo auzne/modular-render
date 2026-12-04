@@ -1,14 +1,18 @@
 # Active Context
 
 ## Current Stage
-**Phase 3 — Step 3.1 Complete (`v0.7.0`)** — Built on top of Phase 2 (`v0.6.3` — Alpha Ready):
+**Phase 3 — Step 3.2 Implemented (Targeting `v0.8.0`, awaiting release confirmation)** — Built on top of Step 3.1 (`v0.7.0`):
+- **Step 3.2 (Ready for `v0.8.0` tag)**:
+  - **Prop Interaction Anchors ("Walk to Chair & Sit")**: `SceneProp` (`Chair`/`Stool`/`Table`/`Door`/`CustomMesh`), `PropAnchor`, `PropSteeringSolver` (deterministic approach path + yaw alignment + seat Contact IK), `PropStageController` (procedural meshes + editor-only 3D anchor gizmos hidden during export), `+ Prop` UI & `NodeInspectorPanel` anchor linker, and live Studio Chair wired to `Lead`'s `n_sit` in Starter Demo.
+  - **Height / Contact IK Adjustments**: Pure-C# zero-iteration `ContactIkSolver` (`ComputeSeatedHipsDeltaY` + analytical 3D 2-bone `SolveTwoBoneIk` verified `< 1mm` in xUnit) applied in `CompiledTrackPlayer`.
+  - **Multi-Character Synchronized Animations**: `SyncParticipantDefinition` (`participants` on `ModularAnimation` + `hand_hold_walk` in starter pack), `MultiCharacterSyncGroup` with Undo/Redo commands, smooth follower spatial alignment, two-pass live midpoint Hand Contact IK in `CharacterStageController`, and `+ Sync Lock` UI in `TimelineSequencerPanel` / `SequencerInspectorPanel`.
 - **Step 3.1 (`v0.7.0`)**:
   - **Affected Body Parts (`BodyPartMask`)**: `[Flags]` enum (`HipsRoot`, `SpineTorso`, `Head`, `FaceBlendshapes`, `LeftArm`, `LeftHand`, `RightArm`, `RightHand`, `LeftLeg`, `RightLeg` + `LowerBody`/`UpperBody`/`ArmsAndHands`/`FullBody` presets), `affected_body_parts` JSON schema (defaulting to `FullBody`), mirror-aware propagation onto `CompiledSegment`, and `builtin_starter` `wave_hello` updated to `["right_arm", "right_hand", "head"]`.
   - **Multiple Character Timelines / Layers**: `CharacterTimelineLayer` ordered per-character timelines (`Timeline 0` = highest priority, append-below, reorder/mute/remove with full `CommandHistory` Undo/Redo), compile-time `BODY_PART_CONFLICT` warnings in `DiagnosticsDockPanel`, and compact-to-expanded multi-layer UI in `TimelineSequencerPanel` & `SequencerInspectorPanel`.
   - **Upper-Body & Facial Layering + Audio-Driven Auto Lip-Sync**: Zero-allocation per-bone/blendshape priority compositing in `CompiledTrackPlayer`, pure-C# `RhubarbLipSyncParser` + `WavLipSyncAnalyzer` + `FileLipSyncDataProvider`, VRM/ARKit/Oculus mouth blendshape mapping with `Jaw`/`Head` fallback, `.mrender` embedding for Rhubarb JSON, and Starter Demo `Partner` 2-layer walk+wave + CC0 `wave_greeting.wav`/`wave_greeting.rhubarb.json`.
 - **Phase 2 Delivered (`v0.3.0`–`v0.6.3`)**: Multi-track Timeline, Director Assist & Lookbook presets, creator-defined custom parameters, Transition Ghosts, Compatibility Map expansion, portable `.mrender`/`.mranim`/`.mrpack` packaging, deterministic `PNG`/`EXR` & FFmpeg `MP4`/`WebM`/`MKV` export + CLI `--render`, retractable `WorkspaceDockHost`, Diagnostics/Notifications docks, Project Launcher, structured JSON localization, and Dark Studio theme.
 
-Full solution builds with 0 warnings/0 errors across `Debug` & `Release`, 65/65 xUnit tests pass (including `LayeringAndLipSyncTests`, live FFmpeg piping, and localization catalog tests), and Godot 4.7 headless smoke + end-to-end CLI `--render` checks are verified with 0 leaks.
+Full solution builds with 0 warnings/0 errors across `Debug` & `Release`, 69/69 xUnit tests pass (including `InteractionsAndContactIkTests`, `LayeringAndLipSyncTests`, live FFmpeg piping, and localization catalog tests), and Godot 4.7 headless smoke + end-to-end CLI `--render` checks are verified with 0 leaks.
 
 ## Completed Specifications
 - **Engine & Languages**: Godot 4 (.NET) with **C#** primary + **C++ (GDExtension)** for native/heavy modules (no GDScript).
@@ -30,6 +34,6 @@ Full solution builds with 0 warnings/0 errors across `Debug` & `Release`, 65/65 
   - Backlog / Low-priority: GitHub Pages project site; UI improvements & additional themes (beyond Dark Studio); non-English translation catalogs; Animation inheritance (e.g. `hand-holding-walk` inheriting `walk`); Executable signing (Phase 4); Object deformation (couches/beds via deterministic contact-zone blendshapes/shaders + character weight).
 
 ## Immediate Next Steps (Phase 3)
-1. **Step 3.2**: **Prop Interaction Anchors ("Walk to Chair & Sit")** + **Height / Contact IK Adjustments** (`SkeletonModifier3D` / `SkeletonIK3D`) + **Multi-Character Synchronized Animations** (e.g., hand holding).
+1. **Confirm & Tag `v0.8.0`** for Step 3.2 once reviewed by user.
 2. **Step 3.3**: **Automated Pose Continuity Scoring** (`Smooth` / `Minor Pop` / `Hard Cut`), asset browser with live previews, in-app pack creator/validator, and expanded built-in CC0 pack library.
 3. **Step 3.4**: Re-evaluate **VRM** + deterministic **Hair / Secondary-Motion Simulation (SpringBone)**, and enable experimental unsigned Apple Silicon (`arm64`) **macOS** builds in CI.
