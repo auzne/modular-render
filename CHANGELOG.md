@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Auto-Hide Unpinned Dock Flyouts on Focus Loss** (`WorkspaceDockHost`): Unpinned dock panels opened as flyout drawers now automatically retract back to their edge rails when focus moves outside the panel (via clicking outside, keyboard focus change, or finishing a drag-and-drop onto another workspace panel), while staying open during in-panel interactions and open dropdown/context menus.
+
 ## [0.9.1] - 2026-12-04
 
 ### Changed

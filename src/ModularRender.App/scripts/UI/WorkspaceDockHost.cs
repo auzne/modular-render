@@ -97,6 +97,7 @@ public sealed partial class WorkspaceDockHost : Control
     private string? _layoutPersistencePath;
     private bool _suppressRebuild;
     private bool _suppressPersistence;
+    private bool _isDraggingDockPanel;
 
     public WorkspaceDockHost(Control centerContent)
     {
@@ -228,14 +229,42 @@ public sealed partial class WorkspaceDockHost : Control
     public IReadOnlyList<DockPanelInfo> Panels =>
         _entries.Select(e => new DockPanelInfo(e.PanelId, e.Title, e.ShortTabLabel, e.Zone, e.State, e.WasPinned)).ToArray();
 
+    public override void _Ready()
+    {
+        if (GetViewport() is Godot.Viewport vp)
+            vp.GuiFocusChanged += OnViewportFocusChanged;
+    }
+
+    public override void _Input(InputEvent @event)
+    {
+        if (@event is not InputEventMouseButton { Pressed: true } mb)
+            return;
+
+        if (mb.ButtonIndex is not (MouseButton.Left or MouseButton.Right or MouseButton.Middle))
+            return;
+
+        if (GetViewport()?.GuiIsDragging() == true)
+            return;
+
+        RetractOpenFlyoutsOutside(mb.GlobalPosition);
+    }
+
     public override void _Notification(int what)
     {
         if (what == NotificationDragEnd)
+        {
+            var wasDockDrag = _isDraggingDockPanel;
             HideDropGuides();
+            if (!wasDockDrag && GetViewport() is Godot.Viewport vp)
+                RetractOpenFlyoutsOutside(vp.GetMousePosition());
+        }
     }
 
     public override void _ExitTree()
     {
+        if (GetViewport() is Godot.Viewport vp)
+            vp.GuiFocusChanged -= OnViewportFocusChanged;
+
         // Free any currently retracted (orphaned) panel frames so no Controls or RIDs leak on shutdown.
         foreach (var entry in _entries)
         {
@@ -707,8 +736,114 @@ public sealed partial class WorkspaceDockHost : Control
         }
     }
 
+    private void OnViewportFocusChanged(Control? newFocusOwner)
+    {
+        if (newFocusOwner is null || !IsInsideTree() || GetViewport()?.GuiIsDragging() == true)
+            return;
+
+        var changed = false;
+        foreach (var entry in _entries)
+        {
+            if (entry.State != DockPanelState.OpenFlyout)
+                continue;
+
+            var shell = GetFlyoutShell(entry.Zone);
+            var rail = GetRailPanel(entry.Zone);
+            if (IsDescendantOrSelf(shell, newFocusOwner) || IsDescendantOrSelf(rail, newFocusOwner))
+                continue;
+
+            if (HasOpenPopupWindow(shell))
+                continue;
+
+            entry.State = DockPanelState.Retracted;
+            changed = true;
+        }
+
+        if (changed)
+            RebuildLayout(persist: true);
+    }
+
+    private void RetractOpenFlyoutsOutside(Vector2 globalPos)
+    {
+        var hasOpenFlyout = false;
+        foreach (var entry in _entries)
+        {
+            if (entry.State == DockPanelState.OpenFlyout)
+            {
+                hasOpenFlyout = true;
+                break;
+            }
+        }
+
+        if (!hasOpenFlyout)
+            return;
+
+        var changed = false;
+        foreach (var entry in _entries)
+        {
+            if (entry.State != DockPanelState.OpenFlyout)
+                continue;
+
+            var shell = GetFlyoutShell(entry.Zone);
+            if (shell.Visible && shell.GetGlobalRect().HasPoint(globalPos))
+                continue;
+
+            var rail = GetRailPanel(entry.Zone);
+            if (rail.Visible && rail.GetGlobalRect().HasPoint(globalPos))
+                continue;
+
+            if (HasOpenPopupWindow(shell))
+                continue;
+
+            entry.State = DockPanelState.Retracted;
+            changed = true;
+        }
+
+        if (changed)
+            RebuildLayout(persist: true);
+    }
+
+    private FlyoutOverlayShell GetFlyoutShell(DockZone zone) => zone switch
+    {
+        DockZone.Left => _leftFlyout,
+        DockZone.Right => _rightFlyout,
+        _ => _bottomFlyout
+    };
+
+    private PanelContainer GetRailPanel(DockZone zone) => zone switch
+    {
+        DockZone.Left => _leftRailPanel,
+        DockZone.Right => _rightRailPanel,
+        _ => _bottomRailPanel
+    };
+
+    private static bool IsDescendantOrSelf(Node ancestor, Node? node)
+    {
+        for (var cur = node; cur is not null; cur = cur.GetParent())
+        {
+            if (ReferenceEquals(cur, ancestor))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool HasOpenPopupWindow(Node root)
+    {
+        foreach (var child in root.GetChildren())
+        {
+            if (child is Window { Visible: true })
+                return true;
+            if (HasOpenPopupWindow(child))
+                return true;
+        }
+
+        return false;
+    }
+
     private void ShowDropGuides()
     {
+        _isDraggingDockPanel = true;
         _dropOverlayLayer.Visible = true;
         _leftDropZone.ResetHoverVisual();
         _rightDropZone.ResetHoverVisual();
@@ -717,6 +852,7 @@ public sealed partial class WorkspaceDockHost : Control
 
     private void HideDropGuides()
     {
+        _isDraggingDockPanel = false;
         _dropOverlayLayer.Visible = false;
     }
 
