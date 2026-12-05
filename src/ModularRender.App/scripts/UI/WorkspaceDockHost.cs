@@ -528,7 +528,7 @@ public sealed partial class WorkspaceDockHost : Control
         // 2. Populate pinned split zones.
         PopulatePinnedZone(DockZone.Left, _leftDockHost, horizontalSplits: false);
         PopulatePinnedZone(DockZone.Right, _rightDockHost, horizontalSplits: true);
-        PopulatePinnedZone(DockZone.Bottom, _bottomDockHost, horizontalSplits: true);
+        PopulatePinnedZone(DockZone.Bottom, _bottomDockHost, horizontalSplits: false);
 
         // 3. Populate persistent open flyout overlays (at most one per edge).
         PopulateFlyoutZone(DockZone.Left, _leftFlyout);
