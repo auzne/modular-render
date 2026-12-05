@@ -94,7 +94,7 @@ public partial class MainWorkspace : Control
     private bool _isRebuildingProjectState;
     private bool _isRenderingExport;
     private bool _hasActiveUserSession;
-    private string _appVersion = "0.9.1";
+    private string _appVersion = "0.9.2";
     private bool _isHeadless;
     private string _cleanProjectJson = string.Empty;
     private bool _isProjectDirty;
@@ -107,7 +107,7 @@ public partial class MainWorkspace : Control
         Loc.Initialize();
         WorkspaceThemeManager.ApplyTo(this);
 
-        _appVersion = ProjectSettings.GetSetting("application/config/version", "0.9.1").AsString();
+        _appVersion = ProjectSettings.GetSetting("application/config/version", "0.9.2").AsString();
         GD.Print($"Modular Render v{_appVersion} initialized (ModularAnimation schema v{ModularAnimation.CurrentSchemaVersion}).");
 
         string[] cliArgs = [.. OS.GetCmdlineUserArgs(), .. OS.GetCmdlineArgs()];

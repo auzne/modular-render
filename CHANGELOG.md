@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-04
+
 ### Fixed
 - **Auto-Hide Unpinned Dock Flyouts on Focus Loss** (`WorkspaceDockHost`): Unpinned dock panels opened as flyout drawers now automatically retract back to their edge rails when focus moves outside the panel (via clicking outside, keyboard focus change, or finishing a drag-and-drop onto another workspace panel), while staying open during in-panel interactions and open dropdown/context menus.
 - **Vertical Stacking for Bottom Dock Panels** (`WorkspaceDockHost`): Pinned panels in the Bottom dock zone now stack vertically (`VSplitContainer`) instead of splitting horizontally so wide panels like the Timeline Sequencer keep full horizontal width.

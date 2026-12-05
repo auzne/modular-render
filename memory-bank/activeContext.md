@@ -1,8 +1,8 @@
 # Active Context
 
 ## Current Stage
-**Phase 3 — Step 3.3 Complete (`v0.9.1`)** — Built on top of Step 3.1 (`v0.7.0`) & Step 3.2 (`v0.8.0`–`v0.8.2`):
-- **Step 3.3 (`v0.9.0`–`v0.9.1`)**:
+**Phase 3 — Step 3.3 Complete (`v0.9.2`)** — Built on top of Step 3.1 (`v0.7.0`) & Step 3.2 (`v0.8.0`–`v0.8.2`):
+- **Step 3.3 (`v0.9.0`–`v0.9.2`)**:
   - **Data-Driven Starter Demo & Prop Previews (`v0.9.1`)**: Moved Starter Demo out of hardcoded C# into portable `assets/examples/starter_demo.mrender` (packaged in Linux/Windows alpha releases alongside all `assets/builtin-packs/*`), and unified Asset Browser prop previews with `PropStageController.BuildPropPreviewNode`.
   - **Automated Pose Continuity Scoring**: Pure-C# `PoseContinuityEvaluator` (`Smooth` / `Minor Pop` / `Hard Cut` over canonical bone rotations & normalized hip height, scoped by shared `BodyPartMask`) + cached `GltfPoseContinuityProvider` surfaced in `CompatibilityMapPanel`, `AssetBrowserPanel`, `DiagnosticsDockPanel` (`POSE_CONTINUITY_HARD_CUT`), and `PackCreatorDialog`.
   - **Expanded Built-in CC0 Library**: First-class `CharacterModelEntry` on `AnimationPackManifest` + `BuiltinPackLocator.FindAllBuiltinPackDirectories()` auto-discovery; 4 CC0 humanoid characters (`Studio Mannequin`, `Stylized Hero`, `Compact Companion`, `Studio Bot`) in `starter-humanoid`; new `builtin_expressive` (`assets/builtin-packs/studio-expressive/`) pack with 8 modular animations (`cheer_celebrate`, `nod_agree`, `point_forward`, `bow_polite`, `jog_relaxed`, `jump_hop`, `sit_talk`, `think_ponder`).
