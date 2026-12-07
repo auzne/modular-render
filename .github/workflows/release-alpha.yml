@@ -108,6 +108,8 @@ jobs:
           include_filter=""
           exclude_filter=""
           export_path="${STAGE_DIR}/modular-render.x86_64"
+
+          [preset.0.options]
           binary_format/architecture="x86_64"
           EOF
 
@@ -228,6 +230,8 @@ jobs:
           include_filter=""
           exclude_filter=""
           export_path="$exportExe"
+
+          [preset.0.options]
           binary_format/architecture="x86_64"
           "@ | Out-File -FilePath "src/ModularRender.App/export_presets.cfg" -Encoding utf8
 
@@ -252,7 +256,7 @@ jobs:
           path: dist/artifacts/*.zip
 
   package-macos:
-    name: Package macOS Alpha (arm64, Experimental Unsigned)
+    name: Package macOS Alpha (Universal arm64+x86_64, Experimental Unsigned)
     runs-on: macos-latest
 
     steps:
@@ -309,7 +313,7 @@ jobs:
           dotnet restore ModularRender.sln
           dotnet test src/ModularRender.Core.Tests/ModularRender.Core.Tests.csproj --configuration Release
 
-      - name: Generate CI export_presets.cfg and export unsigned macOS arm64 app bundle
+      - name: Generate CI export_presets.cfg and export unsigned macOS universal app bundle
         shell: bash
         run: |
           set -euo pipefail
@@ -334,7 +338,7 @@ jobs:
 
           TAG="${{ steps.version.outputs.tag }}"
           CLEAN_VER="${TAG#v}"
-          STAGE_DIR="$GITHUB_WORKSPACE/dist/modular-render-${TAG}-macos-arm64"
+          STAGE_DIR="$GITHUB_WORKSPACE/dist/modular-render-${TAG}-macos-universal"
           APP_BUNDLE="${STAGE_DIR}/ModularRender.app"
           mkdir -p "$STAGE_DIR"
 
@@ -350,7 +354,7 @@ jobs:
           export_path="${APP_BUNDLE}"
 
           [preset.0.options]
-          binary_format/architecture="arm64"
+          binary_format/architecture="universal"
           application/bundle_identifier="org.modularrender.studio"
           application/short_version="${CLEAN_VER}"
           application/version="${CLEAN_VER}"
@@ -370,18 +374,18 @@ jobs:
           # Apply ad-hoc signature required by Apple Silicon (arm64) to execute unsigned binaries locally
           codesign --force --deep --sign - "${APP_BUNDLE}"
 
-          # Smoke-test exported macOS arm64 binary with Headless CLI deterministic PNG render
+          # Smoke-test exported macOS universal binary with Headless CLI deterministic PNG render
           EXPORTED_BIN="$(find "${APP_BUNDLE}/Contents/MacOS" -maxdepth 1 -type f -perm +111 | head -n 1)"
           "${EXPORTED_BIN}" --headless -- --render demo --out /tmp/alpha_smoke_macos/frame.png --fps 10 --width 128 --height 72 --end 0.2 --format png
           test -f /tmp/alpha_smoke_macos/frame_000001.png
 
           mkdir -p dist/artifacts
-          ditto -c -k --sequesterRsrc --keepParent "${STAGE_DIR}" "dist/artifacts/modular-render-${TAG}-macos-arm64.zip"
+          ditto -c -k --sequesterRsrc --keepParent "${STAGE_DIR}" "dist/artifacts/modular-render-${TAG}-macos-universal.zip"
 
       - name: Upload macOS experimental alpha archive
         uses: actions/upload-artifact@v6
         with:
-          name: modular-render-macos-arm64
+          name: modular-render-macos-universal
           path: dist/artifacts/*.zip
 
   publish-release:
