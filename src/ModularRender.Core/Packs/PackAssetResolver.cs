@@ -57,6 +57,20 @@ public sealed class MultiPackAssetResolver : IPackAssetResolver
         return !string.IsNullOrWhiteSpace(packId) && _sources.ContainsKey(packId);
     }
 
+    public bool TryGetPackSourcePath(string packId, out string sourcePath, out bool isArchive)
+    {
+        if (!string.IsNullOrWhiteSpace(packId) && _sources.TryGetValue(packId, out var source))
+        {
+            sourcePath = source.SourcePath;
+            isArchive = source.IsArchive;
+            return true;
+        }
+
+        sourcePath = string.Empty;
+        isArchive = false;
+        return false;
+    }
+
     public string ArchiveCacheRoot => _archiveCacheRoot;
 
     public bool TryResolveFilePath(string? packId, string relativePath, out string resolvedFilePath)

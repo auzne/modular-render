@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Project "Files" Docked Panel** (`ProjectFileInventory`, `ProjectFilesDockPanel`, `MultiPackAssetResolver`, `MainWorkspace`): Added a retractable, movable **Files** dock window displaying every file related to the active project — grouped by **Project**, **Characters** (including MMD referenced sibling textures), **Props**, **Scenery**, **Audio & Lip-Sync**, **Packs**, and **Animation Clips** — with full absolute paths, live search filtering, missing-file indicators & rail badge count, double-click reveal, and a right-click context menu (**Open in File Explorer**, **Open Containing Folder**, **Open File**, **Copy Absolute Path**, **Copy Containing Folder Path**, **Refresh**).
+
 ## [0.10.0] - 2026-12-07
 
 ### Added

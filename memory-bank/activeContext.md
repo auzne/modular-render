@@ -1,7 +1,9 @@
 # Active Context
 
 ## Current Stage
-**Phase 3 — Step 3.4 Complete (`v0.10.0`)** — Built on top of Step 3.3.5 (`v0.9.3`):
+**Phase 3 — Step 3.4 Complete (`v0.10.0`) + Project Files Dock (`Unreleased`)** — Built on top of Step 3.3.5 (`v0.9.3`):
+- **Post-3.4 Workspace UX**:
+  - **Project "Files" Dock (`ProjectFileInventory`, `ProjectFilesDockPanel`, `MainWorkspace`)**: Retractable/movable dock window in `WorkspaceDockHost` listing every project-related file grouped by **Project**, **Characters** (including MMD referenced sibling textures), **Props**, **Scenery**, **Audio & Lip-Sync**, **Packs**, and **Animation Clips** with full absolute paths, live search, missing-file warnings/badge, double-click reveal, and right-click context menu (**Open in File Explorer**, **Open Containing Folder**, **Open File**, **Copy Absolute Path**).
 - **Step 3.4 Batch 3 (Experimental macOS `arm64` Support & `v0.10.0` Release)**:
   - **macOS CI & Experimental Alpha Packaging (`.github/workflows/ci.yml`, `.github/workflows/release-alpha.yml`, `docs/export-and-packaging.md`)**: Added `macos-latest` (`arm64`) to CI build-and-test matrix; added `package-macos` release job exporting ad-hoc-signed `ModularRender.app` (`arm64`) bundles with embedded `Contents/Resources/assets` and headless CLI render verification; updated `BuiltinPackLocator`, `Loc`, and `FfmpegCliVideoEncoder` for `.app/Contents/Resources` asset discovery, directory-path `MODULAR_RENDER_FFMPEG` resolution, and Homebrew/MacPorts `ffmpeg` fallbacks.
 - **Step 3.4 Batch 2 (Native Pure-C# MMD `.pmx`/`.pmd` Runtime Loader & `.mrender` Sibling Texture Bundling)**:
@@ -37,7 +39,7 @@
   - **Upper-Body & Facial Layering + Audio-Driven Auto Lip-Sync**: Zero-allocation per-bone/blendshape priority compositing in `CompiledTrackPlayer`, pure-C# `RhubarbLipSyncParser` + `WavLipSyncAnalyzer` + `FileLipSyncDataProvider`, VRM/ARKit/Oculus mouth blendshape mapping with `Jaw`/`Head` fallback, `.mrender` embedding for Rhubarb JSON, and Starter Demo `Partner` 2-layer walk+wave + CC0 `wave_greeting.wav`/`wave_greeting.rhubarb.json`.
 - **Phase 2 Delivered (`v0.3.0`–`v0.6.3`)**: Multi-track Timeline, Director Assist & Lookbook presets, creator-defined custom parameters, Transition Ghosts, Compatibility Map expansion, portable `.mrender`/`.mranim`/`.mrpack` packaging, deterministic `PNG`/`EXR` & FFmpeg `MP4`/`WebM`/`MKV` export + CLI `--render`, retractable `WorkspaceDockHost`, Diagnostics/Notifications docks, Project Launcher, structured JSON localization, and Dark Studio theme.
 
-Full solution builds with 0 warnings/0 errors across `Debug` & `Release`, 93/93 xUnit tests pass (including `MmdLoaderAndPackagingTests` for PMX/PMD binary parsing, Shift-JIS decoding, MMD→SpringBone mapping, Japanese lip-sync morphs, and `.mrender` sibling texture bundling, `VrmAndSecondaryMotionTests` for VRM 1.0/0.x parsing, authoritative humanoid bone overrides, deterministic SpringBone baking with sphere/capsule colliders, and `BakedBonePoseCache` interpolation, plus `Batch2FeaturesTests`, `PoseContinuityTests`, `InteractionsAndContactIkTests`, `LayeringAndLipSyncTests`, live FFmpeg piping/discovery, and localization catalog tests), and Godot 4.7 headless smoke + CLI `--render` checks are verified with 0 leaks.
+Full solution builds with 0 warnings/0 errors across `Debug` & `Release`, 94/94 xUnit tests pass (including `ProjectFileInventoryTests` for grouped project file discovery & missing-file detection, `MmdLoaderAndPackagingTests`, `VrmAndSecondaryMotionTests`, `Batch2FeaturesTests`, `PoseContinuityTests`, `InteractionsAndContactIkTests`, `LayeringAndLipSyncTests`, live FFmpeg piping/discovery, and localization catalog tests), and Godot 4.7 headless smoke checks are verified with 0 leaks.
 
 ## Completed Specifications
 - **Engine & Languages**: Godot 4 (.NET) with **C#** primary + **C++ (GDExtension)** for native/heavy modules (no GDScript).

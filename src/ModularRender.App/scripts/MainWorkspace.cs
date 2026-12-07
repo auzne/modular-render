@@ -64,6 +64,7 @@ public partial class MainWorkspace : Control
     private TimelineSequencerPanel? _sequencerPanel;
     private DiagnosticsDockPanel? _diagnosticsPanel;
     private NotificationsDockPanel? _notificationsPanel;
+    private ProjectFilesDockPanel? _filesPanel;
     private WorkspaceDockHost? _dockHost;
     private RecentProjectsStore? _recentProjects;
     private ProjectLauncherOverlay? _launcherOverlay;
@@ -625,6 +626,15 @@ public partial class MainWorkspace : Control
             _dockHost?.SetPanelBadge("notifications", unread, unread > 0 ? palette.AccentHover : null);
         };
 
+        _filesPanel = new ProjectFilesDockPanel();
+        _filesPanel.FileCountsChanged += (total, missing) =>
+        {
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            var badgeCount = missing > 0 ? missing : total;
+            Color? badgeColor = missing > 0 ? palette.SeverityError : null;
+            _dockHost?.SetPanelBadge("project_files", badgeCount, badgeColor);
+        };
+
         // 6. Mount Visual Studio–style Retractable & Movable Dock Host around the 3D Viewport
         topHSplit.RemoveChild(viewportPanel);
         topHSplit.RemoveChild(nodeGraph);
@@ -657,6 +667,15 @@ public partial class MainWorkspace : Control
                 defaultZone: DockZone.Left,
                 defaultState: DockPanelState.Retracted,
                 defaultFlyoutExtent: 340f);
+
+            _dockHost.RegisterPanel(
+                panelId: "project_files",
+                title: Loc.T("dock.panel_files_title", "Files"),
+                shortTabLabel: Loc.T("dock.panel_files_tab", "Files"),
+                content: _filesPanel,
+                defaultZone: DockZone.Left,
+                defaultState: DockPanelState.Retracted,
+                defaultFlyoutExtent: 460f);
 
             _dockHost.RegisterPanel(
                 panelId: "scene_flow_graph",
@@ -1145,6 +1164,7 @@ public partial class MainWorkspace : Control
     private void OnProjectSavedToArchive(SceneProject savedProject, string archivePath)
     {
         MarkProjectClean();
+        _filesPanel?.UpdateFromProject(_project, _animationLibrary, _assetResolver, archivePath);
         _recentProjects?.Record(savedProject.Name, archivePath);
         _launcherOverlay?.RefreshRecentProjects();
         _notificationsPanel?.Push(
@@ -1350,6 +1370,7 @@ public partial class MainWorkspace : Control
             _assetBrowserPanel.Refresh();
         }
             _diagnosticsPanel?.UpdateFromCompiledTimeline(_project, _compiledTimeline, _poseContinuityProvider);
+            _filesPanel?.UpdateFromProject(_project, _animationLibrary, _assetResolver, _packageController?.CurrentProjectPath);
             UpdateLookbookToolbarVisuals(_project.EnvironmentTrack.DefaultPreset);
             UpdateCameraModeButton();
 
