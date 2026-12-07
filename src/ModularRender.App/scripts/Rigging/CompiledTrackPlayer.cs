@@ -145,7 +145,7 @@ public sealed class CompiledTrackPlayer
 
         if (state.LayerStates.Count > 0)
         {
-            ApplyLayers(state.LayerStates, state.LipSyncPose);
+            ApplyLayersCore(state.LayerStates, state.LipSyncPose);
         }
         else
         {
@@ -164,6 +164,8 @@ public sealed class CompiledTrackPlayer
 
         if (state.ContactIkTargets.Count > 0 && skeletonWorldTransform is Transform3D skelWorld)
             ApplyContactIkTargets(state.ContactIkTargets, skelWorld, characterScale);
+
+        ApplyBoneInheritanceRules();
     }
 
     /// <summary>
@@ -363,6 +365,14 @@ public sealed class CompiledTrackPlayer
         IReadOnlyList<EvaluatedCharacterLayerState> layers,
         LipSyncPoseSample? lipSync = null)
     {
+        ApplyLayersCore(layers, lipSync);
+        ApplyBoneInheritanceRules();
+    }
+
+    private void ApplyLayersCore(
+        IReadOnlyList<EvaluatedCharacterLayerState> layers,
+        LipSyncPoseSample? lipSync)
+    {
         ArgumentNullException.ThrowIfNull(layers);
 
         _rig.Skeleton.ResetBonePoses();
@@ -410,6 +420,7 @@ public sealed class CompiledTrackPlayer
             UpdateDeterministicRootPosition(sample.TimeSeconds);
 
         LastAppliedBoneCount = CompositeTrackSampleLayer(sample);
+        ApplyBoneInheritanceRules();
         return sample;
     }
 
@@ -434,7 +445,73 @@ public sealed class CompiledTrackPlayer
 
         var applied = CompositeTrackSampleLayer(singleSample);
         LastAppliedBoneCount = applied;
+        ApplyBoneInheritanceRules();
         return applied > 0;
+    }
+
+    /// <summary>
+    /// Evaluates topologically ordered MMD append/inherit transform rules (e.g., D-bones <c>左足D</c>,
+    /// <c>左ひざD</c>, <c>左足首D</c>, arm twist bones, and shoulder/hip cancel bones) with zero per-frame allocations.
+    /// </summary>
+    private void ApplyBoneInheritanceRules()
+    {
+        var rules = _rig.BoneInheritanceRules;
+        if (rules.Count == 0)
+            return;
+
+        for (var i = 0; i < rules.Count; i++)
+        {
+            var rule = rules[i];
+            if ((uint)rule.TargetBoneIndex >= (uint)_boneCount ||
+                (uint)rule.SourceBoneIndex >= (uint)_boneCount)
+            {
+                continue;
+            }
+
+            if (rule.InheritRotation)
+            {
+                var srcRestRot = _rig.Skeleton.GetBoneRest(rule.SourceBoneIndex).Basis.GetRotationQuaternion();
+                var srcPoseRot = _rig.Skeleton.GetBonePoseRotation(rule.SourceBoneIndex);
+                var deltaRot = (srcRestRot.Inverse() * srcPoseRot).Normalized();
+                if (deltaRot.W < 0f)
+                    deltaRot = new Quaternion(-deltaRot.X, -deltaRot.Y, -deltaRot.Z, -deltaRot.W);
+
+                Quaternion weightedDelta;
+                if (MathF.Abs(rule.Weight - 1f) < 1e-4f)
+                {
+                    weightedDelta = deltaRot;
+                }
+                else if (MathF.Abs(rule.Weight + 1f) < 1e-4f)
+                {
+                    weightedDelta = deltaRot.Inverse();
+                }
+                else
+                {
+                    var angle = deltaRot.GetAngle();
+                    weightedDelta = angle > 1e-5f
+                        ? new Quaternion(deltaRot.GetAxis(), angle * rule.Weight).Normalized()
+                        : Quaternion.Identity;
+                }
+
+                if (weightedDelta != Quaternion.Identity)
+                {
+                    var targetPoseRot = _rig.Skeleton.GetBonePoseRotation(rule.TargetBoneIndex);
+                    _rig.Skeleton.SetBonePoseRotation(rule.TargetBoneIndex, (targetPoseRot * weightedDelta).Normalized());
+                }
+            }
+
+            if (rule.InheritTranslation)
+            {
+                var srcRestPos = _rig.Skeleton.GetBoneRest(rule.SourceBoneIndex).Origin;
+                var srcPosePos = _rig.Skeleton.GetBonePosePosition(rule.SourceBoneIndex);
+                var deltaPos = (srcPosePos - srcRestPos) * rule.Weight;
+                if (deltaPos.LengthSquared() > 1e-10f)
+                {
+                    var targetPosePos = _rig.Skeleton.GetBonePosePosition(rule.TargetBoneIndex);
+                    _rig.Skeleton.SetBonePosePosition(rule.TargetBoneIndex, targetPosePos + deltaPos);
+                }
+            }
+        }
     }
 
     private int CompositeTrackSampleLayer(TrackSample sample)

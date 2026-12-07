@@ -110,9 +110,12 @@ public sealed class MmdCharacterRigAdapter : IGodotCharacterRigAdapter
         {
             Name = "MmdMesh",
             Mesh = arrayMesh,
-            Skin = skin
+            Skin = skin,
+            Skeleton = new NodePath("..")
         };
         skeleton.AddChild(meshInstance);
+
+        var inheritanceRules = BuildBoneInheritanceRules(doc.Bones);
 
         // 3. Build BoneMapping + SkeletonProfileHumanoid + SecondaryMotionRig
         var secondaryRig = MmdSecondaryMotionMapper.BuildSecondaryMotionRig(doc, scale);
@@ -153,6 +156,7 @@ public sealed class MmdCharacterRigAdapter : IGodotCharacterRigAdapter
             BoneMapping = mapping,
             SkeletonPathFromAnimationRoot = new NodePath("MmdSkeleton"),
             SecondaryMotionRig = secondaryRig,
+            BoneInheritanceRules = inheritanceRules,
             HasAuthoredTexturedMaterials = loadedAnyTexture || doc.Materials.Count > 0
         };
     }
@@ -476,6 +480,58 @@ public sealed class MmdCharacterRigAdapter : IGodotCharacterRigAdapter
         globalToLocal[globalIdx] = localIdx;
         localToGlobal.Add(globalIdx);
         return localIdx;
+    }
+
+    private static BoneTransformInheritanceRule[] BuildBoneInheritanceRules(IReadOnlyList<MmdBone> bones)
+    {
+        var boneCount = bones.Count;
+        var rawByTarget = new Dictionary<int, BoneTransformInheritanceRule>();
+        for (var i = 0; i < boneCount; i++)
+        {
+            var b = bones[i];
+            if (!b.InheritRotation && !b.InheritTranslation)
+                continue;
+            if (b.InheritParentIndex < 0 || b.InheritParentIndex >= boneCount || b.InheritParentIndex == i)
+                continue;
+            if (!float.IsFinite(b.InheritWeight) || MathF.Abs(b.InheritWeight) < 1e-4f)
+                continue;
+
+            rawByTarget[i] = new BoneTransformInheritanceRule(
+                TargetBoneIndex: i,
+                SourceBoneIndex: b.InheritParentIndex,
+                Weight: b.InheritWeight,
+                InheritRotation: b.InheritRotation,
+                InheritTranslation: b.InheritTranslation);
+        }
+
+        if (rawByTarget.Count == 0)
+            return [];
+
+        // Topologically sort rules so source bones evaluate before dependent target bones.
+        var ordered = new List<BoneTransformInheritanceRule>(rawByTarget.Count);
+        var state = new Dictionary<int, byte>(rawByTarget.Count); // 1 = visiting, 2 = visited
+
+        void Visit(int targetIdx)
+        {
+            if (state.TryGetValue(targetIdx, out var s))
+                return;
+
+            state[targetIdx] = 1;
+            var rule = rawByTarget[targetIdx];
+            if (rawByTarget.ContainsKey(rule.SourceBoneIndex))
+                Visit(rule.SourceBoneIndex);
+
+            state[targetIdx] = 2;
+            ordered.Add(rule);
+        }
+
+        for (var i = 0; i < boneCount; i++)
+        {
+            if (rawByTarget.ContainsKey(i))
+                Visit(i);
+        }
+
+        return ordered.ToArray();
     }
 
     private static string[] BuildUniqueBoneNames(IReadOnlyList<MmdBone> bones)

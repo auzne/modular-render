@@ -175,7 +175,102 @@ public sealed class MmdLoaderAndPackagingTests
         }
     }
 
-    private static byte[] BuildSyntheticPmx(bool utf8)
+    [Fact]
+    public void ParsePmx_ParsesBoneTransformInheritanceFlagsForDBones()
+    {
+        var bytes = BuildSyntheticPmxWithInheritance();
+        using var ms = new MemoryStream(bytes);
+        var doc = MmdBinaryParser.Parse(ms, "dbone_test.pmx");
+
+        Assert.Equal(3, doc.Bones.Count);
+        var srcLeg = doc.Bones[0];
+        var dLeg = doc.Bones[1];
+        var twistBone = doc.Bones[2];
+
+        Assert.False(srcLeg.InheritRotation);
+        Assert.False(srcLeg.InheritTranslation);
+
+        Assert.True(dLeg.InheritRotation);
+        Assert.True(dLeg.InheritTranslation);
+        Assert.Equal(0, dLeg.InheritParentIndex);
+        Assert.Equal(1.0f, dLeg.InheritWeight, precision: 4);
+
+        Assert.True(twistBone.InheritRotation);
+        Assert.False(twistBone.InheritTranslation);
+        Assert.Equal(1, twistBone.InheritParentIndex);
+        Assert.Equal(-0.5f, twistBone.InheritWeight, precision: 4);
+    }
+
+    private static byte[] BuildSyntheticPmxWithInheritance()
+    {
+        var enc = Encoding.UTF8;
+        using var ms = new MemoryStream();
+        using var bw = new BinaryWriter(ms, Encoding.UTF8, leaveOpen: true);
+
+        void WriteStr(string s)
+        {
+            var bytes = enc.GetBytes(s);
+            bw.Write(bytes.Length);
+            bw.Write(bytes);
+        }
+
+        bw.Write(Encoding.ASCII.GetBytes("PMX "));
+        bw.Write(2.0f);
+        bw.Write((byte)8);
+        bw.Write((byte)1); // UTF-8
+        bw.Write((byte)0);
+        bw.Write((byte)2);
+        bw.Write((byte)1);
+        bw.Write((byte)1);
+        bw.Write((byte)1);
+        bw.Write((byte)1);
+        bw.Write((byte)1);
+
+        WriteStr("DBoneModel"); WriteStr("DBoneModel"); WriteStr(""); WriteStr("");
+        bw.Write(0); // vertices
+        bw.Write(0); // indices
+        bw.Write(0); // textures
+        bw.Write(0); // materials
+
+        // 3 bones: 左足, 左足D (rot+trans inherit from 0, w=1.0), 左肩C (rot inherit from 1, w=-0.5)
+        bw.Write(3);
+        // Bone 0: 左足
+        WriteStr("左足"); WriteStr("leg_L");
+        WriteVec3(bw, 1f, 8f, 0f);
+        bw.Write((sbyte)-1);
+        bw.Write(0);
+        bw.Write((ushort)0);
+        WriteVec3(bw, 0f, -1f, 0f);
+
+        // Bone 1: 左足D (flags 0x0100 | 0x0200 = 0x0300)
+        WriteStr("左足D"); WriteStr("leg_D_L");
+        WriteVec3(bw, 1f, 8f, 0f);
+        bw.Write((sbyte)-1);
+        bw.Write(0);
+        bw.Write((ushort)0x0300);
+        WriteVec3(bw, 0f, -1f, 0f);
+        bw.Write((sbyte)0);
+        bw.Write(1.0f);
+
+        // Bone 2: 左肩C (flags 0x0100)
+        WriteStr("左肩C"); WriteStr("shoulder_C_L");
+        WriteVec3(bw, 1f, 12f, 0f);
+        bw.Write((sbyte)0);
+        bw.Write(0);
+        bw.Write((ushort)0x0100);
+        WriteVec3(bw, 0f, -1f, 0f);
+        bw.Write((sbyte)1);
+        bw.Write(-0.5f);
+
+        bw.Write(0); // morphs
+        bw.Write(0); // display frames
+        bw.Write(0); // rigid bodies
+        bw.Write(0); // joints
+
+        return ms.ToArray();
+    }
+
+    internal static byte[] BuildSyntheticPmx(bool utf8)
     {
         var enc = utf8 ? Encoding.UTF8 : Encoding.Unicode;
         using var ms = new MemoryStream();

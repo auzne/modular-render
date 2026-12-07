@@ -68,6 +68,10 @@ public sealed record MmdBone
     public int ParentIndex { get; init; } = -1;
     public int Layer { get; init; }
     public bool IsIk { get; init; }
+    public bool InheritRotation { get; init; }
+    public bool InheritTranslation { get; init; }
+    public int InheritParentIndex { get; init; } = -1;
+    public float InheritWeight { get; init; }
 }
 
 public readonly record struct MmdVertexMorphOffset(int VertexIndex, Vector3 Offset);

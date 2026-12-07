@@ -1,9 +1,21 @@
+using System.Collections.Generic;
 using Godot;
 using ModularRender.Core.Abstractions;
 using ModularRender.Core.Physics;
 using ModularRender.Core.Rigging;
 
 namespace ModularRender.App.Rigging;
+
+/// <summary>
+/// Deterministic bone-to-bone local delta inheritance rule (used by MMD PMX D-bones such as
+/// <c>左足D</c>/<c>左ひざD</c>/<c>左足首D</c>, arm twist bones <c>左腕捩1..3</c>, and hip/shoulder cancel bones).
+/// </summary>
+public readonly record struct BoneTransformInheritanceRule(
+    int TargetBoneIndex,
+    int SourceBoneIndex,
+    float Weight,
+    bool InheritRotation,
+    bool InheritTranslation);
 
 /// <summary>
 /// Runtime Godot representation of a character loaded through <see cref="IGodotCharacterRigAdapter"/>.
@@ -27,6 +39,11 @@ public sealed class LoadedCharacterRig
     /// Unified secondary-motion definition (SpringBone chains &amp; colliders) extracted from VRM or MMD.
     /// </summary>
     public SecondaryMotionRigDefinition SecondaryMotionRig { get; init; } = SecondaryMotionRigDefinition.Empty;
+
+    /// <summary>
+    /// Topologically ordered MMD append/inherit transform rules evaluated after animation &amp; Contact IK.
+    /// </summary>
+    public IReadOnlyList<BoneTransformInheritanceRule> BoneInheritanceRules { get; init; } = [];
 
     /// <summary>
     /// True when the character rig ships with authored textured or VRM MToon materials that should be

@@ -218,4 +218,66 @@ public sealed class HardeningAndRetargetingTests
         Assert.Equal(1.20f, retargetedPos.Y, precision: 4);
         Assert.Equal(0.0f, retargetedPos.Z, precision: 4);
     }
+
+    [Fact]
+    public void ComputeLimbBindPoseAlignments_AlignsMmdAPoseArmsToArmsDownSource_AndMirrorsCleanly()
+    {
+        // Source rig (e.g. Starter Mannequin): arms hanging straight down (-Y).
+        var sourcePos = new Dictionary<HumanoidBone, Vector3>
+        {
+            [HumanoidBone.LeftUpperArm] = new(0.19f, 1.44f, 0f),
+            [HumanoidBone.LeftLowerArm] = new(0.19f, 1.16f, 0f),
+            [HumanoidBone.LeftHand] = new(0.19f, 0.91f, 0f),
+            [HumanoidBone.RightUpperArm] = new(-0.19f, 1.44f, 0f),
+            [HumanoidBone.RightLowerArm] = new(-0.19f, 1.16f, 0f),
+            [HumanoidBone.RightHand] = new(-0.19f, 0.91f, 0f)
+        };
+
+        // Target rig (e.g. MMD PMX): arms resting in ~53 deg A-pose outward.
+        var targetPos = new Dictionary<HumanoidBone, Vector3>
+        {
+            [HumanoidBone.LeftUpperArm] = new(0.10f, 1.40f, 0f),
+            [HumanoidBone.LeftLowerArm] = new(0.30f, 1.25f, 0f),
+            [HumanoidBone.LeftHand] = new(0.50f, 1.10f, 0f),
+            [HumanoidBone.RightUpperArm] = new(-0.10f, 1.40f, 0f),
+            [HumanoidBone.RightLowerArm] = new(-0.30f, 1.25f, 0f),
+            [HumanoidBone.RightHand] = new(-0.50f, 1.10f, 0f)
+        };
+
+        // 1. Identical bind poses produce identity alignments.
+        var sameAlign = HumanoidRetargetMath.ComputeLimbBindPoseAlignments(sourcePos, sourcePos, mirror: false);
+        Assert.True(MathF.Abs(Quaternion.Dot(sameAlign[HumanoidBone.LeftUpperArm], Quaternion.Identity)) > 0.9999f);
+
+        // 2. A-pose target aligns onto arms-down source at rest pose.
+        var alignments = HumanoidRetargetMath.ComputeLimbBindPoseAlignments(sourcePos, targetPos, mirror: false);
+        var qUpper = alignments[HumanoidBone.LeftUpperArm];
+        var qLower = alignments[HumanoidBone.LeftLowerArm];
+        var qHand = alignments[HumanoidBone.LeftHand];
+
+        var tgtUpperDir = Vector3.Normalize(targetPos[HumanoidBone.LeftLowerArm] - targetPos[HumanoidBone.LeftUpperArm]);
+        var rotatedUpperDir = Vector3.Transform(tgtUpperDir, qUpper);
+        Assert.Equal(0f, rotatedUpperDir.X, precision: 3);
+        Assert.Equal(-1f, rotatedUpperDir.Y, precision: 3);
+        Assert.Equal(0f, rotatedUpperDir.Z, precision: 3);
+
+        // Forearm inherits upper-arm alignment with zero double-rotation when rest arm is straight.
+        var retargetedLowerLocal = HumanoidRetargetMath.RetargetLocalRotation(
+            sourceLocalRotation: Quaternion.Identity,
+            sourceParentWorldRest: Quaternion.Identity,
+            sourceBoneWorldRest: Quaternion.Identity,
+            targetParentWorldRest: qUpper,
+            targetBoneWorldRest: qLower);
+        Assert.True(MathF.Abs(Quaternion.Dot(retargetedLowerLocal, Quaternion.Identity)) > 0.9999f);
+
+        // Hand propagates forearm alignment cleanly.
+        Assert.True(MathF.Abs(Quaternion.Dot(qHand, qLower)) > 0.9999f);
+
+        // 3. Mirror mode aligns right target arm symmetrically onto mirrored left source arm.
+        var mirrorAlignments = HumanoidRetargetMath.ComputeLimbBindPoseAlignments(sourcePos, targetPos, mirror: true);
+        var tgtRightDir = Vector3.Normalize(targetPos[HumanoidBone.RightLowerArm] - targetPos[HumanoidBone.RightUpperArm]);
+        var rotatedRightDir = Vector3.Transform(tgtRightDir, mirrorAlignments[HumanoidBone.RightUpperArm]);
+        Assert.Equal(0f, rotatedRightDir.X, precision: 3);
+        Assert.Equal(-1f, rotatedRightDir.Y, precision: 3);
+        Assert.Equal(0f, rotatedRightDir.Z, precision: 3);
+    }
 }

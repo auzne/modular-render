@@ -272,6 +272,7 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
             var nodeName = node3D.Name.ToString();
             var frame = new BoneRestFrame(
                 LocalRestPosition: ToNumerics(node3D.Transform.Origin),
+                WorldRestPosition: ToNumerics(currentWorld.Origin),
                 ParentWorldRestRotation: ToNumerics(parentWorld.Basis.GetRotationQuaternion()),
                 BoneWorldRestRotation: ToNumerics(currentWorld.Basis.GetRotationQuaternion()));
 
@@ -299,6 +300,7 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
 
         return new BoneRestFrame(
             LocalRestPosition: ToNumerics(localRest.Origin),
+            WorldRestPosition: ToNumerics(worldRest.Origin),
             ParentWorldRestRotation: ToNumerics(parentWorldRest.Basis.GetRotationQuaternion()),
             BoneWorldRestRotation: ToNumerics(worldRest.Basis.GetRotationQuaternion()));
     }
@@ -356,6 +358,29 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
 
         var heightScale = HumanoidRetargetMath.ComputeHeightScale(bundle.SourceHipHeight, targetHipHeight);
         var skeletonPrefix = targetRig.SkeletonPathFromAnimationRoot.ToString();
+
+        // Build canonical world-rest positions for source & target rigs to compute A-pose / T-pose limb alignments.
+        var sourceWorldPositions = new Dictionary<HumanoidBone, NumVector3>(bundle.SourceRests.Count);
+        foreach (var (bone, restFrame) in bundle.SourceRests)
+            sourceWorldPositions[bone] = restFrame.WorldRestPosition;
+
+        var targetWorldPositions = new Dictionary<HumanoidBone, NumVector3>(targetRig.BoneMapping.MappedBones.Count);
+        var targetBoneIdxToCanonical = new Dictionary<int, HumanoidBone>(targetRig.BoneMapping.MappedBones.Count);
+        foreach (var (canonicalBone, mappedName) in targetRig.BoneMapping.MappedBones)
+        {
+            var idx = targetRig.Skeleton.FindBone(mappedName);
+            if (idx >= 0)
+            {
+                targetWorldPositions[canonicalBone] = ToNumerics(targetRig.Skeleton.GetBoneGlobalRest(idx).Origin);
+                targetBoneIdxToCanonical[idx] = canonicalBone;
+            }
+        }
+
+        var limbAlignments = HumanoidRetargetMath.ComputeLimbBindPoseAlignments(
+            sourceWorldPositions,
+            targetWorldPositions,
+            mirror);
+
         var trackCount = source.GetTrackCount();
 
         for (var t = 0; t < trackCount; t++)
@@ -370,11 +395,12 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
                 continue;
 
             var hasCanonical = HumanoidBoneMap.TryMatchBoneName(rawBoneName, out var sourceCanonical);
+            HumanoidBone targetCanonical = default;
             string? targetBoneName = null;
             if (hasCanonical)
             {
-                var mappedBone = mirror ? HumanoidBoneMap.GetMirroredBone(sourceCanonical) : sourceCanonical;
-                targetRig.BoneMapping.TryGetBoneName(mappedBone, out targetBoneName);
+                targetCanonical = mirror ? HumanoidBoneMap.GetMirroredBone(sourceCanonical) : sourceCanonical;
+                targetRig.BoneMapping.TryGetBoneName(targetCanonical, out targetBoneName);
             }
             else
             {
@@ -405,6 +431,18 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
                 sourceRest = foundRawRest;
             else
                 sourceRest = targetRest;
+
+            var boneAlign = hasCanonical && limbAlignments.TryGetValue(targetCanonical, out var qBoneAlign)
+                ? qBoneAlign
+                : NumQuaternion.Identity;
+            var parentAlign = ResolveParentBindAlignment(
+                targetRig.Skeleton,
+                targetBoneIdx,
+                targetBoneIdxToCanonical,
+                limbAlignments);
+
+            var effectiveTargetParentWorldRest = NumQuaternion.Normalize(parentAlign * targetRest.ParentWorldRestRotation);
+            var effectiveTargetBoneWorldRest = NumQuaternion.Normalize(boneAlign * targetRest.BoneWorldRestRotation);
 
             var targetPath = new NodePath($"{skeletonPrefix}:{targetBoneName}");
             var dstTrack = retargeted.AddTrack(trackType);
@@ -438,8 +476,8 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
                             sourceLocalRotation: srcRot,
                             sourceParentWorldRest: sourceRest.ParentWorldRestRotation,
                             sourceBoneWorldRest: sourceRest.BoneWorldRestRotation,
-                            targetParentWorldRest: targetRest.ParentWorldRestRotation,
-                            targetBoneWorldRest: targetRest.BoneWorldRestRotation,
+                            targetParentWorldRest: effectiveTargetParentWorldRest,
+                            targetBoneWorldRest: effectiveTargetBoneWorldRest,
                             mirror: mirror);
                         retargeted.RotationTrackInsertKey(dstTrack, time, ToGodot(retargetedRot));
                         break;
@@ -453,6 +491,29 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
         }
 
         return retargeted;
+    }
+
+    private static NumQuaternion ResolveParentBindAlignment(
+        Skeleton3D skeleton,
+        int boneIdx,
+        Dictionary<int, HumanoidBone> boneIdxToCanonical,
+        Dictionary<HumanoidBone, NumQuaternion> limbAlignments)
+    {
+        var current = skeleton.GetBoneParent(boneIdx);
+        var safety = 0;
+        while (current >= 0 && safety++ < 256)
+        {
+            if (boneIdxToCanonical.TryGetValue(current, out var parentCanonical))
+            {
+                return limbAlignments.TryGetValue(parentCanonical, out var q)
+                    ? q
+                    : NumQuaternion.Identity;
+            }
+
+            current = skeleton.GetBoneParent(current);
+        }
+
+        return NumQuaternion.Identity;
     }
 
     private static string? ExtractBoneNameFromTrackPath(NodePath path)
@@ -651,6 +712,7 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
 
     private readonly record struct BoneRestFrame(
         NumVector3 LocalRestPosition,
+        NumVector3 WorldRestPosition,
         NumQuaternion ParentWorldRestRotation,
         NumQuaternion BoneWorldRestRotation);
 

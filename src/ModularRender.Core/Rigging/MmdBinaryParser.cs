@@ -255,10 +255,14 @@ public static class MmdBinaryParser
             else
                 _ = ReadVec3(reader); // tail offset
 
-            if ((flags & 0x0100) != 0 || (flags & 0x0200) != 0)
+            var inheritRotation = (flags & 0x0100) != 0;
+            var inheritTranslation = (flags & 0x0200) != 0;
+            var inheritParentIdx = -1;
+            var inheritWeight = 0f;
+            if (inheritRotation || inheritTranslation)
             {
-                _ = ReadSignedIndex(reader, boneIdxSize); // inherit parent
-                _ = reader.ReadSingle();                  // inherit weight
+                inheritParentIdx = ReadSignedIndex(reader, boneIdxSize);
+                inheritWeight = reader.ReadSingle();
             }
 
             if ((flags & 0x0400) != 0)
@@ -300,7 +304,11 @@ public static class MmdBinaryParser
                 Position = bPos,
                 ParentIndex = parentIdx >= 0 && parentIdx < boneCount && parentIdx != i ? parentIdx : -1,
                 Layer = layer,
-                IsIk = isIk
+                IsIk = isIk,
+                InheritRotation = inheritRotation && inheritParentIdx >= 0 && inheritParentIdx < boneCount && inheritParentIdx != i,
+                InheritTranslation = inheritTranslation && inheritParentIdx >= 0 && inheritParentIdx < boneCount && inheritParentIdx != i,
+                InheritParentIndex = inheritParentIdx >= 0 && inheritParentIdx < boneCount && inheritParentIdx != i ? inheritParentIdx : -1,
+                InheritWeight = float.IsFinite(inheritWeight) ? inheritWeight : 0f
             };
         }
 
