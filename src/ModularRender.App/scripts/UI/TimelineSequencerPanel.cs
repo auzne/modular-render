@@ -984,6 +984,10 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             _suppressUiSignals = false;
         }
 
+        // Preserve keyboard focus inside the timeline when rebuilding header buttons so pressing Delete/F2
+        // right after clicking a track/row name continues to work instead of dropping focus to null.
+        var hadFocusInHeaders = IsFocusInsideControl(_headersColumn);
+
         // Detach reusable corner time label before clearing header rows.
         if (_rulerCornerTimeLabel.GetParent() is Node parent)
             parent.RemoveChild(_rulerCornerTimeLabel);
@@ -1009,16 +1013,20 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             var ct = compiledChar.Track;
             var isActiveChar = string.Equals(ct.TrackId, _activeCharacterTrackId, StringComparison.Ordinal);
             var isMultiLayer = compiledChar.Layers.Count > 1;
+            var isSelectedCharHeader = _selection.Kind == SequencerSelectionKind.CharacterTrack &&
+                                       string.Equals(_selection.TrackId, ct.TrackId, StringComparison.Ordinal);
             var capturedTrackId = ct.TrackId;
 
-            var charBg = isActiveChar && !isMultiLayer ? palette.ButtonPressed : palette.SurfacePanel;
+            var charBg = isSelectedCharHeader
+                ? palette.ButtonPressed
+                : (isActiveChar && !isMultiLayer ? palette.ButtonPressed : palette.SurfacePanel);
             var charCell = CreateHeaderCell(TrackRowHeight, charBg);
             var rowBox = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
             charCell.AddChild(rowBox);
 
             var charLabelText = isMultiLayer
-                ? Loc.FormatFallback("timeline.character_layers_badge", "{0} ({1}L)", ct.DisplayName, compiledChar.Layers.Count)
-                : (isActiveChar ? $"* {ct.DisplayName}" : ct.DisplayName);
+                ? (isSelectedCharHeader ? $"* {ct.DisplayName} ({compiledChar.Layers.Count}L)" : Loc.FormatFallback("timeline.character_layers_badge", "{0} ({1}L)", ct.DisplayName, compiledChar.Layers.Count))
+                : (isSelectedCharHeader || isActiveChar ? $"* {ct.DisplayName}" : ct.DisplayName);
 
             var selectBtn = new Button
             {
@@ -1026,16 +1034,22 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 Alignment = HorizontalAlignment.Left,
                 ClipText = true,
-                Flat = !(isActiveChar && !isMultiLayer),
+                Flat = !isSelectedCharHeader && !(isActiveChar && !isMultiLayer),
                 TooltipText = isMultiLayer
-                    ? $"Inspect character '{ct.DisplayName}' ({compiledChar.Layers.Count} timeline layers)"
-                    : $"Edit '{ct.DisplayName}' in Scene Flow Graph (Start +{ct.StartOffsetSeconds:0.00}s)"
+                    ? $"Select character '{ct.DisplayName}' ({compiledChar.Layers.Count} timeline layers — F2 to rename, Del to delete character and all layers)"
+                    : $"Edit '{ct.DisplayName}' in Scene Flow Graph (Start +{ct.StartOffsetSeconds:0.00}s — F2 to rename, Del to delete)"
             };
-            selectBtn.Pressed += () => SelectActiveCharacter(capturedTrackId, selectInInspector: true);
+            selectBtn.Pressed += () =>
+            {
+                SelectActiveCharacter(capturedTrackId, selectInInspector: true);
+                _canvas.GrabFocus();
+            };
             selectBtn.GuiInput += @event =>
             {
                 if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
                 {
+                    SelectActiveCharacter(capturedTrackId, selectInInspector: true);
+                    _canvas.GrabFocus();
                     ShowCharacterHeaderContextMenu(capturedTrackId);
                     selectBtn.AcceptEvent();
                 }
@@ -1087,8 +1101,11 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             {
                 var compiledLayer = compiledChar.Layers[layerIdx];
                 var layer = compiledLayer.Layer;
-                var isActiveLayer = isActiveChar && string.Equals(layer.LayerId, _activeLayerId, StringComparison.Ordinal);
-                var layerBg = isActiveLayer ? palette.ButtonPressed : palette.SurfaceElevated;
+                var isSelectedLayer = _selection.Kind == SequencerSelectionKind.CharacterLayer &&
+                                      string.Equals(_selection.TrackId, ct.TrackId, StringComparison.Ordinal) &&
+                                      string.Equals(_selection.ItemId, layer.LayerId, StringComparison.Ordinal);
+                var isActiveLayerGraph = isActiveChar && string.Equals(layer.LayerId, _activeLayerId, StringComparison.Ordinal);
+                var layerBg = isSelectedLayer ? palette.ButtonPressed : palette.SurfaceElevated;
 
                 var layerCell = CreateHeaderCell(TrackRowHeight, layerBg);
                 var layerRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -1099,18 +1116,26 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
                 var layerBtn = new Button
                 {
-                    Text = isActiveLayer ? $"* T{layerIdx}: {layer.Name}" : $"  T{layerIdx}: {layer.Name}",
+                    Text = isSelectedLayer
+                        ? $"* T{layerIdx}: {layer.Name}"
+                        : (isActiveLayerGraph ? $"> T{layerIdx}: {layer.Name}" : $"  T{layerIdx}: {layer.Name}"),
                     SizeFlagsHorizontal = SizeFlags.ExpandFill,
                     Alignment = HorizontalAlignment.Left,
                     ClipText = true,
-                    Flat = !isActiveLayer,
-                    TooltipText = $"Timeline {layerIdx} (Priority {layerIdx}{(layerIdx == 0 ? " - Highest" : "")}) — click to edit Scene Flow Graph"
+                    Flat = !isSelectedLayer,
+                    TooltipText = $"Timeline {layerIdx} (Priority {layerIdx}{(layerIdx == 0 ? " - Highest" : "")}) — click to select layer (Del to remove layer)"
                 };
-                layerBtn.Pressed += () => SelectActiveGraph(capturedTrackId, capturedLayerId, selectInInspector: true, inspectLayerInsteadOfCharacter: true);
+                layerBtn.Pressed += () =>
+                {
+                    SelectActiveGraph(capturedTrackId, capturedLayerId, selectInInspector: true, inspectLayerInsteadOfCharacter: true);
+                    _canvas.GrabFocus();
+                };
                 layerBtn.GuiInput += @event =>
                 {
                     if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
                     {
+                        SelectActiveGraph(capturedTrackId, capturedLayerId, selectInInspector: true, inspectLayerInsteadOfCharacter: true);
+                        _canvas.GrabFocus();
                         ShowLayerHeaderContextMenu(capturedTrackId, capturedLayerId, capturedLayerIdx, compiledChar.Layers.Count);
                         layerBtn.AcceptEvent();
                     }
@@ -1223,11 +1248,15 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             {
                 ApplySelection(new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: capturedPropId));
                 RebuildHeadersAndRows();
+                _canvas.GrabFocus();
             };
             propBtn.GuiInput += @event =>
             {
                 if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
                 {
+                    ApplySelection(new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: capturedPropId));
+                    RebuildHeadersAndRows();
+                    _canvas.GrabFocus();
                     ShowPropContextMenu(capturedPropId);
                     propBtn.AcceptEvent();
                 }
@@ -1275,12 +1304,15 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             {
                 ApplySelection(new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: capturedSceneryId));
                 RebuildHeadersAndRows();
+                _canvas.GrabFocus();
             };
             scBtn.GuiInput += @event =>
             {
                 if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
                 {
                     ApplySelection(new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: capturedSceneryId));
+                    RebuildHeadersAndRows();
+                    _canvas.GrabFocus();
                     ShowSceneryContextMenu(capturedSceneryId);
                     scBtn.AcceptEvent();
                 }
@@ -1372,12 +1404,15 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             {
                 ApplySelection(new SequencerSelection(SequencerSelectionKind.AudioTrack, TrackId: capturedTrackId));
                 RebuildHeadersAndRows();
+                _canvas.GrabFocus();
             };
             audBtn.GuiInput += @event =>
             {
                 if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
                 {
                     ApplySelection(new SequencerSelection(SequencerSelectionKind.AudioTrack, TrackId: capturedTrackId));
+                    RebuildHeadersAndRows();
+                    _canvas.GrabFocus();
                     ShowAudioTrackHeaderContextMenu(capturedTrackId);
                     audBtn.AcceptEvent();
                 }
@@ -1420,6 +1455,26 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         }
 
         _canvas.BindData(_project, _compiledTimeline, rows, _activeCharacterTrackId, _activeLayerId, _selection, _pixelsPerSecond, _playbackTime);
+
+        if (hadFocusInHeaders)
+            _canvas.GrabFocus();
+    }
+
+    private bool IsFocusInsideControl(Control container)
+    {
+        var owner = GetViewport()?.GuiGetFocusOwner();
+        if (owner is null)
+            return false;
+
+        Node? cursor = owner;
+        while (cursor is not null)
+        {
+            if (ReferenceEquals(cursor, container))
+                return true;
+            cursor = cursor.GetParent();
+        }
+
+        return false;
     }
 
     private void AddCameraShotAtPlayhead(DirectorShotPreset preset) => AddCameraShotAtTime(preset, _playbackTime);
@@ -2603,12 +2658,14 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         private void DrawCharacterGroupSummaryLane(Font? font, CompiledCharacterTrack cct, float yTop)
         {
             var palette = WorkspaceThemeManager.CurrentPalette;
+            var isSelectedGroup = _selection.Kind == SequencerSelectionKind.CharacterTrack &&
+                                  string.Equals(_selection.TrackId, cct.Track.TrackId, StringComparison.Ordinal);
             var startX = cct.StartTime * _pixelsPerSecond;
             var endX = cct.EndTime * _pixelsPerSecond;
             var width = MathF.Max(8f, endX - startX);
             var barRect = new Rect2(startX, yTop + 10f, width, TrackRowHeight - 20f);
-            DrawRect(barRect, new Color(palette.AccentPrimary.R, palette.AccentPrimary.G, palette.AccentPrimary.B, 0.22f));
-            DrawRect(barRect, palette.BorderStrong, filled: false, width: 1f);
+            DrawRect(barRect, new Color(palette.AccentPrimary.R, palette.AccentPrimary.G, palette.AccentPrimary.B, isSelectedGroup ? 0.42f : 0.22f));
+            DrawRect(barRect, isSelectedGroup ? palette.AccentHover : palette.BorderStrong, filled: false, width: isSelectedGroup ? 2f : 1f);
 
             // Highlight any BODY_PART_CONFLICT intervals on the group summary bar.
             foreach (var conflict in cct.BodyPartConflicts)

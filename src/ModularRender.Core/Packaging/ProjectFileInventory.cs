@@ -31,6 +31,7 @@ public sealed record ProjectFileEntry
     public required ProjectFileCategory Category { get; init; }
     public required string Label { get; init; }
     public required string AbsolutePath { get; init; }
+    public required string RelativePath { get; init; }
     public required bool Exists { get; init; }
     public bool IsDirectory { get; init; }
     public string? Detail { get; init; }
@@ -78,11 +79,14 @@ public static class ProjectFileInventory
         SceneProject project,
         AnimationLibrary library,
         MultiPackAssetResolver assetResolver,
-        string? currentProjectPath = null)
+        string? currentProjectPath = null,
+        string? fallbackBaseDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(assetResolver);
+
+        var relativeBaseDir = ResolveRelativeBaseDirectory(currentProjectPath, fallbackBaseDirectory);
 
         var entries = new List<ProjectFileEntry>();
         var seen = new HashSet<(ProjectFileCategory Category, string Path)>();
@@ -109,6 +113,7 @@ public static class ProjectFileInventory
                 Category = category,
                 Label = label,
                 AbsolutePath = fullPath,
+                RelativePath = ComputeDisplayRelativePath(fullPath, relativeBaseDir),
                 Exists = exists,
                 IsDirectory = isDirectory,
                 Detail = detail,
@@ -330,6 +335,59 @@ public static class ProjectFileInventory
 
         // Preserve unresolved path as absolute when rooted, or return raw so missing files remain visible in the Files dock
         return Path.IsPathRooted(rawPath) ? Path.GetFullPath(rawPath) : rawPath;
+    }
+
+    public static string ComputeDisplayRelativePath(string absolutePath, string? baseDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(absolutePath))
+            return string.Empty;
+
+        if (!string.IsNullOrWhiteSpace(baseDirectory))
+        {
+            try
+            {
+                var rel = Path.GetRelativePath(baseDirectory, absolutePath);
+                if (!string.IsNullOrWhiteSpace(rel) && !Path.IsPathRooted(rel))
+                    return rel.Replace('\\', '/');
+            }
+            catch
+            {
+                // Fall back to absolute path if paths span different roots/volumes.
+            }
+        }
+
+        return absolutePath.Replace('\\', '/');
+    }
+
+    private static string? ResolveRelativeBaseDirectory(string? currentProjectPath, string? fallbackBaseDirectory)
+    {
+        if (!string.IsNullOrWhiteSpace(currentProjectPath))
+        {
+            try
+            {
+                var dir = Path.GetDirectoryName(Path.GetFullPath(currentProjectPath));
+                if (!string.IsNullOrWhiteSpace(dir))
+                    return dir;
+            }
+            catch
+            {
+                // Ignore invalid project path and use fallback.
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(fallbackBaseDirectory))
+        {
+            try
+            {
+                return Path.GetFullPath(fallbackBaseDirectory);
+            }
+            catch
+            {
+                return fallbackBaseDirectory;
+            }
+        }
+
+        return Environment.CurrentDirectory;
     }
 
     private static string TryGetFullPath(string path)

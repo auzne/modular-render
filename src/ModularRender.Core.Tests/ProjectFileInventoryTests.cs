@@ -154,8 +154,17 @@ public sealed class ProjectFileInventoryTests
             Assert.Single(clips);
             Assert.Equal(Path.GetFullPath(clipFile), clips[0].AbsolutePath);
 
-            // Every returned path must be rooted/absolute
-            Assert.All(snapshot.Entries, e => Assert.True(Path.IsPathRooted(e.AbsolutePath), $"Not absolute: {e.AbsolutePath}"));
+            // Every returned entry exposes both an absolute path and a clean relative path
+            Assert.All(snapshot.Entries, e =>
+            {
+                Assert.True(Path.IsPathRooted(e.AbsolutePath), $"Not absolute: {e.AbsolutePath}");
+                Assert.False(string.IsNullOrWhiteSpace(e.RelativePath));
+                Assert.False(Path.IsPathRooted(e.RelativePath), $"Expected relative path, got: {e.RelativePath}");
+            });
+
+            Assert.Equal("demo.mrender", snapshot.GetByCategory(ProjectFileCategory.Project)[0].RelativePath);
+            Assert.Equal("pack_a/characters/hero.glb", snapshot.GetByCategory(ProjectFileCategory.Characters)[0].RelativePath);
+            Assert.Equal("pack_a/clips/walk.glb", snapshot.GetByCategory(ProjectFileCategory.AnimationClips)[0].RelativePath);
         }
         finally
         {

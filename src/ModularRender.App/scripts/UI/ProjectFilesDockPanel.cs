@@ -32,13 +32,16 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
     private const int MenuRevealInExplorer = 1;
     private const int MenuOpenContainingFolder = 2;
     private const int MenuOpenFile = 3;
-    private const int MenuCopyPath = 4;
-    private const int MenuCopyFolder = 5;
-    private const int MenuRefresh = 6;
-    private const int MenuExpandAll = 7;
-    private const int MenuCollapseAll = 8;
+    private const int MenuCopyRelativePath = 4;
+    private const int MenuCopyAbsolutePath = 5;
+    private const int MenuCopyFolder = 6;
+    private const int MenuTogglePathColumn = 7;
+    private const int MenuRefresh = 8;
+    private const int MenuExpandAll = 9;
+    private const int MenuCollapseAll = 10;
 
     private readonly LineEdit _searchEdit;
+    private readonly Button _showPathToggle;
     private readonly Label _summaryLabel;
     private readonly Tree _tree;
     private readonly PopupMenu _contextMenu;
@@ -49,11 +52,13 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
     private ProjectFileInventorySnapshot _snapshot = new() { Entries = [] };
     private ProjectFileEntry? _contextEntry;
     private int _nextEntryToken = 1;
+    private bool _showPathColumn = true;
 
     private SceneProject? _lastProject;
     private CoreAnimationLibrary? _lastLibrary;
     private MultiPackAssetResolver? _lastResolver;
     private string? _lastProjectPath;
+    private string? _lastFallbackBaseDir;
 
     public ProjectFilesDockPanel()
     {
@@ -80,6 +85,16 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
         };
         _searchEdit.TextChanged += _ => RebuildTree();
         toolbar.AddChild(_searchEdit);
+
+        _showPathToggle = new Button
+        {
+            Text = Loc.T("files_dock.col_path", "Path"),
+            ToggleMode = true,
+            ButtonPressed = true,
+            TooltipText = Loc.T("files_dock.toggle_path_tooltip", "Show or hide the Path column")
+        };
+        _showPathToggle.Toggled += visible => SetPathColumnVisible(visible);
+        toolbar.AddChild(_showPathToggle);
 
         var expandBtn = new Button
         {
@@ -123,13 +138,8 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
             SizeFlagsVertical = SizeFlags.ExpandFill
         };
         _tree.SetColumnTitle(0, Loc.T("files_dock.col_name", "File / Group"));
-        _tree.SetColumnTitle(1, Loc.T("files_dock.col_path", "Absolute Path"));
-        _tree.SetColumnExpand(0, true);
-        _tree.SetColumnExpandRatio(0, 2);
-        _tree.SetColumnExpand(1, true);
-        _tree.SetColumnExpandRatio(1, 3);
-        _tree.SetColumnClipContent(0, true);
-        _tree.SetColumnClipContent(1, true);
+        _tree.SetColumnTitle(1, Loc.T("files_dock.col_path", "Path"));
+        ApplyTreeColumnLayout();
 
         _tree.ItemCollapsed += OnTreeItemCollapsed;
         _tree.ItemActivated += OnTreeItemActivated;
@@ -148,14 +158,16 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
         SceneProject project,
         CoreAnimationLibrary library,
         MultiPackAssetResolver assetResolver,
-        string? currentProjectPath)
+        string? currentProjectPath,
+        string? fallbackBaseDirectory = null)
     {
         _lastProject = project ?? throw new ArgumentNullException(nameof(project));
         _lastLibrary = library ?? throw new ArgumentNullException(nameof(library));
         _lastResolver = assetResolver ?? throw new ArgumentNullException(nameof(assetResolver));
         _lastProjectPath = currentProjectPath;
+        _lastFallbackBaseDir = fallbackBaseDirectory;
 
-        _snapshot = ProjectFileInventory.Collect(project, library, assetResolver, currentProjectPath);
+        _snapshot = ProjectFileInventory.Collect(project, library, assetResolver, currentProjectPath, fallbackBaseDirectory);
         RebuildTree();
         FileCountsChanged?.Invoke(_snapshot.TotalCount, _snapshot.MissingCount);
     }
@@ -163,7 +175,37 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
     public void RefreshFromLastContext()
     {
         if (_lastProject is not null && _lastLibrary is not null && _lastResolver is not null)
-            UpdateFromProject(_lastProject, _lastLibrary, _lastResolver, _lastProjectPath);
+            UpdateFromProject(_lastProject, _lastLibrary, _lastResolver, _lastProjectPath, _lastFallbackBaseDir);
+    }
+
+    public void SetPathColumnVisible(bool visible)
+    {
+        if (_showPathColumn == visible)
+            return;
+
+        _showPathColumn = visible;
+        if (_showPathToggle.ButtonPressed != visible)
+            _showPathToggle.SetPressedNoSignal(visible);
+
+        ApplyTreeColumnLayout();
+        RebuildTree();
+    }
+
+    private void ApplyTreeColumnLayout()
+    {
+        _tree.Columns = _showPathColumn ? 2 : 1;
+        _tree.SetColumnTitle(0, Loc.T("files_dock.col_name", "File / Group"));
+        _tree.SetColumnExpand(0, true);
+        _tree.SetColumnExpandRatio(0, _showPathColumn ? 2 : 1);
+        _tree.SetColumnClipContent(0, true);
+
+        if (_showPathColumn)
+        {
+            _tree.SetColumnTitle(1, Loc.T("files_dock.col_path", "Path"));
+            _tree.SetColumnExpand(1, true);
+            _tree.SetColumnExpandRatio(1, 3);
+            _tree.SetColumnClipContent(1, true);
+        }
     }
 
     private void RebuildTree()
@@ -192,6 +234,7 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
             var filtered = hasFilter
                 ? catEntries.Where(e =>
                     e.Label.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+                    e.RelativePath.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
                     e.AbsolutePath.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
                     (!string.IsNullOrWhiteSpace(e.Detail) && e.Detail.Contains(filter, StringComparison.OrdinalIgnoreCase)))
                     .ToArray()
@@ -203,10 +246,13 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
             var groupItem = _tree.CreateItem(rootItem);
             var catTitle = ProjectFileInventory.GetCategoryDisplayName(category);
             groupItem.SetText(0, $"{catTitle} ({filtered.Count})");
-            groupItem.SetText(1, string.Empty);
             groupItem.SetCustomColor(0, groupColor);
             groupItem.SetSelectable(0, false);
-            groupItem.SetSelectable(1, false);
+            if (_showPathColumn)
+            {
+                groupItem.SetText(1, string.Empty);
+                groupItem.SetSelectable(1, false);
+            }
             groupItem.SetMetadata(0, (int)category);
             groupItem.Collapsed = !hasFilter && _collapsedCategories.Contains(category);
 
@@ -218,24 +264,29 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
                 var item = _tree.CreateItem(groupItem);
                 var statusPrefix = entry.Exists ? string.Empty : "[Missing] ";
                 item.SetText(0, $"{statusPrefix}{entry.Label}");
-                item.SetText(1, entry.AbsolutePath);
                 item.SetMetadata(0, token);
 
                 var tooltip = string.IsNullOrWhiteSpace(entry.Detail)
-                    ? entry.AbsolutePath
-                    : $"{entry.Detail}\n{entry.AbsolutePath}";
+                    ? $"{entry.RelativePath}\n{entry.AbsolutePath}"
+                    : $"{entry.Detail}\nRelative: {entry.RelativePath}\nAbsolute: {entry.AbsolutePath}";
                 if (!entry.Exists)
                     tooltip = $"[Missing on disk]\n{tooltip}";
 
                 item.SetTooltipText(0, tooltip);
-                item.SetTooltipText(1, tooltip);
+
+                if (_showPathColumn)
+                {
+                    item.SetText(1, entry.RelativePath);
+                    item.SetTooltipText(1, tooltip);
+                }
 
                 if (!entry.Exists)
                 {
                     item.SetCustomColor(0, missingColor);
-                    item.SetCustomColor(1, missingColor);
+                    if (_showPathColumn)
+                        item.SetCustomColor(1, missingColor);
                 }
-                else
+                else if (_showPathColumn)
                 {
                     item.SetCustomColor(1, pathColor);
                 }
@@ -350,11 +401,14 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
         }
 
         _contextMenu.AddSeparator();
-        _contextMenu.AddItem(Loc.T("files_dock.copy_path", "Copy Absolute Path"), MenuCopyPath);
+        _contextMenu.AddItem(Loc.T("files_dock.copy_relative_path", "Copy Relative Path"), MenuCopyRelativePath);
+        _contextMenu.AddItem(Loc.T("files_dock.copy_path", "Copy Absolute Path"), MenuCopyAbsolutePath);
         if (!entry.IsDirectory && !string.IsNullOrWhiteSpace(dir))
             _contextMenu.AddItem(Loc.T("files_dock.copy_folder", "Copy Containing Folder Path"), MenuCopyFolder);
 
         _contextMenu.AddSeparator();
+        _contextMenu.AddCheckItem(Loc.T("files_dock.show_path_column", "Show Path Column"), MenuTogglePathColumn);
+        _contextMenu.SetItemChecked(_contextMenu.GetItemIndex(MenuTogglePathColumn), _showPathColumn);
         _contextMenu.AddItem(Loc.T("files_dock.refresh", "Refresh"), MenuRefresh);
 
         WorkspaceContextMenuHelper.ShowAtCursor(_contextMenu, _tree);
@@ -364,6 +418,9 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
     {
         _contextEntry = null;
         _contextMenu.Clear();
+        _contextMenu.AddCheckItem(Loc.T("files_dock.show_path_column", "Show Path Column"), MenuTogglePathColumn);
+        _contextMenu.SetItemChecked(_contextMenu.GetItemIndex(MenuTogglePathColumn), _showPathColumn);
+        _contextMenu.AddSeparator();
         _contextMenu.AddItem(Loc.T("files_dock.refresh", "Refresh"), MenuRefresh);
         _contextMenu.AddItem(Loc.T("files_dock.expand_all", "Expand All Groups"), MenuExpandAll);
         _contextMenu.AddItem(Loc.T("files_dock.collapse_all", "Collapse All Groups"), MenuCollapseAll);
@@ -384,13 +441,19 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
                 if (File.Exists(_contextEntry.AbsolutePath))
                     OS.ShellOpen(_contextEntry.AbsolutePath);
                 break;
-            case MenuCopyPath when _contextEntry is not null:
+            case MenuCopyRelativePath when _contextEntry is not null:
+                DisplayServer.ClipboardSet(_contextEntry.RelativePath);
+                break;
+            case MenuCopyAbsolutePath when _contextEntry is not null:
                 DisplayServer.ClipboardSet(_contextEntry.AbsolutePath);
                 break;
             case MenuCopyFolder when _contextEntry is not null:
                 var dir = ResolveContainingDirectory(_contextEntry);
                 if (!string.IsNullOrWhiteSpace(dir))
                     DisplayServer.ClipboardSet(dir);
+                break;
+            case MenuTogglePathColumn:
+                SetPathColumnVisible(!_showPathColumn);
                 break;
             case MenuRefresh:
                 RefreshFromLastContext();

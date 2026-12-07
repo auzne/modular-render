@@ -1164,7 +1164,7 @@ public partial class MainWorkspace : Control
     private void OnProjectSavedToArchive(SceneProject savedProject, string archivePath)
     {
         MarkProjectClean();
-        _filesPanel?.UpdateFromProject(_project, _animationLibrary, _assetResolver, archivePath);
+        _filesPanel?.UpdateFromProject(_project, _animationLibrary, _assetResolver, archivePath, ResolveFilesRelativeFallbackBase());
         _recentProjects?.Record(savedProject.Name, archivePath);
         _launcherOverlay?.RefreshRecentProjects();
         _notificationsPanel?.Push(
@@ -1370,7 +1370,7 @@ public partial class MainWorkspace : Control
             _assetBrowserPanel.Refresh();
         }
             _diagnosticsPanel?.UpdateFromCompiledTimeline(_project, _compiledTimeline, _poseContinuityProvider);
-            _filesPanel?.UpdateFromProject(_project, _animationLibrary, _assetResolver, _packageController?.CurrentProjectPath);
+            _filesPanel?.UpdateFromProject(_project, _animationLibrary, _assetResolver, _packageController?.CurrentProjectPath, ResolveFilesRelativeFallbackBase());
             UpdateLookbookToolbarVisuals(_project.EnvironmentTrack.DefaultPreset);
             UpdateCameraModeButton();
 
@@ -1979,5 +1979,20 @@ public partial class MainWorkspace : Control
         }
 
         return CreateEmptySceneProject();
+    }
+
+    private static string ResolveFilesRelativeFallbackBase()
+    {
+        var packsDir = BuiltinPackLocator.FindBuiltinPacksDirectory();
+        if (!string.IsNullOrWhiteSpace(packsDir))
+        {
+            var assetsDir = Directory.GetParent(packsDir)?.FullName;
+            var repoOrAppRoot = !string.IsNullOrWhiteSpace(assetsDir) ? Directory.GetParent(assetsDir)?.FullName : null;
+            if (!string.IsNullOrWhiteSpace(repoOrAppRoot))
+                return repoOrAppRoot;
+        }
+
+        var exeDir = OS.GetExecutablePath().GetBaseDir();
+        return !string.IsNullOrWhiteSpace(exeDir) ? exeDir : System.Environment.CurrentDirectory;
     }
 }
