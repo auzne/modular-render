@@ -232,7 +232,8 @@ public sealed class SpringBoneSolver
         SecondaryMotionSettings settings,
         float deltaTime,
         float timeSeconds,
-        Span<Quaternion> outSlotRotations = default)
+        Span<Quaternion> outSlotRotations = default,
+        Func<string, bool>? isChainActive = null)
     {
         ArgumentNullException.ThrowIfNull(skeleton);
         ArgumentNullException.ThrowIfNull(settings);
@@ -271,6 +272,34 @@ public sealed class SpringBoneSolver
             var chain = _chains[c];
             var centerIdx = chain.CenterBoneIndex;
             var joints = chain.Joints;
+
+            if (isChainActive is not null && !isChainActive(chain.Name))
+            {
+                // Chain is disabled at this timestamp: keep exact animated pose and track rest tails
+                // so re-enabling it at a later cue starts smoothly with zero pop.
+                for (var j = 0; j < joints.Length; j++)
+                {
+                    var joint = joints[j];
+                    var animLocalRot = skeleton.GetBoneLocalPoseRotation(joint.BoneIndex);
+                    var parentWorldRot = joint.ParentBoneIndex >= 0
+                        ? skeleton.GetBoneWorldRotation(joint.ParentBoneIndex)
+                        : skeleton.GetRootWorldRotation();
+                    var headWorld = skeleton.GetBoneWorldPosition(joint.BoneIndex);
+                    var worldLen = MathF.Max(1e-4f, joint.LocalBoneLength * worldScale);
+                    var targetWorldRot = Quaternion.Normalize(parentWorldRot * animLocalRot);
+                    var targetDirWorld = SafeNormalize(Vector3.Transform(joint.LocalTailDirection, targetWorldRot), Vector3.UnitY * -1f);
+
+                    skeleton.SetBoneLocalPoseRotation(joint.BoneIndex, animLocalRot);
+                    if (outSlotRotations.Length > joint.SlotIndex)
+                        outSlotRotations[joint.SlotIndex] = animLocalRot;
+
+                    var restTailStored = WorldToCenterSpace(headWorld + (targetDirWorld * worldLen), centerIdx, skeleton);
+                    joint.PrevTail = restTailStored;
+                    joint.CurrentTail = restTailStored;
+                }
+
+                continue;
+            }
 
             for (var j = 0; j < joints.Length; j++)
             {
@@ -404,7 +433,8 @@ public sealed class SpringBoneSolver
         ISpringBoneSkeletonAdapter skeleton,
         SecondaryMotionSettings settings,
         float durationSeconds,
-        Action<float> applyAnimatedPoseAtTime)
+        Action<float> applyAnimatedPoseAtTime,
+        Func<float, string, bool>? isChainActiveAtTime = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cacheKey);
         ArgumentNullException.ThrowIfNull(rig);
@@ -417,9 +447,10 @@ public sealed class SpringBoneSolver
         var clampedDuration = MathF.Max(0f, float.IsFinite(durationSeconds) ? durationSeconds : 0f);
         var frameCount = Math.Max(1, (int)MathF.Ceiling(clampedDuration * simFps) + 1);
 
-        // Pose at t=0 and initialize rest tails (respecting DisabledChains)
+        // Pose at t=0 and initialize rest tails.
+        // When timed cues control per-chain activity, initialize all chains so chains enabled mid-timeline bake smoothly.
         applyAnimatedPoseAtTime(0f);
-        Initialize(rig, skeleton, settings.DisabledChains);
+        Initialize(rig, skeleton, isChainActiveAtTime is null ? settings.DisabledChains : null);
 
         if (!HasActiveJoints)
         {
@@ -433,10 +464,13 @@ public sealed class SpringBoneSolver
 
         // Deterministic warmup at t=0 so hair/cloth naturally drapes under gravity/wind before frame 0
         var warmupSteps = Math.Clamp((int)MathF.Round(MathF.Max(0f, settings.WarmupSeconds) * simFps), 0, 300);
+        Func<string, bool>? warmupPredicate = isChainActiveAtTime is not null
+            ? chainName => isChainActiveAtTime(0f, chainName)
+            : null;
         for (var w = 0; w < warmupSteps; w++)
         {
             applyAnimatedPoseAtTime(0f);
-            Step(skeleton, settings, dt, -((warmupSteps - w) * dt), slotBuffer);
+            Step(skeleton, settings, dt, -((warmupSteps - w) * dt), slotBuffer, warmupPredicate);
         }
 
         var builder = new BakedBonePoseCacheBuilder(
@@ -451,7 +485,10 @@ public sealed class SpringBoneSolver
         {
             var t = MathF.Min(clampedDuration, frame * dt);
             applyAnimatedPoseAtTime(t);
-            Step(skeleton, settings, dt, t, slotBuffer);
+            Func<string, bool>? framePredicate = isChainActiveAtTime is not null
+                ? chainName => isChainActiveAtTime(t, chainName)
+                : null;
+            Step(skeleton, settings, dt, t, slotBuffer, framePredicate);
 
             for (var s = 0; s < slotCount; s++)
                 builder.SetBoneRotation(frame, s, slotBuffer[s]);

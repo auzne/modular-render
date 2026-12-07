@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using ModularRender.App.Rigging;
 using ModularRender.Core.Timeline;
 using GodotEnvironment = Godot.Environment;
 
@@ -185,8 +186,31 @@ public sealed class LookbookViewportController
 
             for (var i = 0; i < meshes.Count; i++)
             {
-                if (meshes[i].MaterialOverride != rigMats.BodyMaterial)
-                    meshes[i].MaterialOverride = rigMats.BodyMaterial;
+                var meshInst = meshes[i];
+                var hasHiddenSurface = false;
+                if (meshInst.Mesh is Mesh m)
+                {
+                    var sc = m.GetSurfaceCount();
+                    for (var s = 0; s < sc; s++)
+                    {
+                        if (LoadedCharacterRig.IsHiddenSurfaceMaterial(meshInst.GetSurfaceOverrideMaterial(s)))
+                        {
+                            hasHiddenSurface = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (hasHiddenSurface)
+                {
+                    // Avoid whole-mesh MaterialOverride overriding hidden surfaces on merged glTF/VRM meshes.
+                    if (meshInst.MaterialOverride is not null)
+                        meshInst.MaterialOverride = null;
+                }
+                else if (meshInst.MaterialOverride != rigMats.BodyMaterial)
+                {
+                    meshInst.MaterialOverride = rigMats.BodyMaterial;
+                }
             }
         }
     }

@@ -103,18 +103,16 @@ public sealed class MmdCharacterRigAdapter : IGodotCharacterRigAdapter
             skin.AddBind(i, new Transform3D(Basis.Identity, -worldRestPositions[i]));
         }
 
-        // 2. Build ArrayMesh (per-material compacted surfaces + Relative vertex morph BlendShapes)
-        var arrayMesh = BuildSkinnedArrayMesh(doc, baseDir, scale, out var loadedAnyTexture);
+        // 2. Build per-material skinned MeshInstance3D children so every costume/accessory part
+        // can be toggled cleanly via native MeshInstance3D.Visible (zero shadows/overdraw/outline pass)
+        var (meshParts, materialIndexToPartName, loadedAnyTexture) = BuildPerMaterialSkinnedMeshes(
+            doc,
+            baseDir,
+            scale,
+            skin,
+            skeleton);
 
-        var meshInstance = new MeshInstance3D
-        {
-            Name = "MmdMesh",
-            Mesh = arrayMesh,
-            Skin = skin,
-            Skeleton = new NodePath("..")
-        };
-        skeleton.AddChild(meshInstance);
-
+        var meshPartPresets = BuildMaterialVisibilityPresets(doc, materialIndexToPartName);
         var inheritanceRules = BuildBoneInheritanceRules(doc.Bones);
 
         // 3. Build BoneMapping + SkeletonProfileHumanoid + SecondaryMotionRig
@@ -157,6 +155,8 @@ public sealed class MmdCharacterRigAdapter : IGodotCharacterRigAdapter
             SkeletonPathFromAnimationRoot = new NodePath("MmdSkeleton"),
             SecondaryMotionRig = secondaryRig,
             BoneInheritanceRules = inheritanceRules,
+            MeshParts = meshParts,
+            MeshPartPresets = meshPartPresets,
             HasAuthoredTexturedMaterials = loadedAnyTexture || doc.Materials.Count > 0
         };
     }
@@ -170,21 +170,24 @@ public sealed class MmdCharacterRigAdapter : IGodotCharacterRigAdapter
         return _clipRetargeter.LoadAndRetargetClip(clipFilePath, clipName, targetRig, mirror);
     }
 
-    private static ArrayMesh BuildSkinnedArrayMesh(
+    private static (
+        List<CharacterMeshPartBinding> MeshParts,
+        Dictionary<int, string> MaterialIndexToPartName,
+        bool LoadedAnyTexture) BuildPerMaterialSkinnedMeshes(
         MmdModelDocument doc,
         string baseDir,
         float scale,
-        out bool loadedAnyTexture)
+        Skin skin,
+        Skeleton3D skeleton)
     {
-        loadedAnyTexture = false;
-        var arrayMesh = new ArrayMesh
-        {
-            ResourceName = doc.Name,
-            BlendShapeMode = Mesh.BlendShapeMode.Relative
-        };
+        var loadedAnyTexture = false;
+        var meshParts = new List<CharacterMeshPartBinding>();
+        var materialIndexToPartName = new Dictionary<int, string>();
+        var usedPartNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // Register all vertex morphs as named BlendShapes before adding surfaces
+        // Precompute vertex morph delta lookup maps once across all surfaces
         var morphList = doc.VertexMorphs;
+        var morphNames = new string[morphList.Count];
         var morphOffsetMaps = new Dictionary<int, Vector3>[morphList.Count];
         var usedMorphNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -194,8 +197,7 @@ public sealed class MmdCharacterRigAdapter : IGodotCharacterRigAdapter
             var morphName = string.IsNullOrWhiteSpace(morph.Name) ? $"Morph_{m}" : morph.Name;
             if (!usedMorphNames.Add(morphName))
                 morphName = $"{morphName}_{m}";
-
-            arrayMesh.AddBlendShape(morphName);
+            morphNames[m] = morphName;
 
             var map = new Dictionary<int, Vector3>(morph.Offsets.Count);
             foreach (var off in morph.Offsets)
@@ -286,6 +288,62 @@ public sealed class MmdCharacterRigAdapter : IGodotCharacterRigAdapter
                 boneWeights[bBase + 3] = v.Weight3;
             }
 
+            var rawPartName = !string.IsNullOrWhiteSpace(mat.Name)
+                ? mat.Name.Trim()
+                : !string.IsNullOrWhiteSpace(mat.NameEnglish)
+                    ? mat.NameEnglish.Trim()
+                    : $"Material_{matIdx}";
+            var partName = rawPartName;
+            var suffix = 2;
+            while (!usedPartNames.Add(partName))
+                partName = $"{rawPartName} #{suffix++}";
+            materialIndexToPartName[matIdx] = partName;
+
+            var arrayMesh = new ArrayMesh
+            {
+                ResourceName = partName,
+                BlendShapeMode = Mesh.BlendShapeMode.Relative
+            };
+
+            // Only attach vertex morphs that actually move at least one vertex in this material surface!
+            var activeMorphIndices = new List<int>();
+            for (var m = 0; m < morphList.Count; m++)
+            {
+                var offsetMap = morphOffsetMaps[m];
+                if (offsetMap.Count == 0)
+                    continue;
+
+                var touchesSurface = false;
+                if (offsetMap.Count <= vCount)
+                {
+                    foreach (var gv in offsetMap.Keys)
+                    {
+                        if (globalToLocal.ContainsKey(gv))
+                        {
+                            touchesSurface = true;
+                            break;
+                        }
+                    }
+                }
+                else
+                {
+                    for (var lv = 0; lv < vCount; lv++)
+                    {
+                        if (offsetMap.ContainsKey(localToGlobal[lv]))
+                        {
+                            touchesSurface = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (touchesSurface)
+                {
+                    arrayMesh.AddBlendShape(morphNames[m]);
+                    activeMorphIndices.Add(m);
+                }
+            }
+
             var surfaceArrays = new Godot.Collections.Array();
             surfaceArrays.Resize((int)Mesh.ArrayType.Max);
             surfaceArrays[(int)Mesh.ArrayType.Vertex] = positions;
@@ -296,22 +354,19 @@ public sealed class MmdCharacterRigAdapter : IGodotCharacterRigAdapter
             surfaceArrays[(int)Mesh.ArrayType.Index] = surfaceIndices.ToArray();
 
             Godot.Collections.Array<Godot.Collections.Array>? blendShapeArrays = null;
-            if (morphList.Count > 0)
+            if (activeMorphIndices.Count > 0)
             {
                 blendShapeArrays = [];
                 var zeroNormals = new Vector3[vCount];
 
-                for (var m = 0; m < morphList.Count; m++)
+                for (var am = 0; am < activeMorphIndices.Count; am++)
                 {
+                    var offsetMap = morphOffsetMaps[activeMorphIndices[am]];
                     var deltas = new Vector3[vCount];
-                    var offsetMap = morphOffsetMaps[m];
-                    if (offsetMap.Count > 0)
+                    for (var lv = 0; lv < vCount; lv++)
                     {
-                        for (var lv = 0; lv < vCount; lv++)
-                        {
-                            if (offsetMap.TryGetValue(localToGlobal[lv], out var d))
-                                deltas[lv] = d;
-                        }
+                        if (offsetMap.TryGetValue(localToGlobal[lv], out var d))
+                            deltas[lv] = d;
                     }
 
                     var bsArr = new Godot.Collections.Array();
@@ -322,20 +377,69 @@ public sealed class MmdCharacterRigAdapter : IGodotCharacterRigAdapter
                 }
             }
 
-            var surfaceIdx = arrayMesh.GetSurfaceCount();
             arrayMesh.AddSurfaceFromArrays(
                 Mesh.PrimitiveType.Triangles,
                 surfaceArrays,
                 blendShapeArrays);
-            arrayMesh.SurfaceSetName(surfaceIdx, mat.Name);
+            arrayMesh.SurfaceSetName(0, partName);
 
             var godotMat = BuildMaterial(mat, baseDir, textureCache, out var usedTex);
             if (usedTex)
                 loadedAnyTexture = true;
-            arrayMesh.SurfaceSetMaterial(surfaceIdx, godotMat);
+            arrayMesh.SurfaceSetMaterial(0, godotMat);
+
+            var meshInstance = new MeshInstance3D
+            {
+                Name = SanitizeNodeName($"MmdPart_{matIdx}_{partName}", $"MmdPart_{matIdx}"),
+                Mesh = arrayMesh,
+                Skin = skin,
+                Skeleton = new NodePath("..")
+            };
+            skeleton.AddChild(meshInstance);
+
+            meshParts.Add(new CharacterMeshPartBinding(
+                PartName: partName,
+                MeshInstance: meshInstance,
+                SurfaceIndex: 0,
+                IsWholeMeshNode: true));
         }
 
-        return arrayMesh;
+        return (meshParts, materialIndexToPartName, loadedAnyTexture);
+    }
+
+    private static List<CharacterMeshPartPreset> BuildMaterialVisibilityPresets(
+        MmdModelDocument doc,
+        Dictionary<int, string> materialIndexToPartName)
+    {
+        var presets = new List<CharacterMeshPartPreset>();
+        var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var morph in doc.MaterialVisibilityMorphs)
+        {
+            var hiddenParts = new List<string>();
+            foreach (var matIdx in morph.HiddenMaterialIndices)
+            {
+                if (materialIndexToPartName.TryGetValue(matIdx, out var partName) &&
+                    !hiddenParts.Contains(partName, StringComparer.OrdinalIgnoreCase))
+                {
+                    hiddenParts.Add(partName);
+                }
+            }
+
+            if (hiddenParts.Count == 0)
+                continue;
+
+            var presetName = !string.IsNullOrWhiteSpace(morph.NameEnglish) && string.IsNullOrWhiteSpace(morph.Name)
+                ? morph.NameEnglish.Trim()
+                : morph.Name.Trim();
+            if (string.IsNullOrWhiteSpace(presetName))
+                presetName = $"Preset_{presets.Count + 1}";
+
+            if (seenNames.Add(presetName))
+                presets.Add(new CharacterMeshPartPreset(presetName, hiddenParts));
+        }
+
+        return presets;
     }
 
     private static StandardMaterial3D BuildMaterial(

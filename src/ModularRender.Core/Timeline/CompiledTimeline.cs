@@ -1253,6 +1253,15 @@ public static class TimelineCompiler
                 maxEndTime = cueEnd;
         }
 
+        foreach (var ct in project.CharacterTracks)
+        {
+            foreach (var cue in ct.StateCues)
+            {
+                if (cue.StartTime > maxEndTime)
+                    maxEndTime = cue.StartTime;
+            }
+        }
+
         foreach (var audioTrack in project.AudioTracks)
         {
             foreach (var clip in audioTrack.Clips)

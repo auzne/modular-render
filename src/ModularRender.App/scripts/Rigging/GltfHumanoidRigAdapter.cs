@@ -82,6 +82,7 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
 
         var hasAuthoredTextures = DetectAuthoredTexturedMaterials(rootNode) ||
                                   (vrmMeta is not null && vrmMeta.MToonMaterials.Count > 0);
+        var meshParts = CollectMeshPartBindings(rootNode);
 
         var skeletonRelPath = ComputeRelativePath(rootNode, skeleton);
 
@@ -96,6 +97,7 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
             SkeletonPathFromAnimationRoot = skeletonRelPath,
             VrmMetadata = vrmMeta,
             SecondaryMotionRig = vrmMeta?.SecondaryMotionRig ?? SecondaryMotionRigDefinition.Empty,
+            MeshParts = meshParts,
             HasAuthoredTexturedMaterials = hasAuthoredTextures
         };
     }
@@ -624,6 +626,70 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
 
         foreach (var child in node.GetChildren())
             ApplyVrmMToonRecursive(child, byName);
+    }
+
+    private static List<CharacterMeshPartBinding> CollectMeshPartBindings(Node root)
+    {
+        var result = new List<CharacterMeshPartBinding>();
+        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void Walk(Node node)
+        {
+            if (node is MeshInstance3D meshInst && meshInst.Mesh is Mesh mesh)
+            {
+                var surfaceCount = mesh.GetSurfaceCount();
+                if (surfaceCount <= 1)
+                {
+                    var matName = surfaceCount == 1 ? meshInst.GetActiveMaterial(0)?.ResourceName : null;
+                    var rawName = !string.IsNullOrWhiteSpace(meshInst.Name.ToString())
+                        ? meshInst.Name.ToString()
+                        : !string.IsNullOrWhiteSpace(matName) ? matName! : "Mesh";
+                    var uniqueName = MakeUniquePartName(rawName, usedNames);
+                    result.Add(new CharacterMeshPartBinding(
+                        PartName: uniqueName,
+                        MeshInstance: meshInst,
+                        SurfaceIndex: 0,
+                        IsWholeMeshNode: true));
+                }
+                else
+                {
+                    var nodeName = meshInst.Name.ToString();
+                    for (var s = 0; s < surfaceCount; s++)
+                    {
+                        var matName = meshInst.GetActiveMaterial(s)?.ResourceName;
+                        var surfName = mesh is ArrayMesh am ? am.SurfaceGetName(s) : null;
+                        var rawName = !string.IsNullOrWhiteSpace(matName)
+                            ? matName!
+                            : !string.IsNullOrWhiteSpace(surfName)
+                                ? surfName!
+                                : $"{nodeName}_Surface_{s}";
+                        var uniqueName = MakeUniquePartName(rawName, usedNames);
+                        result.Add(new CharacterMeshPartBinding(
+                            PartName: uniqueName,
+                            MeshInstance: meshInst,
+                            SurfaceIndex: s,
+                            IsWholeMeshNode: false,
+                            OriginalSurfaceOverride: meshInst.GetSurfaceOverrideMaterial(s)));
+                    }
+                }
+            }
+
+            foreach (var child in node.GetChildren())
+                Walk(child);
+        }
+
+        Walk(root);
+        return result;
+    }
+
+    private static string MakeUniquePartName(string rawName, HashSet<string> usedNames)
+    {
+        var clean = string.IsNullOrWhiteSpace(rawName) ? "Part" : rawName.Trim();
+        var candidate = clean;
+        var suffix = 2;
+        while (!usedNames.Add(candidate))
+            candidate = $"{clean} #{suffix++}";
+        return candidate;
     }
 
     private static bool DetectAuthoredTexturedMaterials(Node node)

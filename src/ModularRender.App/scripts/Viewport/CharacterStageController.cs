@@ -23,7 +23,7 @@ public readonly record struct SecondaryMotionChainInfo(
     int JointCount);
 
 /// <summary>
-/// Live secondary-motion status summary for a runtime character actor (used by Character Inspector).
+/// Live secondary-motion &amp; mesh-part inventory summary for a runtime character actor (used by Character &amp; Cue Inspectors).
 /// </summary>
 public readonly record struct SecondaryMotionActorStatus(
     bool HasSimulationData,
@@ -34,7 +34,9 @@ public readonly record struct SecondaryMotionActorStatus(
     bool IsBaked,
     int BakedFrameCount,
     float BakedFps,
-    IReadOnlyList<SecondaryMotionChainInfo> Chains);
+    IReadOnlyList<SecondaryMotionChainInfo> Chains,
+    IReadOnlyList<string> MeshPartNames,
+    IReadOnlyList<CharacterMeshPartPreset> MeshPartPresets);
 
 /// <summary>
 /// Manages multiple runtime 3D character rigs inside the <see cref="SubViewport"/>,
@@ -178,13 +180,17 @@ public sealed class CharacterStageController
                 EnsureSecondaryMotionBaked(actor);
         }
 
-        // Pass 1: Pose all characters (multi-layer + lip-sync + prop seat Contact IK).
+        // Pass 1: Pose all characters (multi-layer + lip-sync + prop seat Contact IK + timed mesh part visibility).
         foreach (var charState in sample.CharacterStates)
         {
             if (!_actors.TryGetValue(charState.TrackId, out var actor))
                 continue;
 
             actor.Rig.RootNode.Visible = charState.IsVisible;
+
+            var cueState = CharacterStateCueEvaluator.EvaluateAtTime(actor.Track, sample.TimeSeconds);
+            if (actor.Rig.MeshParts.Count > 0)
+                actor.Rig.ApplyHiddenMeshParts(cueState.HiddenMeshParts);
 
             var wt = charState.WorldTransform;
             var rootBasis = Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(wt.YawDegrees), 0f))
@@ -249,7 +255,11 @@ public sealed class CharacterStageController
         // Pass 2.5: Overlay deterministic baked secondary motion (SpringBone hair/cloth) on top of posed skeletons.
         foreach (var (_, (actor, charState, _)) in actorWorldTransforms)
         {
-            if (!charState.IsVisible || charState.IsMuted || !actor.Track.SecondaryMotion.Enabled)
+            if (!charState.IsVisible || charState.IsMuted)
+                continue;
+
+            var cueState = CharacterStateCueEvaluator.EvaluateAtTime(actor.Track, sample.TimeSeconds);
+            if (!cueState.PhysicsEnabled)
                 continue;
 
             if (actor.BakedSecondaryMotion is { IsEmpty: false } bakedCache)
@@ -324,6 +334,10 @@ public sealed class CharacterStageController
                 chains[i] = new SecondaryMotionChainInfo(c.Name, c.EffectiveCategory, c.Joints.Count);
             }
 
+            var meshPartNames = new string[actor.Rig.MeshParts.Count];
+            for (var i = 0; i < actor.Rig.MeshParts.Count; i++)
+                meshPartNames[i] = actor.Rig.MeshParts[i].PartName;
+
             status = new SecondaryMotionActorStatus(
                 HasSimulationData: rigDef.HasSimulationData,
                 SourceFormat: rigDef.SourceFormat,
@@ -333,7 +347,9 @@ public sealed class CharacterStageController
                 IsBaked: cache is { IsEmpty: false },
                 BakedFrameCount: cache?.FrameCount ?? 0,
                 BakedFps: cache?.SampleFps ?? actor.Track.SecondaryMotion.SimulationFps,
-                Chains: chains);
+                Chains: chains,
+                MeshPartNames: meshPartNames,
+                MeshPartPresets: actor.Rig.MeshPartPresets);
             return true;
         }
 
@@ -344,7 +360,17 @@ public sealed class CharacterStageController
     private void EnsureSecondaryMotionBaked(RuntimeActor actor)
     {
         var rigDef = actor.Rig.SecondaryMotionRig;
-        if (!rigDef.HasSimulationData || !actor.Track.SecondaryMotion.Enabled)
+        if (!rigDef.HasSimulationData)
+        {
+            actor.BakedSecondaryMotion = null;
+            return;
+        }
+
+        var allChainNames = new string[rigDef.Chains.Count];
+        for (var i = 0; i < rigDef.Chains.Count; i++)
+            allChainNames[i] = rigDef.Chains[i].Name;
+
+        if (!CharacterStateCueEvaluator.HasAnyActivePhysicsAcrossTimeline(actor.Track, allChainNames))
         {
             actor.BakedSecondaryMotion = null;
             return;
@@ -364,6 +390,25 @@ public sealed class CharacterStageController
         var duration = MathF.Max(0f, timeline.TotalDuration);
         var settings = actor.Track.SecondaryMotion;
         var trackId = actor.TrackId;
+        var track = actor.Track;
+        var hasPhysicsCues = track.StateCues.Any(c => c.HasPhysicsOverrides);
+
+        Func<float, string, bool>? isChainActiveAtTime = null;
+        if (hasPhysicsCues)
+        {
+            var lastEvalTime = float.NaN;
+            EvaluatedCharacterStateSnapshot? lastEvalSnap = null;
+            isChainActiveAtTime = (sampleTime, chainName) =>
+            {
+                if (lastEvalSnap is null || MathF.Abs(sampleTime - lastEvalTime) > 1e-6f)
+                {
+                    lastEvalTime = sampleTime;
+                    lastEvalSnap = CharacterStateCueEvaluator.EvaluateAtTime(track, sampleTime);
+                }
+
+                return lastEvalSnap.IsPhysicsChainActive(chainName);
+            };
+        }
 
         var solver = new SpringBoneSolver();
         actor.BakedSecondaryMotion = solver.BakeTimeline(
@@ -399,7 +444,8 @@ public sealed class CharacterStageController
                     actor.Player.ApplyEvaluatedState(charState, skelWorld, wt.Scale);
                 else
                     actor.Rig.Skeleton.ResetBonePoses();
-            });
+            },
+            isChainActiveAtTime);
     }
 
     private static string ComputeSecondaryMotionCacheKey(
@@ -412,6 +458,7 @@ public sealed class CharacterStageController
           .Append(actor.ManualBakeRevision).Append('|')
           .Append(totalTimelineDuration.ToString("F3", CultureInfo.InvariantCulture)).Append('|')
           .Append(actor.Track.SecondaryMotion.ComputeFingerprint()).Append('|')
+          .Append(CharacterStateCueEvaluator.ComputePhysicsCuesFingerprint(actor.Track)).Append('|')
           .Append(actor.Track.InitialTransform.Position.X.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
           .Append(actor.Track.InitialTransform.Position.Y.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
           .Append(actor.Track.InitialTransform.Position.Z.ToString("F3", CultureInfo.InvariantCulture)).Append(',')

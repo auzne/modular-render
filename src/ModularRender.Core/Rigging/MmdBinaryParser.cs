@@ -312,8 +312,9 @@ public static class MmdBinaryParser
             };
         }
 
-        // 6. Morphs (extract Vertex morphs + flatten Group morphs that compose vertex morphs)
+        // 6. Morphs (extract Vertex morphs, alpha-hiding Material morphs, and flatten Group morphs)
         var rawVertexMorphs = new Dictionary<int, MmdVertexMorph>();
+        var rawMaterialVisMorphs = new Dictionary<int, MmdMaterialVisibilityMorph>();
         var rawGroupMorphs = new List<(int Index, string Name, string? NameEn, byte Panel, List<(int MorphIdx, float Weight)> Items)>();
 
         if (HasRemainingBytes(reader, 4))
@@ -379,9 +380,38 @@ public static class MmdBinaryParser
                     case 7: // Additional UV 4
                         reader.BaseStream.Seek(elemCount * (long)(vertIdxSize + 16), SeekOrigin.Current);
                         break;
-                    case 8: // Material
-                        reader.BaseStream.Seek(elemCount * (long)(matIdxSize + 113), SeekOrigin.Current);
+                    case 8: // Material (matIdxSize + 113 bytes per element)
+                    {
+                        var hiddenMats = new List<int>();
+                        var seenMats = new HashSet<int>();
+                        for (var e = 0; e < elemCount; e++)
+                        {
+                            var matIdx = ReadSignedIndex(reader, matIdxSize);
+                            var op = reader.ReadByte(); // 0 = Multiply, 1 = Add
+                            _ = reader.ReadSingle(); // diffuse R
+                            _ = reader.ReadSingle(); // diffuse G
+                            _ = reader.ReadSingle(); // diffuse B
+                            var diffA = reader.ReadSingle(); // diffuse A
+                            // Skip remaining 96 bytes: spec(12)+specPow(4)+amb(12)+edgeCol(16)+edgeSz(4)+tex(16)+sphere(16)+toon(16)
+                            reader.BaseStream.Seek(96, SeekOrigin.Current);
+
+                            var hidesMaterial = (op == 0 && diffA <= 0.05f) || (op == 1 && diffA <= -0.95f);
+                            if (hidesMaterial && matIdx >= 0 && matIdx < matCount && seenMats.Add(matIdx))
+                                hiddenMats.Add(matIdx);
+                        }
+
+                        if (hiddenMats.Count > 0)
+                        {
+                            rawMaterialVisMorphs[i] = new MmdMaterialVisibilityMorph
+                            {
+                                Name = string.IsNullOrWhiteSpace(mName) ? $"MatMorph_{i}" : mName,
+                                NameEnglish = string.IsNullOrWhiteSpace(mNameEn) ? null : mNameEn,
+                                HiddenMaterialIndices = hiddenMats
+                            };
+                        }
+
                         break;
+                    }
                     case 9: // Flip (PMX 2.1)
                         reader.BaseStream.Seek(elemCount * (long)(morphIdxSize + 4), SeekOrigin.Current);
                         break;
@@ -394,21 +424,36 @@ public static class MmdBinaryParser
             }
         }
 
-        // Flatten single-level Group morphs referencing Vertex morphs
+        // Flatten single-level Group morphs referencing Vertex morphs or Material visibility morphs
         var allVertexMorphs = new List<MmdVertexMorph>(rawVertexMorphs.Values);
+        var allMaterialVisMorphs = new List<MmdMaterialVisibilityMorph>(rawMaterialVisMorphs.Values);
         foreach (var grp in rawGroupMorphs)
         {
             var combined = new Dictionary<int, Vector3>();
+            var combinedHiddenMats = new List<int>();
+            var seenHiddenMats = new HashSet<int>();
             foreach (var (subIdx, weight) in grp.Items)
             {
-                if (MathF.Abs(weight) <= 1e-5f || !rawVertexMorphs.TryGetValue(subIdx, out var subMorph))
+                if (MathF.Abs(weight) <= 1e-5f)
                     continue;
 
-                foreach (var off in subMorph.Offsets)
+                if (rawVertexMorphs.TryGetValue(subIdx, out var subMorph))
                 {
-                    combined[off.VertexIndex] = combined.TryGetValue(off.VertexIndex, out var prev)
-                        ? prev + (off.Offset * weight)
-                        : off.Offset * weight;
+                    foreach (var off in subMorph.Offsets)
+                    {
+                        combined[off.VertexIndex] = combined.TryGetValue(off.VertexIndex, out var prev)
+                            ? prev + (off.Offset * weight)
+                            : off.Offset * weight;
+                    }
+                }
+
+                if (weight > 0.5f && rawMaterialVisMorphs.TryGetValue(subIdx, out var subMatMorph))
+                {
+                    foreach (var mIdx in subMatMorph.HiddenMaterialIndices)
+                    {
+                        if (seenHiddenMats.Add(mIdx))
+                            combinedHiddenMats.Add(mIdx);
+                    }
                 }
             }
 
@@ -421,6 +466,16 @@ public static class MmdBinaryParser
                     NameEnglish = grp.NameEn,
                     Panel = grp.Panel,
                     Offsets = flattened
+                });
+            }
+
+            if (combinedHiddenMats.Count > 0)
+            {
+                allMaterialVisMorphs.Add(new MmdMaterialVisibilityMorph
+                {
+                    Name = string.IsNullOrWhiteSpace(grp.Name) ? $"GroupMatMorph_{grp.Index}" : grp.Name,
+                    NameEnglish = grp.NameEn,
+                    HiddenMaterialIndices = combinedHiddenMats
                 });
             }
         }
@@ -552,6 +607,7 @@ public static class MmdBinaryParser
             Materials = materials,
             Bones = bones,
             VertexMorphs = allVertexMorphs,
+            MaterialVisibilityMorphs = allMaterialVisMorphs,
             RigidBodies = rigidBodies,
             Joints = joints
         };

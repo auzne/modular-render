@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using ModularRender.App.Rigging;
 using ModularRender.App.Viewport;
 using ModularRender.Core.Abstractions;
 using ModularRender.Core.Animations;
@@ -18,6 +19,7 @@ public enum SequencerSelectionKind
     None,
     CharacterTrack,
     CharacterLayer,
+    CharacterStateCue,
     SceneProp,
     SceneScenery,
     SyncGroup,
@@ -119,8 +121,32 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     private readonly Dictionary<string, IReadOnlyList<string>> _physicsChainsByCategory = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<SecondaryMotionChainInfo> _currentPhysicsChains = [];
     private bool _physicsChainsExpanded = true;
+
+    private readonly VBoxContainer _charMeshPartsSection;
+    private readonly Button _charMeshPartsToggleBtn;
+    private readonly Button _charMeshShowAllBtn;
+    private readonly LineEdit _charMeshFilterEdit;
+    private readonly HFlowContainer _charMeshPresetsBox;
+    private readonly Tree _charMeshPartsTree;
+    private IReadOnlyList<string> _currentMeshParts = [];
+    private IReadOnlyList<CharacterMeshPartPreset> _currentMeshPresets = [];
+    private bool _meshPartsExpanded = true;
+
+    private readonly Button _addCharStateCueBtn;
     private readonly Button _addCharLayerBtn;
     private readonly Button _removeCharBtn;
+
+    // Character State Cue section (timed mesh visibility & physics overrides)
+    private readonly VBoxContainer _charCueBox;
+    private readonly LineEdit _charCueLabelEdit;
+    private readonly SpinBox _charCueStartSpin;
+    private readonly OptionButton _charCuePhysicsModeOption;
+    private readonly LineEdit _charCueMeshFilterEdit;
+    private readonly HFlowContainer _charCuePresetsBox;
+    private readonly Tree _charCueMeshTree;
+    private readonly Tree _charCuePhysicsTree;
+    private readonly Button _removeCharCueBtn;
+    private readonly Dictionary<string, IReadOnlyList<string>> _cuePhysicsChainsByCategory = new(StringComparer.OrdinalIgnoreCase);
 
     // Character Timeline Layer section
     private readonly VBoxContainer _layerBox;
@@ -453,6 +479,86 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _charBox.AddChild(_charPhysicsChainsSection);
         _charBox.AddChild(new HSeparator());
 
+        // --- Baseline Mesh Parts / Costume Visibility ---
+        _charMeshPartsSection = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Visible = false
+        };
+        _charMeshPartsSection.AddThemeConstantOverride("separation", 4);
+
+        var meshHeaderRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        meshHeaderRow.AddThemeConstantOverride("separation", 4);
+        _charMeshPartsToggleBtn = new Button
+        {
+            Text = "v Mesh Parts",
+            Flat = true,
+            Alignment = HorizontalAlignment.Left,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            TooltipText = "Show or hide individual character mesh/costume part toggles"
+        };
+        meshHeaderRow.AddChild(_charMeshPartsToggleBtn);
+
+        _charMeshShowAllBtn = new Button
+        {
+            Text = "Show All",
+            TooltipText = "Make all mesh/costume parts visible at t = 0"
+        };
+        _charMeshShowAllBtn.Pressed += ShowAllBaselineMeshParts;
+        meshHeaderRow.AddChild(_charMeshShowAllBtn);
+        _charMeshPartsSection.AddChild(meshHeaderRow);
+
+        _charMeshFilterEdit = new LineEdit
+        {
+            PlaceholderText = "Filter mesh parts...",
+            ClearButtonEnabled = true,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _charMeshFilterEdit.TextChanged += _ => RebuildBaselineMeshPartsFromCurrentTrack();
+        _charMeshPartsSection.AddChild(_charMeshFilterEdit);
+
+        _charMeshPresetsBox = new HFlowContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Visible = false
+        };
+        _charMeshPartsSection.AddChild(_charMeshPresetsBox);
+
+        _charMeshPartsTree = new Tree
+        {
+            Columns = 1,
+            HideRoot = true,
+            SelectMode = Tree.SelectModeEnum.Single,
+            CustomMinimumSize = new Vector2(0, 155),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _charMeshPartsTree.ItemEdited += OnBaselineMeshPartTreeItemEdited;
+        _charMeshPartsSection.AddChild(_charMeshPartsTree);
+
+        _charMeshPartsToggleBtn.Pressed += () =>
+        {
+            _meshPartsExpanded = !_meshPartsExpanded;
+            _charMeshFilterEdit.Visible = _meshPartsExpanded;
+            _charMeshPresetsBox.Visible = _meshPartsExpanded && _currentMeshPresets.Count > 0;
+            _charMeshPartsTree.Visible = _meshPartsExpanded;
+            UpdateMeshPartsHeaderText();
+        };
+
+        _charBox.AddChild(_charMeshPartsSection);
+        _charBox.AddChild(new HSeparator());
+
+        _addCharStateCueBtn = new Button
+        {
+            Text = "+ Add Part / Physics Cue at Playhead",
+            TooltipText = "Drop a timed cue at the playhead to toggle mesh parts or physics chains at a specific timestamp"
+        };
+        _addCharStateCueBtn.Pressed += () =>
+        {
+            if (_selection.TrackId is string tid)
+                AddCharacterStateCueRequested?.Invoke(tid);
+        };
+        _charBox.AddChild(_addCharStateCueBtn);
+
         _addCharLayerBtn = new Button
         {
             Text = Loc.T("sequencer_inspector.add_layer_button", "+ Add Timeline Layer"),
@@ -475,6 +581,116 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             }
         };
         _charBox.AddChild(_removeCharBtn);
+
+        // --- Character State Cue UI (Timed Mesh Visibility & Physics Overrides) ---
+        _charCueBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        _charCueBox.AddThemeConstantOverride("separation", 6);
+        root.AddChild(_charCueBox);
+
+        _charCueLabelEdit = new LineEdit { PlaceholderText = "Cue label (e.g. Hat On, Hair Physics Off)" };
+        _charCueLabelEdit.TextSubmitted += _ => ApplyCharacterStateCueHeaderFromUi();
+        _charCueLabelEdit.FocusExited += ApplyCharacterStateCueHeaderFromUi;
+        _charCueBox.AddChild(MakeRow("Cue Label", _charCueLabelEdit));
+
+        _charCueStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 600.0, Step = 0.05, Suffix = "s" };
+        _charCueStartSpin.ValueChanged += _ => ApplyCharacterStateCueHeaderFromUi();
+        _charCueBox.AddChild(MakeRow("Start Time", _charCueStartSpin));
+
+        _charCuePhysicsModeOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _charCuePhysicsModeOption.AddItem("Unchanged (Inherit)", 0);
+        _charCuePhysicsModeOption.AddItem("Enable Physics (Master)", 1);
+        _charCuePhysicsModeOption.AddItem("Disable Physics (Master)", 2);
+        _charCuePhysicsModeOption.ItemSelected += _ => ApplyCharacterStateCueHeaderFromUi();
+        _charCueBox.AddChild(MakeRow("Master Physics", _charCuePhysicsModeOption));
+
+        _charCueBox.AddChild(new HSeparator());
+        var cueMeshHeader = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        cueMeshHeader.AddChild(new Label
+        {
+            Text = "Mesh Parts at This Cue",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+        });
+        var clearCueMeshBtn = new Button { Text = "Clear" };
+        clearCueMeshBtn.Pressed += ClearCueMeshOverrides;
+        cueMeshHeader.AddChild(clearCueMeshBtn);
+        _charCueBox.AddChild(cueMeshHeader);
+
+        _charCueMeshFilterEdit = new LineEdit
+        {
+            PlaceholderText = "Filter mesh parts...",
+            ClearButtonEnabled = true,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _charCueMeshFilterEdit.TextChanged += _ => RefreshCharacterStateCueInspector();
+        _charCueBox.AddChild(_charCueMeshFilterEdit);
+
+        _charCuePresetsBox = new HFlowContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Visible = false
+        };
+        _charCueBox.AddChild(_charCuePresetsBox);
+
+        _charCueMeshTree = new Tree
+        {
+            Columns = 2,
+            HideRoot = true,
+            ColumnTitlesVisible = true,
+            SelectMode = Tree.SelectModeEnum.Row,
+            CustomMinimumSize = new Vector2(0, 155),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _charCueMeshTree.SetColumnTitle(0, "Part");
+        _charCueMeshTree.SetColumnTitle(1, "Action");
+        _charCueMeshTree.SetColumnExpand(0, true);
+        _charCueMeshTree.SetColumnExpandRatio(0, 2);
+        _charCueMeshTree.SetColumnExpand(1, true);
+        _charCueMeshTree.SetColumnExpandRatio(1, 1);
+        _charCueMeshTree.ItemEdited += OnCueMeshTreeItemEdited;
+        _charCueBox.AddChild(_charCueMeshTree);
+
+        _charCueBox.AddChild(new HSeparator());
+        var cuePhysHeader = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        cuePhysHeader.AddChild(new Label
+        {
+            Text = "Physics Parts at This Cue",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+        });
+        var clearCuePhysBtn = new Button { Text = "Clear" };
+        clearCuePhysBtn.Pressed += ClearCuePhysicsOverrides;
+        cuePhysHeader.AddChild(clearCuePhysBtn);
+        _charCueBox.AddChild(cuePhysHeader);
+
+        _charCuePhysicsTree = new Tree
+        {
+            Columns = 2,
+            HideRoot = true,
+            ColumnTitlesVisible = true,
+            SelectMode = Tree.SelectModeEnum.Row,
+            CustomMinimumSize = new Vector2(0, 165),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _charCuePhysicsTree.SetColumnTitle(0, "Group / Chain");
+        _charCuePhysicsTree.SetColumnTitle(1, "Action");
+        _charCuePhysicsTree.SetColumnExpand(0, true);
+        _charCuePhysicsTree.SetColumnExpandRatio(0, 2);
+        _charCuePhysicsTree.SetColumnExpand(1, true);
+        _charCuePhysicsTree.SetColumnExpandRatio(1, 1);
+        _charCuePhysicsTree.ItemEdited += OnCuePhysicsTreeItemEdited;
+        _charCueBox.AddChild(_charCuePhysicsTree);
+
+        _removeCharCueBtn = new Button { Text = "Delete Part / Physics Cue" };
+        _removeCharCueBtn.Pressed += () =>
+        {
+            if (_project is not null && _selection.TrackId is string tid && _selection.ItemId is string cid)
+            {
+                _history.Execute(new RemoveCharacterStateCueCommand(_project, tid, cid), allowMerge: false);
+                SelectionDeleted?.Invoke();
+            }
+        };
+        _charCueBox.AddChild(_removeCharCueBtn);
 
         // --- Character Timeline Layer UI ---
         _layerBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
@@ -1031,6 +1247,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
     public event Action? SelectionDeleted;
     public event Action<string>? AddTimelineLayerRequested;
+    public event Action<string>? AddCharacterStateCueRequested;
     public event Action<string>? RebakeSecondaryMotionRequested;
 
     public Func<string, SecondaryMotionActorStatus?>? SecondaryMotionStatusProvider { get; set; }
@@ -1048,6 +1265,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         try
         {
             _charBox.Visible = false;
+            _charCueBox.Visible = false;
             _layerBox.Visible = false;
             _propBox.Visible = false;
             _sceneryBox.Visible = false;
@@ -1071,6 +1289,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
                     break;
                 case SequencerSelectionKind.CharacterLayer:
                     RefreshLayerInspector();
+                    break;
+                case SequencerSelectionKind.CharacterStateCue:
+                    RefreshCharacterStateCueInspector();
                     break;
                 case SequencerSelectionKind.SceneProp:
                     RefreshPropInspector();
@@ -1176,6 +1397,17 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             _charRebakePhysicsBtn.Disabled = true;
             _currentPhysicsChains = [];
             _charPhysicsChainsSection.Visible = false;
+        }
+
+        if (physStatus is SecondaryMotionActorStatus actorStatus && actorStatus.MeshPartNames.Count > 0)
+        {
+            RebuildBaselineMeshPartsTree(actorStatus.MeshPartNames, actorStatus.MeshPartPresets, track);
+        }
+        else
+        {
+            _currentMeshParts = [];
+            _currentMeshPresets = [];
+            _charMeshPartsSection.Visible = false;
         }
 
         _removeCharBtn.Disabled = _project.CharacterTracks.Count <= 1;
@@ -1842,6 +2074,506 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             SecondaryMotion = sm with { DisabledChains = sorted }
         };
         _history.Execute(new UpdateCharacterTrackCommand(_project!, updated), allowMerge: false);
+    }
+
+    private void RebuildBaselineMeshPartsFromCurrentTrack()
+    {
+        if (_project is null || _selection.TrackId is not string tid)
+            return;
+
+        if (_project.TryGetCharacterTrack(tid) is CharacterTrack track)
+            RebuildBaselineMeshPartsTree(_currentMeshParts, _currentMeshPresets, track);
+    }
+
+    private void RebuildBaselineMeshPartsTree(
+        IReadOnlyList<string> partNames,
+        IReadOnlyList<CharacterMeshPartPreset> presets,
+        CharacterTrack track)
+    {
+        _currentMeshParts = partNames;
+        _currentMeshPresets = presets;
+        _charMeshPartsTree.Clear();
+
+        if (partNames.Count == 0)
+        {
+            _charMeshPartsSection.Visible = false;
+            return;
+        }
+
+        _charMeshPartsSection.Visible = true;
+        _charMeshFilterEdit.Visible = _meshPartsExpanded;
+        _charMeshPartsTree.Visible = _meshPartsExpanded;
+
+        var hiddenSet = new HashSet<string>(track.HiddenMeshParts ?? [], StringComparer.OrdinalIgnoreCase);
+        var filter = _charMeshFilterEdit.Text?.Trim() ?? string.Empty;
+        var hasFilter = !string.IsNullOrEmpty(filter);
+
+        // Rebuild optional MMD Material Morph preset buttons
+        foreach (var child in _charMeshPresetsBox.GetChildren())
+            child.QueueFree();
+        _charMeshPresetsBox.Visible = _meshPartsExpanded && presets.Count > 0;
+        foreach (var preset in presets)
+        {
+            var captured = preset;
+            var allHidden = preset.HiddenPartNames.All(p => hiddenSet.Contains(p));
+            var btn = new Button
+            {
+                Text = preset.Name,
+                ToggleMode = true,
+                ButtonPressed = allHidden,
+                TooltipText = $"Toggle preset '{preset.Name}' ({string.Join(", ", preset.HiddenPartNames)})"
+            };
+            btn.Toggled += pressed => ToggleBaselineMeshPreset(captured, pressed);
+            _charMeshPresetsBox.AddChild(btn);
+        }
+
+        var prevSuppress = _suppressEvents;
+        _suppressEvents = true;
+        try
+        {
+            var root = _charMeshPartsTree.CreateItem();
+            var palette = WorkspaceThemeManager.CurrentPalette;
+
+            for (var i = 0; i < partNames.Count; i++)
+            {
+                var partName = partNames[i];
+                if (hasFilter && !partName.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var isVisible = !hiddenSet.Contains(partName);
+                var item = _charMeshPartsTree.CreateItem(root);
+                item.SetCellMode(0, TreeItem.TreeCellMode.Check);
+                item.SetEditable(0, true);
+                item.SetChecked(0, isVisible);
+                item.SetText(0, partName);
+                item.SetMetadata(0, partName);
+                item.SetCustomColor(0, isVisible ? palette.TextPrimary : palette.TextMuted);
+            }
+
+            UpdateMeshPartsHeaderText(track);
+        }
+        finally
+        {
+            _suppressEvents = prevSuppress;
+        }
+    }
+
+    private void UpdateMeshPartsHeaderText(CharacterTrack? track = null)
+    {
+        var ct = track;
+        if (ct is null && _project is not null && _selection.TrackId is string tid)
+            ct = _project.TryGetCharacterTrack(tid);
+
+        var hiddenSet = new HashSet<string>(ct?.HiddenMeshParts ?? [], StringComparer.OrdinalIgnoreCase);
+        var total = _currentMeshParts.Count;
+        var visible = _currentMeshParts.Count(p => !hiddenSet.Contains(p));
+        var arrow = _meshPartsExpanded ? "v" : ">";
+        _charMeshPartsToggleBtn.Text = $"{arrow} Mesh Parts ({visible}/{total})";
+    }
+
+    private void OnBaselineMeshPartTreeItemEdited()
+    {
+        if (_suppressEvents || _project is null || _selection.TrackId is not string tid)
+            return;
+
+        var edited = _charMeshPartsTree.GetEdited();
+        if (edited is null)
+            return;
+
+        var existing = _project.TryGetCharacterTrack(tid);
+        if (existing is null)
+            return;
+
+        var partName = edited.GetMetadata(0).AsString();
+        if (string.IsNullOrWhiteSpace(partName))
+            return;
+
+        var isVisible = edited.IsChecked(0);
+        var hiddenSet = new HashSet<string>(existing.HiddenMeshParts ?? [], StringComparer.OrdinalIgnoreCase);
+        if (isVisible)
+            hiddenSet.Remove(partName);
+        else
+            hiddenSet.Add(partName);
+
+        CommitBaselineHiddenMeshParts(existing, hiddenSet);
+    }
+
+    private void ToggleBaselineMeshPreset(CharacterMeshPartPreset preset, bool hidePresetParts)
+    {
+        if (_suppressEvents || _project is null || _selection.TrackId is not string tid)
+            return;
+
+        var existing = _project.TryGetCharacterTrack(tid);
+        if (existing is null)
+            return;
+
+        var hiddenSet = new HashSet<string>(existing.HiddenMeshParts ?? [], StringComparer.OrdinalIgnoreCase);
+        foreach (var part in preset.HiddenPartNames)
+        {
+            if (hidePresetParts)
+                hiddenSet.Add(part);
+            else
+                hiddenSet.Remove(part);
+        }
+
+        CommitBaselineHiddenMeshParts(existing, hiddenSet);
+    }
+
+    private void ShowAllBaselineMeshParts()
+    {
+        if (_suppressEvents || _project is null || _selection.TrackId is not string tid)
+            return;
+
+        var existing = _project.TryGetCharacterTrack(tid);
+        if (existing is null || existing.HiddenMeshParts.Count == 0)
+            return;
+
+        CommitBaselineHiddenMeshParts(existing, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+    }
+
+    private void CommitBaselineHiddenMeshParts(CharacterTrack existing, HashSet<string> hiddenSet)
+    {
+        var sorted = hiddenSet.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
+        var curSorted = (existing.HiddenMeshParts ?? []).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
+        if (sorted.SequenceEqual(curSorted, StringComparer.OrdinalIgnoreCase))
+            return;
+
+        _history.Execute(new UpdateCharacterTrackCommand(_project!, existing with { HiddenMeshParts = sorted }), allowMerge: false);
+    }
+
+    // --- Character State Cue Inspector (Timed Mesh & Physics Overrides) ---
+
+    private void RefreshCharacterStateCueInspector()
+    {
+        if (_project is null || _selection.TrackId is not string tid || _selection.ItemId is not string cid)
+        {
+            _emptyLabel.Visible = true;
+            return;
+        }
+
+        var track = _project.TryGetCharacterTrack(tid);
+        var cue = _project.TryGetCharacterStateCue(tid, cid);
+        if (track is null || cue is null)
+        {
+            _emptyLabel.Visible = true;
+            return;
+        }
+
+        _headerLabel.Text = $"Part / Physics Cue — {track.DisplayName}";
+        _charCueBox.Visible = true;
+
+        var prevSuppress = _suppressEvents;
+        _suppressEvents = true;
+        try
+        {
+            _charCueLabelEdit.Text = cue.Label;
+            _charCueStartSpin.Value = cue.StartTime;
+            _charCuePhysicsModeOption.Selected = cue.PhysicsEnabled switch
+            {
+                true => 1,
+                false => 2,
+                null => 0
+            };
+
+            var status = SecondaryMotionStatusProvider?.Invoke(tid);
+            var meshParts = status?.MeshPartNames ?? [];
+            var presets = status?.MeshPartPresets ?? [];
+            var chains = status?.Chains ?? [];
+
+            var showSet = new HashSet<string>(cue.ShowMeshParts ?? [], StringComparer.OrdinalIgnoreCase);
+            var hideSet = new HashSet<string>(cue.HideMeshParts ?? [], StringComparer.OrdinalIgnoreCase);
+            var enSet = new HashSet<string>(cue.EnablePhysicsChains ?? [], StringComparer.OrdinalIgnoreCase);
+            var disSet = new HashSet<string>(cue.DisablePhysicsChains ?? [], StringComparer.OrdinalIgnoreCase);
+
+            // Rebuild Cue MMD Presets (quick Hide / Show buttons)
+            foreach (var child in _charCuePresetsBox.GetChildren())
+                child.QueueFree();
+            _charCuePresetsBox.Visible = presets.Count > 0;
+            foreach (var preset in presets)
+            {
+                var captured = preset;
+                var isHidingPreset = preset.HiddenPartNames.All(p => hideSet.Contains(p));
+                var btn = new Button
+                {
+                    Text = isHidingPreset ? $"[Hide] {preset.Name}" : preset.Name,
+                    TooltipText = $"Toggle preset '{preset.Name}' at this cue ({string.Join(", ", preset.HiddenPartNames)})"
+                };
+                btn.Pressed += () => ApplyPresetToCue(captured);
+                _charCuePresetsBox.AddChild(btn);
+            }
+
+            // Rebuild Cue Mesh Parts Tree
+            _charCueMeshTree.Clear();
+            var meshRoot = _charCueMeshTree.CreateItem();
+            var filter = _charCueMeshFilterEdit.Text?.Trim() ?? string.Empty;
+            var hasFilter = !string.IsNullOrEmpty(filter);
+            var palette = WorkspaceThemeManager.CurrentPalette;
+
+            foreach (var part in meshParts)
+            {
+                if (hasFilter && !part.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var stateIdx = showSet.Contains(part) ? 1 : (hideSet.Contains(part) ? 2 : 0);
+                var item = _charCueMeshTree.CreateItem(meshRoot);
+                item.SetText(0, part);
+                item.SetMetadata(0, part);
+                item.SetCellMode(1, TreeItem.TreeCellMode.Range);
+                item.SetEditable(1, true);
+                item.SetText(1, "Unchanged,Show,Hide");
+                item.SetRange(1, stateIdx);
+                item.SetCustomColor(1, stateIdx switch
+                {
+                    1 => new Color(0.55f, 0.92f, 0.68f),
+                    2 => new Color(0.95f, 0.55f, 0.48f),
+                    _ => palette.TextMuted
+                });
+            }
+
+            // Rebuild Cue Physics Parts Tree (Categories + Individual Chains)
+            _charCuePhysicsTree.Clear();
+            _cuePhysicsChainsByCategory.Clear();
+            var physRoot = _charCuePhysicsTree.CreateItem();
+            var grouped = chains
+                .GroupBy(c => c.Category, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(g =>
+                {
+                    for (var i = 0; i < SecondaryMotionCategorizer.CategoryOrder.Count; i++)
+                    {
+                        if (string.Equals(SecondaryMotionCategorizer.CategoryOrder[i], g.Key, StringComparison.OrdinalIgnoreCase))
+                            return i;
+                    }
+
+                    return SecondaryMotionCategorizer.CategoryOrder.Count;
+                })
+                .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var group in grouped)
+            {
+                var catName = group.Key;
+                var items = group.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+                _cuePhysicsChainsByCategory[catName] = items.Select(i => i.Name).ToArray();
+
+                var allEn = items.All(i => enSet.Contains(i.Name));
+                var allDis = items.All(i => disSet.Contains(i.Name));
+                var catIdx = allEn ? 1 : (allDis ? 2 : 0);
+
+                var catItem = _charCuePhysicsTree.CreateItem(physRoot);
+                catItem.SetText(0, $"{catName} ({items.Length})");
+                catItem.SetMetadata(0, $"cat:{catName}");
+                catItem.SetCustomColor(0, palette.AccentHover);
+                catItem.SetCellMode(1, TreeItem.TreeCellMode.Range);
+                catItem.SetEditable(1, true);
+                catItem.SetText(1, "Unchanged,Enable,Disable");
+                catItem.SetRange(1, catIdx);
+                catItem.SetCustomColor(1, catIdx switch
+                {
+                    1 => new Color(0.55f, 0.92f, 0.68f),
+                    2 => new Color(0.95f, 0.55f, 0.48f),
+                    _ => palette.TextMuted
+                });
+
+                foreach (var chain in items)
+                {
+                    var chainIdx = enSet.Contains(chain.Name) ? 1 : (disSet.Contains(chain.Name) ? 2 : 0);
+                    var childItem = _charCuePhysicsTree.CreateItem(catItem);
+                    childItem.SetText(0, chain.Name);
+                    childItem.SetMetadata(0, $"chain:{chain.Name}");
+                    childItem.SetCellMode(1, TreeItem.TreeCellMode.Range);
+                    childItem.SetEditable(1, true);
+                    childItem.SetText(1, "Unchanged,Enable,Disable");
+                    childItem.SetRange(1, chainIdx);
+                    childItem.SetCustomColor(1, chainIdx switch
+                    {
+                        1 => new Color(0.55f, 0.92f, 0.68f),
+                        2 => new Color(0.95f, 0.55f, 0.48f),
+                        _ => palette.TextMuted
+                    });
+                }
+            }
+        }
+        finally
+        {
+            _suppressEvents = prevSuppress;
+        }
+    }
+
+    private void ApplyCharacterStateCueHeaderFromUi()
+    {
+        if (_suppressEvents || _project is null || _selection.TrackId is not string tid || _selection.ItemId is not string cid)
+            return;
+
+        var existing = _project.TryGetCharacterStateCue(tid, cid);
+        if (existing is null)
+            return;
+
+        var label = string.IsNullOrWhiteSpace(_charCueLabelEdit.Text) ? existing.EffectiveLabel : _charCueLabelEdit.Text.Trim();
+        var start = MathF.Round(MathF.Max(0f, (float)_charCueStartSpin.Value), 2);
+        bool? physEnabled = _charCuePhysicsModeOption.Selected switch
+        {
+            1 => true,
+            2 => false,
+            _ => null
+        };
+
+        var updated = existing with
+        {
+            Label = label,
+            StartTime = start,
+            PhysicsEnabled = physEnabled
+        };
+
+        if (updated != existing)
+            _history.Execute(new UpdateCharacterStateCueCommand(_project, tid, updated));
+    }
+
+    private void OnCueMeshTreeItemEdited()
+    {
+        if (_suppressEvents || _project is null || _selection.TrackId is not string tid || _selection.ItemId is not string cid)
+            return;
+
+        var edited = _charCueMeshTree.GetEdited();
+        var existing = _project.TryGetCharacterStateCue(tid, cid);
+        if (edited is null || existing is null)
+            return;
+
+        var partName = edited.GetMetadata(0).AsString();
+        if (string.IsNullOrWhiteSpace(partName))
+            return;
+
+        var choice = (int)Math.Round(edited.GetRange(1));
+        var showSet = new HashSet<string>(existing.ShowMeshParts ?? [], StringComparer.OrdinalIgnoreCase);
+        var hideSet = new HashSet<string>(existing.HideMeshParts ?? [], StringComparer.OrdinalIgnoreCase);
+
+        showSet.Remove(partName);
+        hideSet.Remove(partName);
+        if (choice == 1)
+            showSet.Add(partName);
+        else if (choice == 2)
+            hideSet.Add(partName);
+
+        var updated = existing with
+        {
+            ShowMeshParts = showSet.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToArray(),
+            HideMeshParts = hideSet.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToArray()
+        };
+        _history.Execute(new UpdateCharacterStateCueCommand(_project, tid, updated), allowMerge: false);
+    }
+
+    private void ApplyPresetToCue(CharacterMeshPartPreset preset)
+    {
+        if (_suppressEvents || _project is null || _selection.TrackId is not string tid || _selection.ItemId is not string cid)
+            return;
+
+        var existing = _project.TryGetCharacterStateCue(tid, cid);
+        if (existing is null)
+            return;
+
+        var showSet = new HashSet<string>(existing.ShowMeshParts ?? [], StringComparer.OrdinalIgnoreCase);
+        var hideSet = new HashSet<string>(existing.HideMeshParts ?? [], StringComparer.OrdinalIgnoreCase);
+        var alreadyHiding = preset.HiddenPartNames.All(p => hideSet.Contains(p));
+
+        foreach (var p in preset.HiddenPartNames)
+        {
+            showSet.Remove(p);
+            hideSet.Remove(p);
+            if (alreadyHiding)
+                showSet.Add(p);
+            else
+                hideSet.Add(p);
+        }
+
+        var updated = existing with
+        {
+            ShowMeshParts = showSet.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToArray(),
+            HideMeshParts = hideSet.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToArray()
+        };
+        _history.Execute(new UpdateCharacterStateCueCommand(_project, tid, updated), allowMerge: false);
+    }
+
+    private void ClearCueMeshOverrides()
+    {
+        if (_suppressEvents || _project is null || _selection.TrackId is not string tid || _selection.ItemId is not string cid)
+            return;
+
+        var existing = _project.TryGetCharacterStateCue(tid, cid);
+        if (existing is null || !existing.HasMeshOverrides)
+            return;
+
+        var updated = existing with { ShowMeshParts = [], HideMeshParts = [] };
+        _history.Execute(new UpdateCharacterStateCueCommand(_project, tid, updated), allowMerge: false);
+    }
+
+    private void OnCuePhysicsTreeItemEdited()
+    {
+        if (_suppressEvents || _project is null || _selection.TrackId is not string tid || _selection.ItemId is not string cid)
+            return;
+
+        var edited = _charCuePhysicsTree.GetEdited();
+        var existing = _project.TryGetCharacterStateCue(tid, cid);
+        if (edited is null || existing is null)
+            return;
+
+        var meta = edited.GetMetadata(0).AsString();
+        if (string.IsNullOrWhiteSpace(meta))
+            return;
+
+        var choice = (int)Math.Round(edited.GetRange(1));
+        var enSet = new HashSet<string>(existing.EnablePhysicsChains ?? [], StringComparer.OrdinalIgnoreCase);
+        var disSet = new HashSet<string>(existing.DisablePhysicsChains ?? [], StringComparer.OrdinalIgnoreCase);
+
+        void SetChainChoice(string chainName)
+        {
+            enSet.Remove(chainName);
+            disSet.Remove(chainName);
+            if (choice == 1)
+                enSet.Add(chainName);
+            else if (choice == 2)
+                disSet.Add(chainName);
+        }
+
+        if (meta.StartsWith("cat:", StringComparison.Ordinal))
+        {
+            var cat = meta["cat:".Length..];
+            if (_cuePhysicsChainsByCategory.TryGetValue(cat, out var names))
+            {
+                foreach (var name in names)
+                    SetChainChoice(name);
+            }
+        }
+        else if (meta.StartsWith("chain:", StringComparison.Ordinal))
+        {
+            SetChainChoice(meta["chain:".Length..]);
+        }
+        else
+        {
+            return;
+        }
+
+        var updated = existing with
+        {
+            EnablePhysicsChains = enSet.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToArray(),
+            DisablePhysicsChains = disSet.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToArray()
+        };
+        _history.Execute(new UpdateCharacterStateCueCommand(_project, tid, updated), allowMerge: false);
+    }
+
+    private void ClearCuePhysicsOverrides()
+    {
+        if (_suppressEvents || _project is null || _selection.TrackId is not string tid || _selection.ItemId is not string cid)
+            return;
+
+        var existing = _project.TryGetCharacterStateCue(tid, cid);
+        if (existing is null || !existing.HasPhysicsOverrides)
+            return;
+
+        var updated = existing with
+        {
+            PhysicsEnabled = null,
+            EnablePhysicsChains = [],
+            DisablePhysicsChains = []
+        };
+        _history.Execute(new UpdateCharacterStateCueCommand(_project, tid, updated), allowMerge: false);
     }
 
     private void ApplyLayerFromUi()

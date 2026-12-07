@@ -325,6 +325,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             captureViewportCamera,
             () => _playbackTime);
         _inspector.AddTimelineLayerRequested += AppendTimelineLayer;
+        _inspector.AddCharacterStateCueRequested += trackId => AddCharacterStateCueAtTime(trackId, _playbackTime);
         _inspector.RebakeSecondaryMotionRequested += trackId => RebakeSecondaryMotionRequested?.Invoke(trackId);
         _inspector.SelectionDeleted += () =>
         {
@@ -427,6 +428,13 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 ApplySelection(default);
                 return true;
 
+            case SequencerSelectionKind.CharacterStateCue when _selection.TrackId is string cueTrackId && _selection.ItemId is string charCueId:
+                if (_project.TryGetCharacterStateCue(cueTrackId, charCueId) is null)
+                    return false;
+                _history.Execute(new RemoveCharacterStateCueCommand(_project, cueTrackId, charCueId), allowMerge: false);
+                ApplySelection(new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: cueTrackId));
+                return true;
+
             case SequencerSelectionKind.AudioTrack when _selection.TrackId is string audTrackId:
                 if (!_project.AudioTracks.Any(t => string.Equals(t.TrackId, audTrackId, StringComparison.Ordinal)))
                     return false;
@@ -459,6 +467,9 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
             case SequencerSelectionKind.CharacterLayer when _selection.TrackId is string layerCharId && _selection.ItemId is string layerId:
                 return PromptRenameTimelineLayer(layerCharId, layerId);
+
+            case SequencerSelectionKind.CharacterStateCue when _selection.TrackId is string cueCharId && _selection.ItemId is string charCueId:
+                return PromptRenameCharacterStateCue(cueCharId, charCueId);
 
             case SequencerSelectionKind.SceneProp when _selection.ItemId is string propId:
                 return PromptRenameProp(propId);
@@ -615,6 +626,25 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     !string.Equals(cur.Name, newName, StringComparison.Ordinal))
                 {
                     _history.Execute(new UpdateCharacterTimelineLayerCommand(_project, trackId, cur with { Name = newName }), allowMerge: false);
+                }
+            });
+        return true;
+    }
+
+    private bool PromptRenameCharacterStateCue(string trackId, string cueId)
+    {
+        if (_project?.TryGetCharacterStateCue(trackId, cueId) is not CharacterStateCue cue)
+            return false;
+
+        OpenRenameDialog(
+            "Rename Part / Physics Cue",
+            cue.EffectiveLabel,
+            newName =>
+            {
+                if (_project?.TryGetCharacterStateCue(trackId, cueId) is CharacterStateCue cur &&
+                    !string.Equals(cur.Label, newName, StringComparison.Ordinal))
+                {
+                    _history.Execute(new UpdateCharacterStateCueCommand(_project, trackId, cur with { Label = newName }), allowMerge: false);
                 }
             });
         return true;
@@ -907,6 +937,9 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             SequencerSelectionKind.CharacterLayer =>
                 _selection.TrackId is string ltid && _selection.ItemId is string lid &&
                 _project.TryGetTimelineLayer(ltid, lid) is not null,
+            SequencerSelectionKind.CharacterStateCue =>
+                _selection.TrackId is string ctid && _selection.ItemId is string ccid &&
+                _project.TryGetCharacterStateCue(ctid, ccid) is not null,
             SequencerSelectionKind.SceneProp =>
                 _selection.ItemId is string pid && _project.TryGetProp(pid) is not null,
             SequencerSelectionKind.SceneScenery =>
@@ -1087,124 +1120,158 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     ct.TrackId,
                     CompiledCharacter: compiledChar,
                     CompiledLayer: compiledChar.Layers[0]));
-                continue;
             }
-
-            // Multi-layer character summary header row on canvas
-            rows.Add(new SequencerRowDescriptor(
-                SequencerRowKind.CharacterGroupHeader,
-                ct.TrackId,
-                CompiledCharacter: compiledChar));
-
-            // Stacked ordered timeline layer rows: Timeline 0 (highest priority) -> Timeline N-1 (lowest)
-            for (var layerIdx = 0; layerIdx < compiledChar.Layers.Count; layerIdx++)
+            else
             {
-                var compiledLayer = compiledChar.Layers[layerIdx];
-                var layer = compiledLayer.Layer;
-                var isSelectedLayer = _selection.Kind == SequencerSelectionKind.CharacterLayer &&
-                                      string.Equals(_selection.TrackId, ct.TrackId, StringComparison.Ordinal) &&
-                                      string.Equals(_selection.ItemId, layer.LayerId, StringComparison.Ordinal);
-                var isActiveLayerGraph = isActiveChar && string.Equals(layer.LayerId, _activeLayerId, StringComparison.Ordinal);
-                var layerBg = isSelectedLayer ? palette.ButtonPressed : palette.SurfaceElevated;
+                // Multi-layer character summary header row on canvas
+                rows.Add(new SequencerRowDescriptor(
+                    SequencerRowKind.CharacterGroupHeader,
+                    ct.TrackId,
+                    CompiledCharacter: compiledChar));
 
-                var layerCell = CreateHeaderCell(TrackRowHeight, layerBg);
-                var layerRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-                layerCell.AddChild(layerRow);
+                // Stacked ordered timeline layer rows: Timeline 0 (highest priority) -> Timeline N-1 (lowest)
+                for (var layerIdx = 0; layerIdx < compiledChar.Layers.Count; layerIdx++)
+                {
+                    var compiledLayer = compiledChar.Layers[layerIdx];
+                    var layer = compiledLayer.Layer;
+                    var isSelectedLayer = _selection.Kind == SequencerSelectionKind.CharacterLayer &&
+                                          string.Equals(_selection.TrackId, ct.TrackId, StringComparison.Ordinal) &&
+                                          string.Equals(_selection.ItemId, layer.LayerId, StringComparison.Ordinal);
+                    var isActiveLayerGraph = isActiveChar && string.Equals(layer.LayerId, _activeLayerId, StringComparison.Ordinal);
+                    var layerBg = isSelectedLayer ? palette.ButtonPressed : palette.SurfaceElevated;
 
-                var capturedLayerId = layer.LayerId;
-                var capturedLayerIdx = layerIdx;
+                    var layerCell = CreateHeaderCell(TrackRowHeight, layerBg);
+                    var layerRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+                    layerCell.AddChild(layerRow);
 
-                var layerBtn = new Button
-                {
-                    Text = isSelectedLayer
-                        ? $"* T{layerIdx}: {layer.Name}"
-                        : (isActiveLayerGraph ? $"> T{layerIdx}: {layer.Name}" : $"  T{layerIdx}: {layer.Name}"),
-                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                    Alignment = HorizontalAlignment.Left,
-                    ClipText = true,
-                    Flat = !isSelectedLayer,
-                    TooltipText = $"Timeline {layerIdx} (Priority {layerIdx}{(layerIdx == 0 ? " - Highest" : "")}) — click to select layer (Del to remove layer)"
-                };
-                layerBtn.Pressed += () =>
-                {
-                    SelectActiveGraph(capturedTrackId, capturedLayerId, selectInInspector: true, inspectLayerInsteadOfCharacter: true);
-                    _canvas.GrabFocus();
-                };
-                layerBtn.GuiInput += @event =>
-                {
-                    if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
+                    var capturedLayerId = layer.LayerId;
+                    var capturedLayerIdx = layerIdx;
+
+                    var layerBtn = new Button
+                    {
+                        Text = isSelectedLayer
+                            ? $"* T{layerIdx}: {layer.Name}"
+                            : (isActiveLayerGraph ? $"> T{layerIdx}: {layer.Name}" : $"  T{layerIdx}: {layer.Name}"),
+                        SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                        Alignment = HorizontalAlignment.Left,
+                        ClipText = true,
+                        Flat = !isSelectedLayer,
+                        TooltipText = $"Timeline {layerIdx} (Priority {layerIdx}{(layerIdx == 0 ? " - Highest" : "")}) — click to select layer (Del to remove layer)"
+                    };
+                    layerBtn.Pressed += () =>
                     {
                         SelectActiveGraph(capturedTrackId, capturedLayerId, selectInInspector: true, inspectLayerInsteadOfCharacter: true);
                         _canvas.GrabFocus();
-                        ShowLayerHeaderContextMenu(capturedTrackId, capturedLayerId, capturedLayerIdx, compiledChar.Layers.Count);
-                        layerBtn.AcceptEvent();
-                    }
-                };
-                layerRow.AddChild(layerBtn);
+                    };
+                    layerBtn.GuiInput += @event =>
+                    {
+                        if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
+                        {
+                            SelectActiveGraph(capturedTrackId, capturedLayerId, selectInInspector: true, inspectLayerInsteadOfCharacter: true);
+                            _canvas.GrabFocus();
+                            ShowLayerHeaderContextMenu(capturedTrackId, capturedLayerId, capturedLayerIdx, compiledChar.Layers.Count);
+                            layerBtn.AcceptEvent();
+                        }
+                    };
+                    layerRow.AddChild(layerBtn);
 
-                var upBtn = new Button
+                    var upBtn = new Button
+                    {
+                        Text = "^",
+                        Disabled = layerIdx == 0,
+                        TooltipText = Loc.T("timeline.layer_up_tooltip", "Move timeline layer up (higher priority)"),
+                        CustomMinimumSize = new Vector2(22, 0)
+                    };
+                    upBtn.Pressed += () =>
+                    {
+                        if (_project is not null && capturedLayerIdx > 0)
+                            _history.Execute(new ReorderCharacterTimelineLayerCommand(_project, capturedTrackId, capturedLayerIdx, capturedLayerIdx - 1), allowMerge: false);
+                    };
+                    layerRow.AddChild(upBtn);
+
+                    var downBtn = new Button
+                    {
+                        Text = "v",
+                        Disabled = layerIdx >= compiledChar.Layers.Count - 1,
+                        TooltipText = Loc.T("timeline.layer_down_tooltip", "Move timeline layer down (lower priority)"),
+                        CustomMinimumSize = new Vector2(22, 0)
+                    };
+                    downBtn.Pressed += () =>
+                    {
+                        if (_project is not null && capturedLayerIdx < compiledChar.Layers.Count - 1)
+                            _history.Execute(new ReorderCharacterTimelineLayerCommand(_project, capturedTrackId, capturedLayerIdx, capturedLayerIdx + 1), allowMerge: false);
+                    };
+                    layerRow.AddChild(downBtn);
+
+                    var muteBtn = new Button
+                    {
+                        Text = "M",
+                        ToggleMode = true,
+                        ButtonPressed = layer.Muted,
+                        TooltipText = Loc.T("timeline.layer_mute_tooltip", "Mute timeline layer"),
+                        CustomMinimumSize = new Vector2(24, 0)
+                    };
+                    muteBtn.Toggled += muted =>
+                    {
+                        var currentLayer = _project?.TryGetTimelineLayer(capturedTrackId, capturedLayerId);
+                        if (_project is not null && currentLayer is not null && currentLayer.Muted != muted)
+                            _history.Execute(new UpdateCharacterTimelineLayerCommand(_project, capturedTrackId, currentLayer with { Muted = muted }), allowMerge: false);
+                    };
+                    layerRow.AddChild(muteBtn);
+
+                    var removeBtn = new Button
+                    {
+                        Text = "x",
+                        TooltipText = Loc.T("timeline.layer_remove_tooltip", "Remove timeline layer"),
+                        CustomMinimumSize = new Vector2(22, 0)
+                    };
+                    removeBtn.Pressed += () =>
+                    {
+                        if (_project is not null)
+                            _history.Execute(new RemoveCharacterTimelineLayerCommand(_project, capturedTrackId, capturedLayerId), allowMerge: false);
+                    };
+                    layerRow.AddChild(removeBtn);
+
+                    _headersColumn.AddChild(layerCell);
+                    rows.Add(new SequencerRowDescriptor(
+                        SequencerRowKind.CharacterLayer,
+                        ct.TrackId,
+                        CompiledCharacter: compiledChar,
+                        CompiledLayer: compiledLayer));
+                }
+            }
+
+            // Compact Parts / Physics Cues sub-row (only shown when this character has 1+ timed cues)
+            if (ct.StateCues.Count > 0)
+            {
+                var cueRowSelected = _selection.Kind == SequencerSelectionKind.CharacterStateCue &&
+                                     string.Equals(_selection.TrackId, ct.TrackId, StringComparison.Ordinal);
+                var cueCell = CreateHeaderCell(TrackRowHeight, cueRowSelected ? palette.ButtonPressed : palette.SurfaceElevated);
+                var cueRowBox = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+                cueCell.AddChild(cueRowBox);
+
+                cueRowBox.AddChild(new Label
                 {
-                    Text = "^",
-                    Disabled = layerIdx == 0,
-                    TooltipText = Loc.T("timeline.layer_up_tooltip", "Move timeline layer up (higher priority)"),
+                    Text = $"  Parts/Physics ({ct.StateCues.Count})",
+                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                    ClipText = true,
+                    Modulate = new Color(0.56f, 0.88f, 0.84f)
+                });
+
+                var addCueMiniBtn = new Button
+                {
+                    Text = "+",
+                    TooltipText = "Add timed Part / Physics Cue at playhead",
                     CustomMinimumSize = new Vector2(22, 0)
                 };
-                upBtn.Pressed += () =>
-                {
-                    if (_project is not null && capturedLayerIdx > 0)
-                        _history.Execute(new ReorderCharacterTimelineLayerCommand(_project, capturedTrackId, capturedLayerIdx, capturedLayerIdx - 1), allowMerge: false);
-                };
-                layerRow.AddChild(upBtn);
+                addCueMiniBtn.Pressed += () => AddCharacterStateCueAtTime(capturedTrackId, _playbackTime);
+                cueRowBox.AddChild(addCueMiniBtn);
 
-                var downBtn = new Button
-                {
-                    Text = "v",
-                    Disabled = layerIdx >= compiledChar.Layers.Count - 1,
-                    TooltipText = Loc.T("timeline.layer_down_tooltip", "Move timeline layer down (lower priority)"),
-                    CustomMinimumSize = new Vector2(22, 0)
-                };
-                downBtn.Pressed += () =>
-                {
-                    if (_project is not null && capturedLayerIdx < compiledChar.Layers.Count - 1)
-                        _history.Execute(new ReorderCharacterTimelineLayerCommand(_project, capturedTrackId, capturedLayerIdx, capturedLayerIdx + 1), allowMerge: false);
-                };
-                layerRow.AddChild(downBtn);
-
-                var muteBtn = new Button
-                {
-                    Text = "M",
-                    ToggleMode = true,
-                    ButtonPressed = layer.Muted,
-                    TooltipText = Loc.T("timeline.layer_mute_tooltip", "Mute timeline layer"),
-                    CustomMinimumSize = new Vector2(24, 0)
-                };
-                muteBtn.Toggled += muted =>
-                {
-                    var currentLayer = _project?.TryGetTimelineLayer(capturedTrackId, capturedLayerId);
-                    if (_project is not null && currentLayer is not null && currentLayer.Muted != muted)
-                        _history.Execute(new UpdateCharacterTimelineLayerCommand(_project, capturedTrackId, currentLayer with { Muted = muted }), allowMerge: false);
-                };
-                layerRow.AddChild(muteBtn);
-
-                var removeBtn = new Button
-                {
-                    Text = "x",
-                    TooltipText = Loc.T("timeline.layer_remove_tooltip", "Remove timeline layer"),
-                    CustomMinimumSize = new Vector2(22, 0)
-                };
-                removeBtn.Pressed += () =>
-                {
-                    if (_project is not null)
-                        _history.Execute(new RemoveCharacterTimelineLayerCommand(_project, capturedTrackId, capturedLayerId), allowMerge: false);
-                };
-                layerRow.AddChild(removeBtn);
-
-                _headersColumn.AddChild(layerCell);
+                _headersColumn.AddChild(cueCell);
                 rows.Add(new SequencerRowDescriptor(
-                    SequencerRowKind.CharacterLayer,
+                    SequencerRowKind.CharacterCues,
                     ct.TrackId,
-                    CompiledCharacter: compiledChar,
-                    CompiledLayer: compiledLayer));
+                    CompiledCharacter: compiledChar));
             }
         }
 
@@ -1500,6 +1567,25 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _selection = new SequencerSelection(SequencerSelectionKind.CameraShot, ItemId: shotId);
         _canvas.SetSelection(_selection);
         _inspector.Bind(_project, _selection);
+    }
+
+    private void AddCharacterStateCueAtTime(string trackId, float timeSeconds)
+    {
+        if (_project?.TryGetCharacterTrack(trackId) is not CharacterTrack ct)
+            return;
+
+        var cueId = AllocateId("ccue");
+        var cue = new CharacterStateCue
+        {
+            CueId = cueId,
+            StartTime = MathF.Round(MathF.Max(0f, timeSeconds), 2),
+            Label = $"Cue {ct.StateCues.Count + 1}"
+        };
+
+        _history.Execute(new AddCharacterStateCueCommand(_project, trackId, cue), allowMerge: false);
+        ApplySelection(new SequencerSelection(SequencerSelectionKind.CharacterStateCue, TrackId: trackId, ItemId: cueId));
+        RebuildHeadersAndRows();
+        _canvas.GrabFocus();
     }
 
     private void AddEnvironmentCueAtPlayhead() => AddEnvironmentCueAtTime(_playbackTime);
@@ -1800,6 +1886,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 }
 
                 AddContextItem(ref id, Loc.T("context_menu.add_layer", "Add Timeline Layer"), () => AppendTimelineLayer(trackId));
+                AddContextItem(ref id, "Add Part / Physics Cue Here", () => AddCharacterStateCueAtTime(trackId, _contextClickTime));
 
                 if (cct.Layers.Count > 1)
                 {
@@ -1843,6 +1930,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 var trackId = groupCct.Track.TrackId;
                 AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameCharacterTrack(trackId));
                 AddContextItem(ref id, Loc.T("context_menu.add_layer", "Add Timeline Layer"), () => AppendTimelineLayer(trackId));
+                AddContextItem(ref id, "Add Part / Physics Cue Here", () => AddCharacterStateCueAtTime(trackId, _contextClickTime));
                 AddContextItem(ref id, Loc.T("context_menu.toggle_visibility", "Toggle Visibility"), () =>
                 {
                     if (_project.TryGetCharacterTrack(trackId) is CharacterTrack cur)
@@ -1853,6 +1941,24 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     Loc.T("context_menu.remove_character", "Remove Character Track  [Del]"),
                     () => _history.Execute(new RemoveCharacterTrackCommand(_project, trackId), allowMerge: false),
                     disabled: _project.CharacterTracks.Count <= 1);
+                break;
+            }
+
+            case SequencerRowKind.CharacterCues when row.CompiledCharacter is CompiledCharacterTrack cuesCct:
+            {
+                var trackId = cuesCct.Track.TrackId;
+                var hitCue = cuesCct.Track.StateCues.LastOrDefault(c => MathF.Abs((_contextClickTime - c.StartTime) * _pixelsPerSecond) <= 44f);
+                if (hitCue is not null)
+                {
+                    AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameCharacterStateCue(trackId, hitCue.CueId));
+                    AddContextItem(ref id, "Delete Part / Physics Cue  [Del]", () =>
+                    {
+                        _history.Execute(new RemoveCharacterStateCueCommand(_project, trackId, hitCue.CueId), allowMerge: false);
+                    });
+                    _contextMenu.AddSeparator();
+                }
+
+                AddContextItem(ref id, "Add Part / Physics Cue Here", () => AddCharacterStateCueAtTime(trackId, _contextClickTime));
                 break;
             }
 
@@ -2028,6 +2134,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         Character,
         CharacterGroupHeader,
         CharacterLayer,
+        CharacterCues,
         SyncGroup,
         SceneProp,
         SceneScenery,
@@ -2261,6 +2368,10 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     HandleLayerLaneClick(layerCct, compiledLayer, isMultiLayer: true, pos.X, clickedTime);
                     break;
 
+                case SequencerRowKind.CharacterCues when row.CompiledCharacter is CompiledCharacterTrack cuesCct:
+                    HandleCharacterCuesLaneClick(cuesCct, pos.X, clickedTime);
+                    break;
+
                 case SequencerRowKind.SyncGroup:
                     HandleSyncLaneClick(pos.X, clickedTime);
                     break;
@@ -2386,6 +2497,32 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
             SelectionRequested?.Invoke(selection);
             ScrubRequested?.Invoke(clickedTime);
+        }
+
+        private void HandleCharacterCuesLaneClick(CompiledCharacterTrack cct, float mouseX, float clickedTime)
+        {
+            foreach (var cue in cct.Track.StateCues.Reverse())
+            {
+                var cx = cue.StartTime * _pixelsPerSecond;
+                var pillWidth = EstimateCharacterCuePillWidth(cue);
+                if (mouseX >= cx - 8f && mouseX <= cx + pillWidth + 6f)
+                {
+                    SelectionRequested?.Invoke(new SequencerSelection(SequencerSelectionKind.CharacterStateCue, TrackId: cct.Track.TrackId, ItemId: cue.CueId));
+                    _dragHasMoved = false;
+                    _pendingClickScrubTime = cue.StartTime;
+                    _dragOp = new DragOperation(DragMode.MoveCharacterStateCue, cct.Track.TrackId, cue.CueId, mouseX, cue.StartTime, 0f);
+                    return;
+                }
+            }
+
+            SelectionRequested?.Invoke(new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: cct.Track.TrackId));
+            ScrubRequested?.Invoke(clickedTime);
+        }
+
+        private static float EstimateCharacterCuePillWidth(CharacterStateCue cue)
+        {
+            var labelLen = Math.Max(4, cue.EffectiveLabel.Length);
+            return Math.Clamp(22f + (labelLen * 6.8f), 48f, 150f);
         }
 
         private void HandleSyncLaneClick(float mouseX, float clickedTime)
@@ -2639,6 +2776,19 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     break;
                 }
 
+                case DragMode.MoveCharacterStateCue:
+                {
+                    var cue = _project.TryGetCharacterStateCue(_dragOp.TrackId, _dragOp.ItemId);
+                    if (cue is not null)
+                    {
+                        var newStart = MathF.Round(MathF.Max(0f, _dragOp.InitialStart + deltaSeconds), 2);
+                        if (MathF.Abs(newStart - cue.StartTime) > 0.005f)
+                            _history.Execute(new UpdateCharacterStateCueCommand(_project, _dragOp.TrackId, cue with { StartTime = newStart }));
+                    }
+
+                    break;
+                }
+
                 case DragMode.MoveAudioClip:
                 {
                     var track = _project.AudioTracks.FirstOrDefault(t => string.Equals(t.TrackId, _dragOp.TrackId, StringComparison.Ordinal));
@@ -2711,6 +2861,22 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                         ? CursorShape.Move
                         : CursorShape.Arrow;
                     return;
+                }
+
+                case SequencerRowKind.CharacterCues when row.CompiledCharacter is CompiledCharacterTrack cuesCct:
+                {
+                    foreach (var cue in cuesCct.Track.StateCues.Reverse())
+                    {
+                        var cx = cue.StartTime * _pixelsPerSecond;
+                        var pillW = EstimateCharacterCuePillWidth(cue);
+                        if (mouseX >= cx - 8f && mouseX <= cx + pillW + 6f)
+                        {
+                            MouseDefaultCursorShape = CursorShape.Move;
+                            return;
+                        }
+                    }
+
+                    break;
                 }
 
                 case SequencerRowKind.SyncGroup:
@@ -2844,6 +3010,10 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
                     case SequencerRowKind.CharacterLayer when row.CompiledCharacter is CompiledCharacterTrack layerCct && row.CompiledLayer is CompiledCharacterTimelineLayer compiledLayer:
                         DrawCharacterLayerLane(font, layerCct, compiledLayer, yTop);
+                        break;
+
+                    case SequencerRowKind.CharacterCues when row.CompiledCharacter is CompiledCharacterTrack cuesCct:
+                        DrawCharacterCuesLane(font, cuesCct, yTop, size.X);
                         break;
 
                     case SequencerRowKind.SyncGroup:
@@ -3140,6 +3310,57 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             }
         }
 
+        private void DrawCharacterCuesLane(Font? font, CompiledCharacterTrack cct, float yTop, float totalWidth)
+        {
+            DrawRect(new Rect2(0, yTop + 6f, totalWidth, TrackRowHeight - 12f), new Color(0.14f, 0.22f, 0.24f, 0.40f));
+
+            var midY = yTop + (TrackRowHeight * 0.5f);
+            foreach (var cue in cct.Track.StateCues)
+            {
+                var cx = cue.StartTime * _pixelsPerSecond;
+                var pillW = EstimateCharacterCuePillWidth(cue);
+                var isSelected = _selection.Kind == SequencerSelectionKind.CharacterStateCue &&
+                                 string.Equals(_selection.TrackId, cct.Track.TrackId, StringComparison.Ordinal) &&
+                                 string.Equals(_selection.ItemId, cue.CueId, StringComparison.Ordinal);
+
+                var fill = cue.HasMeshOverrides && cue.HasPhysicsOverrides
+                    ? new Color(0.24f, 0.48f, 0.54f, 0.90f)
+                    : cue.HasPhysicsOverrides
+                        ? new Color(0.26f, 0.52f, 0.40f, 0.90f)
+                        : new Color(0.32f, 0.42f, 0.62f, 0.90f);
+
+                var rect = new Rect2(cx, yTop + 5f, pillW, TrackRowHeight - 10f);
+                DrawRect(rect, fill);
+                DrawRect(
+                    rect,
+                    isSelected ? new Color(1.0f, 0.92f, 0.42f) : fill.Lightened(0.38f),
+                    filled: false,
+                    width: isSelected ? 2f : 1f);
+
+                // Diamond anchor at exact StartTime
+                DrawColoredPolygon(
+                    [
+                        new Vector2(cx, midY - 5f),
+                        new Vector2(cx + 5f, midY),
+                        new Vector2(cx, midY + 5f),
+                        new Vector2(cx - 5f, midY)
+                    ],
+                    isSelected ? new Color(1.0f, 0.92f, 0.42f) : new Color(0.68f, 0.96f, 0.92f));
+
+                if (font is not null)
+                {
+                    DrawString(
+                        font,
+                        new Vector2(cx + 8f, yTop + 23f),
+                        cue.EffectiveLabel,
+                        HorizontalAlignment.Left,
+                        pillW - 12f,
+                        11,
+                        new Color(0.95f, 0.98f, 1.0f));
+                }
+            }
+        }
+
         private void DrawEnvironmentLane(Font? font, EnvironmentTrack envTrack, float yTop, float totalWidth)
         {
             var defInfo = LookbookPresetCatalog.Get(envTrack.DefaultPreset);
@@ -3247,6 +3468,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             MoveCameraShot,
             ResizeCameraShot,
             MoveEnvironmentCue,
+            MoveCharacterStateCue,
             MoveAudioClip,
             ResizeAudioClip
         }

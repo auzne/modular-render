@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
 using System.Text.Json.Serialization;
 using ModularRender.Core.Abstractions;
 using ModularRender.Core.Audio;
@@ -79,6 +82,201 @@ public sealed record CharacterTimelineLayer
 }
 
 /// <summary>
+/// Timestamped character state override cue toggling costume/mesh part visibility and/or
+/// secondary-motion (SpringBone) physics chains deterministically from <see cref="StartTime"/> onward.
+/// Unspecified fields inherit the active state from the baseline track or earlier cues.
+/// </summary>
+public sealed record CharacterStateCue
+{
+    [JsonPropertyName("cue_id")]
+    public required string CueId { get; init; }
+
+    [JsonPropertyName("start_time")]
+    public float StartTime { get; init; }
+
+    [JsonPropertyName("label")]
+    public string Label { get; init; } = "Part / Physics Cue";
+
+    [JsonPropertyName("show_mesh_parts")]
+    public IReadOnlyList<string> ShowMeshParts { get; init; } = [];
+
+    [JsonPropertyName("hide_mesh_parts")]
+    public IReadOnlyList<string> HideMeshParts { get; init; } = [];
+
+    [JsonPropertyName("physics_enabled")]
+    public bool? PhysicsEnabled { get; init; }
+
+    [JsonPropertyName("enable_physics_chains")]
+    public IReadOnlyList<string> EnablePhysicsChains { get; init; } = [];
+
+    [JsonPropertyName("disable_physics_chains")]
+    public IReadOnlyList<string> DisablePhysicsChains { get; init; } = [];
+
+    [JsonIgnore]
+    public bool HasMeshOverrides => ShowMeshParts.Count > 0 || HideMeshParts.Count > 0;
+
+    [JsonIgnore]
+    public bool HasPhysicsOverrides => PhysicsEnabled.HasValue || EnablePhysicsChains.Count > 0 || DisablePhysicsChains.Count > 0;
+
+    [JsonIgnore]
+    public string EffectiveLabel => string.IsNullOrWhiteSpace(Label) ? "State Cue" : Label;
+
+    public IReadOnlyList<string> Validate(string characterTrackId)
+    {
+        var errors = new List<string>();
+        if (string.IsNullOrWhiteSpace(CueId))
+            errors.Add($"CharacterTrack '{characterTrackId}' state cue cue_id must not be empty.");
+        if (!float.IsFinite(StartTime) || StartTime < 0f)
+            errors.Add($"CharacterTrack '{characterTrackId}' state cue '{CueId}' start_time must be >= 0.");
+        return errors;
+    }
+}
+
+/// <summary>
+/// Evaluated deterministic mesh visibility and secondary-motion active state for a
+/// <see cref="CharacterTrack"/> at a specific timeline timestamp.
+/// </summary>
+public sealed record EvaluatedCharacterStateSnapshot(
+    IReadOnlySet<string> HiddenMeshParts,
+    bool PhysicsEnabled,
+    IReadOnlySet<string> DisabledPhysicsChains)
+{
+    public bool IsMeshPartHidden(string partName) => HiddenMeshParts.Contains(partName);
+
+    public bool IsPhysicsChainActive(string chainName) =>
+        PhysicsEnabled && !DisabledPhysicsChains.Contains(chainName);
+}
+
+/// <summary>
+/// Deterministic pure-C# evaluator for <see cref="CharacterTrack.StateCues"/> at any explicit timestamp.
+/// </summary>
+public static class CharacterStateCueEvaluator
+{
+    public static EvaluatedCharacterStateSnapshot EvaluateAtTime(CharacterTrack track, float timeSeconds)
+    {
+        ArgumentNullException.ThrowIfNull(track);
+
+        var hiddenParts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (track.HiddenMeshParts is { Count: > 0 })
+        {
+            foreach (var p in track.HiddenMeshParts)
+            {
+                if (!string.IsNullOrWhiteSpace(p))
+                    hiddenParts.Add(p);
+            }
+        }
+
+        var sm = track.SecondaryMotion ?? new SecondaryMotionSettings();
+        var physicsEnabled = sm.Enabled;
+        var disabledChains = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (sm.DisabledChains is { Count: > 0 })
+        {
+            foreach (var c in sm.DisabledChains)
+            {
+                if (!string.IsNullOrWhiteSpace(c))
+                    disabledChains.Add(c);
+            }
+        }
+
+        if (track.StateCues is { Count: > 0 })
+        {
+            var orderedCues = track.StateCues
+                .OrderBy(c => c.StartTime)
+                .ThenBy(c => c.CueId, StringComparer.Ordinal);
+
+            foreach (var cue in orderedCues)
+            {
+                if (cue.StartTime > timeSeconds + 1e-5f)
+                    break;
+
+                if (cue.ShowMeshParts is { Count: > 0 })
+                {
+                    foreach (var p in cue.ShowMeshParts)
+                        hiddenParts.Remove(p);
+                }
+
+                if (cue.HideMeshParts is { Count: > 0 })
+                {
+                    foreach (var p in cue.HideMeshParts)
+                    {
+                        if (!string.IsNullOrWhiteSpace(p))
+                            hiddenParts.Add(p);
+                    }
+                }
+
+                if (cue.PhysicsEnabled.HasValue)
+                    physicsEnabled = cue.PhysicsEnabled.Value;
+
+                if (cue.EnablePhysicsChains is { Count: > 0 })
+                {
+                    foreach (var c in cue.EnablePhysicsChains)
+                        disabledChains.Remove(c);
+                }
+
+                if (cue.DisablePhysicsChains is { Count: > 0 })
+                {
+                    foreach (var c in cue.DisablePhysicsChains)
+                    {
+                        if (!string.IsNullOrWhiteSpace(c))
+                            disabledChains.Add(c);
+                    }
+                }
+            }
+        }
+
+        return new EvaluatedCharacterStateSnapshot(hiddenParts, physicsEnabled, disabledChains);
+    }
+
+    public static bool HasAnyActivePhysicsAcrossTimeline(CharacterTrack track, IReadOnlyList<string> allChainNames)
+    {
+        ArgumentNullException.ThrowIfNull(track);
+        if (allChainNames.Count == 0)
+            return false;
+
+        var baseline = EvaluateAtTime(track, -1f);
+        if (baseline.PhysicsEnabled && allChainNames.Any(c => !baseline.DisabledPhysicsChains.Contains(c)))
+            return true;
+
+        if (track.StateCues is { Count: > 0 })
+        {
+            foreach (var cue in track.StateCues)
+            {
+                var snap = EvaluateAtTime(track, cue.StartTime);
+                if (snap.PhysicsEnabled && allChainNames.Any(c => !snap.DisabledPhysicsChains.Contains(c)))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static string ComputePhysicsCuesFingerprint(CharacterTrack track)
+    {
+        ArgumentNullException.ThrowIfNull(track);
+        if (track.StateCues is null || track.StateCues.Count == 0)
+            return string.Empty;
+
+        var sb = new StringBuilder();
+        foreach (var cue in track.StateCues.OrderBy(c => c.StartTime).ThenBy(c => c.CueId, StringComparer.Ordinal))
+        {
+            if (!cue.HasPhysicsOverrides)
+                continue;
+
+            sb.Append(cue.StartTime.ToString("F3", CultureInfo.InvariantCulture))
+              .Append(':')
+              .Append(cue.PhysicsEnabled.HasValue ? (cue.PhysicsEnabled.Value ? "1" : "0") : "_")
+              .Append(":+")
+              .Append(string.Join(",", cue.EnablePhysicsChains.OrderBy(s => s, StringComparer.OrdinalIgnoreCase)))
+              .Append(":-")
+              .Append(string.Join(",", cue.DisablePhysicsChains.OrderBy(s => s, StringComparer.OrdinalIgnoreCase)))
+              .Append(';');
+        }
+
+        return sb.ToString();
+    }
+}
+
+/// <summary>
 /// Per-character timeline track referencing one or more ordered <see cref="SceneGraph.SceneFlowGraph"/>
 /// animation timelines (layers), along with initial 3D studio transform and playback policy.
 /// </summary>
@@ -143,6 +341,18 @@ public sealed record CharacterTrack
     public SecondaryMotionSettings SecondaryMotion { get; init; } = new();
 
     /// <summary>
+    /// Baseline mesh / material part names hidden on this character starting at <c>t = 0</c>.
+    /// </summary>
+    [JsonPropertyName("hidden_mesh_parts")]
+    public IReadOnlyList<string> HiddenMeshParts { get; init; } = [];
+
+    /// <summary>
+    /// Optional timestamped cues overriding mesh part visibility and/or SpringBone physics chains along the timeline.
+    /// </summary>
+    [JsonPropertyName("state_cues")]
+    public IReadOnlyList<CharacterStateCue> StateCues { get; init; } = [];
+
+    /// <summary>
     /// Returns the ordered timelines for this character (index <c>0</c> = highest priority).
     /// Synthesizes a single Timeline 0 from the legacy scalar fields when <see cref="Timelines"/> is empty.
     /// </summary>
@@ -193,6 +403,18 @@ public sealed record CharacterTrack
 
         if (SecondaryMotion is not null)
             errors.AddRange(SecondaryMotion.Validate(TrackId));
+
+        if (StateCues is { Count: > 0 })
+        {
+            var seenCueIds = new HashSet<string>(StringComparer.Ordinal);
+            for (var i = 0; i < StateCues.Count; i++)
+            {
+                var cue = StateCues[i];
+                if (!string.IsNullOrWhiteSpace(cue.CueId) && !seenCueIds.Add(cue.CueId))
+                    errors.Add($"CharacterTrack '{TrackId}' contains duplicate state cue_id '{cue.CueId}'.");
+                errors.AddRange(cue.Validate(TrackId));
+            }
+        }
 
         return errors;
     }

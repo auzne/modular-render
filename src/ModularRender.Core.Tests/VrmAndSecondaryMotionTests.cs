@@ -588,6 +588,134 @@ public sealed class VrmAndSecondaryMotionTests
         var solverFiltered = new SpringBoneSolver();
         var cacheFiltered = solverFiltered.BakeTimeline("k_filt", rigDef, skelFiltered, earDisabledSettings, 0.4f, _ => skelFiltered.ResetPoses());
         Assert.Equal(1, cacheFiltered.BoneCount);
-        Assert.Equal("Hair_0", cacheFiltered.BoneNames[0]);
+        var reloadedFilter = cacheFiltered.BoneNames[0];
+        Assert.Equal("Hair_0", reloadedFilter);
+    }
+
+    [Fact]
+    public void CharacterStateCues_ToggleMeshPartsAndTimedPhysicsChains_DeterministicallyWithUndoRedoAndJson()
+    {
+        var project = new SceneProject("cue_proj", "Cue Test", 30);
+        var track = new CharacterTrack
+        {
+            TrackId = "c1",
+            DisplayName = "Actor",
+            GraphId = "g1",
+            HiddenMeshParts = ["Hat"],
+            SecondaryMotion = new SecondaryMotionSettings { Enabled = true }
+        };
+        project.AddCharacterTrack(track, new ModularRender.Core.SceneGraph.SceneFlowGraph("g1"));
+
+        var history = new ModularRender.Core.Commands.CommandHistory();
+        var cue1 = new CharacterStateCue
+        {
+            CueId = "cc1",
+            StartTime = 1.0f,
+            Label = "Hat On, Jacket Off",
+            ShowMeshParts = ["Hat"],
+            HideMeshParts = ["Jacket"]
+        };
+        var cue2 = new CharacterStateCue
+        {
+            CueId = "cc2",
+            StartTime = 2.0f,
+            Label = "Hair Physics Off",
+            DisablePhysicsChains = ["HairA1"]
+        };
+        var cue3 = new CharacterStateCue
+        {
+            CueId = "cc3",
+            StartTime = 3.0f,
+            Label = "Hair Physics On",
+            EnablePhysicsChains = ["HairA1"]
+        };
+
+        history.Execute(new AddCharacterStateCueCommand(project, "c1", cue1), allowMerge: false);
+        history.Execute(new AddCharacterStateCueCommand(project, "c1", cue2), allowMerge: false);
+        history.Execute(new AddCharacterStateCueCommand(project, "c1", cue3), allowMerge: false);
+
+        // JSON round-trip preserves HiddenMeshParts & StateCues
+        var json = project.ToJson();
+        var roundTripped = SceneProject.FromJson(json);
+        var rtTrack = roundTripped.TryGetCharacterTrack("c1")!;
+        Assert.Equal(["Hat"], rtTrack.HiddenMeshParts);
+        Assert.Equal(3, rtTrack.StateCues.Count);
+
+        // Deterministic evaluation at any timestamp (forward or scrubbed backwards)
+        var s0 = CharacterStateCueEvaluator.EvaluateAtTime(rtTrack, 0.5f);
+        Assert.True(s0.IsMeshPartHidden("Hat"));
+        Assert.False(s0.IsMeshPartHidden("Jacket"));
+        Assert.True(s0.IsPhysicsChainActive("HairA1"));
+
+        var s1 = CharacterStateCueEvaluator.EvaluateAtTime(rtTrack, 1.5f);
+        Assert.False(s1.IsMeshPartHidden("Hat"));
+        Assert.True(s1.IsMeshPartHidden("Jacket"));
+        Assert.True(s1.IsPhysicsChainActive("HairA1"));
+
+        var s2 = CharacterStateCueEvaluator.EvaluateAtTime(rtTrack, 2.5f);
+        Assert.False(s2.IsMeshPartHidden("Hat"));
+        Assert.True(s2.IsMeshPartHidden("Jacket"));
+        Assert.False(s2.IsPhysicsChainActive("HairA1"));
+
+        var s3 = CharacterStateCueEvaluator.EvaluateAtTime(rtTrack, 3.5f);
+        Assert.True(s3.IsPhysicsChainActive("HairA1"));
+
+        // Timed SpringBone bake: active at 1.0s (deflected), disabled at 2.5s (identity), re-enabled at 3.5s (deflected)
+        var rigDef = new SecondaryMotionRigDefinition
+        {
+            SourceFormat = "Synthetic",
+            Chains =
+            [
+                new SpringBoneChainDefinition
+                {
+                    Name = "HairA1",
+                    Joints =
+                    [
+                        new SpringBoneJointDefinition
+                        {
+                            BoneName = "Hair_0",
+                            Stiffness = 0.6f,
+                            DragForce = 0.35f,
+                            GravityPower = 0.3f
+                        }
+                    ]
+                }
+            ]
+        };
+        var skel = new InMemorySpringSkeleton();
+        var head = skel.AddBone("Head", -1, new Vector3(0f, 1.5f, 0f));
+        var hair0 = skel.AddBone("Hair_0", head, new Vector3(0f, -0.05f, -0.08f));
+        skel.AddBone("Hair_End", hair0, new Vector3(0f, -0.25f, 0f));
+
+        var settings = new SecondaryMotionSettings
+        {
+            Enabled = true,
+            WindVelocity = new SceneVec3(4.5f, 0f, 0f),
+            SimulationFps = 60,
+            WarmupSeconds = 0.1f
+        };
+        var solver = new SpringBoneSolver();
+        var baked = solver.BakeTimeline(
+            "timed_cue_bake",
+            rigDef,
+            skel,
+            settings,
+            durationSeconds: 3.6f,
+            applyAnimatedPoseAtTime: _ => skel.ResetPoses(),
+            isChainActiveAtTime: (t, chainName) => CharacterStateCueEvaluator.EvaluateAtTime(rtTrack, t).IsPhysicsChainActive(chainName));
+
+        var buf = new Quaternion[1];
+        Assert.True(baked.SamplePose(1.0f, buf, default, out _));
+        Assert.True(MathF.Abs(Quaternion.Dot(buf[0], Quaternion.Identity)) < 0.995f, "Hair should be deflected by wind at t=1.0s.");
+
+        Assert.True(baked.SamplePose(2.5f, buf, default, out _));
+        Assert.True(MathF.Abs(Quaternion.Dot(buf[0], Quaternion.Identity)) > 0.9999f, "Hair should return to rest pose while disabled at t=2.5s.");
+
+        Assert.True(baked.SamplePose(3.5f, buf, default, out _));
+        Assert.True(MathF.Abs(Quaternion.Dot(buf[0], Quaternion.Identity)) < 0.995f, "Hair should smoothly resume simulation after t=3.0s.");
+
+        // Undo removes cue3
+        history.Undo();
+        Assert.Equal(2, project.TryGetCharacterTrack("c1")!.StateCues.Count);
     }
 }

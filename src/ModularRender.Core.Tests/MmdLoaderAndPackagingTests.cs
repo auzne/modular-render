@@ -272,6 +272,91 @@ public sealed class MmdLoaderAndPackagingTests
         Assert.True(hairChain.Joints[0].Stiffness > hairChain.Joints[0].GravityPower);
     }
 
+    [Fact]
+    public void ParsePmx_ExtractsMaterialAlphaHidingMorphsAndGroupMorphs()
+    {
+        var enc = Encoding.UTF8;
+        using var ms = new MemoryStream();
+        using var bw = new BinaryWriter(ms, Encoding.UTF8, leaveOpen: true);
+
+        void WriteStr(string s)
+        {
+            var bytes = enc.GetBytes(s);
+            bw.Write(bytes.Length);
+            bw.Write(bytes);
+        }
+
+        bw.Write(Encoding.ASCII.GetBytes("PMX "));
+        bw.Write(2.0f);
+        bw.Write((byte)8);
+        bw.Write((byte)1); // UTF-8
+        bw.Write((byte)0);
+        bw.Write((byte)2);
+        bw.Write((byte)1);
+        bw.Write((byte)1);
+        bw.Write((byte)1);
+        bw.Write((byte)1);
+        bw.Write((byte)1);
+
+        WriteStr("MorphMatTest"); WriteStr("MorphMatTest"); WriteStr(""); WriteStr("");
+        bw.Write(0); // vertices
+        bw.Write(0); // indices
+        bw.Write(0); // textures
+
+        // 2 materials: 0 = Hat, 1 = Coat
+        bw.Write(2);
+        for (var m = 0; m < 2; m++)
+        {
+            WriteStr(m == 0 ? "Hat" : "Coat");
+            WriteStr(m == 0 ? "Hat" : "Coat");
+            bw.Write(1f); bw.Write(1f); bw.Write(1f); bw.Write(1f);
+            bw.Write(0f); bw.Write(0f); bw.Write(0f); bw.Write(1f);
+            bw.Write(0f); bw.Write(0f); bw.Write(0f);
+            bw.Write((byte)0);
+            bw.Write(0f); bw.Write(0f); bw.Write(0f); bw.Write(1f); bw.Write(1f);
+            bw.Write((sbyte)-1); bw.Write((sbyte)-1); bw.Write((byte)0); bw.Write((byte)1); bw.Write((byte)0);
+            WriteStr("");
+            bw.Write(0);
+        }
+
+        bw.Write(0); // bones
+
+        // 3 morphs:
+        // 0: Material morph "Hat Off" (Multiply mat 0 alpha by 0)
+        // 1: Material morph "Coat Off" (Add -1 to mat 1 alpha)
+        // 2: Group morph "Casual" combining morph 0 + morph 1
+        bw.Write(3);
+
+        // Morph 0 (type 8)
+        WriteStr("Hat Off"); WriteStr("Hat Off"); bw.Write((byte)4); bw.Write((byte)8); bw.Write(1);
+        bw.Write((sbyte)0); bw.Write((byte)0); // mat 0, Multiply
+        bw.Write(1f); bw.Write(1f); bw.Write(1f); bw.Write(0f); // diffuse RGBA (A=0)
+        bw.Write(new byte[96]);
+
+        // Morph 1 (type 8)
+        WriteStr("Coat Off"); WriteStr("Coat Off"); bw.Write((byte)4); bw.Write((byte)8); bw.Write(1);
+        bw.Write((sbyte)1); bw.Write((byte)1); // mat 1, Add
+        bw.Write(0f); bw.Write(0f); bw.Write(0f); bw.Write(-1f); // diffuse RGBA (A=-1)
+        bw.Write(new byte[96]);
+
+        // Morph 2 (type 0 Group)
+        WriteStr("Casual"); WriteStr("Casual"); bw.Write((byte)4); bw.Write((byte)0); bw.Write(2);
+        bw.Write((sbyte)0); bw.Write(1f);
+        bw.Write((sbyte)1); bw.Write(1f);
+
+        bw.Write(0); // display frames
+        bw.Write(0); // rigid bodies
+        bw.Write(0); // joints
+
+        ms.Position = 0;
+        var doc = MmdBinaryParser.Parse(ms, "morph_mat.pmx");
+
+        Assert.Equal(3, doc.MaterialVisibilityMorphs.Count);
+        Assert.Equal([0], doc.MaterialVisibilityMorphs[0].HiddenMaterialIndices);
+        Assert.Equal([1], doc.MaterialVisibilityMorphs[1].HiddenMaterialIndices);
+        Assert.Equal([0, 1], doc.MaterialVisibilityMorphs[2].HiddenMaterialIndices);
+    }
+
     private static byte[] BuildSyntheticPmxWithInheritance()
     {
         var enc = Encoding.UTF8;

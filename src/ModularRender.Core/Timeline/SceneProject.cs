@@ -561,6 +561,76 @@ public sealed class SceneProject
         return previous;
     }
 
+    // --- Character State Cues (Timed Mesh Visibility & Physics Toggles) ---
+
+    public CharacterStateCue? TryGetCharacterStateCue(string trackId, string cueId)
+    {
+        var track = TryGetCharacterTrack(trackId);
+        return track?.StateCues.FirstOrDefault(c => string.Equals(c.CueId, cueId, StringComparison.Ordinal));
+    }
+
+    public void AddCharacterStateCue(string trackId, CharacterStateCue cue)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        ArgumentNullException.ThrowIfNull(cue);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cue.CueId);
+
+        var track = TryGetCharacterTrack(trackId)
+            ?? throw new KeyNotFoundException($"CharacterTrack '{trackId}' does not exist in project '{ProjectId}'.");
+
+        if (track.StateCues.Any(c => string.Equals(c.CueId, cue.CueId, StringComparison.Ordinal)))
+            throw new InvalidOperationException($"CharacterStateCue '{cue.CueId}' already exists on track '{trackId}'.");
+
+        var updatedCues = track.StateCues
+            .Append(cue)
+            .OrderBy(c => c.StartTime)
+            .ThenBy(c => c.CueId, StringComparer.Ordinal)
+            .ToArray();
+
+        UpdateCharacterTrack(track with { StateCues = updatedCues });
+    }
+
+    public CharacterStateCue RemoveCharacterStateCue(string trackId, string cueId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cueId);
+
+        var track = TryGetCharacterTrack(trackId)
+            ?? throw new KeyNotFoundException($"CharacterTrack '{trackId}' does not exist in project '{ProjectId}'.");
+
+        var existing = track.StateCues.FirstOrDefault(c => string.Equals(c.CueId, cueId, StringComparison.Ordinal))
+            ?? throw new KeyNotFoundException($"CharacterStateCue '{cueId}' does not exist on track '{trackId}'.");
+
+        var updatedCues = track.StateCues
+            .Where(c => !string.Equals(c.CueId, cueId, StringComparison.Ordinal))
+            .ToArray();
+
+        UpdateCharacterTrack(track with { StateCues = updatedCues });
+        return existing;
+    }
+
+    public CharacterStateCue UpdateCharacterStateCue(string trackId, CharacterStateCue updated)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        ArgumentNullException.ThrowIfNull(updated);
+        ArgumentException.ThrowIfNullOrWhiteSpace(updated.CueId);
+
+        var track = TryGetCharacterTrack(trackId)
+            ?? throw new KeyNotFoundException($"CharacterTrack '{trackId}' does not exist in project '{ProjectId}'.");
+
+        var previous = track.StateCues.FirstOrDefault(c => string.Equals(c.CueId, updated.CueId, StringComparison.Ordinal))
+            ?? throw new KeyNotFoundException($"CharacterStateCue '{updated.CueId}' does not exist on track '{trackId}'.");
+
+        var updatedCues = track.StateCues
+            .Select(c => string.Equals(c.CueId, updated.CueId, StringComparison.Ordinal) ? updated : c)
+            .OrderBy(c => c.StartTime)
+            .ThenBy(c => c.CueId, StringComparer.Ordinal)
+            .ToArray();
+
+        UpdateCharacterTrack(track with { StateCues = updatedCues });
+        return previous;
+    }
+
     // --- Audio Tracks & Clips ---
 
     public void AddAudioTrack(AudioTrack track, int? insertIndex = null)

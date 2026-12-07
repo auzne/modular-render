@@ -84,6 +84,17 @@ public sealed record MmdVertexMorph
     public required IReadOnlyList<MmdVertexMorphOffset> Offsets { get; init; }
 }
 
+/// <summary>
+/// PMX material morph (type 8) that hides one or more materials by zeroing their diffuse alpha
+/// (used on MMD models for 1-click costume/accessory toggles such as "Hat Off" or "Jacket Off").
+/// </summary>
+public sealed record MmdMaterialVisibilityMorph
+{
+    public required string Name { get; init; }
+    public string? NameEnglish { get; init; }
+    public required IReadOnlyList<int> HiddenMaterialIndices { get; init; }
+}
+
 public enum MmdRigidBodyShape
 {
     Sphere = 0,
@@ -154,6 +165,7 @@ public sealed record MmdModelDocument
     public required IReadOnlyList<MmdMaterial> Materials { get; init; }
     public required IReadOnlyList<MmdBone> Bones { get; init; }
     public required IReadOnlyList<MmdVertexMorph> VertexMorphs { get; init; }
+    public IReadOnlyList<MmdMaterialVisibilityMorph> MaterialVisibilityMorphs { get; init; } = [];
     public IReadOnlyList<MmdRigidBody> RigidBodies { get; init; } = [];
     public IReadOnlyList<MmdJoint> Joints { get; init; } = [];
 

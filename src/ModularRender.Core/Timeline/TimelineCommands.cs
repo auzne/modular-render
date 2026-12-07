@@ -512,6 +512,98 @@ public sealed class UpdateEnvironmentCueCommand : IEditCommand
     }
 }
 
+public sealed class AddCharacterStateCueCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _trackId;
+    private readonly CharacterStateCue _cue;
+
+    public AddCharacterStateCueCommand(SceneProject project, string trackId, CharacterStateCue cue)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        _trackId = trackId;
+        _cue = cue ?? throw new ArgumentNullException(nameof(cue));
+    }
+
+    public string Description => $"Add character cue '{_cue.EffectiveLabel}'";
+
+    public void Execute() => _project.AddCharacterStateCue(_trackId, _cue);
+
+    public void Undo() => _project.RemoveCharacterStateCue(_trackId, _cue.CueId);
+}
+
+public sealed class RemoveCharacterStateCueCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _trackId;
+    private readonly string _cueId;
+    private CharacterStateCue? _removedCue;
+
+    public RemoveCharacterStateCueCommand(SceneProject project, string trackId, string cueId)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cueId);
+        _trackId = trackId;
+        _cueId = cueId;
+    }
+
+    public string Description => $"Remove character cue '{_removedCue?.EffectiveLabel ?? _cueId}'";
+
+    public void Execute() => _removedCue = _project.RemoveCharacterStateCue(_trackId, _cueId);
+
+    public void Undo()
+    {
+        if (_removedCue is not null)
+            _project.AddCharacterStateCue(_trackId, _removedCue);
+    }
+}
+
+public sealed class UpdateCharacterStateCueCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _trackId;
+    private CharacterStateCue _updatedCue;
+    private CharacterStateCue? _previousCue;
+
+    public UpdateCharacterStateCueCommand(SceneProject project, string trackId, CharacterStateCue updatedCue)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        _trackId = trackId;
+        _updatedCue = updatedCue ?? throw new ArgumentNullException(nameof(updatedCue));
+    }
+
+    public string Description => $"Update character cue '{_updatedCue.EffectiveLabel}'";
+
+    public void Execute()
+    {
+        var prev = _project.UpdateCharacterStateCue(_trackId, _updatedCue);
+        _previousCue ??= prev;
+    }
+
+    public void Undo()
+    {
+        if (_previousCue is not null)
+            _project.UpdateCharacterStateCue(_trackId, _previousCue);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdateCharacterStateCueCommand other &&
+            ReferenceEquals(_project, other._project) &&
+            string.Equals(_trackId, other._trackId, StringComparison.Ordinal) &&
+            string.Equals(_updatedCue.CueId, other._updatedCue.CueId, StringComparison.Ordinal))
+        {
+            _updatedCue = other._updatedCue;
+            return true;
+        }
+
+        return false;
+    }
+}
+
 public sealed class AddAudioTrackCommand : IEditCommand
 {
     private readonly SceneProject _project;
