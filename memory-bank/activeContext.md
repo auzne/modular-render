@@ -57,7 +57,7 @@ Full solution builds with 0 warnings/0 errors across `Debug` & `Release`, 109/10
 - **Engine & Languages**: Godot 4 (.NET) with **C#** primary + **C++ (GDExtension)** for native/heavy modules (no GDScript).
 - **Licensing**: Dual license — **GPL-3.0** for code (with user-output exception) + **CC0 1.0 (Public Domain)** for built-in assets (`ASSETS_LICENSE.md`).
 - **UX**: Node Graph + Timeline Hybrid.
-- **Rigging**: Start with glTF 2.0 + `SkeletonProfileHumanoid` behind `ICharacterRigAdapter`, abstracted so VRM can be adopted/added later.
+- **Rigging**: Unified `CompositeCharacterRigAdapter` / `ICharacterRigAdapter` supporting **glTF 2.0**, **VRM 0.x & 1.0**, and native pure-C# **MMD (`.pmx`/`.pmd`)** with 30-bone fingers/toes, PMX D-bone inheritance, and A/T-pose limb bind alignment.
 - **Rendering Modes**: 3 tiers — **Lightweight / Stylized** (toon, low-poly, anime/VRM-friendly on modest GPUs), **Real-Time PBR** (Godot Forward+), and **Offline Photorealistic Path-Tracing** (future bridge).
 - **Export Pipeline**: Godot 4 native `PNG`/`EXR` image sequences + `IVideoEncoder` backed initially by **FFmpeg CLI raw-frame piping (`stdin`)** for `MP4`/`WebM`/`MKV` (extensible to a C++ `libav` backend later).
 - **Modular Animation System**:
@@ -67,10 +67,10 @@ Full solution builds with 0 warnings/0 errors across `Debug` & `Release`, 109/10
   - Per-node parameters: built-in (`speed`, `loop_count`/duration, `neutral_point_override`, `blend_seconds`, `mirror`) in Phase 1; creator-defined typed parameters in Phase 2/3.
   - Global **Animation Compatibility Graph** (visual browser/spawner) + **Auto-Connector** (shortest-path in Phase 1; default live **seeded Random Bridge** with optional **"Expand into Nodes"** in Phase 2).
   - Unified ZIP packaging: `.mranim`/`.mrpack` animation bundles and `.mrender` project files (references built-in packs by default + optional "Save Self-Contained / Bundle All").
-  - Phase 1: Full-body clips with Root Motion + In-Place-on-Path; Phase 3–4: Upper-body/facial layering, optional Contact IK (height adjustments), and model-defined + software-simulated hair physics (SpringBone).
+  - Full-body Root Motion + In-Place-on-Path clips, upper-body/facial multi-layering (`BodyPartMask`), Audio-Driven Auto Lip-Sync, Prop Interaction Anchors, analytical Contact IK, Multi-Character Sync Locks, timed Part/Physics Cues (`CharacterStateCue`), deterministic Verlet SpringBone hair/cloth physics, and deterministic XPBD Articulated Ragdoll physics (`CharacterRagdollSpan`) all share deterministic explicit-time evaluation and `BakedBonePoseCache`.
   - Identity & groups: pack-qualified unique IDs (`<pack_id>/<group_id>:<animation_id>`) with **shared global groups** across packs (with stance-mismatch warnings).
   - Clip durations: hybrid cached `duration_seconds` in `AnimationClipRef` + `IClipMetadataProvider` runtime `.glb` fallback.
-  - Backlog / Low-priority: GitHub Pages project site; UI improvements & additional themes (beyond Dark Studio); non-English translation catalogs; Animation inheritance (e.g. `hand-holding-walk` inheriting `walk`); Executable signing (Phase 4); Object deformation (couches/beds via deterministic contact-zone blendshapes/shaders + character weight).
+  - Backlog / Low-priority: GitHub Wiki; Creator Documentation; Starter Demo Analysis & Animation Polish; GitHub Pages project site; UI improvements & additional themes (beyond Dark Studio); Community translations (non-English locale catalogs); Animation inheritance (e.g. `hand-holding-walk` inheriting `walk`); Object deformation (couches/beds via deterministic contact-zone blendshapes/shaders + character weight).
 
 ## Immediate Next Steps (Phase 4)
 1. **Phase 4 Planning & Prioritization**: Confirm first Phase 4 milestone with the user — **3D Scene & Animation Export (`glTF`/`USD`/`FBX`)**, **Offline Photorealistic Render Bridge (headless Blender Cycles)**, **Liquid Simulation Support**, **Community Marketplace**, or **Executable Signing/Notarization**.

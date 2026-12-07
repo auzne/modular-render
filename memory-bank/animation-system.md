@@ -26,6 +26,8 @@ Animations are authored as self-contained modular units combining animation clip
 | `exit` | `ClipRef?` | Optional transition clip played when leaving `main` toward a child animation in a different group. If empty and `enter` exists, `enter` is played in reverse. If both are empty, blends out from the nearest `neutral_point`. |
 | `parameters` | `AnimationParameterDefinition[]` | Optional creator-defined typed parameter schemas (`float` with min/max/step/default, `bool`, or `enum` with options/default) resolved onto `CompiledSegment` and interpolated across crossfades. |
 | `affected_body_parts` | `BodyPartMask` | Optional `[Flags]` body-part mask (`hips_root`, `spine_torso`, `head`, `face_blendshapes`, `left_arm`, `left_hand`, `right_arm`, `right_hand`, `left_leg`, `right_leg`, plus presets `lower_body`, `upper_body`, `arms_and_hands`, `full_body`). Defaults to `full_body` when omitted; automatically left/right mirrored on `CompiledSegment` when `Mirror = true`. |
+| `participants` | `SyncParticipantDefinition[]` | Optional multi-character synchronized animation roles (`role`, `clip`, `relative_offset`, `relative_yaw_degrees`, `contact_bone`) used with timeline `MultiCharacterSyncGroup` locks. |
+| `tags` | `string[]` | Search/filter tags (also used to constrain Auto-Connector / Random Bridge paths, e.g., `"casual"`, `"dramatic"`). |
 
 ### Per-Node Parameters (Scene Flow Graph)
 - **Built-in Universal Parameters**: Available on every animation node in a scene — `speed` (playback multiplier), `loop_count` / `duration`, `neutral_point_override`, `blend_seconds`, `mirror` (flip left/right), and `motion_mode_override`.
@@ -42,9 +44,15 @@ Animations are authored as self-contained modular units combining animation clip
 - **Height / Contact IK (`ContactIkSolver`)**: Pure-C# zero-iteration seated pelvis height adjustment + analytical 3D 2-bone limb IK (`LeftHand`, `RightHand`, `LeftFoot`, `RightFoot`) applied deterministically in `CompiledTrackPlayer`.
 - **Multi-Character Synchronized Animations (`participants` & `MultiCharacterSyncGroup`)**: Animations can declare named `participants` (`role`, `clip`, `relative_offset`, `relative_yaw_degrees`, `contact_bone`), paired with timeline-level `MultiCharacterSyncGroup` locks driving smooth follower spatial alignment and two-pass live midpoint Hand Contact IK across differing character heights.
 
-### Future Extension Fields (Phase 3.3+)
-- `tags`: Search/filter tags (also usable to constrain auto-connector / random bridge paths, e.g., `"casual"`, `"dramatic"`).
-- **Pose Continuity Analysis (Phase 3.3)**: Automated bone angular-delta scoring at neutral points and `enter`/`exit` boundaries to display `Smooth` / `Minor Pop` / `Hard Cut` quality badges in the Compatibility Map and creator pack validator.
+### Pose Continuity, Body Types & Deterministic Character Physics (Implemented in Steps 3.3–3.5)
+- **Automated Pose Continuity Scoring (`PoseContinuityEvaluator` / `GltfPoseContinuityProvider`)**: Evaluates canonical bone angular deltas and normalized hip-height deltas at neutral points and `enter`/`exit` boundaries (scoped by shared `BodyPartMask`) to surface `Smooth` / `Minor Pop` / `Hard Cut` quality badges in the Compatibility Map, Asset Browser, Pack Creator, and Diagnostics (`POSE_CONTINUITY_HARD_CUT`).
+- **Advisory Body-Type Suggestions (`body_types` / `compatible_body_types`)**: Freeform user-defined character tags paired with optional animation compatibility tags emit non-blocking `BODY_TYPE_SUGGESTION` Info diagnostics and soft Asset Browser hints.
+- **Timed Part Visibility, SpringBone Secondary Motion & XPBD Ragdoll (`CharacterTrack`)**:
+  - `hidden_mesh_parts` & `state_cues` (`CharacterStateCue`) deterministically toggle costume/mesh part visibility and master/per-group/per-chain SpringBone physics at any timestamp.
+  - `secondary_motion` (`SecondaryMotionSettings`) drives deterministic Verlet `SpringBoneSolver` hair/cloth simulation baked into `BakedBonePoseCache`.
+  - `ragdoll_spans` (`CharacterRagdollSpan`) drives deterministic XPBD articulated humanoid `RagdollSolver` spans with inherited bone velocities, directional impulses, muscle tone, floor/prop/scenery collisions, optional smooth recovery blend-out, and SpringBone hair/cloth layered automatically on top.
+
+### Backlog Extension Fields
 - **Animation Inheritance (Backlog)**: Optional `inherits` base reference (e.g., `hand-holding-walk` inheriting `walk` and overriding only affected body-part clips/parameters).
 
 ## Compatibility Graph & Smart Auto-Connector

@@ -5,7 +5,7 @@ An open-source 3D rendering and scene-creation software featuring built-in modul
 
 ## Core Requirements
 - **No-code scene authoring**: Node Graph for chaining modular animations & transitions + Timeline for multi-character, camera, lighting, and audio choreography.
-- **Built-in assets**: Ships with built-in modular animations and character models using **glTF 2.0 + `SkeletonProfileHumanoid`** (with an abstraction allowing a future move/addition of **VRM** if beneficial).
+- **Built-in & imported assets**: Ships with CC0 built-in modular animations and character models, and supports importing custom **glTF 2.0 (`.glb`/`.gltf`)**, **VRM 0.x & 1.0 (`.vrm`)**, and native pure-C# **MMD (`.pmx`/`.pmd`)** characters plus **Blender `.glb`/`.gltf` sceneries** behind `CompositeCharacterRigAdapter` / `ICharacterRigAdapter`.
 - **Versatile rendering (3 tiers)**:
   - **Lightweight / Stylized 3D**: Toon, low-poly, anime/VRM-friendly shading that runs fast even on modest hardware.
   - **Real-Time 3D (PBR)**: Game-engine quality fast viewport preview and quick video/image export in Godot 4.
@@ -13,13 +13,21 @@ An open-source 3D rendering and scene-creation software featuring built-in modul
 - **Target outputs**:
   - *Initial*: Real-time interactive playback/preview; rendered video (`MP4`, `WebM`, `MKV`) and image sequences (`PNG`, `EXR`).
   - *Future*: Exportable 3D scenes/animations (`glTF`, `USD`, `FBX`) for external 3D software.
-- **Extensibility (Future)**: Support importing custom models/animations and a community marketplace/repository.
+- **Extensibility**: Local import of custom characters (`.glb`/`.gltf`/`.vrm`/`.pmx`/`.pmd`), Blender sceneries, and portable `.mranim`/`.mrpack` animation packs (with an in-app Pack Creator & Validator) is implemented; a community marketplace/repository is planned for Phase 4.
 - **Target Platforms**:
-  - **Primary**: Linux and Windows.
-  - **Secondary (Nice-to-have)**: macOS (not an initial priority).
+  - **Primary**: Linux and Windows (`x86_64`).
+  - **Secondary**: macOS (experimental `universal`/`arm64` CI and ad-hoc-signed `.app` alpha builds active since `v0.10.0`; full Developer ID signing/notarization planned for Phase 4).
 - **License & Business Model**: Open source, no monetization planned.
   - **Code**: **GPL-3.0** (with explicit exception that user-created scenes and rendered outputs are not bound by GPL).
   - **Built-in Assets**: **CC0 1.0 (Public Domain)** so users face zero attribution or copyleft friction in their renders/projects.
 
 ## Status
-**Phase 3 — Step 3.3 (`v0.9.0`)** — Built on Phase 2 Alpha (`v0.6.3`), Step 3.1 (`v0.7.0`: `BodyPartMask`, multi-timeline layering, lip-sync), and Step 3.2 (`v0.8.0`–`v0.8.2`: Prop Interaction Anchors, Contact IK, Multi-Character Sync, right-click context menus, drag-to-graph, and unsaved-changes guard), now shipping **Automated Pose Continuity Scoring** (`Smooth` / `Minor Pop` / `Hard Cut` badges & Diagnostics), an expanded **CC0 Built-in Library** (4 humanoid character rigs + `builtin_expressive` modular animation pack with auto-discovery), a dockable **Asset Browser** with isolated live 3D previews, and an in-app **Pack Creator & Validator** (`.mrpack`/`.mranim`). Next up: **Step 3.4** (VRM evaluation, Hair / SpringBone secondary-motion simulation with deterministic bake/cache, and Experimental macOS Apple Silicon support).
+**Phase 3 Complete (`v0.12.0`)** — Full Node Graph + Timeline Hybrid studio with:
+- Multi-layer `BodyPartMask` compositing & Audio-Driven Auto Lip-Sync (`v0.7.0`),
+- Prop Interaction Anchors, analytical Contact IK & Multi-Character Sync Locks (`v0.8.0`–`v0.8.2`),
+- Expanded CC0 Built-in Library, Asset Browser with live 3D previews, Automated Pose Continuity Scoring & Pack Creator/Validator (`v0.9.0`–`v0.9.2`),
+- 30-bone finger/toe retargeting, user-defined `body_types`, Blender-style viewport `G`/`R` transforms, and `.glb`/`.gltf` Scenery Import (`v0.9.3`),
+- Full VRM 0.x/1.0 & native pure-C# MMD (`.pmx`/`.pmd`) support, deterministic SpringBone hair/cloth physics with `BakedBonePoseCache`, experimental macOS CI & alpha builds, Project Files dock, persistent imported character library, mesh-part visibility & timed Part/Physics Cues (`v0.10.0`–`v0.11.0`), and
+- Pure-C# deterministic XPBD Articulated Ragdoll physics with floor/prop/scenery collisions & SpringBone layering (`v0.12.0`).
+
+**Next up: Phase 4** — 3D Scene & Animation Export (`glTF`/`USD`/`FBX`), Offline Photorealistic Render Bridge (headless Blender Cycles), Liquid Simulation Support, Community Marketplace, and Executable Signing/Notarization.
