@@ -2,7 +2,7 @@
 
 An open-source, cross-platform 3D rendering and scene-creation studio featuring built-in modular animations and character models. Build full 3D scenes without scripting using a **Node Graph + Timeline Hybrid** workflow.
 
-> **Current Status:** **v0.10.1 Alpha (Phase 3 — Step 3.4: Full VRM 0.x/1.0 Support, Deterministic SpringBone Hair/Cloth Physics & Bake Cache, Native Pure-C# MMD `.pmx`/`.pmd` Loader, Project Files Dock, and Experimental macOS `arm64` Builds)** — see [CHANGELOG.md](CHANGELOG.md) and [memory-bank/roadmap.md](memory-bank/roadmap.md).
+> **Current Status:** **v0.10.2 Alpha (Phase 3 — Step 3.4: Full VRM 0.x/1.0 Support, Deterministic SpringBone Hair/Cloth Physics & Bake Cache, Native Pure-C# MMD `.pmx`/`.pmd` Loader, Project Files Dock, and Experimental macOS Universal Builds)** — see [CHANGELOG.md](CHANGELOG.md) and [memory-bank/roadmap.md](memory-bank/roadmap.md).
 
 ## Key Features (Available in Alpha)
 - **No-Code Modular Animation Graph**: Chain modular animations visually in a Godot `GraphEdit` with automatic `enter`/`exit` transitions, multi-point `neutral_points` switching, crossfade blending, creator-defined typed animation parameters (`float`/`bool`/`enum`), and project-wide Undo/Redo.
@@ -21,7 +21,7 @@ An open-source, cross-platform 3D rendering and scene-creation studio featuring 
 - **Engine**: Godot 4.7+ (.NET)
 - **Languages**: C# (.NET 10) primary + C++ (GDExtension) for future native modules
 - **Architecture**: Pure-C# decoupled domain core (`src/ModularRender.Core`) + Godot 4 `.NET` editor/runtime (`src/ModularRender.App`) + native C++ modules (`src/native`)
-- **Platforms**: Linux (`x86_64`), Windows (`x86_64`), and experimental unsigned Apple Silicon macOS (`arm64`) alpha builds
+- **Platforms**: Linux (`x86_64`), Windows (`x86_64`), and experimental unsigned macOS Universal (`arm64` + `x86_64`) alpha builds
 
 ## Repository Layout
 - `src/ModularRender.Core/` — Engine-agnostic C# domain library (modular animation schema, compatibility graph, solver, timeline compiler, ZIP packaging, FFmpeg CLI encoder, CLI parser).

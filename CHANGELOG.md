@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-07
+
 ### Fixed
 - **Release Workflow Export Presets (`release-alpha.yml`)**: Moved Linux and Windows `binary_format/architecture="x86_64"` under `[preset.0.options]` (eliminating the nonexistent `preset.0.options` warning) and switched macOS export architecture to `"universal"` (`arm64` + `x86_64`) to match Godot's official `godot_macos_release.universal` export template.
 

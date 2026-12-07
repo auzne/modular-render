@@ -1,8 +1,9 @@
 # Active Context
 
 ## Current Stage
-**Phase 3 — Step 3.4 Complete (`v0.10.1`)** — Built on top of Step 3.3.5 (`v0.9.3`):
-- **v0.10.1 Patch**:
+**Phase 3 — Step 3.4 Complete (`v0.10.2`)** — Built on top of Step 3.3.5 (`v0.9.3`):
+- **v0.10.1–v0.10.2 Patches**:
+  - **Release Workflow Fixes (`v0.10.2`)**: Fixed `[preset.0.options]` for Linux/Windows exports and switched macOS alpha packaging to Godot's official `"universal"` (`arm64` + `x86_64`) export template (verified green on CI).
   - **Project "Files" Dock (`ProjectFileInventory`, `ProjectFilesDockPanel`, `MainWorkspace`)**: Retractable/movable dock window in `WorkspaceDockHost` listing every project-related file grouped by **Project**, **Characters** (including MMD referenced sibling textures), **Props**, **Scenery**, **Audio & Lip-Sync**, **Packs**, and **Animation Clips** with a toggleable **Path** column (hidden by default) showing relative paths (full absolute paths in tooltips, reveal, and clipboard copy), live search, missing-file warnings/badge, double-click reveal, and right-click context menu (**Open in File Explorer**, **Open Containing Folder**, **Open File**, **Copy Relative/Absolute Path**, **Show Path Column**).
   - **Timeline Header Delete & Multi-Layer Character Selection (`TimelineSequencerPanel`)**: Preserved timeline focus across header rebuilds so `Delete` works immediately after selecting any row name, and enabled direct selection + highlighting of multi-layer character headers/summary bars (so deleting a multi-layer character atomically removes all of its layers and graphs with Undo/Redo).
   - **macOS `arm64` Export Texture Compression (`project.godot`)**: Enabled `rendering/textures/vram_compression/import_etc2_astc=true` for Apple Silicon `.app` exports.

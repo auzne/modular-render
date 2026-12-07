@@ -256,7 +256,7 @@ jobs:
           path: dist/artifacts/*.zip
 
   package-macos:
-    name: Package macOS Alpha (Universal arm64+x86_64, Experimental Unsigned)
+    name: Package macOS Alpha (arm64 + x86_64)
     runs-on: macos-latest
 
     steps:
