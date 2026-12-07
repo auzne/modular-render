@@ -33,7 +33,8 @@ public partial class MainWorkspace : Control
         new(0.88f, 0.62f, 0.94f)
     ];
 
-    private readonly GltfHumanoidRigAdapter _rigAdapter = new();
+    private readonly GltfHumanoidRigAdapter _gltfRigAdapter = new();
+    private readonly IGodotCharacterRigAdapter _rigAdapter;
     private readonly CoreAnimationLibrary _animationLibrary = new();
     private readonly MultiPackAssetResolver _assetResolver = new();
     private readonly HashSet<string> _builtinPackIds = new(StringComparer.Ordinal);
@@ -107,6 +108,11 @@ public partial class MainWorkspace : Control
     private ConfirmationDialog? _unsavedDialog;
     private Action? _pendingActionAfterSavePrompt;
     private bool _awaitingSaveBeforePendingAction;
+
+    public MainWorkspace()
+    {
+        _rigAdapter = new CompositeCharacterRigAdapter(_gltfRigAdapter, new MmdCharacterRigAdapter(_gltfRigAdapter));
+    }
 
     public override void _Ready()
     {
@@ -406,8 +412,8 @@ public partial class MainWorkspace : Control
             _builtinPackIds.Add(extraResult.Manifest.PackId);
         }
         _compatibilityGraph = CompatibilityGraph.Build(_animationLibrary);
-        _clipMetadataProvider = new GltfClipMetadataProvider(_rigAdapter, _assetResolver);
-        _poseContinuityProvider = new GltfPoseContinuityProvider(_rigAdapter, _animationLibrary, _assetResolver);
+        _clipMetadataProvider = new GltfClipMetadataProvider(_gltfRigAdapter, _assetResolver);
+        _poseContinuityProvider = new GltfPoseContinuityProvider(_gltfRigAdapter, _animationLibrary, _assetResolver);
         _lipSyncDataProvider = new FileLipSyncDataProvider(_assetResolver, loadResult.Manifest.PackId);
         _characterStage = new CharacterStageController(sceneViewport, _rigAdapter, _assetResolver, humanoidPath);
         _propStage = new PropStageController(sceneViewport);
@@ -534,7 +540,7 @@ public partial class MainWorkspace : Control
 
         _packCreatorDialog = new PackCreatorDialog(
             _animationLibrary,
-            _rigAdapter,
+            _gltfRigAdapter,
             _assetResolver,
             _poseContinuityProvider);
         _packCreatorDialog.StatusReported += OnPackageStatusReported;
@@ -778,7 +784,7 @@ public partial class MainWorkspace : Control
         filePopup.AddItem(Loc.T("menu.file.save_as", "Save As (.mrender)..."), 2);
         filePopup.AddItem(Loc.T("menu.file.save_self_contained", "Save Self-Contained (Bundle All)..."), 3);
         filePopup.AddItem(Loc.T("menu.file.open", "Open Project (.mrender)...  [Ctrl+O]"), 4);
-        filePopup.AddItem(Loc.T("menu.file.import_character", "Import Character Model (.glb / .gltf / .vrm)..."), 10);
+        filePopup.AddItem(Loc.T("menu.file.import_character", "Import Character Model (.glb / .gltf / .vrm / .pmx / .pmd)..."), 10);
         filePopup.AddItem(Loc.T("menu.file.import_scenery", "Import Scenery (.glb / .gltf)..."), 9);
         filePopup.AddSeparator();
         filePopup.AddItem(Loc.T("menu.file.export", "Export Video / Image Sequence...  [Ctrl+E]"), 6);

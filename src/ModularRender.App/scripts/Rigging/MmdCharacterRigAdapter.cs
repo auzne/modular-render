@@ -1,0 +1,513 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Godot;
+using ModularRender.Core.Abstractions;
+using ModularRender.Core.Physics;
+using ModularRender.Core.Rigging;
+using NumVector3 = System.Numerics.Vector3;
+
+namespace ModularRender.App.Rigging;
+
+/// <summary>
+/// Native pure-C# MMD (<c>.pmx</c> 2.0/2.1 &amp; <c>.pmd</c> 1.0) runtime <see cref="IGodotCharacterRigAdapter"/>
+/// building Godot <see cref="Skeleton3D"/>, skinned <see cref="ArrayMesh"/> surfaces, vertex morph
+/// BlendShapes, sibling textures/materials, and unified <see cref="SecondaryMotionRigDefinition"/>
+/// SpringBone physics with zero external tools.
+/// </summary>
+public sealed class MmdCharacterRigAdapter : IGodotCharacterRigAdapter
+{
+    private readonly GltfHumanoidRigAdapter _clipRetargeter;
+
+    public MmdCharacterRigAdapter(GltfHumanoidRigAdapter clipRetargeter)
+    {
+        _clipRetargeter = clipRetargeter ?? throw new ArgumentNullException(nameof(clipRetargeter));
+    }
+
+    public string FormatName => "MMD Native (.pmx / .pmd)";
+
+    public IReadOnlyList<string> SupportedExtensions { get; } = [".pmx", ".pmd"];
+
+    public bool CanLoad(string filePath) => MmdBinaryParser.IsMmdFilePath(filePath);
+
+    public RigBoneMapping InspectRig(string filePath)
+    {
+        var doc = MmdBinaryParser.ParseFile(filePath);
+        var uniqueBoneNames = BuildUniqueBoneNames(doc.Bones);
+        var secondaryRig = MmdSecondaryMotionMapper.BuildSecondaryMotionRig(doc);
+        var englishFallbacks = MmdSecondaryMotionMapper.BuildEnglishFallbackOverrides(doc);
+
+        var formatLabel = doc.Format == MmdModelFormat.Pmx
+            ? $"MMD PMX {doc.Version:0.0}"
+            : $"MMD PMD {doc.Version:0.0}";
+
+        var mapping = HumanoidBoneMap.BuildMapping(
+            doc.Name,
+            filePath,
+            formatLabel,
+            uniqueBoneNames,
+            englishFallbacks);
+
+        return mapping with
+        {
+            VrmVersionLabel = formatLabel,
+            ExpressionPresetCount = doc.VertexMorphs.Count,
+            MToonMaterialCount = doc.Materials.Count,
+            SpringChainCount = secondaryRig.Chains.Count,
+            SpringColliderCount = secondaryRig.Colliders.Count
+        };
+    }
+
+    public LoadedCharacterRig LoadCharacter(string filePath)
+    {
+        var doc = MmdBinaryParser.ParseFile(filePath);
+        var baseDir = Path.GetDirectoryName(Path.GetFullPath(filePath)) ?? string.Empty;
+        var scale = MmdModelDocument.DefaultMetersPerMmdUnit;
+
+        var rootNode = new Node3D { Name = SanitizeNodeName(doc.Name, "MmdCharacter") };
+        var skeleton = new Skeleton3D { Name = "MmdSkeleton" };
+        rootNode.AddChild(skeleton);
+
+        // 1. Build Skeleton3D + Skin inverse bind poses
+        var uniqueBoneNames = BuildUniqueBoneNames(doc.Bones);
+        var boneCount = doc.Bones.Count;
+        var worldRestPositions = new Vector3[boneCount];
+
+        for (var i = 0; i < boneCount; i++)
+        {
+            skeleton.AddBone(uniqueBoneNames[i]);
+            worldRestPositions[i] = ToGodot(MmdModelDocument.ToGodotPosition(doc.Bones[i].Position, scale));
+        }
+
+        for (var i = 0; i < boneCount; i++)
+        {
+            var parentIdx = doc.Bones[i].ParentIndex;
+            if (parentIdx >= 0 && parentIdx < boneCount && parentIdx != i)
+                skeleton.SetBoneParent(i, parentIdx);
+        }
+
+        var skin = new Skin();
+        for (var i = 0; i < boneCount; i++)
+        {
+            var parentIdx = doc.Bones[i].ParentIndex;
+            var localPos = parentIdx >= 0 && parentIdx < boneCount && parentIdx != i
+                ? worldRestPositions[i] - worldRestPositions[parentIdx]
+                : worldRestPositions[i];
+
+            skeleton.SetBoneRest(i, new Transform3D(Basis.Identity, localPos));
+            skeleton.SetBonePosePosition(i, localPos);
+            skeleton.SetBonePoseRotation(i, Quaternion.Identity);
+            skeleton.SetBonePoseScale(i, Vector3.One);
+
+            skin.AddBind(i, new Transform3D(Basis.Identity, -worldRestPositions[i]));
+        }
+
+        // 2. Build ArrayMesh (per-material compacted surfaces + Relative vertex morph BlendShapes)
+        var arrayMesh = BuildSkinnedArrayMesh(doc, baseDir, scale, out var loadedAnyTexture);
+
+        var meshInstance = new MeshInstance3D
+        {
+            Name = "MmdMesh",
+            Mesh = arrayMesh,
+            Skin = skin
+        };
+        skeleton.AddChild(meshInstance);
+
+        // 3. Build BoneMapping + SkeletonProfileHumanoid + SecondaryMotionRig
+        var secondaryRig = MmdSecondaryMotionMapper.BuildSecondaryMotionRig(doc, scale);
+        var englishFallbacks = MmdSecondaryMotionMapper.BuildEnglishFallbackOverrides(doc);
+        var formatLabel = doc.Format == MmdModelFormat.Pmx
+            ? $"MMD PMX {doc.Version:0.0}"
+            : $"MMD PMD {doc.Version:0.0}";
+
+        var mapping = HumanoidBoneMap.BuildMapping(
+            doc.Name,
+            filePath,
+            formatLabel,
+            uniqueBoneNames,
+            englishFallbacks) with
+        {
+            VrmVersionLabel = formatLabel,
+            ExpressionPresetCount = doc.VertexMorphs.Count,
+            MToonMaterialCount = doc.Materials.Count,
+            SpringChainCount = secondaryRig.Chains.Count,
+            SpringColliderCount = secondaryRig.Colliders.Count
+        };
+
+        var profile = new SkeletonProfileHumanoid();
+        var boneMap = new BoneMap { Profile = profile };
+        foreach (var (canonicalBone, skeletonBoneName) in mapping.MappedBones)
+            boneMap.SetSkeletonBoneName(HumanoidBoneMap.GetCanonicalName(canonicalBone), skeletonBoneName);
+
+        var animPlayer = new AnimationPlayer { Name = "ModularAnimationPlayer" };
+        rootNode.AddChild(animPlayer);
+
+        return new LoadedCharacterRig
+        {
+            RootNode = rootNode,
+            Skeleton = skeleton,
+            AnimationPlayer = animPlayer,
+            HumanoidProfile = profile,
+            BoneMap = boneMap,
+            BoneMapping = mapping,
+            SkeletonPathFromAnimationRoot = new NodePath("MmdSkeleton"),
+            SecondaryMotionRig = secondaryRig,
+            HasAuthoredTexturedMaterials = loadedAnyTexture || doc.Materials.Count > 0
+        };
+    }
+
+    public Animation? LoadAndRetargetClip(
+        string clipFilePath,
+        string clipName,
+        LoadedCharacterRig targetRig,
+        bool mirror = false)
+    {
+        return _clipRetargeter.LoadAndRetargetClip(clipFilePath, clipName, targetRig, mirror);
+    }
+
+    private static ArrayMesh BuildSkinnedArrayMesh(
+        MmdModelDocument doc,
+        string baseDir,
+        float scale,
+        out bool loadedAnyTexture)
+    {
+        loadedAnyTexture = false;
+        var arrayMesh = new ArrayMesh
+        {
+            ResourceName = doc.Name,
+            BlendShapeMode = Mesh.BlendShapeMode.Relative
+        };
+
+        // Register all vertex morphs as named BlendShapes before adding surfaces
+        var morphList = doc.VertexMorphs;
+        var morphOffsetMaps = new Dictionary<int, Vector3>[morphList.Count];
+        var usedMorphNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        for (var m = 0; m < morphList.Count; m++)
+        {
+            var morph = morphList[m];
+            var morphName = string.IsNullOrWhiteSpace(morph.Name) ? $"Morph_{m}" : morph.Name;
+            if (!usedMorphNames.Add(morphName))
+                morphName = $"{morphName}_{m}";
+
+            arrayMesh.AddBlendShape(morphName);
+
+            var map = new Dictionary<int, Vector3>(morph.Offsets.Count);
+            foreach (var off in morph.Offsets)
+            {
+                var delta = ToGodot(MmdModelDocument.ToGodotPosition(off.Offset, scale));
+                if (delta.LengthSquared() > 1e-10f)
+                    map[off.VertexIndex] = map.TryGetValue(off.VertexIndex, out var prev) ? prev + delta : delta;
+            }
+
+            morphOffsetMaps[m] = map;
+        }
+
+        var textureCache = new Dictionary<string, (ImageTexture? Tex, bool HasAlpha)>(StringComparer.OrdinalIgnoreCase);
+        var maxBoneIdx = Math.Max(0, doc.Bones.Count - 1);
+        var totalVerts = doc.Vertices.Count;
+        var allIndices = doc.Indices;
+
+        // If a minimal file has no materials, create a single default material covering all indices
+        var materials = doc.Materials.Count > 0
+            ? doc.Materials
+            :
+            [
+                new MmdMaterial
+                {
+                    Name = "DefaultMaterial",
+                    IndexOffset = 0,
+                    IndexCount = allIndices.Length
+                }
+            ];
+
+        for (var matIdx = 0; matIdx < materials.Count; matIdx++)
+        {
+            var mat = materials[matIdx];
+            if (mat.IndexCount < 3 || mat.IndexOffset >= allIndices.Length)
+                continue;
+
+            var endIdx = Math.Min(allIndices.Length, mat.IndexOffset + mat.IndexCount);
+            var triCount = (endIdx - mat.IndexOffset) / 3;
+            if (triCount <= 0)
+                continue;
+
+            // Compact vertices referenced by this surface
+            var globalToLocal = new Dictionary<int, int>();
+            var localToGlobal = new List<int>();
+            var surfaceIndices = new List<int>(triCount * 3);
+
+            for (var t = 0; t < triCount; t++)
+            {
+                var baseI = mat.IndexOffset + (t * 3);
+                var g0 = allIndices[baseI];
+                var g1 = allIndices[baseI + 1];
+                var g2 = allIndices[baseI + 2];
+                if ((uint)g0 >= (uint)totalVerts || (uint)g1 >= (uint)totalVerts || (uint)g2 >= (uint)totalVerts)
+                    continue;
+
+                surfaceIndices.Add(MapVertex(g0, globalToLocal, localToGlobal));
+                surfaceIndices.Add(MapVertex(g1, globalToLocal, localToGlobal));
+                surfaceIndices.Add(MapVertex(g2, globalToLocal, localToGlobal));
+            }
+
+            var vCount = localToGlobal.Count;
+            if (vCount == 0 || surfaceIndices.Count < 3)
+                continue;
+
+            var positions = new Vector3[vCount];
+            var normals = new Vector3[vCount];
+            var uvs = new Vector2[vCount];
+            var boneIndices = new int[vCount * 4];
+            var boneWeights = new float[vCount * 4];
+
+            for (var lv = 0; lv < vCount; lv++)
+            {
+                var v = doc.Vertices[localToGlobal[lv]];
+                positions[lv] = ToGodot(MmdModelDocument.ToGodotPosition(v.Position, scale));
+
+                var nrm = ToGodot(MmdModelDocument.ToGodotDirection(v.Normal));
+                normals[lv] = nrm.LengthSquared() > 1e-6f ? nrm.Normalized() : Vector3.Up;
+                uvs[lv] = new Vector2(v.Uv.X, v.Uv.Y);
+
+                var bBase = lv * 4;
+                boneIndices[bBase] = Math.Clamp(v.Bone0, 0, maxBoneIdx);
+                boneIndices[bBase + 1] = Math.Clamp(v.Bone1, 0, maxBoneIdx);
+                boneIndices[bBase + 2] = Math.Clamp(v.Bone2, 0, maxBoneIdx);
+                boneIndices[bBase + 3] = Math.Clamp(v.Bone3, 0, maxBoneIdx);
+                boneWeights[bBase] = v.Weight0;
+                boneWeights[bBase + 1] = v.Weight1;
+                boneWeights[bBase + 2] = v.Weight2;
+                boneWeights[bBase + 3] = v.Weight3;
+            }
+
+            var surfaceArrays = new Godot.Collections.Array();
+            surfaceArrays.Resize((int)Mesh.ArrayType.Max);
+            surfaceArrays[(int)Mesh.ArrayType.Vertex] = positions;
+            surfaceArrays[(int)Mesh.ArrayType.Normal] = normals;
+            surfaceArrays[(int)Mesh.ArrayType.TexUV] = uvs;
+            surfaceArrays[(int)Mesh.ArrayType.Bones] = boneIndices;
+            surfaceArrays[(int)Mesh.ArrayType.Weights] = boneWeights;
+            surfaceArrays[(int)Mesh.ArrayType.Index] = surfaceIndices.ToArray();
+
+            Godot.Collections.Array<Godot.Collections.Array>? blendShapeArrays = null;
+            if (morphList.Count > 0)
+            {
+                blendShapeArrays = [];
+                var zeroNormals = new Vector3[vCount];
+
+                for (var m = 0; m < morphList.Count; m++)
+                {
+                    var deltas = new Vector3[vCount];
+                    var offsetMap = morphOffsetMaps[m];
+                    if (offsetMap.Count > 0)
+                    {
+                        for (var lv = 0; lv < vCount; lv++)
+                        {
+                            if (offsetMap.TryGetValue(localToGlobal[lv], out var d))
+                                deltas[lv] = d;
+                        }
+                    }
+
+                    var bsArr = new Godot.Collections.Array();
+                    bsArr.Resize((int)Mesh.ArrayType.Max);
+                    bsArr[(int)Mesh.ArrayType.Vertex] = deltas;
+                    bsArr[(int)Mesh.ArrayType.Normal] = zeroNormals;
+                    blendShapeArrays.Add(bsArr);
+                }
+            }
+
+            var surfaceIdx = arrayMesh.GetSurfaceCount();
+            arrayMesh.AddSurfaceFromArrays(
+                Mesh.PrimitiveType.Triangles,
+                surfaceArrays,
+                blendShapeArrays);
+            arrayMesh.SurfaceSetName(surfaceIdx, mat.Name);
+
+            var godotMat = BuildMaterial(mat, baseDir, textureCache, out var usedTex);
+            if (usedTex)
+                loadedAnyTexture = true;
+            arrayMesh.SurfaceSetMaterial(surfaceIdx, godotMat);
+        }
+
+        return arrayMesh;
+    }
+
+    private static StandardMaterial3D BuildMaterial(
+        MmdMaterial mat,
+        string baseDir,
+        Dictionary<string, (ImageTexture? Tex, bool HasAlpha)> textureCache,
+        out bool loadedTexture)
+    {
+        loadedTexture = false;
+        ImageTexture? albedoTex = null;
+        var texHasAlpha = false;
+
+        if (!string.IsNullOrWhiteSpace(mat.DiffuseTexturePath))
+        {
+            if (!textureCache.TryGetValue(mat.DiffuseTexturePath, out var cached))
+            {
+                cached = TryLoadSiblingTexture(baseDir, mat.DiffuseTexturePath);
+                textureCache[mat.DiffuseTexturePath] = cached;
+            }
+
+            albedoTex = cached.Tex;
+            texHasAlpha = cached.HasAlpha;
+            loadedTexture = albedoTex is not null;
+        }
+
+        var stdMat = new StandardMaterial3D
+        {
+            ResourceName = mat.Name,
+            AlbedoColor = new Color(mat.DiffuseColor.R, mat.DiffuseColor.G, mat.DiffuseColor.B, mat.DiffuseColor.A),
+            AlbedoTexture = albedoTex,
+            DiffuseMode = BaseMaterial3D.DiffuseModeEnum.Toon,
+            SpecularMode = BaseMaterial3D.SpecularModeEnum.Toon,
+            Roughness = Math.Clamp(1f - (mat.SpecularPower / 64f), 0.25f, 0.95f),
+            Metallic = 0.0f,
+            CullMode = mat.DoubleSided ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Back
+        };
+
+        if (mat.DiffuseColor.A < 0.985f)
+        {
+            stdMat.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
+        }
+        else if (texHasAlpha)
+        {
+            stdMat.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
+            stdMat.AlphaScissorThreshold = 0.35f;
+        }
+
+        if (mat.DrawEdge && mat.EdgeSize > 0.05f && mat.EdgeColor.A > 0.05f)
+        {
+            stdMat.NextPass = new StandardMaterial3D
+            {
+                CullMode = BaseMaterial3D.CullModeEnum.Front,
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                Grow = true,
+                GrowAmount = Math.Clamp(mat.EdgeSize * 0.004f, 0.001f, 0.018f),
+                AlbedoColor = new Color(mat.EdgeColor.R, mat.EdgeColor.G, mat.EdgeColor.B, 1f)
+            };
+        }
+
+        return stdMat;
+    }
+
+    private static (ImageTexture? Tex, bool HasAlpha) TryLoadSiblingTexture(string baseDir, string relativePath)
+    {
+        var resolved = ResolveSiblingFileCaseInsensitive(baseDir, relativePath);
+        if (resolved is null)
+            return (null, false);
+
+        try
+        {
+            var img = new Image();
+            var err = img.Load(resolved);
+            if (err != Error.Ok || img.IsEmpty())
+                return (null, false);
+
+            var hasAlpha = img.DetectAlpha() != Image.AlphaMode.None;
+            var tex = ImageTexture.CreateFromImage(img);
+            return (tex, hasAlpha);
+        }
+        catch
+        {
+            return (null, false);
+        }
+    }
+
+    internal static string? ResolveSiblingFileCaseInsensitive(string baseDir, string relativePath)
+    {
+        if (string.IsNullOrWhiteSpace(baseDir) || string.IsNullOrWhiteSpace(relativePath))
+            return null;
+
+        var normalized = relativePath.Replace('\\', '/').Trim().TrimStart('/');
+        if (normalized.Length == 0 || normalized.Contains("..", StringComparison.Ordinal))
+            return null;
+
+        var direct = Path.Combine(baseDir, normalized.Replace('/', Path.DirectorySeparatorChar));
+        if (File.Exists(direct))
+            return direct;
+
+        // Walk directory segments case-insensitively (handles Windows-authored MMD models on Linux)
+        var segments = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var current = baseDir;
+        for (var i = 0; i < segments.Length; i++)
+        {
+            var seg = segments[i];
+            var isLast = i == segments.Length - 1;
+            var candidate = Path.Combine(current, seg);
+            if (isLast ? File.Exists(candidate) : Directory.Exists(candidate))
+            {
+                current = candidate;
+                continue;
+            }
+
+            if (!Directory.Exists(current))
+                return null;
+
+            string? match = null;
+            var entries = isLast ? Directory.EnumerateFiles(current) : Directory.EnumerateDirectories(current);
+            foreach (var entry in entries)
+            {
+                if (string.Equals(Path.GetFileName(entry), seg, StringComparison.OrdinalIgnoreCase))
+                {
+                    match = entry;
+                    break;
+                }
+            }
+
+            if (match is null)
+                return null;
+
+            current = match;
+        }
+
+        return File.Exists(current) ? current : null;
+    }
+
+    private static int MapVertex(int globalIdx, Dictionary<int, int> globalToLocal, List<int> localToGlobal)
+    {
+        if (globalToLocal.TryGetValue(globalIdx, out var localIdx))
+            return localIdx;
+
+        localIdx = localToGlobal.Count;
+        globalToLocal[globalIdx] = localIdx;
+        localToGlobal.Add(globalIdx);
+        return localIdx;
+    }
+
+    private static string[] BuildUniqueBoneNames(IReadOnlyList<MmdBone> bones)
+    {
+        var names = new string[bones.Count];
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < bones.Count; i++)
+        {
+            var raw = string.IsNullOrWhiteSpace(bones[i].Name) ? $"Bone_{i}" : bones[i].Name;
+            if (used.Add(raw))
+            {
+                names[i] = raw;
+            }
+            else
+            {
+                var unique = $"{raw}_{i}";
+                used.Add(unique);
+                names[i] = unique;
+            }
+        }
+
+        return names;
+    }
+
+    private static string SanitizeNodeName(string? raw, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return fallback;
+
+        var cleaned = raw.Replace("/", "_").Replace(":", "_").Replace("@", "_").Trim();
+        return string.IsNullOrWhiteSpace(cleaned) ? fallback : cleaned;
+    }
+
+    private static Vector3 ToGodot(NumVector3 v) => new(v.X, v.Y, v.Z);
+}

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ModularRender.Core.Packs;
+using ModularRender.Core.Rigging;
 using ModularRender.Core.Timeline;
 
 namespace ModularRender.Core.Packaging;
@@ -260,10 +261,79 @@ public static class ProjectPackager
             });
         }
 
+        void TryEmbedMmdCharacterWithTextures(string assetPath)
+        {
+            if (string.IsNullOrWhiteSpace(assetPath) || !embeddedByOriginal.Add(assetPath))
+                return;
+
+            if (!File.Exists(assetPath))
+                return;
+
+            var fullPath = Path.GetFullPath(assetPath);
+            var sourceDir = Path.GetDirectoryName(fullPath);
+            var safeStem = SanitizeArchiveFileName(Path.GetFileNameWithoutExtension(fullPath));
+            var safeFileName = SanitizeArchiveFileName(Path.GetFileName(fullPath));
+            var folderPrefix = $"assets/characters/{assetCounter++:000}_{safeStem}";
+            var modelEntryPath = $"{folderPrefix}/{safeFileName}";
+
+            var modelEntry = archive.CreateEntry(modelEntryPath, CompressionLevel.Optimal);
+            using (var entryStream = modelEntry.Open())
+            {
+                var bytes = File.ReadAllBytes(fullPath);
+                entryStream.Write(bytes, 0, bytes.Length);
+            }
+
+            embeddedAssets.Add(new EmbeddedAssetRecord
+            {
+                OriginalPath = assetPath,
+                ArchiveEntryPath = modelEntryPath,
+                AssetKind = "characters"
+            });
+
+            if (string.IsNullOrWhiteSpace(sourceDir))
+                return;
+
+            var embeddedRelTex = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var relTextures = MmdBinaryParser.ExtractReferencedTexturePaths(fullPath);
+            foreach (var relTex in relTextures)
+            {
+                var normRel = NormalizeRelativePath(relTex);
+                if (string.IsNullOrEmpty(normRel) || HasPathTraversal(normRel) || !embeddedRelTex.Add(normRel))
+                    continue;
+
+                var resolvedTex = ResolveSiblingFileCaseInsensitive(sourceDir, normRel);
+                if (resolvedTex is null)
+                {
+                    warnings.Add($"MMD character '{Path.GetFileName(fullPath)}' referenced missing texture '{normRel}'.");
+                    continue;
+                }
+
+                var texEntryPath = $"{folderPrefix}/{normRel}";
+                var texEntry = archive.CreateEntry(texEntryPath, CompressionLevel.Optimal);
+                using (var texStream = texEntry.Open())
+                {
+                    var texBytes = File.ReadAllBytes(resolvedTex);
+                    texStream.Write(texBytes, 0, texBytes.Length);
+                }
+
+                embeddedAssets.Add(new EmbeddedAssetRecord
+                {
+                    OriginalPath = resolvedTex,
+                    ArchiveEntryPath = texEntryPath,
+                    AssetKind = "character_texture"
+                });
+            }
+        }
+
         foreach (var charTrack in project.CharacterTracks)
         {
             if (Path.IsPathRooted(charTrack.CharacterAssetPath) || string.IsNullOrWhiteSpace(charTrack.PackId))
-                TryEmbedExternalFile(charTrack.CharacterAssetPath, "characters");
+            {
+                if (MmdBinaryParser.IsMmdFilePath(charTrack.CharacterAssetPath))
+                    TryEmbedMmdCharacterWithTextures(charTrack.CharacterAssetPath);
+                else
+                    TryEmbedExternalFile(charTrack.CharacterAssetPath, "characters");
+            }
         }
 
         foreach (var audioTrack in project.AudioTracks)
@@ -665,6 +735,51 @@ public static class ProjectPackager
         while (normalized.StartsWith("./", StringComparison.Ordinal))
             normalized = normalized[2..];
         return normalized.TrimStart('/');
+    }
+
+    private static string? ResolveSiblingFileCaseInsensitive(string baseDir, string normalizedRelativePath)
+    {
+        if (string.IsNullOrWhiteSpace(baseDir) || string.IsNullOrWhiteSpace(normalizedRelativePath))
+            return null;
+
+        var direct = Path.Combine(baseDir, normalizedRelativePath.Replace('/', Path.DirectorySeparatorChar));
+        if (File.Exists(direct))
+            return direct;
+
+        var segments = normalizedRelativePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var current = baseDir;
+        for (var i = 0; i < segments.Length; i++)
+        {
+            var seg = segments[i];
+            var isLast = i == segments.Length - 1;
+            var candidate = Path.Combine(current, seg);
+            if (isLast ? File.Exists(candidate) : Directory.Exists(candidate))
+            {
+                current = candidate;
+                continue;
+            }
+
+            if (!Directory.Exists(current))
+                return null;
+
+            string? match = null;
+            var entries = isLast ? Directory.EnumerateFiles(current) : Directory.EnumerateDirectories(current);
+            foreach (var entry in entries)
+            {
+                if (string.Equals(Path.GetFileName(entry), seg, StringComparison.OrdinalIgnoreCase))
+                {
+                    match = entry;
+                    break;
+                }
+            }
+
+            if (match is null)
+                return null;
+
+            current = match;
+        }
+
+        return File.Exists(current) ? current : null;
     }
 
     private static bool HasPathTraversal(string path)

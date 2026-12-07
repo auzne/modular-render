@@ -10,9 +10,9 @@ using ModularRender.Core.Animations;
 namespace ModularRender.App.UI;
 
 /// <summary>
-/// Modal wizard for importing custom rigged 3D character models (<c>.glb</c>, <c>.gltf</c>, <c>.vrm</c> —
-/// exported from Blender, Mixamo, VRoid, or MMD via Blender <c>mmd_tools</c>) with live
-/// <see cref="RigBoneMapping"/> inspection (including 30-bone fingers, toes, and Japanese MMD bone names),
+/// Modal wizard for importing custom rigged 3D character models (<c>.glb</c>, <c>.gltf</c>, <c>.vrm</c>,
+/// and native MMD <c>.pmx</c>/<c>.pmd</c>) with live <see cref="RigBoneMapping"/> inspection
+/// (including 30-bone fingers, toes, VRM metadata, MMD physics/morphs, and Japanese MMD bone names),
 /// user-defined <c>body_types</c>, scale configuration, and 1-click Apply or Spawn.
 /// </summary>
 public sealed partial class CharacterImportDialog : Window
@@ -41,7 +41,7 @@ public sealed partial class CharacterImportDialog : Window
     {
         _rigAdapter = rigAdapter ?? throw new ArgumentNullException(nameof(rigAdapter));
 
-        Title = "Import Character Model (.glb / .gltf / .vrm)";
+        Title = "Import Character Model (.glb / .gltf / .vrm / .pmx / .pmd)";
         Size = new Vector2I(600, 440);
         MinSize = new Vector2I(520, 380);
         Exclusive = false;
@@ -66,7 +66,7 @@ public sealed partial class CharacterImportDialog : Window
 
         root.AddChild(new Label
         {
-            Text = "Import rigged glTF 2.0 (.glb / .gltf) or VRM (.vrm) characters from Blender, Mixamo, VRoid, or MMD (exported via Blender mmd_tools). Supports Godot, Mixamo, Rigify, VRM, and Japanese MMD bone names.",
+            Text = "Import rigged glTF 2.0 (.glb / .gltf), VRM 0.x/1.0 (.vrm), or native MMD (.pmx / .pmd) characters directly — zero external tools required. Supports Godot, Mixamo, Rigify, VRM, and Japanese/English MMD rigs, SpringBone physics, and morphs.",
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
         });
@@ -74,7 +74,7 @@ public sealed partial class CharacterImportDialog : Window
         var fileRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         _filePathEdit = new LineEdit
         {
-            PlaceholderText = "Select a .glb, .gltf, or .vrm character file...",
+            PlaceholderText = "Select a .glb, .gltf, .vrm, .pmx, or .pmd character file...",
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             Editable = false
         };
@@ -179,11 +179,17 @@ public sealed partial class CharacterImportDialog : Window
         {
             _fileDialog = new FileDialog
             {
-                Title = "Select Rigged Character Model (.glb / .gltf / .vrm)",
+                Title = "Select Rigged Character Model (.glb / .gltf / .vrm / .pmx / .pmd)",
                 FileMode = FileDialog.FileModeEnum.OpenFile,
                 Access = FileDialog.AccessEnum.Filesystem,
                 UseNativeDialog = false,
-                Filters = ["*.glb, *.gltf, *.vrm ; Rigged Character Models (Blender glTF / VRM)"],
+                Filters =
+                [
+                    "*.glb, *.gltf, *.vrm, *.pmx, *.pmd ; All Rigged Characters (glTF / VRM / MMD)",
+                    "*.pmx, *.pmd ; MMD Character Models (.pmx / .pmd)",
+                    "*.vrm ; VRM Avatars (.vrm)",
+                    "*.glb, *.gltf ; glTF 2.0 Characters (.glb / .gltf)"
+                ],
                 Size = new Vector2I(780, 520)
             };
             _fileDialog.FileSelected += InspectSelectedFile;
@@ -242,13 +248,16 @@ public sealed partial class CharacterImportDialog : Window
 
             if (!string.IsNullOrWhiteSpace(mapping.VrmVersionLabel))
             {
+                var isMmd = mapping.VrmVersionLabel.StartsWith("MMD", StringComparison.OrdinalIgnoreCase);
                 var authorSuffix = !string.IsNullOrWhiteSpace(mapping.ModelAuthor)
                     ? $"  |  Author: [b]{mapping.ModelAuthor}[/b]"
                     : string.Empty;
+                var morphLabel = isMmd ? "Vertex Morphs" : "Expressions";
+                var matLabel = isMmd ? "Materials" : "MToon Materials";
                 lines.Add(
-                    $"[color=#7fd8ff]{mapping.VrmVersionLabel} Extensions:[/color] " +
-                    $"Expressions: [b]{mapping.ExpressionPresetCount}[/b]  |  " +
-                    $"MToon Materials: [b]{mapping.MToonMaterialCount}[/b]  |  " +
+                    $"[color=#7fd8ff]{mapping.VrmVersionLabel} Features:[/color] " +
+                    $"{morphLabel}: [b]{mapping.ExpressionPresetCount}[/b]  |  " +
+                    $"{matLabel}: [b]{mapping.MToonMaterialCount}[/b]  |  " +
                     $"SpringBone: [b]{mapping.SpringChainCount} chain(s), {mapping.SpringColliderCount} collider(s)[/b]{authorSuffix}");
             }
 

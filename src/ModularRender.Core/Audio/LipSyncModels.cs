@@ -156,6 +156,9 @@ public sealed record LipSyncPoseSample(
             case "visemeaa":
             case "fclmtha":
             case "mtha":
+            case "あ":
+            case "あ2":
+            case "ワ":
                 return MouthOpen;
 
             case "ee":
@@ -173,6 +176,8 @@ public sealed record LipSyncPoseSample(
             case "mouthstretch":
             case "mouthstretchleft":
             case "mouthstretchright":
+            case "い":
+            case "え":
                 return MouthWide;
 
             case "ou":
@@ -190,6 +195,8 @@ public sealed record LipSyncPoseSample(
             case "mtho":
             case "mouthfunnel":
             case "mouthpucker":
+            case "う":
+            case "お":
                 return MouthRound;
 
             case "mouthclose":
@@ -204,6 +211,7 @@ public sealed record LipSyncPoseSample(
             case "vrcvff":
             case "visemepp":
             case "visemeff":
+            case "ん":
                 return LipPress;
 
             default:

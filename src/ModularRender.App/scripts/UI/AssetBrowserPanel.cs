@@ -33,7 +33,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     }
 
     private readonly CoreAnimationLibrary _library;
-    private readonly GltfHumanoidRigAdapter _rigAdapter;
+    private readonly IGodotCharacterRigAdapter _rigAdapter;
     private readonly IPackAssetResolver _assetResolver;
     private readonly string _defaultCharacterPath;
     private readonly AnimationGraphController _graphController;
@@ -72,7 +72,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
     public AssetBrowserPanel(
         CoreAnimationLibrary library,
-        GltfHumanoidRigAdapter rigAdapter,
+        IGodotCharacterRigAdapter rigAdapter,
         IPackAssetResolver assetResolver,
         string defaultCharacterPath,
         AnimationGraphController graphController,
@@ -414,7 +414,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     {
         var importBtn = new Button
         {
-            Text = "+ Import Character Model (.glb / .gltf / .vrm)...",
+            Text = "+ Import Character Model (.glb / .gltf / .vrm / .pmx / .pmd)...",
             TooltipText = "Import a custom rigged character from Blender, Mixamo, VRoid, or MMD (via Blender glTF export)",
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
