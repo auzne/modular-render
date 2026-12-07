@@ -223,7 +223,9 @@ public static class SceneGraphCompiler
                     StartNormalizedTime = 0f,
                     ExitNormalizedPhase = 1f,
                     ResolvedParameters = resolvedCustomParams,
-                    PropAnchorTarget = parameters.PropAnchorTarget
+                    PropAnchorTarget = parameters.PropAnchorTarget,
+                    EntryStance = anim.EntryStance,
+                    ExitStance = anim.EffectiveExitStance
                 });
 
                 cursorTime = enterEnd;
@@ -308,7 +310,9 @@ public static class SceneGraphCompiler
                 StartNormalizedTime = timing.StartNormalizedPhase,
                 ExitNormalizedPhase = timing.ExitNormalizedPhase,
                 ResolvedParameters = resolvedCustomParams,
-                PropAnchorTarget = parameters.PropAnchorTarget
+                PropAnchorTarget = parameters.PropAnchorTarget,
+                EntryStance = anim.EntryStance,
+                ExitStance = anim.EffectiveExitStance
             });
 
             cursorTime = mainEnd;
@@ -374,7 +378,9 @@ public static class SceneGraphCompiler
                         StartNormalizedTime = reversed ? 1f : 0f,
                         ExitNormalizedPhase = reversed ? 0f : 1f,
                         ResolvedParameters = resolvedCustomParams,
-                        PropAnchorTarget = parameters.PropAnchorTarget
+                        PropAnchorTarget = parameters.PropAnchorTarget,
+                        EntryStance = anim.EntryStance,
+                        ExitStance = anim.EffectiveExitStance
                     });
 
                     cursorTime = exitEnd;
@@ -490,6 +496,7 @@ public static class SceneGraphCompiler
         List<CompileDiagnostic> diagnostics)
     {
         var result = new List<ExecutionStep>(authoredChain.Count);
+        string? runningStance = null;
 
         for (var i = 0; i < authoredChain.Count; i++)
         {
@@ -499,16 +506,28 @@ public static class SceneGraphCompiler
             if (i == 0)
             {
                 result.Add(new ExecutionStep(authored.Node, anim, IsBridge: false, IncomingTransition: null));
+                if (ModularAnimation.IsConcreteStance(anim.EffectiveExitStance))
+                    runningStance = anim.EffectiveExitStance;
                 continue;
             }
 
             var prevStep = result[^1];
             var link = authored.IncomingLink!;
 
-            if (compatibilityGraph.TryGetDirectEdge(prevStep.Animation.Id, anim.Id, out var directEdge) &&
-                directEdge is not null)
+            var hasDirectEdge =
+                compatibilityGraph.TryGetDirectEdge(prevStep.Animation.Id, anim.Id, out var directEdge) &&
+                directEdge is not null;
+
+            // If a posture-preserving animation ("any") carried forward a concrete stance that conflicts
+            // with this target's entry stance, require bridging rather than teleporting posture.
+            var hasInheritedStanceConflict =
+                hasDirectEdge &&
+                ModularAnimation.AreStancesConflicting(runningStance, anim.EntryStance) &&
+                (!directEdge!.IsIntraGroup || !ModularAnimation.IsConcreteStance(prevStep.Animation.EffectiveExitStance));
+
+            if (hasDirectEdge && !hasInheritedStanceConflict)
             {
-                if (directEdge.HasStanceMismatchWarning)
+                if (directEdge!.HasStanceMismatchWarning)
                 {
                     diagnostics.Add(new CompileDiagnostic(
                         DiagnosticSeverity.Warning,
@@ -527,6 +546,8 @@ public static class SceneGraphCompiler
                     anim,
                     IsBridge: false,
                     IncomingTransition: new StepTransition(kind, link)));
+                if (ModularAnimation.IsConcreteStance(anim.EffectiveExitStance))
+                    runningStance = anim.EffectiveExitStance;
                 continue;
             }
 
@@ -544,6 +565,8 @@ public static class SceneGraphCompiler
                     anim,
                     IsBridge: false,
                     IncomingTransition: new StepTransition(TransitionKind.SoftOverrideTransition, link)));
+                if (ModularAnimation.IsConcreteStance(anim.EffectiveExitStance))
+                    runningStance = anim.EffectiveExitStance;
                 continue;
             }
 
@@ -559,11 +582,12 @@ public static class SceneGraphCompiler
                 continue;
             }
 
+            var connectOpts = bridgeConfig.ToAutoConnectOptions() with { InitialStance = runningStance };
             var bridgeResult = AutoConnector.FindPath(
                 compatibilityGraph,
                 prevStep.Animation.Id,
                 anim.Id,
-                bridgeConfig.ToAutoConnectOptions());
+                connectOpts);
 
             if (!bridgeResult.IsSuccess)
             {
@@ -623,6 +647,9 @@ public static class SceneGraphCompiler
                     bridgeAnim,
                     IsBridge: true,
                     IncomingTransition: new StepTransition(bridgeKind, SourceLink: null)));
+
+                if (ModularAnimation.IsConcreteStance(bridgeAnim.EffectiveExitStance))
+                    runningStance = bridgeAnim.EffectiveExitStance;
             }
 
             var finalEdge = bridgeResult.Edges[^1];
@@ -635,6 +662,8 @@ public static class SceneGraphCompiler
                 anim,
                 IsBridge: false,
                 IncomingTransition: new StepTransition(finalKind, link)));
+            if (ModularAnimation.IsConcreteStance(anim.EffectiveExitStance))
+                runningStance = anim.EffectiveExitStance;
         }
 
         return result;

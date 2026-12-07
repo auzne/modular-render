@@ -74,8 +74,8 @@
         "idle",
         "chair_sit"
       ],
-      "entry_stance": "standing",
-      "exit_stance": "standing",
+      "entry_stance": "any",
+      "exit_stance": "any",
       "tags": [
         "emote",
         "dialogue",

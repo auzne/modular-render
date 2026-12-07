@@ -53,6 +53,14 @@ public sealed record PropAnchor
     [JsonPropertyName("seat_height_meters")]
     public float? SeatHeightMeters { get; init; }
 
+    /// <summary>
+    /// Optional forward clearance distance (in local prop meters along the anchor's facing direction)
+    /// used when approaching before sitting down and stepping clear when standing up.
+    /// When omitted, seated anchors (<see cref="SeatHeightMeters"/> set) default to <c>0.45</c>m.
+    /// </summary>
+    [JsonPropertyName("exit_clearance_meters")]
+    public float? ExitClearanceMeters { get; init; }
+
     public WorldPropAnchor TransformToWorld(string propId, SceneTransform propTransform)
     {
         var scale = float.IsFinite(propTransform.Scale) && propTransform.Scale > 0f ? propTransform.Scale : 1f;
@@ -75,12 +83,16 @@ public sealed record PropAnchor
             ? propTransform.Position.Y + (sh * scale)
             : null;
 
+        var baseClearance = ExitClearanceMeters ?? (SeatHeightMeters.HasValue ? 0.45f : 0f);
+        var worldClearance = MathF.Max(0f, baseClearance) * scale;
+
         return new WorldPropAnchor(
             PropId: propId,
             AnchorId: AnchorId,
             WorldPosition: new SceneVec3(wx, wy, wz),
             WorldYawDegrees: worldYaw,
-            SeatHeightMeters: worldSeatHeight);
+            SeatHeightMeters: worldSeatHeight,
+            ExitClearanceMeters: worldClearance);
     }
 
     public IReadOnlyList<string> Validate(string propId)
@@ -112,7 +124,8 @@ public readonly record struct WorldPropAnchor(
     string AnchorId,
     SceneVec3 WorldPosition,
     float WorldYawDegrees,
-    float? SeatHeightMeters);
+    float? SeatHeightMeters,
+    float ExitClearanceMeters = 0f);
 
 /// <summary>
 /// Interactive 3D prop placed in a <see cref="SceneProject"/> exposing one or more <see cref="PropAnchor"/>s.
@@ -349,8 +362,36 @@ public sealed record MultiCharacterSyncGroup
     [JsonPropertyName("contact_height_ratio")]
     public float ContactHeightRatio { get; init; } = 0.5f;
 
+    /// <summary>
+    /// When <see langword="false"/> (default), the follower retains its post-sync world position and heading
+    /// after the sync window ends instead of snapping back to its pre-sync unaligned track trajectory.
+    /// </summary>
+    [JsonPropertyName("return_to_track_after_sync")]
+    public bool ReturnToTrackAfterSync { get; init; } = false;
+
     [JsonIgnore]
     public float EndTime => StartTime + DurationSeconds;
+
+    /// <summary>
+    /// Evaluates the entry-only spatial blend weight (ramps 0→1 over <see cref="BlendSeconds"/> at
+    /// <see cref="StartTime"/> and holds 1.0 through <see cref="EndTime"/> so characters do not snap back on exit).
+    /// </summary>
+    public float EvaluateEntryWeight(float sceneTimeSeconds)
+    {
+        if (sceneTimeSeconds < StartTime || DurationSeconds <= 0f)
+            return 0f;
+        if (sceneTimeSeconds > EndTime)
+            return 1f;
+
+        if (BlendSeconds <= 1e-4f)
+            return 1f;
+
+        var effBlend = MathF.Min(BlendSeconds, DurationSeconds * 0.5f);
+        var into = sceneTimeSeconds - StartTime;
+        return into < effBlend
+            ? Math.Clamp(TimelineMath.EvaluateCurve(KeyframeInterpolation.SmoothStep, into / effBlend), 0f, 1f)
+            : 1f;
+    }
 
     public float EvaluateWeight(float sceneTimeSeconds)
     {

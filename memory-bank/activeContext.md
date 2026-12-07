@@ -1,7 +1,10 @@
 # Active Context
 
 ## Current Stage
-**Phase 3 — Step 3.3 Complete (`v0.9.2`)** — Built on top of Step 3.1 (`v0.7.0`) & Step 3.2 (`v0.8.0`–`v0.8.2`):
+**Phase 3 — Step 3.3.5 Batch 1 Complete (Pre-3.4 Polish & Fixes)** — Built on top of Step 3.3 (`v0.9.0`–`v0.9.2`):
+- **Step 3.3.5 Batch 1 (Unreleased)**:
+  - **Bug Fixes (`teleportchair.mrender` & Clipboard)**: Wired `GraphEdit`'s native `Copy`/`Paste`/`Cut`/`Duplicate` signals (`Ctrl+C/V/X/D`) and guarded single-key shortcuts from modifier combos; fixed `PropSteeringSolver` to steer over expanded/manual stance-changing bridges (`stand_to_sit`), extend seated dwell across same-stance clips (`sit_talk`), and smoothly step clear of chair geometry on `sit_to_stand` (`PropAnchor.ExitClearanceMeters`); added post-sync world continuity (`ReturnToTrackAfterSync = false` default), pre-sync locomotion steering, and `SYNC_DISTANCE_JUMP`/`SYNC_STANCE_MISMATCH` diagnostics; enforced strict concrete stance matching in `CompatibilityGraph`/`AutoConnector`/`SceneGraphCompiler` with posture-preserving `"any"` tracking (`nod_agree` updated to `"any"`).
+  - **Workspace & Timeline UX**: Disabled Transition Ghosts by default and moved shortcut to **`O`** (freeing `G` for Blender-style Move); added Timeline **`Delete`** track/item removal and **`F2` / Context-Menu Rename** across all track/row types (including selectable Audio Tracks); added editor-only 3D **`SelectionHighlightController`** for selected characters and props (automatically hidden during export).
 - **Step 3.3 (`v0.9.0`–`v0.9.2`)**:
   - **Data-Driven Starter Demo & Prop Previews (`v0.9.1`)**: Moved Starter Demo out of hardcoded C# into portable `assets/examples/starter_demo.mrender` (packaged in Linux/Windows alpha releases alongside all `assets/builtin-packs/*`), and unified Asset Browser prop previews with `PropStageController.BuildPropPreviewNode`.
   - **Automated Pose Continuity Scoring**: Pure-C# `PoseContinuityEvaluator` (`Smooth` / `Minor Pop` / `Hard Cut` over canonical bone rotations & normalized hip height, scoped by shared `BodyPartMask`) + cached `GltfPoseContinuityProvider` surfaced in `CompatibilityMapPanel`, `AssetBrowserPanel`, `DiagnosticsDockPanel` (`POSE_CONTINUITY_HARD_CUT`), and `PackCreatorDialog`.
@@ -19,7 +22,7 @@
   - **Upper-Body & Facial Layering + Audio-Driven Auto Lip-Sync**: Zero-allocation per-bone/blendshape priority compositing in `CompiledTrackPlayer`, pure-C# `RhubarbLipSyncParser` + `WavLipSyncAnalyzer` + `FileLipSyncDataProvider`, VRM/ARKit/Oculus mouth blendshape mapping with `Jaw`/`Head` fallback, `.mrender` embedding for Rhubarb JSON, and Starter Demo `Partner` 2-layer walk+wave + CC0 `wave_greeting.wav`/`wave_greeting.rhubarb.json`.
 - **Phase 2 Delivered (`v0.3.0`–`v0.6.3`)**: Multi-track Timeline, Director Assist & Lookbook presets, creator-defined custom parameters, Transition Ghosts, Compatibility Map expansion, portable `.mrender`/`.mranim`/`.mrpack` packaging, deterministic `PNG`/`EXR` & FFmpeg `MP4`/`WebM`/`MKV` export + CLI `--render`, retractable `WorkspaceDockHost`, Diagnostics/Notifications docks, Project Launcher, structured JSON localization, and Dark Studio theme.
 
-Full solution builds with 0 warnings/0 errors across `Debug` & `Release`, 75/75 xUnit tests pass (including `PoseContinuityTests`, expanded built-in library cross-pack tests, `InteractionsAndContactIkTests`, `LayeringAndLipSyncTests`, live FFmpeg piping, and localization catalog tests), and Godot 4.7 headless smoke checks are verified with 0 leaks.
+Full solution builds with 0 warnings/0 errors across `Debug` & `Release`, 79/79 xUnit tests pass (including expanded-bridge steering, stance-enforced chair-exit clearance, post-sync continuity/diagnostics, `PoseContinuityTests`, expanded built-in library cross-pack tests, `InteractionsAndContactIkTests`, `LayeringAndLipSyncTests`, live FFmpeg piping, and localization catalog tests), and Godot 4.7 headless smoke checks are verified with 0 leaks.
 
 ## Completed Specifications
 - **Engine & Languages**: Godot 4 (.NET) with **C#** primary + **C++ (GDExtension)** for native/heavy modules (no GDScript).
@@ -41,5 +44,6 @@ Full solution builds with 0 warnings/0 errors across `Debug` & `Release`, 75/75 
   - Backlog / Low-priority: GitHub Pages project site; UI improvements & additional themes (beyond Dark Studio); non-English translation catalogs; Animation inheritance (e.g. `hand-holding-walk` inheriting `walk`); Executable signing (Phase 4); Object deformation (couches/beds via deterministic contact-zone blendshapes/shaders + character weight).
 
 ## Immediate Next Steps (Phase 3)
-1. **Step 3.3**: **Automated Pose Continuity Scoring** (`Smooth` / `Minor Pop` / `Hard Cut`), asset browser with live previews, in-app pack creator/validator, and expanded built-in CC0 pack library.
+1. **Step 3.3.5 Batch 2**: Full 30-bone finger & toe rig compatibility, freeform character `body_types` (`string[]`) & non-blocking animation `compatible_body_types` suggestions, Blender-style 3D viewport transforms (`G` Move / `R` Rotate + viewport click selection), and `.glb`/`.gltf` Scenery Import from Blender.
 2. **Step 3.4**: Re-evaluate **VRM** + deterministic **Hair / Secondary-Motion Simulation (SpringBone)**, and enable experimental unsigned Apple Silicon (`arm64`) **macOS** builds in CI.
+3. **Step 3.5**: **Deterministic Ragdoll Support** reusing Step 3.4's baked bone-pose cache architecture.

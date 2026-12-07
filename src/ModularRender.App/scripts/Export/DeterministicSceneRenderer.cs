@@ -46,6 +46,7 @@ public sealed class DeterministicSceneRenderer
     private readonly LookbookViewportController _lookbookController;
     private readonly TransitionGhostController? _transitionGhosts;
     private readonly PropStageController? _propStage;
+    private readonly SelectionHighlightController? _selectionHighlight;
 
     public DeterministicSceneRenderer(
         Node hostNode,
@@ -55,7 +56,8 @@ public sealed class DeterministicSceneRenderer
         CharacterStageController characterStage,
         LookbookViewportController lookbookController,
         TransitionGhostController? transitionGhosts = null,
-        PropStageController? propStage = null)
+        PropStageController? propStage = null,
+        SelectionHighlightController? selectionHighlight = null)
     {
         _hostNode = hostNode ?? throw new ArgumentNullException(nameof(hostNode));
         _sourceSceneViewport = sourceSceneViewport ?? throw new ArgumentNullException(nameof(sourceSceneViewport));
@@ -65,6 +67,7 @@ public sealed class DeterministicSceneRenderer
         _lookbookController = lookbookController ?? throw new ArgumentNullException(nameof(lookbookController));
         _transitionGhosts = transitionGhosts;
         _propStage = propStage;
+        _selectionHighlight = selectionHighlight;
     }
 
     public async Task<RenderJobResult> RenderAsync(
@@ -95,6 +98,7 @@ public sealed class DeterministicSceneRenderer
         var isExr = settings.OutputKind == RenderOutputKind.ExrSequence;
         var priorGhostsEnabled = _transitionGhosts?.Enabled ?? false;
         var priorPropGizmos = _propStage?.ShowAnchorGizmos ?? false;
+        var priorSelectionHighlight = _selectionHighlight?.Enabled ?? false;
 
         SubViewport? captureViewport = null;
         Camera3D? captureCamera = null;
@@ -112,6 +116,9 @@ public sealed class DeterministicSceneRenderer
 
             if (_propStage is not null)
                 _propStage.ShowAnchorGizmos = false;
+
+            if (_selectionHighlight is not null)
+                _selectionHighlight.Enabled = false;
 
             if (settings.IsVideo)
             {
@@ -300,6 +307,8 @@ public sealed class DeterministicSceneRenderer
                 _transitionGhosts.Enabled = priorGhostsEnabled;
             if (_propStage is not null)
                 _propStage.ShowAnchorGizmos = priorPropGizmos;
+            if (_selectionHighlight is not null)
+                _selectionHighlight.Enabled = priorSelectionHighlight;
         }
     }
 

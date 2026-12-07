@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **3D Viewport Selection Highlight** (`SelectionHighlightController`): Displays an editor-only glowing floor ring, corner ticks, translucent halo, and overhead marker tracking the currently selected character or prop across the Timeline, Inspector, and Viewport (automatically hidden during video/image export).
+- **Timeline Track Deletion (`Delete`) & Renaming (Context Menu + `F2`)** (`TimelineSequencerPanel`, `SequencerInspectorPanel`): Pressing `Delete`/`Backspace` while focused in the Timeline removes the selected character track, layer, prop, audio track, audio clip, camera shot, lookbook cue, or sync lock with Undo/Redo; pressing `F2` or choosing **Rename... [F2]** from any row/lane context menu opens a rename dialog (with Undo/Redo), and Audio Track headers are now clickable/selectable.
+- **Sync Lock Spatial Continuity & Diagnostics** (`MultiCharacterSyncGroup`, `CompiledTimeline`): Added pre-sync approach locomotion steering, post-sync world position continuity (`return_to_track_after_sync` defaulting to `false` so followers no longer snap back after a sync ends), and compile-time `SYNC_DISTANCE_JUMP` / `SYNC_STANCE_MISMATCH` warnings.
+- **Seated Prop Anchor Clearance** (`PropAnchor.ExitClearanceMeters` & `PropSteeringSolver`): Seated anchors now smoothly approach and step forward clear of chair geometry during `stand_to_sit` / `sit_to_stand` transitions while ramping Contact IK smoothly in and out.
+
+### Changed
+- **Transition Ghosts Disabled by Default** (`TransitionGhostController`, `MainWorkspace`): Onion-skin transition ghosts now start disabled and toggle with **`O`** (freeing **`G`** for upcoming Blender-style Grab/Move transforms).
+- **Strict Posture/Stance Enforcement in Compatibility Graph & Auto-Connector** (`ModularAnimation`, `CompatibilityGraph`, `AutoConnector`, `SceneGraphCompiler`, `studio-expressive/manifest.json`): Cross-group `parent_groups` edges can no longer bypass conflicting concrete stances (e.g. `sitting` -> `standing`); posture-preserving `"any"` animations (such as `nod_agree`) now carry forward the active concrete stance during pathfinding and compilation so `AutoConnector` never skips `sit_to_stand`.
+
+### Fixed
+- **GraphEdit Clipboard Shortcuts (`Ctrl+C` / `Ctrl+V` / `Ctrl+X` / `Ctrl+D`)** (`AnimationGraphController`, `MainWorkspace`): Connected Godot `GraphEdit`'s native `CopyNodesRequest`, `PasteNodesRequest`, `CutNodesRequest`, and `DuplicateNodesRequest` signals and guarded bare single-key shortcuts (`C`, `O`, `Space`) from firing on modifier key combos.
+- **Chair Teleportation on Expanded `stand_to_sit` Bridges** (`PropSteeringSolver`): Recognized any preceding `InPlace` stance-changing bridge segment (whether auto-inserted or expanded/manually placed) and extended seated anchor dwell across immediately following same-stance clips (e.g., `sit_idle` -> `sit_talk`).
+
 ## [0.9.2] - 2026-12-04
 
 ### Fixed

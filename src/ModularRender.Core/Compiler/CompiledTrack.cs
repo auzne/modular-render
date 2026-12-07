@@ -74,6 +74,8 @@ public sealed record CompiledSegment
     public float ExitNormalizedPhase { get; init; }
     public IReadOnlyDictionary<string, ParameterValue> ResolvedParameters { get; init; } = EmptyParameters;
     public PropAnchorTarget? PropAnchorTarget { get; init; }
+    public string? EntryStance { get; init; }
+    public string? ExitStance { get; init; }
 
     public float Duration => EndTime - StartTime;
 

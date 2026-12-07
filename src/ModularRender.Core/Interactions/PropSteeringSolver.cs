@@ -92,11 +92,21 @@ public static class PropSteeringSolver
                 cursorTime = plan.SteerStartTime;
             }
 
-            // 2. Steered approach window [plan.SteerStartTime .. plan.ArrivalTime] -> smoothly guide XZ & yaw to anchor!
+            // 2. Steered approach window [plan.SteerStartTime .. plan.ArrivalTime] -> smoothly guide XZ & yaw to approach point!
             var startPos = curPos;
             var startYaw = curYaw;
             var anchorPos = new SceneVec3(plan.Anchor.WorldPosition.X, startPos.Y, plan.Anchor.WorldPosition.Z);
             var targetYaw = plan.Target.AlignYaw ? plan.Anchor.WorldYawDegrees : startYaw;
+            var anchorFwd = new SceneTransform(anchorPos, targetYaw, 1f).GetForwardVector();
+            var clearance = plan.Anchor.ExitClearanceMeters;
+            var hasArrivalBridge = plan.BridgeEndTime > plan.ArrivalTime + 1e-4f;
+            var hasDepartureBridge = plan.DepartureEndTime > plan.AnchorEndTime + 1e-4f;
+            var approachPos = (hasArrivalBridge && clearance > 1e-4f)
+                ? anchorPos + (anchorFwd * clearance)
+                : anchorPos;
+            var exitStandPos = (hasDepartureBridge && clearance > 1e-4f)
+                ? anchorPos + (anchorFwd * clearance)
+                : anchorPos;
 
             if (plan.ArrivalTime > plan.SteerStartTime && localTime < plan.ArrivalTime)
             {
@@ -107,11 +117,11 @@ public static class PropSteeringSolver
                     : Math.Clamp((localTime - plan.SteerStartTime) / totalSpan, 0f, 1f);
 
                 var smoothP = TimelineMath.EvaluateCurve(KeyframeInterpolation.SmoothStep, progress);
-                var steeredPos = SceneVec3.Lerp(startPos, anchorPos, smoothP);
+                var steeredPos = SceneVec3.Lerp(startPos, approachPos, smoothP);
 
-                // Travel heading along XZ vector to anchor, then smoothly rotate to anchor facing yaw during last 30%.
-                var dx = anchorPos.X - startPos.X;
-                var dz = anchorPos.Z - startPos.Z;
+                // Travel heading along XZ vector to approach point, then smoothly rotate to anchor facing yaw during last 30%.
+                var dx = approachPos.X - startPos.X;
+                var dz = approachPos.Z - startPos.Z;
                 var hasTravelDir = ((dx * dx) + (dz * dz)) > 1e-4f;
                 var travelYaw = hasTravelDir ? MathF.Atan2(dx, dz) * (180f / MathF.PI) : startYaw;
 
@@ -131,22 +141,29 @@ public static class PropSteeringSolver
             }
 
             // Reached arrival point (or snapped directly if no approach locomotion preceded the anchored node).
-            curPos = anchorPos;
             curYaw = targetYaw;
             cursorTime = MathF.Max(cursorTime, plan.ArrivalTime);
 
-            // 3. Bridge transition into anchor (e.g., stand_to_sit) + anchored dwell [plan.ArrivalTime .. plan.AnchorEndTime]
+            // 3. Arrival stance bridge (e.g., stand_to_sit): smoothly settle from approachPos onto anchorPos and ramp Contact IK 0->1.
+            if (hasArrivalBridge && localTime < plan.BridgeEndTime)
+            {
+                var tBridge = Math.Clamp((localTime - plan.ArrivalTime) / (plan.BridgeEndTime - plan.ArrivalTime), 0f, 1f);
+                var smoothT = TimelineMath.EvaluateCurve(KeyframeInterpolation.SmoothStep, tBridge);
+                var settlePos = SceneVec3.Lerp(approachPos, anchorPos, smoothT);
+                var ikTargets = BuildAnchorContactIkTargets(plan, settlePos, curYaw, smoothT);
+                return new SteeredRootResult(
+                    new SceneTransform(settlePos, curYaw, scale),
+                    ikTargets,
+                    ActivePropId: plan.Anchor.PropId,
+                    ActiveAnchorId: plan.Anchor.AnchorId);
+            }
+
+            curPos = anchorPos;
+
+            // 4. Anchored dwell (e.g., sit_idle + contiguous same-stance sit_talk) [plan.BridgeEndTime .. plan.AnchorEndTime]
             if (localTime <= plan.AnchorEndTime)
             {
-                // If there was a bridge before the anchored main segment, ramp Contact IK smoothly across the bridge!
-                var ikWeight = 1.0f;
-                if (plan.BridgeEndTime > plan.ArrivalTime && localTime < plan.BridgeEndTime)
-                {
-                    var tBridge = Math.Clamp((localTime - plan.ArrivalTime) / (plan.BridgeEndTime - plan.ArrivalTime), 0f, 1f);
-                    ikWeight = TimelineMath.EvaluateCurve(KeyframeInterpolation.SmoothStep, tBridge);
-                }
-
-                var ikTargets = BuildAnchorContactIkTargets(plan, curPos, curYaw, ikWeight);
+                var ikTargets = BuildAnchorContactIkTargets(plan, curPos, curYaw, 1.0f);
                 return new SteeredRootResult(
                     new SceneTransform(curPos, curYaw, scale),
                     ikTargets,
@@ -154,7 +171,22 @@ public static class PropSteeringSolver
                     ActiveAnchorId: plan.Anchor.AnchorId);
             }
 
-            cursorTime = plan.AnchorEndTime;
+            // 5. Departure stance bridge (e.g., sit_to_stand): smoothly step forward off the seat to exitStandPos and ramp Contact IK 1->0.
+            if (hasDepartureBridge && localTime <= plan.DepartureEndTime)
+            {
+                var tExit = Math.Clamp((localTime - plan.AnchorEndTime) / (plan.DepartureEndTime - plan.AnchorEndTime), 0f, 1f);
+                var smoothExit = TimelineMath.EvaluateCurve(KeyframeInterpolation.SmoothStep, tExit);
+                var stepOutPos = SceneVec3.Lerp(anchorPos, exitStandPos, smoothExit);
+                var ikTargets = BuildAnchorContactIkTargets(plan, stepOutPos, curYaw, 1.0f - smoothExit);
+                return new SteeredRootResult(
+                    new SceneTransform(stepOutPos, curYaw, scale),
+                    ikTargets,
+                    ActivePropId: plan.Anchor.PropId,
+                    ActiveAnchorId: plan.Anchor.AnchorId);
+            }
+
+            curPos = exitStandPos;
+            cursorTime = MathF.Max(plan.AnchorEndTime, plan.DepartureEndTime);
         }
 
         // 4. Trailing free root motion after the final prop interaction.
@@ -203,6 +235,17 @@ public static class PropSteeringSolver
         return false;
     }
 
+    private static bool IsStanceTransitionBridge(CompiledSegment segment)
+    {
+        if (segment.MotionMode != MotionMode.InPlace)
+            return false;
+
+        if (segment.IsBridgeSegment)
+            return true;
+
+        return ModularAnimation.AreStancesConflicting(segment.EntryStance, segment.ExitStance);
+    }
+
     private static List<AnchorInteractionPlan> BuildInteractionPlans(
         IReadOnlyList<CompiledSegment> segments,
         IReadOnlyDictionary<string, SceneProp> propsById)
@@ -231,19 +274,74 @@ public static class PropSteeringSolver
                 lastAnchoredIdx++;
             }
 
-            // Check if immediately preceding segment(s) are auto-inserted stance bridges (e.g., stand_to_sit).
+            // Extend anchored dwell across immediately following unanchored InPlace clips that remain
+            // in the same concrete stance (e.g., sit_idle [anchored] -> sit_talk [unanchored sitting]).
+            var anchoredStance = segments[lastAnchoredIdx].ExitStance;
+            if (ModularAnimation.IsConcreteStance(anchoredStance))
+            {
+                while (lastAnchoredIdx + 1 < segments.Count)
+                {
+                    var nextSeg = segments[lastAnchoredIdx + 1];
+                    if (nextSeg.PropAnchorTarget is not null || nextSeg.MotionMode != MotionMode.InPlace)
+                        break;
+
+                    if (IsStanceTransitionBridge(nextSeg))
+                        break;
+
+                    var staysInStance =
+                        (!ModularAnimation.IsConcreteStance(nextSeg.EntryStance) ||
+                         string.Equals(nextSeg.EntryStance!.Trim(), anchoredStance!.Trim(), StringComparison.OrdinalIgnoreCase)) &&
+                        (!ModularAnimation.IsConcreteStance(nextSeg.ExitStance) ||
+                         string.Equals(nextSeg.ExitStance!.Trim(), anchoredStance!.Trim(), StringComparison.OrdinalIgnoreCase));
+
+                    if (!staysInStance)
+                        break;
+
+                    lastAnchoredIdx++;
+                }
+            }
+
+            // Check for an immediately following InPlace departure stance bridge (e.g., sit_to_stand, whether
+            // auto-inserted or expanded/manually placed) so the character steps cleanly off the prop.
+            var departureEndIdx = lastAnchoredIdx;
+            if (ModularAnimation.IsConcreteStance(anchoredStance))
+            {
+                while (departureEndIdx + 1 < segments.Count)
+                {
+                    var depSeg = segments[departureEndIdx + 1];
+                    if (depSeg.PropAnchorTarget is not null || !IsStanceTransitionBridge(depSeg))
+                        break;
+
+                    if (ModularAnimation.IsConcreteStance(depSeg.EntryStance) &&
+                        !string.Equals(depSeg.EntryStance!.Trim(), anchoredStance!.Trim(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        break;
+                    }
+
+                    departureEndIdx++;
+                    // Stop after leaving the anchored stance.
+                    if (ModularAnimation.AreStancesConflicting(anchoredStance, depSeg.ExitStance))
+                        break;
+                }
+            }
+
+            // Check if immediately preceding segment(s) are stance-transition bridges (e.g., stand_to_sit),
+            // whether auto-inserted OR manually placed / expanded from a smart bridge!
+            var minAllowedTime = plans.Count > 0 ? MathF.Max(plans[^1].AnchorEndTime, plans[^1].DepartureEndTime) : 0f;
             var arrivalIdx = firstAnchoredIdx;
             var bridgeEndTime = segments[firstAnchoredIdx].StartTime;
-            while (arrivalIdx > 0 && segments[arrivalIdx - 1].IsBridgeSegment && segments[arrivalIdx - 1].MotionMode == MotionMode.InPlace)
+            while (arrivalIdx > 0 &&
+                   segments[arrivalIdx - 1].StartTime >= minAllowedTime - 1e-4f &&
+                   IsStanceTransitionBridge(segments[arrivalIdx - 1]))
             {
                 arrivalIdx--;
             }
 
             var arrivalTime = segments[arrivalIdx].StartTime;
             var anchorEndTime = segments[lastAnchoredIdx].EndTime;
+            var departureEndTime = segments[departureEndIdx].EndTime;
 
             // Walk backward over contiguous RootMotion locomotion segments immediately before arrivalIdx to find SteerStartTime.
-            var minAllowedTime = plans.Count > 0 ? plans[^1].AnchorEndTime : 0f;
             var steerStartTime = arrivalTime;
             var scan = arrivalIdx - 1;
             while (scan >= 0 && segments[scan].EndTime > minAllowedTime)
@@ -268,9 +366,10 @@ public static class PropSteeringSolver
                 SteerStartTime: steerStartTime,
                 ArrivalTime: arrivalTime,
                 BridgeEndTime: bridgeEndTime,
-                AnchorEndTime: anchorEndTime));
+                AnchorEndTime: anchorEndTime,
+                DepartureEndTime: departureEndTime));
 
-            i = lastAnchoredIdx + 1;
+            i = departureEndIdx + 1;
         }
 
         return plans;
@@ -330,5 +429,6 @@ public static class PropSteeringSolver
         float SteerStartTime,
         float ArrivalTime,
         float BridgeEndTime,
-        float AnchorEndTime);
+        float AnchorEndTime,
+        float DepartureEndTime);
 }

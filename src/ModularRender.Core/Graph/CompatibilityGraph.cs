@@ -149,9 +149,7 @@ public sealed class CompatibilityGraph
         return !animation.Loop &&
                animation.Enter is null &&
                animation.Exit is null &&
-               !string.IsNullOrWhiteSpace(animation.EntryStance) &&
-               !string.IsNullOrWhiteSpace(animation.EffectiveExitStance) &&
-               !string.Equals(animation.EntryStance, animation.EffectiveExitStance, StringComparison.OrdinalIgnoreCase);
+               ModularAnimation.AreStancesConflicting(animation.EntryStance, animation.EffectiveExitStance);
     }
 
     /// <summary>
@@ -163,30 +161,34 @@ public sealed class CompatibilityGraph
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(target);
 
+        var hasStanceConflict = ModularAnimation.AreStancesConflicting(source.EffectiveExitStance, target.EntryStance);
+
         if (string.Equals(source.GroupId, target.GroupId, StringComparison.Ordinal))
         {
-            var stanceMismatch =
-                !string.IsNullOrWhiteSpace(source.EffectiveExitStance) &&
-                !string.IsNullOrWhiteSpace(target.EntryStance) &&
-                !string.Equals(source.EffectiveExitStance, target.EntryStance, StringComparison.OrdinalIgnoreCase);
-
             return new CompatibilityEdge(
                 SourceId: source.Id,
                 TargetId: target.Id,
                 SourceGroupId: source.GroupId,
                 TargetGroupId: target.GroupId,
                 Reason: CompatibilityReason.SameGroup,
-                Weight: stanceMismatch ? 0.8f : 0.5f,
-                HasStanceMismatchWarning: stanceMismatch);
+                Weight: hasStanceConflict ? 0.8f : 0.5f,
+                HasStanceMismatchWarning: hasStanceConflict);
         }
+
+        // Cross-group transitions must never silently teleport between conflicting concrete stances
+        // (e.g., sitting -> standing); they must route through an explicit stance bridge.
+        if (hasStanceConflict)
+            return null;
 
         var matchesParentGroup = target.ParentGroups.Any(
             parent => string.Equals(parent, source.GroupId, StringComparison.Ordinal));
 
+        var sourcePreservesStance = string.Equals(source.EffectiveExitStance?.Trim(), ModularAnimation.AnyStance, StringComparison.OrdinalIgnoreCase);
         var matchesStance =
-            !string.IsNullOrWhiteSpace(source.EffectiveExitStance) &&
-            !string.IsNullOrWhiteSpace(target.EntryStance) &&
-            string.Equals(source.EffectiveExitStance, target.EntryStance, StringComparison.OrdinalIgnoreCase);
+            (ModularAnimation.IsConcreteStance(source.EffectiveExitStance) &&
+             ModularAnimation.IsConcreteStance(target.EntryStance) &&
+             string.Equals(source.EffectiveExitStance!.Trim(), target.EntryStance!.Trim(), StringComparison.OrdinalIgnoreCase)) ||
+            (sourcePreservesStance && IsBridgeAnimation(target));
 
         if (!matchesParentGroup && !matchesStance)
             return null;

@@ -47,6 +47,7 @@ public partial class MainWorkspace : Control
     private OrbitCameraRig? _orbitCamera;
     private CharacterStageController? _characterStage;
     private PropStageController? _propStage;
+    private SelectionHighlightController? _selectionHighlight;
     private TransitionGhostController? _transitionGhosts;
     private LookbookViewportController? _lookbookController;
     private AnimationGraphController? _graphController;
@@ -252,9 +253,11 @@ public partial class MainWorkspace : Control
                     return;
                 }
             }
+
+            return;
         }
 
-        if (GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
+        if (keyEvent.AltPressed || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
             return;
 
         if (keyEvent.Keycode == Key.Space)
@@ -267,9 +270,19 @@ public partial class MainWorkspace : Control
             ToggleViewportCameraPilot();
             GetViewport().SetInputAsHandled();
         }
-        else if (keyEvent.Keycode == Key.G && _ghostsCheck is not null)
+        else if (keyEvent.Keycode == Key.O && _ghostsCheck is not null)
         {
             _ghostsCheck.ButtonPressed = !_ghostsCheck.ButtonPressed;
+            GetViewport().SetInputAsHandled();
+        }
+        else if (keyEvent.Keycode == Key.F2 && _sequencerPanel?.BeginRenameSelectedItem() == true)
+        {
+            GetViewport().SetInputAsHandled();
+        }
+        else if ((keyEvent.Keycode is Key.Delete or Key.Backspace) &&
+                 _sequencerPanel?.HasFocusWithin() == true &&
+                 _sequencerPanel.DeleteSelectedItem())
+        {
             GetViewport().SetInputAsHandled();
         }
     }
@@ -374,6 +387,7 @@ public partial class MainWorkspace : Control
         _lipSyncDataProvider = new FileLipSyncDataProvider(_assetResolver, loadResult.Manifest.PackId);
         _characterStage = new CharacterStageController(sceneViewport, _rigAdapter, _assetResolver, humanoidPath);
         _propStage = new PropStageController(sceneViewport);
+        _selectionHighlight = new SelectionHighlightController(sceneViewport);
         _transitionGhosts = new TransitionGhostController(sceneViewport, _rigAdapter, _assetResolver);
 
         _recentProjects = new RecentProjectsStore(ResolveUserDataFilePath("recent_projects.json"));
@@ -386,7 +400,8 @@ public partial class MainWorkspace : Control
             _characterStage,
             _lookbookController,
             _transitionGhosts,
-            _propStage);
+            _propStage,
+            _selectionHighlight);
         _exportDialog = new ExportRenderDialog(
             _sceneRenderer,
             () => _compiledTimeline,
@@ -505,6 +520,7 @@ public partial class MainWorkspace : Control
             CaptureViewportCameraState);
         _sequencerPanel.ScrubRequested += ScrubToTime;
         _sequencerPanel.ActiveGraphChanged += SwitchActiveGraph;
+        _sequencerPanel.SelectionChanged += selection => _selectionHighlight?.SetSelection(selection);
         _sequencerPanel.GraphNodeFocusRequested += (trackId, layerId, nodeId) =>
         {
             SwitchActiveGraph(trackId, layerId);
@@ -932,8 +948,8 @@ public partial class MainWorkspace : Control
 
         _ghostsCheck = new CheckBox
         {
-            Text = Loc.T("transport.ghosts", "Ghosts (G)"),
-            ButtonPressed = true,
+            Text = Loc.T("transport.ghosts", "Ghosts (O)"),
+            ButtonPressed = false,
             TooltipText = Loc.T("transport.ghosts_tooltip", "Toggle translucent Amber (outgoing) + Cyan (incoming) Transition Onion-Skin Ghosts")
         };
         _ghostsCheck.Toggled += enabled =>
@@ -1439,6 +1455,7 @@ public partial class MainWorkspace : Control
 
         _lookbookController.Apply(sample.Environment, sample.Camera, _characterStage.EnumerateActorMeshes());
         _propStage?.ApplyLookbookStyle(sample.Environment);
+        _selectionHighlight?.Update(sample, _project);
 
         if (_transitionGhosts is not null)
         {

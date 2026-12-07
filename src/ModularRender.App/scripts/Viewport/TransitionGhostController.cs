@@ -50,7 +50,7 @@ public sealed class TransitionGhostController
             emission: new Color(0.12f, 0.72f, 0.95f));
     }
 
-    public bool Enabled { get; set; } = true;
+    public bool Enabled { get; set; } = false;
 
     public string LastActiveSummary { get; private set; } = string.Empty;
 

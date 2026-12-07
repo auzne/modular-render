@@ -614,8 +614,9 @@ public sealed record CompiledTimeline
             charById[eval.TrackId] = eval;
         }
 
-        // Apply active multi-character synchronization locks (follower spatial alignment + hand Contact IK handoff).
-        var activeSyncPairs = ApplyMultiCharacterSyncAt(clampedTime, charList, charById);
+        // Apply active multi-character synchronization locks (approach steering, spatial alignment,
+        // post-sync world continuity, and hand Contact IK handoff).
+        var activeSyncPairs = ApplyMultiCharacterSyncAt(clampedTime, charList, charById, propsById);
 
         var camera = EvaluateCameraAt(clampedTime, charList, charById, liveBoneAnchors, propsById);
         var environment = EvaluateEnvironmentAt(clampedTime);
@@ -636,17 +637,26 @@ public sealed record CompiledTimeline
     private List<ActiveSyncPairSample> ApplyMultiCharacterSyncAt(
         float timeSeconds,
         List<EvaluatedCharacterState> charList,
-        Dictionary<string, EvaluatedCharacterState> charById)
+        Dictionary<string, EvaluatedCharacterState> charById,
+        IReadOnlyDictionary<string, SceneProp>? propsById)
     {
         var active = new List<ActiveSyncPairSample>();
         if (SyncGroups.Count == 0)
             return active;
 
-        for (var i = 0; i < SyncGroups.Count; i++)
+        var tracksById = new Dictionary<string, CompiledCharacterTrack>(CharacterTracks.Count, StringComparer.Ordinal);
+        for (var i = 0; i < CharacterTracks.Count; i++)
+            tracksById[CharacterTracks[i].Track.TrackId] = CharacterTracks[i];
+
+        // Process sync groups chronologically so multiple sequential syncs compose deterministically.
+        var orderedSyncs = SyncGroups.Count == 1
+            ? SyncGroups
+            : SyncGroups.OrderBy(s => s.StartTime).ThenBy(s => s.SyncId, StringComparer.Ordinal).ToArray();
+
+        for (var i = 0; i < orderedSyncs.Count; i++)
         {
-            var sync = SyncGroups[i];
-            var weight = sync.EvaluateWeight(timeSeconds);
-            if (weight <= 1e-4f)
+            var sync = orderedSyncs[i];
+            if (sync.DurationSeconds <= 0f)
                 continue;
 
             if (!charById.TryGetValue(sync.LeaderCharacterTrackId, out var leader) ||
@@ -656,43 +666,219 @@ public sealed record CompiledTimeline
                 continue;
             }
 
-            var targetFollowerTransform = sync.ComputeFollowerTargetTransform(
-                leader.WorldTransform,
-                follower.WorldTransform.Scale);
-
-            var blendedPos = SceneVec3.Lerp(follower.WorldTransform.Position, targetFollowerTransform.Position, weight);
-            var blendedYaw = TimelineMath.LerpAngleDegrees(follower.WorldTransform.YawDegrees, targetFollowerTransform.YawDegrees, weight);
-            var syncedTransform = new SceneTransform(blendedPos, blendedYaw, follower.WorldTransform.Scale);
-
-            var updatedFollower = follower with
+            if (!tracksById.TryGetValue(sync.LeaderCharacterTrackId, out var leaderTrack) ||
+                !tracksById.TryGetValue(sync.FollowerCharacterTrackId, out var followerTrack))
             {
-                WorldTransform = syncedTransform,
-                DefaultAnchors = CharacterBoneAnchors.FromRootTransform(syncedTransform)
-            };
-
-            charById[follower.TrackId] = updatedFollower;
-            for (var c = 0; c < charList.Count; c++)
-            {
-                if (string.Equals(charList[c].TrackId, follower.TrackId, StringComparison.Ordinal))
-                {
-                    charList[c] = updatedFollower;
-                    break;
-                }
+                continue;
             }
 
-            active.Add(new ActiveSyncPairSample(
-                SyncId: sync.SyncId,
-                Label: sync.Label,
-                LeaderCharacterTrackId: sync.LeaderCharacterTrackId,
-                FollowerCharacterTrackId: sync.FollowerCharacterTrackId,
-                Weight: weight,
-                EnableHandContactIk: sync.EnableHandContactIk,
-                LeaderContactLimb: sync.LeaderContactLimb,
-                FollowerContactLimb: sync.FollowerContactLimb,
-                ContactHeightRatio: sync.ContactHeightRatio));
+            // 1. Pre-sync approach steering: if the follower has contiguous RootMotion locomotion leading
+            // directly into sync.StartTime, smoothly steer that walk toward the sync meeting transform.
+            if (timeSeconds < sync.StartTime)
+            {
+                var prevSyncEnd = i > 0 ? orderedSyncs[i - 1].EndTime : 0f;
+                if (TryFindPreSyncLocomotionWindow(followerTrack, sync.StartTime, prevSyncEnd, out var steerStart) &&
+                    timeSeconds >= steerStart && sync.StartTime > steerStart + 1e-4f)
+                {
+                    var leaderAtStart = leaderTrack.Evaluate(sync.StartTime, propsById).WorldTransform;
+                    var targetAtStart = sync.ComputeFollowerTargetTransform(leaderAtStart, follower.WorldTransform.Scale);
+                    var followerAtStart = followerTrack.Evaluate(sync.StartTime, propsById).WorldTransform;
+                    var progress = Math.Clamp((timeSeconds - steerStart) / (sync.StartTime - steerStart), 0f, 1f);
+                    var smooth = TimelineMath.EvaluateCurve(KeyframeInterpolation.SmoothStep, progress);
+
+                    var posDelta = targetAtStart.Position - followerAtStart.Position;
+                    var yawDelta = ShortestAngleDeltaDegrees(followerAtStart.YawDegrees, targetAtStart.YawDegrees);
+                    var steeredTransform = new SceneTransform(
+                        follower.WorldTransform.Position + (posDelta * smooth),
+                        NormalizeDegrees(follower.WorldTransform.YawDegrees + (yawDelta * smooth)),
+                        follower.WorldTransform.Scale);
+
+                    UpdateEvaluatedCharacterTransform(follower.TrackId, steeredTransform, charList, charById);
+                }
+
+                continue;
+            }
+
+            // 2. Active sync window [sync.StartTime .. sync.EndTime].
+            if (timeSeconds <= sync.EndTime)
+            {
+                var ikWeight = sync.EvaluateWeight(timeSeconds);
+                var posWeight = sync.ReturnToTrackAfterSync
+                    ? ikWeight
+                    : sync.EvaluateEntryWeight(timeSeconds);
+
+                if (posWeight > 1e-4f)
+                {
+                    var targetFollowerTransform = sync.ComputeFollowerTargetTransform(
+                        leader.WorldTransform,
+                        follower.WorldTransform.Scale);
+
+                    var blendedPos = SceneVec3.Lerp(follower.WorldTransform.Position, targetFollowerTransform.Position, posWeight);
+                    var blendedYaw = TimelineMath.LerpAngleDegrees(follower.WorldTransform.YawDegrees, targetFollowerTransform.YawDegrees, posWeight);
+                    var syncedTransform = new SceneTransform(blendedPos, blendedYaw, follower.WorldTransform.Scale);
+                    UpdateEvaluatedCharacterTransform(follower.TrackId, syncedTransform, charList, charById);
+                }
+
+                if (ikWeight > 1e-4f)
+                {
+                    active.Add(new ActiveSyncPairSample(
+                        SyncId: sync.SyncId,
+                        Label: sync.Label,
+                        LeaderCharacterTrackId: sync.LeaderCharacterTrackId,
+                        FollowerCharacterTrackId: sync.FollowerCharacterTrackId,
+                        Weight: ikWeight,
+                        EnableHandContactIk: sync.EnableHandContactIk,
+                        LeaderContactLimb: sync.LeaderContactLimb,
+                        FollowerContactLimb: sync.FollowerContactLimb,
+                        ContactHeightRatio: sync.ContactHeightRatio));
+                }
+
+                continue;
+            }
+
+            // 3. Post-sync spatial continuity (timeSeconds > sync.EndTime):
+            // Keep the follower continuing smoothly from its sync-end position & heading rather than teleporting back.
+            if (!sync.ReturnToTrackAfterSync)
+            {
+                var leaderAtEnd = leaderTrack.Evaluate(sync.EndTime, propsById).WorldTransform;
+                var syncEndTransform = sync.ComputeFollowerTargetTransform(leaderAtEnd, follower.WorldTransform.Scale);
+                var baseAtEnd = followerTrack.Evaluate(sync.EndTime, propsById).WorldTransform;
+                var baseAtNow = followerTrack.Evaluate(timeSeconds, propsById).WorldTransform;
+
+                var rawDeltaPos = baseAtNow.Position - baseAtEnd.Position;
+                var rawDeltaYaw = ShortestAngleDeltaDegrees(baseAtEnd.YawDegrees, baseAtNow.YawDegrees);
+                var headingOffset = ShortestAngleDeltaDegrees(baseAtEnd.YawDegrees, syncEndTransform.YawDegrees);
+                var rotatedDelta = RotateXZDegrees(rawDeltaPos, headingOffset);
+
+                var continuedTransform = new SceneTransform(
+                    syncEndTransform.Position + rotatedDelta,
+                    NormalizeDegrees(syncEndTransform.YawDegrees + rawDeltaYaw),
+                    follower.WorldTransform.Scale);
+
+                UpdateEvaluatedCharacterTransform(follower.TrackId, continuedTransform, charList, charById);
+            }
         }
 
         return active;
+    }
+
+    internal static bool TryFindPreSyncLocomotionWindow(
+        CompiledCharacterTrack followerTrack,
+        float syncStartSceneTime,
+        float minSceneTime,
+        out float steerStartSceneTime)
+    {
+        steerStartSceneTime = syncStartSceneTime;
+        if (!followerTrack.Track.EnableRootMotion || followerTrack.Layers.Count == 0)
+            return false;
+
+        // Inspect the root-driving layer for contiguous RootMotion segments ending at or spanning syncStartSceneTime.
+        CompiledCharacterTimelineLayer? rootLayer = null;
+        for (var i = 0; i < followerTrack.Layers.Count; i++)
+        {
+            var layer = followerTrack.Layers[i];
+            if (!layer.Layer.Muted && !layer.CompiledGraphTrack.HasErrors && layer.CompiledGraphTrack.Segments.Count > 0)
+            {
+                rootLayer = layer;
+                break;
+            }
+        }
+
+        if (rootLayer is null)
+            return false;
+
+        var localSyncStart = syncStartSceneTime - rootLayer.Layer.StartOffsetSeconds;
+        if (localSyncStart <= 1e-4f)
+            return false;
+
+        var segments = rootLayer.CompiledGraphTrack.Segments;
+        var scan = -1;
+        for (var s = segments.Count - 1; s >= 0; s--)
+        {
+            var seg = segments[s];
+            if (seg.StartTime <= localSyncStart + 1e-3f && seg.EndTime >= localSyncStart - 0.15f)
+            {
+                scan = s;
+                break;
+            }
+        }
+
+        if (scan < 0)
+            return false;
+
+        var minLocal = MathF.Max(0f, minSceneTime - rootLayer.Layer.StartOffsetSeconds);
+        var found = false;
+        var localSteerStart = localSyncStart;
+
+        while (scan >= 0 && segments[scan].EndTime > minLocal)
+        {
+            var seg = segments[scan];
+            if (seg.MotionMode == MotionMode.RootMotion &&
+                seg.AffectedBodyParts.HasFlag(BodyPartMask.HipsRoot) &&
+                (seg.RootVelocityMetersPerSecond ?? 0f) > 0f)
+            {
+                localSteerStart = MathF.Max(minLocal, seg.StartTime);
+                found = true;
+                scan--;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        if (!found || localSyncStart - localSteerStart < 0.15f)
+            return false;
+
+        steerStartSceneTime = rootLayer.Layer.StartOffsetSeconds + localSteerStart;
+        return true;
+    }
+
+    private static void UpdateEvaluatedCharacterTransform(
+        string trackId,
+        SceneTransform newTransform,
+        List<EvaluatedCharacterState> charList,
+        Dictionary<string, EvaluatedCharacterState> charById)
+    {
+        if (!charById.TryGetValue(trackId, out var existing))
+            return;
+
+        var updated = existing with
+        {
+            WorldTransform = newTransform,
+            DefaultAnchors = CharacterBoneAnchors.FromRootTransform(newTransform)
+        };
+
+        charById[trackId] = updated;
+        for (var c = 0; c < charList.Count; c++)
+        {
+            if (string.Equals(charList[c].TrackId, trackId, StringComparison.Ordinal))
+            {
+                charList[c] = updated;
+                break;
+            }
+        }
+    }
+
+    private static float ShortestAngleDeltaDegrees(float fromDeg, float toDeg)
+    {
+        return ((toDeg - fromDeg) % 360f + 540f) % 360f - 180f;
+    }
+
+    private static float NormalizeDegrees(float deg)
+    {
+        return ((deg % 360f) + 540f) % 360f - 180f;
+    }
+
+    private static SceneVec3 RotateXZDegrees(SceneVec3 vec, float yawDegrees)
+    {
+        var rad = yawDegrees * (MathF.PI / 180f);
+        var cos = MathF.Cos(rad);
+        var sin = MathF.Sin(rad);
+        return new SceneVec3(
+            (vec.X * cos) + (vec.Z * sin),
+            vec.Y,
+            -(vec.X * sin) + (vec.Z * cos));
     }
 
     private static Dictionary<string, LipSyncPoseSample>? EvaluateLipSyncByCharacter(
@@ -1070,18 +1256,51 @@ public static class TimelineCompiler
             }
         }
 
-        var charTrackIds = new HashSet<string>(project.CharacterTracks.Select(t => t.TrackId), StringComparer.Ordinal);
+        var compiledCharById = compiledCharacters.ToDictionary(c => c.Track.TrackId, c => c, StringComparer.Ordinal);
         foreach (var sync in project.SyncGroups)
         {
             if (sync.EndTime > maxEndTime)
                 maxEndTime = sync.EndTime;
 
-            if (!charTrackIds.Contains(sync.LeaderCharacterTrackId) || !charTrackIds.Contains(sync.FollowerCharacterTrackId))
+            if (!compiledCharById.TryGetValue(sync.LeaderCharacterTrackId, out var leaderChar) ||
+                !compiledCharById.TryGetValue(sync.FollowerCharacterTrackId, out var followerChar))
             {
                 diagnostics.Add(new CompileDiagnostic(
                     DiagnosticSeverity.Warning,
                     "MISSING_SYNC_CHARACTER",
                     $"Sync lock '{sync.Label}' references missing character track ('{sync.LeaderCharacterTrackId}' -> '{sync.FollowerCharacterTrackId}')."));
+                continue;
+            }
+
+            // Warn when a sync lock would force a large spatial jump without preceding approach locomotion.
+            var hasApproachWalk = CompiledTimeline.TryFindPreSyncLocomotionWindow(followerChar, sync.StartTime, 0f, out _);
+            if (!hasApproachWalk)
+            {
+                var leaderAtStart = leaderChar.Evaluate(sync.StartTime, propsById);
+                var followerAtStart = followerChar.Evaluate(sync.StartTime, propsById);
+                var targetTransform = sync.ComputeFollowerTargetTransform(leaderAtStart.WorldTransform, followerAtStart.WorldTransform.Scale);
+                var dx = targetTransform.Position.X - followerAtStart.WorldTransform.Position.X;
+                var dz = targetTransform.Position.Z - followerAtStart.WorldTransform.Position.Z;
+                var dist = MathF.Sqrt((dx * dx) + (dz * dz));
+                if (dist > 1.2f)
+                {
+                    diagnostics.Add(new CompileDiagnostic(
+                        DiagnosticSeverity.Warning,
+                        "SYNC_DISTANCE_JUMP",
+                        $"Sync lock '{sync.Label}' at {sync.StartTime:0.00}s pulls '{followerChar.Track.DisplayName}' {dist:0.00}m to meet '{leaderChar.Track.DisplayName}' with no preceding approach walk. Add a walk segment before {sync.StartTime:0.00}s or reposition the follower."));
+                }
+            }
+
+            // Warn when leader and follower are in conflicting concrete stances (e.g., sitting vs standing) at sync midpoint.
+            var midTime = sync.StartTime + (sync.DurationSeconds * 0.5f);
+            var leaderStance = ResolveConcreteStanceAt(leaderChar, midTime, propsById);
+            var followerStance = ResolveConcreteStanceAt(followerChar, midTime, propsById);
+            if (ModularAnimation.AreStancesConflicting(leaderStance, followerStance))
+            {
+                diagnostics.Add(new CompileDiagnostic(
+                    DiagnosticSeverity.Warning,
+                    "SYNC_STANCE_MISMATCH",
+                    $"Sync lock '{sync.Label}' at {sync.StartTime:0.00}s pairs '{leaderChar.Track.DisplayName}' ({leaderStance}) with '{followerChar.Track.DisplayName}' ({followerStance})."));
             }
         }
 
@@ -1101,6 +1320,24 @@ public static class TimelineCompiler
             SyncGroups = project.SyncGroups.ToArray(),
             DefaultLipSyncProvider = lipSyncDataProvider
         };
+    }
+
+    private static string? ResolveConcreteStanceAt(
+        CompiledCharacterTrack character,
+        float sceneTimeSeconds,
+        IReadOnlyDictionary<string, SceneProp> propsById)
+    {
+        var eval = character.Evaluate(sceneTimeSeconds, propsById);
+        var seg = eval.PoseSample?.Primary?.Segment;
+        if (seg is null)
+            return null;
+
+        if (ModularAnimation.IsConcreteStance(seg.ExitStance))
+            return seg.ExitStance;
+        if (ModularAnimation.IsConcreteStance(seg.EntryStance))
+            return seg.EntryStance;
+
+        return null;
     }
 
     private readonly record struct WorldSegmentSpan(

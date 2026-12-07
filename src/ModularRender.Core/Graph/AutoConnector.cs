@@ -30,6 +30,12 @@ public sealed record AutoConnectOptions
     public IReadOnlyList<string>? ExcludedTags { get; init; }
     public bool AllowStanceOnlyEdges { get; init; } = true;
     public int MaxRandomCandidates { get; init; } = 256;
+
+    /// <summary>
+    /// Optional resolved concrete posture/stance inherited from earlier nodes in the chain
+    /// (used when the immediate source animation is posture-preserving, e.g. <c>any</c>).
+    /// </summary>
+    public string? InitialStance { get; init; }
 }
 
 /// <summary>
@@ -77,9 +83,13 @@ public static class AutoConnector
         if (!graph.Animations.TryGetValue(toAnimationId, out var toAnim))
             return AutoConnectResult.Failure($"Target animation '{toAnimationId}' does not exist in the compatibility graph.");
 
+        var initialStance = ResolveInitialStance(fromAnim, options);
+
         if (graph.TryGetDirectEdge(fromAnimationId, toAnimationId, out var directEdge) &&
             directEdge is not null &&
-            IsEdgeAllowed(directEdge, options))
+            IsEdgeAllowed(directEdge, options) &&
+            !(ModularAnimation.AreStancesConflicting(initialStance, toAnim.EntryStance) &&
+              (!directEdge.IsIntraGroup || !ModularAnimation.IsConcreteStance(fromAnim.EffectiveExitStance))))
         {
             return new AutoConnectResult
             {
@@ -168,9 +178,11 @@ public static class AutoConnector
                     return string.Compare(a.PathKey, b.PathKey, StringComparison.Ordinal);
                 }));
 
+            var initialStance = ResolveInitialStance(fromAnim, options);
             var initial = new SearchState(
                 CurrentId: fromAnim.Id,
                 CurrentGroupId: fromAnim.GroupId,
+                CurrentStance: initialStance,
                 UsedIntraGroupStepInCurrentGroup: false,
                 Path: [fromAnim.Id],
                 Edges: [],
@@ -203,7 +215,10 @@ public static class AutoConnector
                         if (intermediateCount == 0)
                             continue;
 
-                        if (!CanTransitionGroup(state, toAnim.GroupId, edge.IsIntraGroup))
+                        if (!CanTransitionToTargetGroup(state, fromAnim.GroupId, initialStance, toAnim.GroupId, edge.IsIntraGroup))
+                            continue;
+
+                        if (!CanTransitionStance(state.CurrentStance, toAnim.EntryStance, edge.IsIntraGroup))
                             continue;
 
                         var completed = new CandidatePath(
@@ -232,6 +247,9 @@ public static class AutoConnector
                     if (!CanTransitionGroup(state, nextAnim.GroupId, edge.IsIntraGroup))
                         continue;
 
+                    if (!CanTransitionStance(state.CurrentStance, nextAnim.EntryStance, edge.IsIntraGroup))
+                        continue;
+
                     var nextCost = state.TotalCost + edge.Weight;
                     if (bestCompleted is not null && nextCost > bestCompleted.TotalCost)
                         continue;
@@ -244,6 +262,7 @@ public static class AutoConnector
                     var nextState = new SearchState(
                         CurrentId: nextAnim.Id,
                         CurrentGroupId: nextAnim.GroupId,
+                        CurrentStance: AdvanceStance(state.CurrentStance, nextAnim),
                         UsedIntraGroupStepInCurrentGroup: edge.IsIntraGroup,
                         Path: nextPath,
                         Edges: [.. state.Edges, edge],
@@ -261,10 +280,12 @@ public static class AutoConnector
         }
 
         // BFS enumeration for RandomBridge so shorter & diverse paths are discovered evenly up to maxCandidates.
+        var bfsInitialStance = ResolveInitialStance(fromAnim, options);
         var bfsQueue = new Queue<SearchState>();
         bfsQueue.Enqueue(new SearchState(
             CurrentId: fromAnim.Id,
             CurrentGroupId: fromAnim.GroupId,
+            CurrentStance: bfsInitialStance,
             UsedIntraGroupStepInCurrentGroup: false,
             Path: [fromAnim.Id],
             Edges: [],
@@ -286,7 +307,10 @@ public static class AutoConnector
                     if (intermediateCount == 0)
                         continue;
 
-                    if (!CanTransitionGroup(state, toAnim.GroupId, edge.IsIntraGroup))
+                    if (!CanTransitionToTargetGroup(state, fromAnim.GroupId, bfsInitialStance, toAnim.GroupId, edge.IsIntraGroup))
+                        continue;
+
+                    if (!CanTransitionStance(state.CurrentStance, toAnim.EntryStance, edge.IsIntraGroup))
                         continue;
 
                     results.Add(new CandidatePath(
@@ -315,6 +339,9 @@ public static class AutoConnector
                 if (!CanTransitionGroup(state, nextAnim.GroupId, edge.IsIntraGroup))
                     continue;
 
+                if (!CanTransitionStance(state.CurrentStance, nextAnim.EntryStance, edge.IsIntraGroup))
+                    continue;
+
                 var nextClosedGroups = edge.IsIntraGroup
                     ? state.ClosedGroups
                     : [.. state.ClosedGroups, state.CurrentGroupId];
@@ -322,6 +349,7 @@ public static class AutoConnector
                 bfsQueue.Enqueue(new SearchState(
                     CurrentId: nextAnim.Id,
                     CurrentGroupId: nextAnim.GroupId,
+                    CurrentStance: AdvanceStance(state.CurrentStance, nextAnim),
                     UsedIntraGroupStepInCurrentGroup: edge.IsIntraGroup,
                     Path: [.. state.Path, nextAnim.Id],
                     Edges: [.. state.Edges, edge],
@@ -331,6 +359,46 @@ public static class AutoConnector
         }
 
         return results;
+    }
+
+    private static string? ResolveInitialStance(ModularAnimation fromAnim, AutoConnectOptions options)
+    {
+        if (ModularAnimation.IsConcreteStance(fromAnim.EffectiveExitStance))
+            return fromAnim.EffectiveExitStance;
+
+        return ModularAnimation.IsConcreteStance(options.InitialStance)
+            ? options.InitialStance
+            : null;
+    }
+
+    private static bool CanTransitionStance(string? currentStance, string? targetEntryStance, bool isIntraGroup)
+    {
+        // Even on intra-group steps within a bridge search, prevent silent posture teleports.
+        return !ModularAnimation.AreStancesConflicting(currentStance, targetEntryStance);
+    }
+
+    private static string? AdvanceStance(string? currentStance, ModularAnimation nextAnim)
+    {
+        return ModularAnimation.IsConcreteStance(nextAnim.EffectiveExitStance)
+            ? nextAnim.EffectiveExitStance
+            : currentStance;
+    }
+
+    private static bool CanTransitionToTargetGroup(
+        SearchState state,
+        string sourceGroupId,
+        string? initialStance,
+        string targetGroupId,
+        bool isIntraGroup)
+    {
+        if (CanTransitionGroup(state, targetGroupId, isIntraGroup))
+            return true;
+
+        // Allow returning to the source group at the final destination when the bridge changed stance
+        // (e.g., seated nod_agree [emote, any] -> sit_to_stand -> cheer_celebrate [emote, standing]).
+        return !isIntraGroup &&
+               string.Equals(targetGroupId, sourceGroupId, StringComparison.Ordinal) &&
+               ModularAnimation.AreStancesConflicting(initialStance, state.CurrentStance);
     }
 
     private static bool CanTransitionGroup(SearchState state, string nextGroupId, bool isIntraGroup)
@@ -447,6 +515,7 @@ public static class AutoConnector
     private sealed record SearchState(
         string CurrentId,
         string CurrentGroupId,
+        string? CurrentStance,
         bool UsedIntraGroupStepInCurrentGroup,
         string[] Path,
         CompatibilityEdge[] Edges,

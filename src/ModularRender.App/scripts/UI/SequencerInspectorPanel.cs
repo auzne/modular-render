@@ -20,6 +20,7 @@ public enum SequencerSelectionKind
     CameraShot,
     EnvironmentDefault,
     EnvironmentCue,
+    AudioTrack,
     AudioClip
 }
 
@@ -853,6 +854,20 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
                 case SequencerSelectionKind.EnvironmentDefault:
                 case SequencerSelectionKind.EnvironmentCue:
                     RefreshEnvironmentInspector();
+                    break;
+                case SequencerSelectionKind.AudioTrack:
+                    if (_selection.TrackId is string audId &&
+                        _project.AudioTracks.FirstOrDefault(t => string.Equals(t.TrackId, audId, StringComparison.Ordinal)) is AudioTrack selAud)
+                    {
+                        _headerLabel.Text = $"Audio Track — {selAud.Name}";
+                        _emptyLabel.Text = $"Audio Track '{selAud.Name}' ({selAud.Role}, {selAud.Clips.Count} clip(s)).\nPress F2 to rename or Delete to remove.";
+                        _emptyLabel.Visible = true;
+                    }
+                    else
+                    {
+                        _headerLabel.Text = "Timeline Inspector";
+                        _emptyLabel.Visible = true;
+                    }
                     break;
                 case SequencerSelectionKind.AudioClip:
                     RefreshAudioClipInspector();

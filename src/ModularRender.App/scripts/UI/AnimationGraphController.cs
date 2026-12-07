@@ -455,6 +455,10 @@ public sealed class AnimationGraphController
         _graphEdit.ConnectionRequest += OnConnectionRequest;
         _graphEdit.DisconnectionRequest += OnDisconnectionRequest;
         _graphEdit.DeleteNodesRequest += OnDeleteNodesRequest;
+        _graphEdit.CopyNodesRequest += () => CopySelectedNodes();
+        _graphEdit.PasteNodesRequest += () => PasteNodes();
+        _graphEdit.CutNodesRequest += () => CutSelectedNodes();
+        _graphEdit.DuplicateNodesRequest += () => DuplicateSelectedNodes();
         _graphEdit.BeginNodeMove += OnBeginNodeMove;
         _graphEdit.EndNodeMove += OnEndNodeMove;
         _graphEdit.NodeSelected += OnGraphNodeSelected;

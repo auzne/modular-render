@@ -13,6 +13,27 @@ namespace ModularRender.Core.Animations;
 public sealed record ModularAnimation
 {
     public const int CurrentSchemaVersion = 1;
+    public const string AnyStance = "any";
+
+    /// <summary>
+    /// Returns <see langword="true"/> when <paramref name="stance"/> names a concrete posture
+    /// (e.g., <c>standing</c>, <c>sitting</c>, <c>laying</c>) rather than empty or <c>any</c>.
+    /// </summary>
+    public static bool IsConcreteStance(string? stance)
+    {
+        return !string.IsNullOrWhiteSpace(stance) &&
+               !string.Equals(stance.Trim(), AnyStance, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Returns <see langword="true"/> when both stances are concrete and refer to different postures.
+    /// </summary>
+    public static bool AreStancesConflicting(string? sourceStance, string? targetStance)
+    {
+        return IsConcreteStance(sourceStance) &&
+               IsConcreteStance(targetStance) &&
+               !string.Equals(sourceStance!.Trim(), targetStance!.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
 
     [JsonPropertyName("schema_version")]
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;

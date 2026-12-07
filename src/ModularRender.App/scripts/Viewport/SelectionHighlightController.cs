@@ -1,0 +1,256 @@
+using System;
+using Godot;
+using ModularRender.App.UI;
+using ModularRender.Core.Interactions;
+using ModularRender.Core.Timeline;
+
+namespace ModularRender.App.Viewport;
+
+/// <summary>
+/// Renders an editor-only 3D selection highlight (ground ring, corner ticks, subtle silhouette halo,
+/// and overhead marker) around the currently selected character or prop when selected from the
+/// Timeline, Inspector, or Viewport. Automatically hidden during video/image export.
+/// </summary>
+public sealed class SelectionHighlightController
+{
+    private readonly Node3D _root;
+    private readonly MeshInstance3D _ringMesh;
+    private readonly MeshInstance3D _haloMesh;
+    private readonly MeshInstance3D _beaconMesh;
+    private readonly Node3D _ticksRoot;
+    private readonly StandardMaterial3D _primaryMat;
+    private readonly StandardMaterial3D _haloMat;
+
+    private static readonly Color CharacterAccent = new(0.22f, 0.88f, 1.00f, 0.94f);
+    private static readonly Color CharacterHalo = new(0.18f, 0.78f, 0.98f, 0.14f);
+    private static readonly Color PropAccent = new(1.00f, 0.74f, 0.20f, 0.94f);
+    private static readonly Color PropHalo = new(1.00f, 0.68f, 0.16f, 0.14f);
+
+    private SequencerSelection _selection;
+    private bool _enabled = true;
+    private TimelineEvaluationSample? _lastSample;
+    private SceneProject? _lastProject;
+
+    public SelectionHighlightController(Node sceneParent)
+    {
+        ArgumentNullException.ThrowIfNull(sceneParent);
+
+        _root = new Node3D
+        {
+            Name = "SelectionHighlightContainer",
+            Visible = false
+        };
+        sceneParent.AddChild(_root);
+
+        _primaryMat = new StandardMaterial3D
+        {
+            AlbedoColor = CharacterAccent,
+            EmissionEnabled = true,
+            Emission = CharacterAccent,
+            EmissionEnergyMultiplier = 1.35f,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            NoDepthTest = false
+        };
+
+        _haloMat = new StandardMaterial3D
+        {
+            AlbedoColor = CharacterHalo,
+            EmissionEnabled = true,
+            Emission = CharacterAccent,
+            EmissionEnergyMultiplier = 0.55f,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled
+        };
+
+        _ringMesh = new MeshInstance3D
+        {
+            Name = "SelectionRing",
+            Mesh = new TorusMesh
+            {
+                InnerRadius = 0.92f,
+                OuterRadius = 1.0f,
+                Rings = 36,
+                RingSegments = 12
+            },
+            Position = new Vector3(0f, 0.018f, 0f),
+            MaterialOverride = _primaryMat
+        };
+        _root.AddChild(_ringMesh);
+
+        _haloMesh = new MeshInstance3D
+        {
+            Name = "SelectionHalo",
+            Mesh = new CylinderMesh
+            {
+                TopRadius = 0.96f,
+                BottomRadius = 0.96f,
+                Height = 1.0f,
+                RadialSegments = 32,
+                CapTop = false,
+                CapBottom = false
+            },
+            MaterialOverride = _haloMat
+        };
+        _root.AddChild(_haloMesh);
+
+        _ticksRoot = new Node3D { Name = "SelectionTicks" };
+        for (var i = 0; i < 4; i++)
+        {
+            var angle = (i * Mathf.Pi * 0.5f) + (Mathf.Pi * 0.25f);
+            var tick = new MeshInstance3D
+            {
+                Mesh = new BoxMesh { Size = new Vector3(0.05f, 0.025f, 0.22f) },
+                Position = new Vector3(Mathf.Sin(angle) * 1.12f, 0.022f, Mathf.Cos(angle) * 1.12f),
+                Rotation = new Vector3(0f, angle, 0f),
+                MaterialOverride = _primaryMat
+            };
+            _ticksRoot.AddChild(tick);
+        }
+        _root.AddChild(_ticksRoot);
+
+        _beaconMesh = new MeshInstance3D
+        {
+            Name = "SelectionBeacon",
+            Mesh = new BoxMesh { Size = new Vector3(0.11f, 0.11f, 0.11f) },
+            Rotation = new Vector3(Mathf.DegToRad(45f), 0f, Mathf.DegToRad(45f)),
+            MaterialOverride = _primaryMat
+        };
+        _root.AddChild(_beaconMesh);
+    }
+
+    public bool Enabled
+    {
+        get => _enabled;
+        set
+        {
+            _enabled = value;
+            if (!_enabled)
+                _root.Visible = false;
+            else
+                Update(_lastSample, _lastProject);
+        }
+    }
+
+    public void SetSelection(SequencerSelection selection)
+    {
+        _selection = selection;
+        Update(_lastSample, _lastProject);
+    }
+
+    public void Update(TimelineEvaluationSample? sample, SceneProject? project)
+    {
+        _lastSample = sample;
+        _lastProject = project;
+
+        if (!_enabled || project is null)
+        {
+            _root.Visible = false;
+            return;
+        }
+
+        switch (_selection.Kind)
+        {
+            case SequencerSelectionKind.CharacterTrack or SequencerSelectionKind.CharacterLayer
+                when _selection.TrackId is string charTrackId:
+            {
+                SceneTransform wt;
+                var visible = true;
+                if (sample is not null && sample.CharactersByTrackId.TryGetValue(charTrackId, out var evalState))
+                {
+                    wt = evalState.WorldTransform;
+                    visible = evalState.IsVisible;
+                }
+                else if (project.TryGetCharacterTrack(charTrackId) is CharacterTrack ct)
+                {
+                    wt = ct.InitialTransform;
+                    visible = ct.Visible;
+                }
+                else
+                {
+                    _root.Visible = false;
+                    return;
+                }
+
+                if (!visible)
+                {
+                    _root.Visible = false;
+                    return;
+                }
+
+                var scale = float.IsFinite(wt.Scale) && wt.Scale > 0f ? wt.Scale : 1f;
+                ApplyHighlight(
+                    position: new Vector3(wt.Position.X, wt.Position.Y, wt.Position.Z),
+                    yawDegrees: wt.YawDegrees,
+                    radius: 0.52f * scale,
+                    height: 1.72f * scale,
+                    accent: CharacterAccent,
+                    halo: CharacterHalo);
+                return;
+            }
+
+            case SequencerSelectionKind.SceneProp when _selection.ItemId is string propId:
+            {
+                if (project.TryGetProp(propId) is not SceneProp prop || !prop.Visible)
+                {
+                    _root.Visible = false;
+                    return;
+                }
+
+                var scale = float.IsFinite(prop.Transform.Scale) && prop.Transform.Scale > 0f ? prop.Transform.Scale : 1f;
+                var (baseRadius, baseHeight) = prop.Kind switch
+                {
+                    ScenePropKind.Chair => (0.48f, 0.96f),
+                    ScenePropKind.Stool => (0.40f, 0.78f),
+                    ScenePropKind.Table => (0.82f, 0.85f),
+                    ScenePropKind.Door => (0.72f, 2.20f),
+                    _ => (0.60f, 0.85f)
+                };
+
+                ApplyHighlight(
+                    position: new Vector3(prop.Transform.Position.X, prop.Transform.Position.Y, prop.Transform.Position.Z),
+                    yawDegrees: prop.Transform.YawDegrees,
+                    radius: baseRadius * scale,
+                    height: baseHeight * scale,
+                    accent: PropAccent,
+                    halo: PropHalo);
+                return;
+            }
+
+            default:
+                _root.Visible = false;
+                return;
+        }
+    }
+
+    private void ApplyHighlight(
+        Vector3 position,
+        float yawDegrees,
+        float radius,
+        float height,
+        Color accent,
+        Color halo)
+    {
+        var r = MathF.Max(0.25f, radius);
+        var h = MathF.Max(0.35f, height);
+
+        _primaryMat.AlbedoColor = accent;
+        _primaryMat.Emission = accent;
+        _haloMat.AlbedoColor = halo;
+        _haloMat.Emission = accent;
+
+        var basis = Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(yawDegrees), 0f));
+        _root.Transform = new Transform3D(basis, position);
+
+        _ringMesh.Scale = new Vector3(r, 1f, r);
+        _ticksRoot.Scale = new Vector3(r, 1f, r);
+
+        var haloHeight = h * 0.24f;
+        _haloMesh.Scale = new Vector3(r, haloHeight, r);
+        _haloMesh.Position = new Vector3(0f, haloHeight * 0.5f + 0.02f, 0f);
+
+        _beaconMesh.Position = new Vector3(0f, h + 0.24f, 0f);
+        _root.Visible = true;
+    }
+}
