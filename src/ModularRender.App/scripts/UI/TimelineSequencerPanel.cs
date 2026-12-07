@@ -40,6 +40,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     private readonly HSlider _zoomSlider;
     private readonly Label _rulerCornerTimeLabel;
     private readonly VBoxContainer _headersColumn;
+    private readonly ScrollContainer _verticalScroll;
     private readonly ScrollContainer _horizontalScroll;
     private readonly SequencerCanvas _canvas;
     private readonly SequencerInspectorPanel _inspector;
@@ -209,13 +210,13 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         };
         outerVBox.AddChild(mainSplit);
 
-        var verticalScroll = new ScrollContainer
+        _verticalScroll = new ScrollContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
         };
-        mainSplit.AddChild(verticalScroll);
+        mainSplit.AddChild(_verticalScroll);
 
         var tracksHBox = new HBoxContainer
         {
@@ -223,7 +224,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             SizeFlagsVertical = SizeFlags.ExpandFill
         };
         tracksHBox.AddThemeConstantOverride("separation", 0);
-        verticalScroll.AddChild(tracksHBox);
+        _verticalScroll.AddChild(tracksHBox);
 
         _headersColumn = new VBoxContainer
         {
@@ -253,6 +254,21 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _canvas.ScrubRequested += time => ScrubRequested?.Invoke(time);
         _canvas.SelectionRequested += OnCanvasSelectionRequested;
         _canvas.ContextMenuRequested += ShowCanvasContextMenu;
+        _canvas.VerticalScrollRequested += deltaPx =>
+        {
+            _verticalScroll.ScrollVertical = Math.Max(0, _verticalScroll.ScrollVertical + deltaPx);
+        };
+        _horizontalScroll.GuiInput += @event =>
+        {
+            if (@event is InputEventMouseButton { Pressed: true, ShiftPressed: true } mb &&
+                mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
+            {
+                var step = (int)MathF.Round(TrackRowHeight * 1.25f);
+                var delta = mb.ButtonIndex == MouseButton.WheelDown ? step : -step;
+                _verticalScroll.ScrollVertical = Math.Max(0, _verticalScroll.ScrollVertical + delta);
+                _horizontalScroll.AcceptEvent();
+            }
+        };
         _canvas.GraphNodeFocusRequested += (charTrackId, layerId, nodeId) =>
         {
             SelectActiveGraph(charTrackId, layerId, selectInInspector: false);
@@ -1949,6 +1965,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         public event Action<SequencerSelection>? SelectionRequested;
         public event Action<string, string, string>? GraphNodeFocusRequested;
         public event Action<SequencerRowDescriptor?, float>? ContextMenuRequested;
+        public event Action<int>? VerticalScrollRequested;
 
         public void BindData(
             SceneProject project,
@@ -2024,6 +2041,14 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     HandleRightClick(rmb.Position);
                     AcceptEvent();
                     break;
+
+                case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown, Pressed: true, ShiftPressed: true } wheel:
+                {
+                    var step = (int)MathF.Round(TrackRowHeight * 1.25f);
+                    VerticalScrollRequested?.Invoke(wheel.ButtonIndex == MouseButton.WheelDown ? step : -step);
+                    AcceptEvent();
+                    break;
+                }
 
                 case InputEventMouseMotion mm when _dragOp.Mode != DragMode.None:
                     ContinueDrag(mm.Position);

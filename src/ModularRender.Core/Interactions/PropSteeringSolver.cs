@@ -116,14 +116,70 @@ public static class PropSteeringSolver
                     ? Math.Clamp(IntegrateSegmentRange(segments, plan.SteerStartTime, localTime) / totalDisp, 0f, 1f)
                     : Math.Clamp((localTime - plan.SteerStartTime) / totalSpan, 0f, 1f);
 
-                var smoothP = TimelineMath.EvaluateCurve(KeyframeInterpolation.SmoothStep, progress);
-                var steeredPos = SceneVec3.Lerp(startPos, approachPos, smoothP);
+                var dxDirect = approachPos.X - startPos.X;
+                var dzDirect = approachPos.Z - startPos.Z;
+                var directDist = MathF.Sqrt((dxDirect * dxDirect) + (dzDirect * dzDirect));
+                var scaledTotalDisp = totalDisp * scale;
+
+                // When the character walks/runs away and loops back to the same (or very nearby) prop anchor
+                // (e.g., stood up from Chair 1, walked+ran 4m, and sits back in Chair 1), follow a smooth
+                // deterministic teardrop loop in front of the character rather than running in place!
+                var excessDisp = scaledTotalDisp - directDist;
+                if (enableRootMotion && excessDisp > 0.65f && directDist < scaledTotalDisp * 0.45f)
+                {
+                    var startFwd = new SceneTransform(startPos, startYaw, 1f).GetForwardVector();
+                    // Right-handed Y-up: right vector perpendicular to forward (fwd.x, 0, fwd.z) is (-fwd.z, 0, fwd.x).
+                    var startRight = new SceneVec3(-startFwd.Z, 0f, startFwd.X);
+
+                    // Teardrop curve: (fwdExtent * sin(pi * p), sideExtent * sin(2 * pi * p)) has perimeter ~3.4 * fwdExtent.
+                    var fwdExtent = Math.Clamp(excessDisp / 3.4f, 0.45f, 6.0f);
+                    var sideExtent = fwdExtent * 0.45f;
+
+                    var sinPi = MathF.Sin(MathF.PI * progress);
+                    var cosPi = MathF.Cos(MathF.PI * progress);
+                    var sin2Pi = MathF.Sin(2f * MathF.PI * progress);
+                    var cos2Pi = MathF.Cos(2f * MathF.PI * progress);
+
+                    var smoothP = TimelineMath.EvaluateCurve(KeyframeInterpolation.SmoothStep, progress);
+                    var basePos = SceneVec3.Lerp(startPos, approachPos, smoothP);
+                    var loopPos = basePos + (startFwd * (fwdExtent * sinPi)) + (startRight * (sideExtent * sin2Pi));
+
+                    // Analytical path tangent dPos/dp for smooth natural heading along the loop.
+                    var dSmoothDp = 6f * progress * (1f - progress);
+                    var tanX = (dxDirect * dSmoothDp) +
+                               (startFwd.X * (fwdExtent * MathF.PI * cosPi)) +
+                               (startRight.X * (sideExtent * 2f * MathF.PI * cos2Pi));
+                    var tanZ = (dzDirect * dSmoothDp) +
+                               (startFwd.Z * (fwdExtent * MathF.PI * cosPi)) +
+                               (startRight.Z * (sideExtent * 2f * MathF.PI * cos2Pi));
+                    var hasTangent = ((tanX * tanX) + (tanZ * tanZ)) > 1e-4f;
+                    var tangentYaw = hasTangent ? MathF.Atan2(tanX, tanZ) * (180f / MathF.PI) : startYaw;
+
+                    float loopYaw;
+                    if (progress < 0.15f)
+                    {
+                        var turnIn = TimelineMath.EvaluateCurve(KeyframeInterpolation.SmoothStep, progress / 0.15f);
+                        loopYaw = TimelineMath.LerpAngleDegrees(startYaw, tangentYaw, turnIn);
+                    }
+                    else if (progress > 0.82f)
+                    {
+                        var alignT = TimelineMath.EvaluateCurve(KeyframeInterpolation.SmoothStep, (progress - 0.82f) / 0.18f);
+                        loopYaw = TimelineMath.LerpAngleDegrees(tangentYaw, targetYaw, alignT);
+                    }
+                    else
+                    {
+                        loopYaw = tangentYaw;
+                    }
+
+                    return new SteeredRootResult(new SceneTransform(loopPos, loopYaw, scale), []);
+                }
+
+                var smoothLinear = TimelineMath.EvaluateCurve(KeyframeInterpolation.SmoothStep, progress);
+                var steeredPos = SceneVec3.Lerp(startPos, approachPos, smoothLinear);
 
                 // Travel heading along XZ vector to approach point, then smoothly rotate to anchor facing yaw during last 30%.
-                var dx = approachPos.X - startPos.X;
-                var dz = approachPos.Z - startPos.Z;
-                var hasTravelDir = ((dx * dx) + (dz * dz)) > 1e-4f;
-                var travelYaw = hasTravelDir ? MathF.Atan2(dx, dz) * (180f / MathF.PI) : startYaw;
+                var hasTravelDir = ((dxDirect * dxDirect) + (dzDirect * dzDirect)) > 1e-4f;
+                var travelYaw = hasTravelDir ? MathF.Atan2(dxDirect, dzDirect) * (180f / MathF.PI) : startYaw;
 
                 float steeredYaw;
                 if (progress < 0.70f)

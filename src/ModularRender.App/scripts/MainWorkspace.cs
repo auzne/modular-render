@@ -58,6 +58,7 @@ public partial class MainWorkspace : Control
     private CompatibilityMapPanel? _compatibilityPanel;
     private AssetBrowserPanel? _assetBrowserPanel;
     private PackCreatorDialog? _packCreatorDialog;
+    private CharacterImportDialog? _characterImportDialog;
     private NodeInspectorPanel? _inspectorPanel;
     private TimelineSequencerPanel? _sequencerPanel;
     private DiagnosticsDockPanel? _diagnosticsPanel;
@@ -525,6 +526,7 @@ public partial class MainWorkspace : Control
             _clipMetadataProvider);
         _assetBrowserPanel.ApplyCharacterToActiveRequested += ApplyCharacterModelToActiveTrack;
         _assetBrowserPanel.SpawnCharacterTrackRequested += asset => SpawnNewCharacterTrack(asset);
+        _assetBrowserPanel.ImportCharacterModelRequested += () => _characterImportDialog?.OpenDialog();
         _assetBrowserPanel.AddPropRequested += AddScenePropFromBrowser;
         _assetBrowserPanel.OpenPackCreatorRequested += () => _packCreatorDialog?.OpenCreator();
         _assetBrowserPanel.ImportPackRequested += () => _packageController?.PromptImportPack();
@@ -547,6 +549,11 @@ public partial class MainWorkspace : Control
                 OnPackageStatusReported(err, isError: true);
         };
         AddChild(_packCreatorDialog);
+
+        _characterImportDialog = new CharacterImportDialog(_rigAdapter);
+        _characterImportDialog.ApplyToActiveRequested += ApplyImportedCharacterToActiveTrack;
+        _characterImportDialog.SpawnNewCharacterRequested += SpawnImportedCharacterTrack;
+        AddChild(_characterImportDialog);
 
         _inspectorPanel = new NodeInspectorPanel(_animationLibrary, _graphController);
         _sequencerPanel = new TimelineSequencerPanel(
@@ -757,6 +764,7 @@ public partial class MainWorkspace : Control
         filePopup.AddItem(Loc.T("menu.file.save_as", "Save As (.mrender)..."), 2);
         filePopup.AddItem(Loc.T("menu.file.save_self_contained", "Save Self-Contained (Bundle All)..."), 3);
         filePopup.AddItem(Loc.T("menu.file.open", "Open Project (.mrender)...  [Ctrl+O]"), 4);
+        filePopup.AddItem(Loc.T("menu.file.import_character", "Import Character Model (.glb / .gltf / .vrm)..."), 10);
         filePopup.AddItem(Loc.T("menu.file.import_scenery", "Import Scenery (.glb / .gltf)..."), 9);
         filePopup.AddSeparator();
         filePopup.AddItem(Loc.T("menu.file.export", "Export Video / Image Sequence...  [Ctrl+E]"), 6);
@@ -801,6 +809,9 @@ public partial class MainWorkspace : Control
                     break;
                 case 9:
                     PromptImportScenery();
+                    break;
+                case 10:
+                    _characterImportDialog?.OpenDialog();
                     break;
             }
         };
@@ -1378,6 +1389,66 @@ public partial class MainWorkspace : Control
 
         _commandHistory.Execute(new UpdateCharacterTrackCommand(_project, updated), allowMerge: false);
         SetStatus($"Applied '{characterAsset.Entry.DisplayName}' to '{existing.DisplayName}'.", isError: false);
+    }
+
+    private void ApplyImportedCharacterToActiveTrack(CharacterImportDialog.ImportedCharacterSpec spec)
+    {
+        var targetTrackId = _activeCharacterTrackId ?? _project.CharacterTracks.FirstOrDefault()?.TrackId;
+        if (targetTrackId is null || _project.TryGetCharacterTrack(targetTrackId) is not CharacterTrack existing)
+            return;
+
+        var updated = existing with
+        {
+            PackId = null,
+            CharacterAssetPath = spec.FilePath,
+            BodyTypes = spec.BodyTypes,
+            InitialTransform = existing.InitialTransform with { Scale = spec.Scale }
+        };
+
+        _commandHistory.Execute(new UpdateCharacterTrackCommand(_project, updated), allowMerge: false);
+        SetStatus($"Applied imported model '{spec.DisplayName}' to '{existing.DisplayName}'.", isError: false);
+    }
+
+    private void SpawnImportedCharacterTrack(CharacterImportDialog.ImportedCharacterSpec spec)
+    {
+        var idx = _addedActorCounter++;
+        var trackId = $"char_actor_{idx}";
+        var graphId = $"graph_actor_{idx}";
+
+        var existingCount = _project.CharacterTracks.Count;
+        var side = existingCount % 2 == 0 ? -1f : 1f;
+        var ring = (existingCount + 1) / 2;
+        var pos = new SceneVec3(side * 1.15f * ring, 0f, -0.4f * ring);
+        var yaw = side < 0f ? 20f : -20f;
+        var tint = CharacterAccentPalette[existingCount % CharacterAccentPalette.Length];
+
+        var newGraph = new SceneFlowGraph(graphId);
+        newGraph.AddNode(new SceneFlowNode
+        {
+            NodeId = "n_stand",
+            AnimationId = "builtin_starter/idle:stand_relaxed",
+            Label = "Relaxed Stand",
+            Position = new GraphPosition(40f, 110f),
+            Parameters = new NodeParameters { DurationSeconds = 2.0f }
+        });
+        newGraph.SetEntryNode("n_stand");
+
+        var newTrack = new CharacterTrack
+        {
+            TrackId = trackId,
+            DisplayName = spec.DisplayName,
+            GraphId = graphId,
+            PackId = null,
+            CharacterAssetPath = spec.FilePath,
+            BodyTypes = spec.BodyTypes,
+            StartOffsetSeconds = MathF.Round(_playbackTime, 2),
+            InitialTransform = new SceneTransform(pos, yawDegrees: yaw, scale: spec.Scale),
+            TintColor = tint
+        };
+
+        _activeCharacterTrackId = trackId;
+        _commandHistory.Execute(new AddCharacterTrackCommand(_project, newTrack, newGraph), allowMerge: false);
+        SetStatus($"Imported character '{spec.DisplayName}' ({Path.GetFileName(spec.FilePath)}).", isError: false);
     }
 
     private void AddScenePropFromBrowser(ScenePropKind kind)

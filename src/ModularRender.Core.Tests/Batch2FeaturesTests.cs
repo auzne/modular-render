@@ -75,6 +75,24 @@ public sealed class Batch2FeaturesTests
         Assert.Equal("ToeBig.R", mirToe);
         Assert.True(HumanoidBoneMap.TryMirrorRawBoneName("Wing_R", out var mirWing));
         Assert.Equal("Wing_L", mirWing);
+
+        // Japanese MMD bone names (including full-width digits ０１２３)
+        Assert.True(HumanoidBoneMap.TryMatchBoneName("全ての親", out var mmdRoot));
+        Assert.Equal(HumanoidBone.Root, mmdRoot);
+        Assert.True(HumanoidBoneMap.TryMatchBoneName("センター", out var mmdHips));
+        Assert.Equal(HumanoidBone.Hips, mmdHips);
+        Assert.True(HumanoidBoneMap.TryMatchBoneName("上半身2", out var mmdChest));
+        Assert.Equal(HumanoidBone.Chest, mmdChest);
+        Assert.True(HumanoidBoneMap.TryMatchBoneName("左ひじ", out var mmdLElbow));
+        Assert.Equal(HumanoidBone.LeftLowerArm, mmdLElbow);
+        Assert.True(HumanoidBoneMap.TryMatchBoneName("右足首", out var mmdRFoot));
+        Assert.Equal(HumanoidBone.RightFoot, mmdRFoot);
+        Assert.True(HumanoidBoneMap.TryMatchBoneName("左親指０", out var mmdLThumb0));
+        Assert.Equal(HumanoidBone.LeftThumbMetacarpal, mmdLThumb0);
+        Assert.True(HumanoidBoneMap.TryMatchBoneName("左人指１", out var mmdLIndex1));
+        Assert.Equal(HumanoidBone.LeftIndexProximal, mmdLIndex1);
+        Assert.True(HumanoidBoneMap.TryMatchBoneName("右小指３", out var mmdRLittle3));
+        Assert.Equal(HumanoidBone.RightLittleDistal, mmdRLittle3);
     }
 
     [Fact]

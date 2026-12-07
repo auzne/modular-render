@@ -504,4 +504,78 @@ public sealed class InteractionsAndContactIkTests
         Assert.Equal(atEnd.Position.X, afterSync.Position.X, 2);
         Assert.Equal(atEnd.Position.Z, afterSync.Position.Z, 2);
     }
+
+    [Fact]
+    public void PropSteeringSolver_WalkAndRunFromChairBackToSameChairFollowsSmoothLoopInsteadOfRunningInPlace()
+    {
+        var library = LoadStarterLibrary();
+        var compat = CompatibilityGraph.Build(library);
+        var project = new SceneProject("proj_same_chair_loop", "Same Chair Loop", frameRate: 30);
+
+        var chair = SceneProp.CreatePreset(
+            "prop_chair_1",
+            ScenePropKind.Chair,
+            new SceneTransform(new SceneVec3(0.45f, 0f, 2.85f), yawDegrees: -150f, scale: 1.0f));
+        project.AddProp(chair);
+
+        var anchorTarget = new PropAnchorTarget { PropId = "prop_chair_1", AnchorId = "seat", AlignYaw = true, EnableContactIk = true };
+
+        var graph = new SceneFlowGraph("g_lead");
+        graph.AddNode(new SceneFlowNode { NodeId = "n_sit1", AnimationId = "builtin_starter/chair_sit:sit_idle", Parameters = new NodeParameters { DurationSeconds = 1.0f, PropAnchorTarget = anchorTarget } });
+        graph.AddNode(new SceneFlowNode { NodeId = "b_up", AnimationId = "builtin_starter/bridge.sit_to_stand:sit_to_stand" });
+        graph.AddNode(new SceneFlowNode { NodeId = "n_walk", AnimationId = "builtin_starter/locomotion:walk_casual", Parameters = new NodeParameters { LoopCount = 1 } });
+        graph.AddNode(new SceneFlowNode { NodeId = "n_run", AnimationId = "builtin_starter/locomotion:run_energetic", Parameters = new NodeParameters { LoopCount = 2 } });
+        graph.AddNode(new SceneFlowNode { NodeId = "b_down", AnimationId = "builtin_starter/bridge.stand_to_sit:stand_to_sit" });
+        graph.AddNode(new SceneFlowNode { NodeId = "n_sit2", AnimationId = "builtin_starter/chair_sit:sit_idle", Parameters = new NodeParameters { DurationSeconds = 1.2f, PropAnchorTarget = anchorTarget } });
+
+        graph.AddLink(new SceneFlowLink { LinkId = "l1", FromNodeId = "n_sit1", ToNodeId = "b_up" });
+        graph.AddLink(new SceneFlowLink { LinkId = "l2", FromNodeId = "b_up", ToNodeId = "n_walk" });
+        graph.AddLink(new SceneFlowLink { LinkId = "l3", FromNodeId = "n_walk", ToNodeId = "n_run" });
+        graph.AddLink(new SceneFlowLink { LinkId = "l4", FromNodeId = "n_run", ToNodeId = "b_down" });
+        graph.AddLink(new SceneFlowLink { LinkId = "l5", FromNodeId = "b_down", ToNodeId = "n_sit2" });
+        graph.SetEntryNode("n_sit1");
+
+        project.AddCharacterTrack(new CharacterTrack
+        {
+            TrackId = "lead",
+            DisplayName = "Lead",
+            GraphId = "g_lead",
+            InitialTransform = new SceneTransform(new SceneVec3(0f, 0f, 0f), yawDegrees: 0f, scale: 1.0f)
+        }, graph);
+
+        var compiled = TimelineCompiler.Compile(project, library, compat);
+        Assert.False(compiled.HasErrors);
+
+        var expectedAnchor = chair.Anchors[0].TransformToWorld(chair.PropId, chair.Transform);
+        var walkSeg = compiled.CharacterTracks[0].CompiledGraphTrack.Segments.First(s => s.SourceNodeId == "n_walk");
+        var runSeg = compiled.CharacterTracks[0].CompiledGraphTrack.Segments.Last(s => s.SourceNodeId == "n_run");
+
+        var maxDistFromSeat = 0f;
+        var prevPos = compiled.Evaluate(walkSeg.StartTime).CharactersByTrackId["lead"].WorldTransform.Position;
+        var dt = 1f / 30f;
+        for (var t = walkSeg.StartTime + dt; t <= runSeg.EndTime; t += dt)
+        {
+            var pos = compiled.Evaluate(t).CharactersByTrackId["lead"].WorldTransform.Position;
+            var stepX = pos.X - prevPos.X;
+            var stepZ = pos.Z - prevPos.Z;
+            var stepDist = MathF.Sqrt((stepX * stepX) + (stepZ * stepZ));
+            Assert.True(stepDist < 0.25f, $"Unexpected jump of {stepDist:0.00}m at t={t:0.00}s.");
+
+            var distSeatX = pos.X - expectedAnchor.WorldPosition.X;
+            var distSeatZ = pos.Z - expectedAnchor.WorldPosition.Z;
+            var distSeat = MathF.Sqrt((distSeatX * distSeatX) + (distSeatZ * distSeatZ));
+            if (distSeat > maxDistFromSeat)
+                maxDistFromSeat = distSeat;
+
+            prevPos = pos;
+        }
+
+        // Character actually moved out on a loop (> 1.2m from chair) instead of walking/running in place!
+        Assert.True(maxDistFromSeat > 1.2f, $"Expected character to move along a loop away from chair (>1.2m), max distance was {maxDistFromSeat:0.00}m.");
+
+        // And arrives back seated cleanly on the chair during n_sit2!
+        var atSit2 = compiled.Evaluate(compiled.TotalDuration - 0.3f).CharactersByTrackId["lead"];
+        Assert.Equal(expectedAnchor.WorldPosition.X, atSit2.WorldTransform.Position.X, 2);
+        Assert.Equal(expectedAnchor.WorldPosition.Z, atSit2.WorldTransform.Position.Z, 2);
+    }
 }

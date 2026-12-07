@@ -434,7 +434,97 @@ public static class HumanoidBoneMap
         ["pinky03r"] = HumanoidBone.RightLittleDistal,
         ["pinky3r"] = HumanoidBone.RightLittleDistal,
         ["little03r"] = HumanoidBone.RightLittleDistal,
-        ["little3r"] = HumanoidBone.RightLittleDistal
+        ["little3r"] = HumanoidBone.RightLittleDistal,
+
+        // --- MMD (MikuMikuDance) Japanese & English Bone Aliases (Blender mmd_tools / PMX) ---
+        ["全ての親"] = HumanoidBone.Root,
+        ["センター"] = HumanoidBone.Hips,
+        ["下半身"] = HumanoidBone.Hips,
+        ["center"] = HumanoidBone.Hips,
+        ["lowerbody"] = HumanoidBone.Hips,
+        ["上半身"] = HumanoidBone.Spine,
+        ["upperbody"] = HumanoidBone.Spine,
+        ["上半身2"] = HumanoidBone.Chest,
+        ["upperbody2"] = HumanoidBone.Chest,
+        ["上半身3"] = HumanoidBone.UpperChest,
+        ["首"] = HumanoidBone.Neck,
+        ["頭"] = HumanoidBone.Head,
+
+        ["左肩"] = HumanoidBone.LeftShoulder,
+        ["左腕"] = HumanoidBone.LeftUpperArm,
+        ["左ひじ"] = HumanoidBone.LeftLowerArm,
+        ["左肘"] = HumanoidBone.LeftLowerArm,
+        ["elbowl"] = HumanoidBone.LeftLowerArm,
+        ["左手首"] = HumanoidBone.LeftHand,
+        ["wristl"] = HumanoidBone.LeftHand,
+
+        ["右肩"] = HumanoidBone.RightShoulder,
+        ["右腕"] = HumanoidBone.RightUpperArm,
+        ["右ひじ"] = HumanoidBone.RightLowerArm,
+        ["右肘"] = HumanoidBone.RightLowerArm,
+        ["elbowr"] = HumanoidBone.RightLowerArm,
+        ["右手首"] = HumanoidBone.RightHand,
+        ["wristr"] = HumanoidBone.RightHand,
+
+        ["左足"] = HumanoidBone.LeftUpperLeg,
+        ["legl"] = HumanoidBone.LeftUpperLeg,
+        ["左ひざ"] = HumanoidBone.LeftLowerLeg,
+        ["左膝"] = HumanoidBone.LeftLowerLeg,
+        ["kneel"] = HumanoidBone.LeftLowerLeg,
+        ["左足首"] = HumanoidBone.LeftFoot,
+        ["anklel"] = HumanoidBone.LeftFoot,
+        ["左つま先"] = HumanoidBone.LeftToes,
+        ["左足先ex"] = HumanoidBone.LeftToes,
+
+        ["右足"] = HumanoidBone.RightUpperLeg,
+        ["legr"] = HumanoidBone.RightUpperLeg,
+        ["右ひざ"] = HumanoidBone.RightLowerLeg,
+        ["右膝"] = HumanoidBone.RightLowerLeg,
+        ["kneer"] = HumanoidBone.RightLowerLeg,
+        ["右足首"] = HumanoidBone.RightFoot,
+        ["ankler"] = HumanoidBone.RightFoot,
+        ["右つま先"] = HumanoidBone.RightToes,
+        ["右足先ex"] = HumanoidBone.RightToes,
+
+        // MMD Left Fingers (full-width digits normalized to ASCII 0-3 in TryMatchBoneName)
+        ["左親指0"] = HumanoidBone.LeftThumbMetacarpal,
+        ["左親指1"] = HumanoidBone.LeftThumbProximal,
+        ["左親指2"] = HumanoidBone.LeftThumbDistal,
+        ["左人指1"] = HumanoidBone.LeftIndexProximal,
+        ["左人差指1"] = HumanoidBone.LeftIndexProximal,
+        ["左人指2"] = HumanoidBone.LeftIndexIntermediate,
+        ["左人差指2"] = HumanoidBone.LeftIndexIntermediate,
+        ["左人指3"] = HumanoidBone.LeftIndexDistal,
+        ["左人差指3"] = HumanoidBone.LeftIndexDistal,
+        ["左中指1"] = HumanoidBone.LeftMiddleProximal,
+        ["左中指2"] = HumanoidBone.LeftMiddleIntermediate,
+        ["左中指3"] = HumanoidBone.LeftMiddleDistal,
+        ["左薬指1"] = HumanoidBone.LeftRingProximal,
+        ["左薬指2"] = HumanoidBone.LeftRingIntermediate,
+        ["左薬指3"] = HumanoidBone.LeftRingDistal,
+        ["左小指1"] = HumanoidBone.LeftLittleProximal,
+        ["左小指2"] = HumanoidBone.LeftLittleIntermediate,
+        ["左小指3"] = HumanoidBone.LeftLittleDistal,
+
+        // MMD Right Fingers
+        ["右親指0"] = HumanoidBone.RightThumbMetacarpal,
+        ["右親指1"] = HumanoidBone.RightThumbProximal,
+        ["右親指2"] = HumanoidBone.RightThumbDistal,
+        ["右人指1"] = HumanoidBone.RightIndexProximal,
+        ["右人差指1"] = HumanoidBone.RightIndexProximal,
+        ["右人指2"] = HumanoidBone.RightIndexIntermediate,
+        ["右人差指2"] = HumanoidBone.RightIndexIntermediate,
+        ["右人指3"] = HumanoidBone.RightIndexDistal,
+        ["右人差指3"] = HumanoidBone.RightIndexDistal,
+        ["右中指1"] = HumanoidBone.RightMiddleProximal,
+        ["右中指2"] = HumanoidBone.RightMiddleIntermediate,
+        ["右中指3"] = HumanoidBone.RightMiddleDistal,
+        ["右薬指1"] = HumanoidBone.RightRingProximal,
+        ["右薬指2"] = HumanoidBone.RightRingIntermediate,
+        ["右薬指3"] = HumanoidBone.RightRingDistal,
+        ["右小指1"] = HumanoidBone.RightLittleProximal,
+        ["右小指2"] = HumanoidBone.RightLittleIntermediate,
+        ["右小指3"] = HumanoidBone.RightLittleDistal
     };
 
     /// <summary>
@@ -575,12 +665,14 @@ public static class HumanoidBoneMap
             }
         }
 
-        // Remove separators (spaces, underscores, dots, hyphens, colons) for canonical lookup.
+        // Remove separators (spaces, underscores, dots, hyphens, colons) and normalize full-width digits for canonical lookup.
         Span<char> buffer = stackalloc char[cleaned.Length];
         var len = 0;
         foreach (var ch in cleaned)
         {
-            if (char.IsLetterOrDigit(ch))
+            if (ch is >= '\uFF10' and <= '\uFF19')
+                buffer[len++] = (char)('0' + (ch - '\uFF10'));
+            else if (char.IsLetterOrDigit(ch))
                 buffer[len++] = ch;
         }
 

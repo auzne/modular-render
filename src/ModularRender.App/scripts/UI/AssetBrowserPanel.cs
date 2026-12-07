@@ -205,6 +205,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
     public event Action<PackCharacterAsset>? ApplyCharacterToActiveRequested;
     public event Action<PackCharacterAsset>? SpawnCharacterTrackRequested;
+    public event Action? ImportCharacterModelRequested;
     public event Action<ScenePropKind>? AddPropRequested;
     public event Action? OpenPackCreatorRequested;
     public event Action? ImportPackRequested;
@@ -411,6 +412,15 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
     private void PopulateCharactersList(string query)
     {
+        var importBtn = new Button
+        {
+            Text = "+ Import Character Model (.glb / .gltf / .vrm)...",
+            TooltipText = "Import a custom rigged character from Blender, Mixamo, VRoid, or MMD (via Blender glTF export)",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        importBtn.Pressed += () => ImportCharacterModelRequested?.Invoke();
+        _listBox.AddChild(importBtn);
+
         var chars = _library.GetAllCharacters()
             .Where(c => string.IsNullOrEmpty(_selectedPackFilter) || string.Equals(c.PackId, _selectedPackFilter, StringComparison.Ordinal))
             .Where(c => string.IsNullOrEmpty(query) ||

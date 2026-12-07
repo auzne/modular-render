@@ -18,9 +18,9 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
 {
     private readonly Dictionary<string, RawClipBundle> _rawClipCache = new(StringComparer.Ordinal);
 
-    public string FormatName => "glTF 2.0 (SkeletonProfileHumanoid)";
+    public string FormatName => "glTF 2.0 / VRM (SkeletonProfileHumanoid)";
 
-    public IReadOnlyList<string> SupportedExtensions { get; } = [".glb", ".gltf"];
+    public IReadOnlyList<string> SupportedExtensions { get; } = [".glb", ".gltf", ".vrm"];
 
     public bool CanLoad(string filePath)
     {
