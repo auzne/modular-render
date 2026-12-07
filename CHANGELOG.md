@@ -7,8 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-07
+
 ### Added
-- **Project "Files" Docked Panel** (`ProjectFileInventory`, `ProjectFilesDockPanel`, `MultiPackAssetResolver`, `MainWorkspace`): Added a retractable, movable **Files** dock window displaying every file related to the active project — grouped by **Project**, **Characters** (including MMD referenced sibling textures), **Props**, **Scenery**, **Audio & Lip-Sync**, **Packs**, and **Animation Clips** — with a toggleable **Path** column displaying clean relative paths (full absolute paths preserved in tooltips, OS reveal, and clipboard actions), live search filtering, missing-file indicators & rail badge count, double-click reveal, and a right-click context menu (**Open in File Explorer**, **Open Containing Folder**, **Open File**, **Copy Relative Path**, **Copy Absolute Path**, **Copy Containing Folder Path**, **Show Path Column**, **Refresh**).
+- **Project "Files" Docked Panel** (`ProjectFileInventory`, `ProjectFilesDockPanel`, `MultiPackAssetResolver`, `MainWorkspace`): Added a retractable, movable **Files** dock window displaying every file related to the active project — grouped by **Project**, **Characters** (including MMD referenced sibling textures), **Props**, **Scenery**, **Audio & Lip-Sync**, **Packs**, and **Animation Clips** — with a toggleable **Path** column (hidden by default) displaying clean relative paths (full absolute paths preserved in tooltips, OS reveal, and clipboard actions), live search filtering, missing-file indicators & rail badge count, double-click reveal, and a right-click context menu (**Open in File Explorer**, **Open Containing Folder**, **Open File**, **Copy Relative Path**, **Copy Absolute Path**, **Copy Containing Folder Path**, **Show Path Column**, **Refresh**).
 
 ### Fixed
 - **macOS `arm64` Export Texture Compression** (`project.godot`): Enabled `rendering/textures/vram_compression/import_etc2_astc=true` required by Godot 4 when exporting Apple Silicon (`arm64`) macOS bundles.
