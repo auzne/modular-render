@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Strict Timeline Scroll Axis Isolation** (`TimelineSequencerPanel`): Normal mouse-wheel scrolling now strictly scrolls the timeline horizontally (and stops at horizontal boundaries without spilling into vertical scrolling), while `Shift + Scroll` strictly scrolls vertically.
+
 ## [0.9.3] - 2026-12-07
 
 ### Added

@@ -254,20 +254,16 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _canvas.ScrubRequested += time => ScrubRequested?.Invoke(time);
         _canvas.SelectionRequested += OnCanvasSelectionRequested;
         _canvas.ContextMenuRequested += ShowCanvasContextMenu;
-        _canvas.VerticalScrollRequested += deltaPx =>
-        {
-            _verticalScroll.ScrollVertical = Math.Max(0, _verticalScroll.ScrollVertical + deltaPx);
-        };
+        _canvas.ScrollWheelRequested += (deltaPx, vertical) => ApplyTimelineScrollDelta(deltaPx, vertical);
         _horizontalScroll.GuiInput += @event =>
         {
-            if (@event is InputEventMouseButton { Pressed: true, ShiftPressed: true } mb &&
-                mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
-            {
-                var step = (int)MathF.Round(TrackRowHeight * 1.25f);
-                var delta = mb.ButtonIndex == MouseButton.WheelDown ? step : -step;
-                _verticalScroll.ScrollVertical = Math.Max(0, _verticalScroll.ScrollVertical + delta);
+            if (TryHandleTimelineWheelEvent(@event))
                 _horizontalScroll.AcceptEvent();
-            }
+        };
+        _verticalScroll.GuiInput += @event =>
+        {
+            if (TryHandleTimelineWheelEvent(@event))
+                _verticalScroll.AcceptEvent();
         };
         _canvas.GraphNodeFocusRequested += (charTrackId, layerId, nodeId) =>
         {
@@ -495,6 +491,57 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
         ApplySelection(selection);
         RebuildHeadersAndRows();
+    }
+
+    private bool TryHandleTimelineWheelEvent(InputEvent @event)
+    {
+        if (@event is not InputEventMouseButton { Pressed: true } mb)
+            return false;
+
+        if (mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
+        {
+            var sign = mb.ButtonIndex == MouseButton.WheelDown ? 1 : -1;
+            var factor = mb.Factor > 0f ? mb.Factor : 1f;
+            if (mb.ShiftPressed)
+            {
+                var step = (int)MathF.Round(TrackRowHeight * 1.25f * factor);
+                ApplyTimelineScrollDelta(sign * Math.Max(1, step), vertical: true);
+            }
+            else
+            {
+                var step = (int)MathF.Round(72f * factor);
+                ApplyTimelineScrollDelta(sign * Math.Max(1, step), vertical: false);
+            }
+
+            return true;
+        }
+
+        if (mb.ButtonIndex is MouseButton.WheelLeft or MouseButton.WheelRight)
+        {
+            var sign = mb.ButtonIndex == MouseButton.WheelRight ? 1 : -1;
+            var factor = mb.Factor > 0f ? mb.Factor : 1f;
+            var step = (int)MathF.Round(72f * factor);
+            ApplyTimelineScrollDelta(sign * Math.Max(1, step), vertical: false);
+            return true;
+        }
+
+        return false;
+    }
+
+    private void ApplyTimelineScrollDelta(int deltaPx, bool vertical)
+    {
+        if (vertical)
+        {
+            var vBar = _verticalScroll.GetVScrollBar();
+            var maxV = vBar is not null ? (int)MathF.Max(0f, (float)(vBar.MaxValue - vBar.Page)) : int.MaxValue;
+            _verticalScroll.ScrollVertical = Math.Clamp(_verticalScroll.ScrollVertical + deltaPx, 0, maxV);
+        }
+        else
+        {
+            var hBar = _horizontalScroll.GetHScrollBar();
+            var maxH = hBar is not null ? (int)MathF.Max(0f, (float)(hBar.MaxValue - hBar.Page)) : int.MaxValue;
+            _horizontalScroll.ScrollHorizontal = Math.Clamp(_horizontalScroll.ScrollHorizontal + deltaPx, 0, maxH);
+        }
     }
 
     private void ApplySelection(SequencerSelection selection)
@@ -1965,7 +2012,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         public event Action<SequencerSelection>? SelectionRequested;
         public event Action<string, string, string>? GraphNodeFocusRequested;
         public event Action<SequencerRowDescriptor?, float>? ContextMenuRequested;
-        public event Action<int>? VerticalScrollRequested;
+        public event Action<int, bool>? ScrollWheelRequested;
 
         public void BindData(
             SceneProject project,
@@ -2042,10 +2089,32 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     AcceptEvent();
                     break;
 
-                case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown, Pressed: true, ShiftPressed: true } wheel:
+                case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown, Pressed: true } wheel:
                 {
-                    var step = (int)MathF.Round(TrackRowHeight * 1.25f);
-                    VerticalScrollRequested?.Invoke(wheel.ButtonIndex == MouseButton.WheelDown ? step : -step);
+                    var sign = wheel.ButtonIndex == MouseButton.WheelDown ? 1 : -1;
+                    var factor = wheel.Factor > 0f ? wheel.Factor : 1f;
+                    if (wheel.ShiftPressed)
+                    {
+                        var step = (int)MathF.Round(TrackRowHeight * 1.25f * factor);
+                        ScrollWheelRequested?.Invoke(sign * Math.Max(1, step), true);
+                    }
+                    else
+                    {
+                        var step = (int)MathF.Round(72f * factor);
+                        ScrollWheelRequested?.Invoke(sign * Math.Max(1, step), false);
+                    }
+
+                    // Always accept wheel events even at scroll boundaries so horizontal scrolling never spills into vertical scrolling.
+                    AcceptEvent();
+                    break;
+                }
+
+                case InputEventMouseButton { ButtonIndex: MouseButton.WheelLeft or MouseButton.WheelRight, Pressed: true } hWheel:
+                {
+                    var sign = hWheel.ButtonIndex == MouseButton.WheelRight ? 1 : -1;
+                    var factor = hWheel.Factor > 0f ? hWheel.Factor : 1f;
+                    var step = (int)MathF.Round(72f * factor);
+                    ScrollWheelRequested?.Invoke(sign * Math.Max(1, step), false);
                     AcceptEvent();
                     break;
                 }
