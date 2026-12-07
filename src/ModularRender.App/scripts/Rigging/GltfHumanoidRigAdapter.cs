@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using Godot;
 using ModularRender.Core.Abstractions;
+using ModularRender.Core.Physics;
+using ModularRender.Core.Rigging;
 using NumQuaternion = System.Numerics.Quaternion;
 using NumVector3 = System.Numerics.Vector3;
 
@@ -33,13 +35,15 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
 
     public RigBoneMapping InspectRig(string filePath)
     {
+        VrmMetadataParser.TryParseFile(filePath, out var vrmMeta);
         var sceneRoot = LoadGltfScene(filePath);
         try
         {
             var skeleton = FindFirstNodeOfType<Skeleton3D>(sceneRoot)
                 ?? throw new InvalidDataException($"No Skeleton3D found in glTF file '{filePath}'.");
 
-            return BuildBoneMapping(sceneRoot.Name, filePath, skeleton);
+            var charName = !string.IsNullOrWhiteSpace(vrmMeta?.Title) ? vrmMeta.Title! : sceneRoot.Name.ToString();
+            return BuildBoneMapping(charName, filePath, skeleton, vrmMeta);
         }
         finally
         {
@@ -49,13 +53,15 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
 
     public LoadedCharacterRig LoadCharacter(string filePath)
     {
+        VrmMetadataParser.TryParseFile(filePath, out var vrmMeta);
         var sceneRoot = LoadGltfScene(filePath);
         var rootNode = sceneRoot as Node3D ?? WrapInNode3D(sceneRoot);
 
         var skeleton = FindFirstNodeOfType<Skeleton3D>(rootNode)
             ?? throw new InvalidDataException($"No Skeleton3D found in character file '{filePath}'.");
 
-        var mapping = BuildBoneMapping(rootNode.Name, filePath, skeleton);
+        var charName = !string.IsNullOrWhiteSpace(vrmMeta?.Title) ? vrmMeta.Title! : rootNode.Name.ToString();
+        var mapping = BuildBoneMapping(charName, filePath, skeleton, vrmMeta);
         var profile = new SkeletonProfileHumanoid();
         var boneMap = new BoneMap { Profile = profile };
 
@@ -71,6 +77,12 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
             rootNode.AddChild(animPlayer);
         }
 
+        if (vrmMeta is not null && vrmMeta.MToonMaterials.Count > 0)
+            ApplyVrmMToonMaterialHints(rootNode, vrmMeta.MToonMaterials);
+
+        var hasAuthoredTextures = DetectAuthoredTexturedMaterials(rootNode) ||
+                                  (vrmMeta is not null && vrmMeta.MToonMaterials.Count > 0);
+
         var skeletonRelPath = ComputeRelativePath(rootNode, skeleton);
 
         return new LoadedCharacterRig
@@ -81,7 +93,10 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
             HumanoidProfile = profile,
             BoneMap = boneMap,
             BoneMapping = mapping,
-            SkeletonPathFromAnimationRoot = skeletonRelPath
+            SkeletonPathFromAnimationRoot = skeletonRelPath,
+            VrmMetadata = vrmMeta,
+            SecondaryMotionRig = vrmMeta?.SecondaryMotionRig ?? SecondaryMotionRigDefinition.Empty,
+            HasAuthoredTexturedMaterials = hasAuthoredTextures
         };
     }
 
@@ -450,14 +465,125 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
         return nameCount > 0 ? path.GetName(nameCount - 1).ToString() : null;
     }
 
-    private RigBoneMapping BuildBoneMapping(string characterName, string filePath, Skeleton3D skeleton)
+    private RigBoneMapping BuildBoneMapping(
+        string characterName,
+        string filePath,
+        Skeleton3D skeleton,
+        VrmDocumentMetadata? vrmMeta)
     {
         var boneCount = skeleton.GetBoneCount();
         var boneNames = new string[boneCount];
         for (var i = 0; i < boneCount; i++)
             boneNames[i] = skeleton.GetBoneName(i);
 
-        return HumanoidBoneMap.BuildMapping(characterName, filePath, FormatName, boneNames);
+        var formatLabel = vrmMeta?.Version switch
+        {
+            VrmVersion.Vrm10 => $"VRM 1.0 ({vrmMeta.SpecVersion ?? "1.0"})",
+            VrmVersion.Vrm0x => $"VRM 0.x ({vrmMeta.SpecVersion ?? "0.0"})",
+            _ => FormatName
+        };
+
+        var mapping = HumanoidBoneMap.BuildMapping(
+            characterName,
+            filePath,
+            formatLabel,
+            boneNames,
+            vrmMeta?.AuthoritativeHumanoidBones);
+
+        if (vrmMeta is null)
+            return mapping;
+
+        return mapping with
+        {
+            VrmVersionLabel = vrmMeta.Version == VrmVersion.Vrm10 ? "VRM 1.0" : "VRM 0.x",
+            ModelAuthor = vrmMeta.Author,
+            ExpressionPresetCount = vrmMeta.Expressions.Count,
+            MToonMaterialCount = vrmMeta.MToonMaterials.Count,
+            SpringChainCount = vrmMeta.SecondaryMotionRig.Chains.Count,
+            SpringColliderCount = vrmMeta.SecondaryMotionRig.Colliders.Count
+        };
+    }
+
+    private static void ApplyVrmMToonMaterialHints(Node root, IReadOnlyList<VrmMToonMaterialMetadata> mtoonList)
+    {
+        var byName = new Dictionary<string, VrmMToonMaterialMetadata>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in mtoonList)
+        {
+            if (!string.IsNullOrWhiteSpace(item.MaterialName) && !byName.ContainsKey(item.MaterialName))
+                byName[item.MaterialName] = item;
+        }
+
+        ApplyVrmMToonRecursive(root, byName);
+    }
+
+    private static void ApplyVrmMToonRecursive(Node node, Dictionary<string, VrmMToonMaterialMetadata> byName)
+    {
+        if (node is MeshInstance3D meshInst && meshInst.Mesh is Mesh mesh)
+        {
+            var surfaceCount = mesh.GetSurfaceCount();
+            for (var s = 0; s < surfaceCount; s++)
+            {
+                var mat = meshInst.GetActiveMaterial(s);
+                if (mat is not StandardMaterial3D stdMat)
+                    continue;
+
+                var matName = stdMat.ResourceName;
+                if (string.IsNullOrWhiteSpace(matName) || !byName.TryGetValue(matName, out var mtoon))
+                    continue;
+
+                var cloned = (StandardMaterial3D)stdMat.Duplicate();
+                cloned.DiffuseMode = BaseMaterial3D.DiffuseModeEnum.Toon;
+                cloned.SpecularMode = BaseMaterial3D.SpecularModeEnum.Toon;
+                if (mtoon.DoubleSided)
+                    cloned.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+
+                var rimLuma = (mtoon.RimColor.R + mtoon.RimColor.G + mtoon.RimColor.B) / 3f;
+                if (rimLuma > 0.02f)
+                {
+                    cloned.RimEnabled = true;
+                    cloned.Rim = Math.Clamp(rimLuma, 0.1f, 0.85f);
+                    cloned.RimTint = 0.5f;
+                }
+
+                if (mtoon.OutlineEnabled && mtoon.OutlineWidthMeters > 0.0005f)
+                {
+                    cloned.NextPass = new StandardMaterial3D
+                    {
+                        CullMode = BaseMaterial3D.CullModeEnum.Front,
+                        ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                        Grow = true,
+                        GrowAmount = Math.Clamp(mtoon.OutlineWidthMeters, 0.001f, 0.03f),
+                        AlbedoColor = new Color(mtoon.OutlineColor.R, mtoon.OutlineColor.G, mtoon.OutlineColor.B, 1f)
+                    };
+                }
+
+                meshInst.SetSurfaceOverrideMaterial(s, cloned);
+            }
+        }
+
+        foreach (var child in node.GetChildren())
+            ApplyVrmMToonRecursive(child, byName);
+    }
+
+    private static bool DetectAuthoredTexturedMaterials(Node node)
+    {
+        if (node is MeshInstance3D meshInst && meshInst.Mesh is Mesh mesh)
+        {
+            var surfaceCount = mesh.GetSurfaceCount();
+            for (var s = 0; s < surfaceCount; s++)
+            {
+                if (meshInst.GetActiveMaterial(s) is BaseMaterial3D baseMat && baseMat.AlbedoTexture is not null)
+                    return true;
+            }
+        }
+
+        foreach (var child in node.GetChildren())
+        {
+            if (DetectAuthoredTexturedMaterials(child))
+                return true;
+        }
+
+        return false;
     }
 
     private Node LoadGltfScene(string filePath)

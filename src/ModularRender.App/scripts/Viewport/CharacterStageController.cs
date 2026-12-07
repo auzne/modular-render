@@ -1,20 +1,37 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using Godot;
 using ModularRender.App.Rigging;
 using ModularRender.Core.Abstractions;
 using ModularRender.Core.Packs;
+using ModularRender.Core.Physics;
 using ModularRender.Core.Timeline;
 using NumVector3 = System.Numerics.Vector3;
 
 namespace ModularRender.App.Viewport;
 
 /// <summary>
+/// Live secondary-motion status summary for a runtime character actor (used by Character Inspector).
+/// </summary>
+public readonly record struct SecondaryMotionActorStatus(
+    bool HasSimulationData,
+    string SourceFormat,
+    int ChainCount,
+    int JointCount,
+    int ColliderCount,
+    bool IsBaked,
+    int BakedFrameCount,
+    float BakedFps);
+
+/// <summary>
 /// Manages multiple runtime 3D character rigs inside the <see cref="SubViewport"/>,
 /// synchronizing <see cref="CharacterTrack"/> instances, deterministic skeletal poses,
-/// world root transforms, and live <c>Head</c>/<c>Chest</c> bone world positions for Director Assist cameras.
+/// auto-baked SpringBone secondary motion, world root transforms, and live <c>Head</c>/<c>Chest</c>
+/// bone world positions for Director Assist cameras.
 /// </summary>
 public sealed class CharacterStageController
 {
@@ -25,6 +42,7 @@ public sealed class CharacterStageController
 
     private readonly Dictionary<string, RuntimeActor> _actors = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CharacterBoneAnchors> _boneAnchorBuffer = new(StringComparer.Ordinal);
+    private CompiledTimeline? _lastCompiledTimeline;
 
     public CharacterStageController(
         Node sceneParent,
@@ -49,6 +67,8 @@ public sealed class CharacterStageController
     {
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(compiledTimeline);
+
+        _lastCompiledTimeline = compiledTimeline;
 
         var desiredIds = new HashSet<string>(
             project.CharacterTracks.Select(t => t.TrackId),
@@ -95,12 +115,14 @@ public sealed class CharacterStageController
                 var chestBoneIdx = FindCanonicalBoneIndex(rig, HumanoidBone.Chest, HumanoidBone.UpperChest, HumanoidBone.Spine);
                 var headBoneIdx = FindCanonicalBoneIndex(rig, HumanoidBone.Head, HumanoidBone.Neck, HumanoidBone.Chest);
                 var skeletonLocal = ComputeRelativeTransform(rig.RootNode, rig.Skeleton);
+                var springAdapter = new GodotSpringBoneSkeletonAdapter(rig.Skeleton);
 
                 actor = new RuntimeActor(
                     track.TrackId,
                     modelPath,
                     rig,
                     player,
+                    springAdapter,
                     meshes,
                     chestBoneIdx,
                     headBoneIdx,
@@ -112,6 +134,13 @@ public sealed class CharacterStageController
 
             actor.Track = track;
             actor.Player.SetTrack(compiledChar.CompiledGraphTrack.HasErrors ? null : compiledChar.CompiledGraphTrack);
+
+            var expectedBakeKey = ComputeSecondaryMotionCacheKey(actor, compiledChar, compiledTimeline.TotalDuration);
+            if (!string.Equals(actor.ExpectedBakeKey, expectedBakeKey, StringComparison.Ordinal))
+            {
+                actor.ExpectedBakeKey = expectedBakeKey;
+                actor.BakedSecondaryMotion = null;
+            }
         }
 
         return changed;
@@ -129,6 +158,16 @@ public sealed class CharacterStageController
         var actorWorldTransforms = new Dictionary<string, (RuntimeActor Actor, EvaluatedCharacterState State, Transform3D SkelWorld)>(
             sample.CharacterStates.Count,
             StringComparer.Ordinal);
+
+        // Pass 0: Auto-bake deterministic secondary motion (SpringBone) on demand whenever invalidated.
+        foreach (var charState in sample.CharacterStates)
+        {
+            if (!_actors.TryGetValue(charState.TrackId, out var actor))
+                continue;
+
+            if (charState.IsVisible && !charState.IsMuted)
+                EnsureSecondaryMotionBaked(actor);
+        }
 
         // Pass 1: Pose all characters (multi-layer + lip-sync + prop seat Contact IK).
         foreach (var charState in sample.CharacterStates)
@@ -198,6 +237,16 @@ public sealed class CharacterStageController
                 followerEntry.State.WorldTransform.Scale);
         }
 
+        // Pass 2.5: Overlay deterministic baked secondary motion (SpringBone hair/cloth) on top of posed skeletons.
+        foreach (var (_, (actor, charState, _)) in actorWorldTransforms)
+        {
+            if (!charState.IsVisible || charState.IsMuted || !actor.Track.SecondaryMotion.Enabled)
+                continue;
+
+            if (actor.BakedSecondaryMotion is { IsEmpty: false } bakedCache)
+                actor.Player.ApplyBakedBonePoseCache(bakedCache, sample.TimeSeconds);
+        }
+
         // Pass 3: Compute exact world-space Head and Chest bone positions directly from final posed Skeleton3D.
         foreach (var (trackId, (actor, charState, skelWorld)) in actorWorldTransforms)
         {
@@ -221,10 +270,162 @@ public sealed class CharacterStageController
         return _boneAnchorBuffer;
     }
 
-    public IEnumerable<(CharacterTrack Track, IReadOnlyList<MeshInstance3D> Meshes)> EnumerateActorMeshes()
+    public IEnumerable<(CharacterTrack Track, IReadOnlyList<MeshInstance3D> Meshes, bool HasAuthoredTexturedMaterials)> EnumerateActorMeshes()
     {
         foreach (var actor in _actors.Values)
-            yield return (actor.Track, actor.Meshes);
+            yield return (actor.Track, actor.Meshes, actor.Rig.HasAuthoredTexturedMaterials);
+    }
+
+    /// <summary>
+    /// Invalidates cached secondary motion for one character (or all characters when <paramref name="trackId"/> is null)
+    /// so the next evaluation deterministically re-bakes from scratch.
+    /// </summary>
+    public void ForceRebakeSecondaryMotion(string? trackId = null)
+    {
+        if (!string.IsNullOrWhiteSpace(trackId))
+        {
+            if (_actors.TryGetValue(trackId, out var actor))
+            {
+                actor.ManualBakeRevision++;
+                actor.BakedSecondaryMotion = null;
+                actor.ExpectedBakeKey = $"{actor.ExpectedBakeKey}#rev{actor.ManualBakeRevision}";
+            }
+
+            return;
+        }
+
+        foreach (var actor in _actors.Values)
+        {
+            actor.ManualBakeRevision++;
+            actor.BakedSecondaryMotion = null;
+            actor.ExpectedBakeKey = $"{actor.ExpectedBakeKey}#rev{actor.ManualBakeRevision}";
+        }
+    }
+
+    public bool TryGetSecondaryMotionStatus(string trackId, out SecondaryMotionActorStatus status)
+    {
+        if (_actors.TryGetValue(trackId, out var actor))
+        {
+            var rigDef = actor.Rig.SecondaryMotionRig;
+            var cache = actor.BakedSecondaryMotion;
+            status = new SecondaryMotionActorStatus(
+                HasSimulationData: rigDef.HasSimulationData,
+                SourceFormat: rigDef.SourceFormat,
+                ChainCount: rigDef.Chains.Count,
+                JointCount: rigDef.TotalJointCount,
+                ColliderCount: rigDef.Colliders.Count,
+                IsBaked: cache is { IsEmpty: false },
+                BakedFrameCount: cache?.FrameCount ?? 0,
+                BakedFps: cache?.SampleFps ?? actor.Track.SecondaryMotion.SimulationFps);
+            return true;
+        }
+
+        status = default;
+        return false;
+    }
+
+    private void EnsureSecondaryMotionBaked(RuntimeActor actor)
+    {
+        var rigDef = actor.Rig.SecondaryMotionRig;
+        if (!rigDef.HasSimulationData || !actor.Track.SecondaryMotion.Enabled)
+        {
+            actor.BakedSecondaryMotion = null;
+            return;
+        }
+
+        if (_lastCompiledTimeline is null)
+            return;
+
+        var cacheKey = actor.ExpectedBakeKey;
+        if (actor.BakedSecondaryMotion is not null &&
+            string.Equals(actor.BakedSecondaryMotion.CacheKey, cacheKey, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var timeline = _lastCompiledTimeline;
+        var duration = MathF.Max(0f, timeline.TotalDuration);
+        var settings = actor.Track.SecondaryMotion;
+        var trackId = actor.TrackId;
+
+        var solver = new SpringBoneSolver();
+        actor.BakedSecondaryMotion = solver.BakeTimeline(
+            cacheKey,
+            rigDef,
+            actor.SpringSkeletonAdapter,
+            settings,
+            duration,
+            sampleTime =>
+            {
+                var eval = timeline.Evaluate(sampleTime);
+                EvaluatedCharacterState? charState = null;
+                for (var i = 0; i < eval.CharacterStates.Count; i++)
+                {
+                    if (string.Equals(eval.CharacterStates[i].TrackId, trackId, StringComparison.Ordinal))
+                    {
+                        charState = eval.CharacterStates[i];
+                        break;
+                    }
+                }
+
+                if (charState is null)
+                    return;
+
+                var wt = charState.WorldTransform;
+                var rootBasis = Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(wt.YawDegrees), 0f))
+                    .Scaled(Vector3.One * wt.Scale);
+                var rootWorld = new Transform3D(rootBasis, new Vector3(wt.Position.X, wt.Position.Y, wt.Position.Z));
+                var skelWorld = rootWorld * actor.SkeletonLocalToRoot;
+
+                actor.SpringSkeletonAdapter.UpdateWorldTransform(skelWorld, wt.Scale);
+                if (charState.IsVisible && !charState.IsMuted)
+                    actor.Player.ApplyEvaluatedState(charState, skelWorld, wt.Scale);
+                else
+                    actor.Rig.Skeleton.ResetBonePoses();
+            });
+    }
+
+    private static string ComputeSecondaryMotionCacheKey(
+        RuntimeActor actor,
+        CompiledCharacterTrack compiledChar,
+        float totalTimelineDuration)
+    {
+        var sb = new StringBuilder(256);
+        sb.Append(actor.ModelPath).Append('|')
+          .Append(actor.ManualBakeRevision).Append('|')
+          .Append(totalTimelineDuration.ToString("F3", CultureInfo.InvariantCulture)).Append('|')
+          .Append(actor.Track.SecondaryMotion.ComputeFingerprint()).Append('|')
+          .Append(actor.Track.InitialTransform.Position.X.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+          .Append(actor.Track.InitialTransform.Position.Y.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+          .Append(actor.Track.InitialTransform.Position.Z.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+          .Append(actor.Track.InitialTransform.YawDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
+          .Append(actor.Track.InitialTransform.Scale.ToString("F3", CultureInfo.InvariantCulture)).Append('|')
+          .Append(actor.Track.EnableRootMotion ? '1' : '0').Append('|');
+
+        for (var l = 0; l < compiledChar.Layers.Count; l++)
+        {
+            var layer = compiledChar.Layers[l];
+            sb.Append('L').Append(l).Append(':')
+              .Append(layer.Layer.Muted ? 'M' : 'A')
+              .Append(layer.Layer.StartOffsetSeconds.ToString("F3", CultureInfo.InvariantCulture))
+              .Append(layer.Layer.LoopLayer ? 'R' : 'O');
+            var segs = layer.CompiledGraphTrack.Segments;
+            for (var s = 0; s < segs.Count; s++)
+            {
+                var seg = segs[s];
+                sb.Append('(')
+                  .Append(seg.AnimationId).Append(',')
+                  .Append(seg.StartTime.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+                  .Append(seg.Duration.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+                  .Append(seg.Speed.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
+                  .Append(seg.Mirror ? '1' : '0').Append(',')
+                  .Append(seg.PropAnchorTarget?.PropId ?? string.Empty).Append(':')
+                  .Append(seg.PropAnchorTarget?.AnchorId ?? string.Empty)
+                  .Append(')');
+            }
+        }
+
+        return sb.ToString();
     }
 
     public LoadedCharacterRig? TryGetRig(string trackId)
@@ -305,6 +506,7 @@ public sealed class CharacterStageController
             string modelPath,
             LoadedCharacterRig rig,
             CompiledTrackPlayer player,
+            GodotSpringBoneSkeletonAdapter springSkeletonAdapter,
             IReadOnlyList<MeshInstance3D> meshes,
             int chestBoneIndex,
             int headBoneIndex,
@@ -314,6 +516,7 @@ public sealed class CharacterStageController
             ModelPath = modelPath;
             Rig = rig;
             Player = player;
+            SpringSkeletonAdapter = springSkeletonAdapter;
             Meshes = meshes;
             ChestBoneIndex = chestBoneIndex;
             HeadBoneIndex = headBoneIndex;
@@ -330,10 +533,14 @@ public sealed class CharacterStageController
         public string ModelPath { get; }
         public LoadedCharacterRig Rig { get; }
         public CompiledTrackPlayer Player { get; }
+        public GodotSpringBoneSkeletonAdapter SpringSkeletonAdapter { get; }
         public IReadOnlyList<MeshInstance3D> Meshes { get; }
         public int ChestBoneIndex { get; }
         public int HeadBoneIndex { get; }
         public Transform3D SkeletonLocalToRoot { get; }
         public CharacterTrack Track { get; set; }
+        public int ManualBakeRevision { get; set; }
+        public string ExpectedBakeKey { get; set; } = string.Empty;
+        public BakedBonePoseCache? BakedSecondaryMotion { get; set; }
     }
 }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Godot;
+using ModularRender.App.Viewport;
 using ModularRender.Core.Animations;
 using ModularRender.Core.Commands;
 using ModularRender.Core.Compiler;
@@ -324,6 +325,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             captureViewportCamera,
             () => _playbackTime);
         _inspector.AddTimelineLayerRequested += AppendTimelineLayer;
+        _inspector.RebakeSecondaryMotionRequested += trackId => RebakeSecondaryMotionRequested?.Invoke(trackId);
         _inspector.SelectionDeleted += () =>
         {
             ApplySelection(default);
@@ -338,6 +340,15 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     public event Action? ImportSceneryRequested;
     public event Action<bool>? CameraFollowChanged;
     public event Action<SequencerSelection>? SelectionChanged;
+    public event Action<string>? RebakeSecondaryMotionRequested;
+
+    public Func<string, SecondaryMotionActorStatus?>? SecondaryMotionStatusProvider
+    {
+        get => _inspector.SecondaryMotionStatusProvider;
+        set => _inspector.SecondaryMotionStatusProvider = value;
+    }
+
+    public void RefreshInspector() => _inspector.Refresh();
 
     public string? ActiveCharacterTrackId => _activeCharacterTrackId;
     public string? ActiveLayerId => _activeLayerId;

@@ -237,8 +237,20 @@ public sealed partial class CharacterImportDialog : Window
             var lines = new List<string>
             {
                 $"[b][color={statusColor}]{statusHeader}[/color][/b]",
-                $"Skeleton Bones: [b]{mapping.AllSkeletonBones.Count}[/b]  |  Canonical Mapped: [b]{mapping.MappedBones.Count}[/b]  |  Fingers: [b]{fingerCount}/30[/b]  |  Toes: [b]{toeCount}/2[/b]"
+                $"Format: [b]{mapping.FormatName}[/b]  |  Skeleton Bones: [b]{mapping.AllSkeletonBones.Count}[/b]  |  Canonical Mapped: [b]{mapping.MappedBones.Count}[/b]  |  Fingers: [b]{fingerCount}/30[/b]  |  Toes: [b]{toeCount}/2[/b]"
             };
+
+            if (!string.IsNullOrWhiteSpace(mapping.VrmVersionLabel))
+            {
+                var authorSuffix = !string.IsNullOrWhiteSpace(mapping.ModelAuthor)
+                    ? $"  |  Author: [b]{mapping.ModelAuthor}[/b]"
+                    : string.Empty;
+                lines.Add(
+                    $"[color=#7fd8ff]{mapping.VrmVersionLabel} Extensions:[/color] " +
+                    $"Expressions: [b]{mapping.ExpressionPresetCount}[/b]  |  " +
+                    $"MToon Materials: [b]{mapping.MToonMaterialCount}[/b]  |  " +
+                    $"SpringBone: [b]{mapping.SpringChainCount} chain(s), {mapping.SpringColliderCount} collider(s)[/b]{authorSuffix}");
+            }
 
             if (mapping.UnmappedRequiredBones.Count > 0)
             {

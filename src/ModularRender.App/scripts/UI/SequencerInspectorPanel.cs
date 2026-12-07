@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using ModularRender.App.Viewport;
 using ModularRender.Core.Abstractions;
 using ModularRender.Core.Animations;
 using ModularRender.Core.Audio;
 using ModularRender.Core.Commands;
 using ModularRender.Core.Interactions;
+using ModularRender.Core.Physics;
 using ModularRender.Core.Timeline;
 
 namespace ModularRender.App.UI;
@@ -98,6 +100,16 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     private readonly CheckBox _charRootMotionCheck;
     private readonly CheckBox _charVisibleCheck;
     private readonly CheckBox _charMutedCheck;
+    private readonly Label _charPhysicsStatusLabel;
+    private readonly CheckBox _charPhysicsEnabledCheck;
+    private readonly SpinBox _charPhysicsStiffnessSpin;
+    private readonly SpinBox _charPhysicsGravitySpin;
+    private readonly SpinBox _charPhysicsDragSpin;
+    private readonly SpinBox _charPhysicsWindXSpin;
+    private readonly SpinBox _charPhysicsWindZSpin;
+    private readonly SpinBox _charPhysicsTurbulenceSpin;
+    private readonly SpinBox _charPhysicsFpsSpin;
+    private readonly Button _charRebakePhysicsBtn;
     private readonly Button _addCharLayerBtn;
     private readonly Button _removeCharBtn;
 
@@ -310,6 +322,70 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         charFlagsRow2.AddChild(_charVisibleCheck);
         charFlagsRow2.AddChild(_charMutedCheck);
         _charBox.AddChild(charFlagsRow2);
+
+        _charBox.AddChild(new HSeparator());
+        _charBox.AddChild(new Label
+        {
+            Text = "Secondary Motion (SpringBone)",
+            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+        });
+
+        _charPhysicsStatusLabel = new Label
+        {
+            Text = "No SpringBone chains detected on this rig.",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Modulate = new Color(0.68f, 0.76f, 0.84f)
+        };
+        _charBox.AddChild(_charPhysicsStatusLabel);
+
+        _charPhysicsEnabledCheck = new CheckBox
+        {
+            Text = "Enable Hair / Cloth Physics",
+            ButtonPressed = true
+        };
+        _charPhysicsEnabledCheck.Toggled += _ => ApplyCharacterFromUi();
+        _charBox.AddChild(_charPhysicsEnabledCheck);
+
+        _charPhysicsStiffnessSpin = new SpinBox { MinValue = 0.0, MaxValue = 4.0, Step = 0.05, Value = 1.0, Suffix = "x" };
+        _charPhysicsStiffnessSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charBox.AddChild(MakeRow("Stiffness", _charPhysicsStiffnessSpin));
+
+        _charPhysicsGravitySpin = new SpinBox { MinValue = 0.0, MaxValue = 4.0, Step = 0.05, Value = 1.0, Suffix = "x" };
+        _charPhysicsGravitySpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charBox.AddChild(MakeRow("Gravity", _charPhysicsGravitySpin));
+
+        _charPhysicsDragSpin = new SpinBox { MinValue = 0.1, MaxValue = 4.0, Step = 0.05, Value = 1.0, Suffix = "x" };
+        _charPhysicsDragSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charBox.AddChild(MakeRow("Drag", _charPhysicsDragSpin));
+
+        _charPhysicsWindXSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.1, Value = 0.0, Suffix = "m/s" };
+        _charPhysicsWindXSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charBox.AddChild(MakeRow("Wind X", _charPhysicsWindXSpin));
+
+        _charPhysicsWindZSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.1, Value = 0.0, Suffix = "m/s" };
+        _charPhysicsWindZSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charBox.AddChild(MakeRow("Wind Z", _charPhysicsWindZSpin));
+
+        _charPhysicsTurbulenceSpin = new SpinBox { MinValue = 0.0, MaxValue = 3.0, Step = 0.05, Value = 0.0 };
+        _charPhysicsTurbulenceSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charBox.AddChild(MakeRow("Wind Gusts", _charPhysicsTurbulenceSpin));
+
+        _charPhysicsFpsSpin = new SpinBox { MinValue = 24, MaxValue = 120, Step = 6, Value = 60, Suffix = "Hz" };
+        _charPhysicsFpsSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charBox.AddChild(MakeRow("Bake Rate", _charPhysicsFpsSpin));
+
+        _charRebakePhysicsBtn = new Button
+        {
+            Text = "Re-Bake Physics Cache",
+            TooltipText = "Invalidate and deterministically re-bake SpringBone hair/cloth physics for this character"
+        };
+        _charRebakePhysicsBtn.Pressed += () =>
+        {
+            if (_selection.TrackId is string tid)
+                RebakeSecondaryMotionRequested?.Invoke(tid);
+        };
+        _charBox.AddChild(_charRebakePhysicsBtn);
+        _charBox.AddChild(new HSeparator());
 
         _addCharLayerBtn = new Button
         {
@@ -885,6 +961,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
     public event Action? SelectionDeleted;
     public event Action<string>? AddTimelineLayerRequested;
+    public event Action<string>? RebakeSecondaryMotionRequested;
+
+    public Func<string, SecondaryMotionActorStatus?>? SecondaryMotionStatusProvider { get; set; }
 
     public void Bind(SceneProject? project, SequencerSelection selection)
     {
@@ -997,6 +1076,34 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _charRootMotionCheck.ButtonPressed = track.EnableRootMotion;
         _charVisibleCheck.ButtonPressed = track.Visible;
         _charMutedCheck.ButtonPressed = track.Muted;
+
+        var sm = track.SecondaryMotion ?? new SecondaryMotionSettings();
+        _charPhysicsEnabledCheck.ButtonPressed = sm.Enabled;
+        _charPhysicsStiffnessSpin.Value = sm.StiffnessScale;
+        _charPhysicsGravitySpin.Value = sm.GravityScale;
+        _charPhysicsDragSpin.Value = sm.DragScale;
+        _charPhysicsWindXSpin.Value = sm.WindVelocity.X;
+        _charPhysicsWindZSpin.Value = sm.WindVelocity.Z;
+        _charPhysicsTurbulenceSpin.Value = sm.WindTurbulence;
+        _charPhysicsFpsSpin.Value = sm.SimulationFps;
+
+        var physStatus = SecondaryMotionStatusProvider?.Invoke(track.TrackId);
+        if (physStatus is { HasSimulationData: true } activeStatus)
+        {
+            var bakeText = activeStatus.IsBaked
+                ? $"Baked {activeStatus.BakedFrameCount}f @ {activeStatus.BakedFps:0}Hz"
+                : sm.Enabled ? "Auto-bake pending" : "Disabled";
+            _charPhysicsStatusLabel.Text = $"{activeStatus.SourceFormat}: {activeStatus.ChainCount} chain(s), {activeStatus.JointCount} joint(s), {activeStatus.ColliderCount} collider(s) · {bakeText}";
+            _charPhysicsStatusLabel.Modulate = new Color(0.55f, 0.90f, 0.72f);
+            _charRebakePhysicsBtn.Disabled = !sm.Enabled;
+        }
+        else
+        {
+            _charPhysicsStatusLabel.Text = "No SpringBone chains on this rig (load a VRM or MMD model with hair/cloth physics).";
+            _charPhysicsStatusLabel.Modulate = new Color(0.68f, 0.76f, 0.84f);
+            _charRebakePhysicsBtn.Disabled = true;
+        }
+
         _removeCharBtn.Disabled = _project.CharacterTracks.Count <= 1;
     }
 
@@ -1437,7 +1544,17 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             LoopTrack = _charLoopCheck.ButtonPressed,
             EnableRootMotion = _charRootMotionCheck.ButtonPressed,
             Visible = _charVisibleCheck.ButtonPressed,
-            Muted = _charMutedCheck.ButtonPressed
+            Muted = _charMutedCheck.ButtonPressed,
+            SecondaryMotion = (existing.SecondaryMotion ?? new SecondaryMotionSettings()) with
+            {
+                Enabled = _charPhysicsEnabledCheck.ButtonPressed,
+                StiffnessScale = (float)_charPhysicsStiffnessSpin.Value,
+                GravityScale = (float)_charPhysicsGravitySpin.Value,
+                DragScale = (float)_charPhysicsDragSpin.Value,
+                WindVelocity = new SceneVec3((float)_charPhysicsWindXSpin.Value, existing.SecondaryMotion?.WindVelocity.Y ?? 0f, (float)_charPhysicsWindZSpin.Value),
+                WindTurbulence = (float)_charPhysicsTurbulenceSpin.Value,
+                SimulationFps = Math.Clamp((int)Math.Round(_charPhysicsFpsSpin.Value), 24, 120)
+            }
         };
 
         if (bodyTypesChanged || updated != existing)

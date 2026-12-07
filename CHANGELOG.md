@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Full VRM 0.x & 1.0 Support** (`VrmMetadataParser`, `GltfHumanoidRigAdapter`, `CompiledTrackPlayer`, `LookbookViewportController`, `CharacterImportDialog`): Pure-C# GLB/glTF extension parser reading VRM 1.0 (`VRMC_vrm`, `VRMC_springBone`, `VRMC_materials_mtoon`) and VRM 0.x (`VRM` `meta`, `humanoid`, `blendShapeMaster`, `secondaryAnimation`, `materialProperties`), authoritative humanoid bone overrides taking precedence over heuristic matching, normalized VRM expression presets wired into deterministic lip-sync & custom parameters, MToon & textured material preservation across Lookbook presets (except Clay Mannequin sculpt mode), and VRM inspection summaries in `CharacterImportDialog`.
+- **Deterministic Hair / Secondary-Motion Simulation (SpringBone) & Reusable Bake Cache** (`SecondaryMotionModels`, `SpringBoneSolver`, `BakedBonePoseCache`, `GodotSpringBoneSkeletonAdapter`, `CharacterStageController`, `SequencerInspectorPanel`): Pure-C# fixed-timestep Verlet SpringBone solver with sphere/capsule colliders, center-space inertia, deterministic warmup & wind turbulence, auto-bake-on-demand into a reusable per-frame `BakedBonePoseCache` (designed for Step 3.5 Ragdoll reuse) guaranteeing bit-identical playback, reverse scrubbing, and CLI/video export, plus Undo/Redo Character Inspector controls (`Enabled`, `Stiffness`, `Gravity`, `Drag`, `Wind X/Z`, `Wind Gusts`, `Bake Rate`, and **Re-Bake Physics Cache**).
+
 ### Fixed
 - **Strict Timeline Scroll Axis Isolation** (`TimelineSequencerPanel`): Normal mouse-wheel scrolling now strictly scrolls the timeline horizontally (and stops at horizontal boundaries without spilling into vertical scrolling), while `Shift + Scroll` strictly scrolls vertically.
 

@@ -570,6 +570,20 @@ public partial class MainWorkspace : Control
         };
         _sequencerPanel.AddCharacterRequested += () => SpawnNewCharacterTrack();
         _sequencerPanel.ImportSceneryRequested += PromptImportScenery;
+        _sequencerPanel.SecondaryMotionStatusProvider = trackId =>
+            _characterStage is not null && _characterStage.TryGetSecondaryMotionStatus(trackId, out var status)
+                ? status
+                : null;
+        _sequencerPanel.RebakeSecondaryMotionRequested += trackId =>
+        {
+            _characterStage?.ForceRebakeSecondaryMotion(trackId);
+            ApplyPlaybackTime(_playbackTime);
+            _sequencerPanel?.RefreshInspector();
+            _notificationsPanel?.Push(
+                NotificationLevel.Success,
+                "Secondary Motion Re-Baked",
+                $"Re-baked deterministic SpringBone cache for '{trackId}'.");
+        };
         _sequencerPanel.CameraFollowChanged += enabled =>
         {
             _pilotFreeOrbit = !enabled;
@@ -1349,6 +1363,7 @@ public partial class MainWorkspace : Control
             }
 
             ApplyPlaybackTime(_playbackTime);
+            _sequencerPanel.RefreshInspector();
         }
         finally
         {

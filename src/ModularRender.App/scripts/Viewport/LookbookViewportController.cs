@@ -80,7 +80,7 @@ public sealed class LookbookViewportController
     public void Apply(
         EvaluatedEnvironmentState state,
         EvaluatedCameraState cameraState,
-        IEnumerable<(CharacterTrack Track, IReadOnlyList<MeshInstance3D> Meshes)> actors)
+        IEnumerable<(CharacterTrack Track, IReadOnlyList<MeshInstance3D> Meshes, bool HasAuthoredTexturedMaterials)> actors)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(cameraState);
@@ -148,8 +148,38 @@ public sealed class LookbookViewportController
         }
 
         // 5. Character Meshes (Stylized Toon + Ink Outlines / Clay vs. Real-Time PBR)
-        foreach (var (track, meshes) in actors)
+        foreach (var (track, meshes, hasAuthoredTexturedMaterials) in actors)
         {
+            var forceClayOverride = state.ActivePreset == LookbookPresetId.ClayMannequin;
+            if (hasAuthoredTexturedMaterials && !forceClayOverride)
+            {
+                // Preserve textured / VRM MToon surface materials while syncing shading mode cleanly.
+                for (var i = 0; i < meshes.Count; i++)
+                {
+                    if (meshes[i].MaterialOverride is not null)
+                        meshes[i].MaterialOverride = null;
+
+                    if (meshes[i].Mesh is Mesh mesh)
+                    {
+                        var surfaceCount = mesh.GetSurfaceCount();
+                        for (var s = 0; s < surfaceCount; s++)
+                        {
+                            if (meshes[i].GetActiveMaterial(s) is StandardMaterial3D stdMat)
+                            {
+                                stdMat.DiffuseMode = state.UseToonShading
+                                    ? BaseMaterial3D.DiffuseModeEnum.Toon
+                                    : BaseMaterial3D.DiffuseModeEnum.Burley;
+                                stdMat.SpecularMode = state.UseToonShading
+                                    ? BaseMaterial3D.SpecularModeEnum.Toon
+                                    : BaseMaterial3D.SpecularModeEnum.SchlickGgx;
+                            }
+                        }
+                    }
+                }
+
+                continue;
+            }
+
             var rigMats = GetOrCreateActorMaterials(track.TrackId);
             UpdateActorMaterial(rigMats, state, track.TintColor);
 

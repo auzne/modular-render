@@ -81,6 +81,17 @@ public sealed record RigBoneMapping
     public required IReadOnlyList<HumanoidBone> UnmappedRequiredBones { get; init; }
     public required IReadOnlyList<string> AllSkeletonBones { get; init; }
 
+    /// <summary>
+    /// Optional VRM specification label (e.g. <c>"VRM 1.0"</c>, <c>"VRM 0.x"</c>) when detected.
+    /// </summary>
+    public string? VrmVersionLabel { get; init; }
+
+    public string? ModelAuthor { get; init; }
+    public int ExpressionPresetCount { get; init; }
+    public int MToonMaterialCount { get; init; }
+    public int SpringChainCount { get; init; }
+    public int SpringColliderCount { get; init; }
+
     public bool IsValidHumanoid => UnmappedRequiredBones.Count == 0;
 
     public bool TryGetBoneName(HumanoidBone bone, out string? boneName)
@@ -681,13 +692,16 @@ public static class HumanoidBoneMap
     }
 
     /// <summary>
-    /// Builds a validated <see cref="RigBoneMapping"/> from a list of raw skeleton bone names.
+    /// Builds a validated <see cref="RigBoneMapping"/> from a list of raw skeleton bone names,
+    /// applying optional authoritative overrides (such as VRM <c>humanoid.humanBones</c>) first
+    /// before falling back to heuristic alias matching for any remaining bones.
     /// </summary>
     public static RigBoneMapping BuildMapping(
         string characterName,
         string sourcePath,
         string formatName,
-        IEnumerable<string> skeletonBoneNames)
+        IEnumerable<string> skeletonBoneNames,
+        IReadOnlyDictionary<HumanoidBone, string>? authoritativeOverrides = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(characterName);
         ArgumentNullException.ThrowIfNull(sourcePath);
@@ -695,12 +709,34 @@ public static class HumanoidBoneMap
         ArgumentNullException.ThrowIfNull(skeletonBoneNames);
 
         var allBones = skeletonBoneNames.ToArray();
+        var skeletonBoneLookup = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var rawBone in allBones)
+        {
+            if (!string.IsNullOrWhiteSpace(rawBone) && !skeletonBoneLookup.ContainsKey(rawBone))
+                skeletonBoneLookup[rawBone] = rawBone;
+        }
+
         var mapped = new Dictionary<HumanoidBone, string>();
+
+        if (authoritativeOverrides is not null)
+        {
+            foreach (var (canonical, declaredBoneName) in authoritativeOverrides)
+            {
+                if (string.IsNullOrWhiteSpace(declaredBoneName))
+                    continue;
+
+                if (skeletonBoneLookup.TryGetValue(declaredBoneName, out var exactSkeletonName))
+                    mapped[canonical] = exactSkeletonName;
+            }
+        }
 
         foreach (var rawBone in allBones)
         {
             if (TryMatchBoneName(rawBone, out var canonical))
             {
+                if (authoritativeOverrides is not null && authoritativeOverrides.ContainsKey(canonical) && mapped.ContainsKey(canonical))
+                    continue;
+
                 // Prefer exact canonical name match if multiple aliases exist.
                 if (!mapped.ContainsKey(canonical) ||
                     string.Equals(rawBone, GetCanonicalName(canonical), StringComparison.Ordinal))

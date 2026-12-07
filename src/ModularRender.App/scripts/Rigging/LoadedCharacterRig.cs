@@ -1,5 +1,7 @@
 using Godot;
 using ModularRender.Core.Abstractions;
+using ModularRender.Core.Physics;
+using ModularRender.Core.Rigging;
 
 namespace ModularRender.App.Rigging;
 
@@ -15,6 +17,22 @@ public sealed class LoadedCharacterRig
     public required BoneMap BoneMap { get; init; }
     public required RigBoneMapping BoneMapping { get; init; }
     public required NodePath SkeletonPathFromAnimationRoot { get; init; }
+
+    /// <summary>
+    /// Optional parsed VRM 0.x or VRM 1.0 metadata (humanoid overrides, expressions, MToon, SpringBone).
+    /// </summary>
+    public VrmDocumentMetadata? VrmMetadata { get; init; }
+
+    /// <summary>
+    /// Unified secondary-motion definition (SpringBone chains &amp; colliders) extracted from VRM or MMD.
+    /// </summary>
+    public SecondaryMotionRigDefinition SecondaryMotionRig { get; init; } = SecondaryMotionRigDefinition.Empty;
+
+    /// <summary>
+    /// True when the character rig ships with authored textured or VRM MToon materials that should be
+    /// preserved by <c>LookbookViewportController</c> (except in Clay Mannequin sculpt mode).
+    /// </summary>
+    public bool HasAuthoredTexturedMaterials { get; init; }
 }
 
 /// <summary>

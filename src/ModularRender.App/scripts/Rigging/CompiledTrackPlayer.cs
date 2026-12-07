@@ -7,6 +7,8 @@ using ModularRender.Core.Animations;
 using ModularRender.Core.Audio;
 using ModularRender.Core.Compiler;
 using ModularRender.Core.Packs;
+using ModularRender.Core.Physics;
+using ModularRender.Core.Rigging;
 using ModularRender.Core.Timeline;
 using NumQuaternion = System.Numerics.Quaternion;
 using NumVector3 = System.Numerics.Vector3;
@@ -48,8 +50,15 @@ public sealed class CompiledTrackPlayer
     private readonly (int Upper, int Lower, int End) _rightLegChain;
 
     private readonly List<(MeshInstance3D Mesh, int BlendIdx, string NameLower)> _blendShapeBindings = [];
+    private readonly List<ResolvedVrmExpression> _vrmExpressionBindings = [];
     private readonly bool[] _claimedBlendShapes;
     private readonly bool _hasLipSyncBlendShapes;
+
+    // Reusable scratch buffers for zero-allocation BakedBonePoseCache playback (SpringBone + future Ragdoll).
+    private string? _boundBakeCacheKey;
+    private int[] _boundBakeBoneIndices = [];
+    private NumQuaternion[] _bakedRotScratch = [];
+    private NumVector3[] _bakedPosScratch = [];
 
     private CompiledTrack? _track;
 
@@ -82,6 +91,7 @@ public sealed class CompiledTrackPlayer
         _rightLegChain = (FindMappedBone(HumanoidBone.RightUpperLeg), FindMappedBone(HumanoidBone.RightLowerLeg), FindMappedBone(HumanoidBone.RightFoot));
 
         CacheBlendShapeBindings(_rig.RootNode);
+        CacheVrmExpressionBindings(_rig.RootNode, _rig.VrmMetadata);
         _claimedBlendShapes = new bool[_blendShapeBindings.Count];
         _hasLipSyncBlendShapes = DetectLipSyncBlendShapes();
     }
@@ -183,6 +193,72 @@ public sealed class CompiledTrackPlayer
             if (t.Limb != ContactIkLimb.HipsHeight)
                 ApplyTwoBoneLimbIk(t, skeletonWorldTransform);
         }
+    }
+
+    /// <summary>
+    /// Deterministically overlays local bone rotations (and optional positions) from a
+    /// <see cref="BakedBonePoseCache"/> (Step 3.4 SpringBone or Step 3.5 Ragdoll) at
+    /// <paramref name="timeSeconds"/> with zero per-frame allocations.
+    /// </summary>
+    public int ApplyBakedBonePoseCache(BakedBonePoseCache? cache, float timeSeconds)
+    {
+        if (cache is null || cache.IsEmpty)
+            return 0;
+
+        if (!string.Equals(_boundBakeCacheKey, cache.CacheKey, StringComparison.Ordinal) ||
+            _boundBakeBoneIndices.Length != cache.BoneCount)
+        {
+            _boundBakeCacheKey = cache.CacheKey;
+            _boundBakeBoneIndices = new int[cache.BoneCount];
+            for (var i = 0; i < cache.BoneCount; i++)
+            {
+                var boneName = cache.BoneNames[i];
+                var idx = _rig.Skeleton.FindBone(boneName);
+                if (idx < 0)
+                {
+                    for (var b = 0; b < _boneCount; b++)
+                    {
+                        if (string.Equals(_rig.Skeleton.GetBoneName(b), boneName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            idx = b;
+                            break;
+                        }
+                    }
+                }
+
+                _boundBakeBoneIndices[i] = idx;
+            }
+
+            if (_bakedRotScratch.Length < cache.BoneCount)
+                _bakedRotScratch = new NumQuaternion[cache.BoneCount];
+            if (cache.HasPositions && _bakedPosScratch.Length < cache.BoneCount)
+                _bakedPosScratch = new NumVector3[cache.BoneCount];
+        }
+
+        var rotSpan = _bakedRotScratch.AsSpan(0, cache.BoneCount);
+        var posSpan = cache.HasPositions ? _bakedPosScratch.AsSpan(0, cache.BoneCount) : Span<NumVector3>.Empty;
+        if (!cache.SamplePose(timeSeconds, rotSpan, posSpan, out var wrotePositions))
+            return 0;
+
+        var applied = 0;
+        for (var i = 0; i < cache.BoneCount; i++)
+        {
+            var boneIdx = _boundBakeBoneIndices[i];
+            if (boneIdx < 0 || boneIdx >= _boneCount)
+                continue;
+
+            var q = rotSpan[i];
+            _rig.Skeleton.SetBonePoseRotation(boneIdx, new Quaternion(q.X, q.Y, q.Z, q.W).Normalized());
+            if (wrotePositions)
+            {
+                var p = posSpan[i];
+                _rig.Skeleton.SetBonePosePosition(boneIdx, new Vector3(p.X, p.Y, p.Z));
+            }
+
+            applied++;
+        }
+
+        return applied;
     }
 
     public bool TryGetLimbEndWorldPosition(ContactIkLimb limb, Transform3D skeletonWorldTransform, out Vector3 worldPosition)
@@ -477,6 +553,19 @@ public sealed class CompiledTrackPlayer
                     _claimedBlendShapes[i] = true;
                 }
             }
+
+            for (var i = 0; i < _vrmExpressionBindings.Count; i++)
+            {
+                var expr = _vrmExpressionBindings[i];
+                if (primaryParams.ContainsKey(expr.PresetLower) ||
+                    (secondaryParams is not null && secondaryParams.ContainsKey(expr.PresetLower)))
+                {
+                    var paramWeight = sample.EvaluateFloatParameter(expr.PresetLower, 0f);
+                    if (expr.IsBinary)
+                        paramWeight = paramWeight >= 0.5f ? 1f : 0f;
+                    ApplyResolvedVrmExpression(expr, Math.Clamp(paramWeight, 0f, 1f));
+                }
+            }
         }
 
         // 2. Apply procedural humanoid modifiers strictly to bones claimed by this layer.
@@ -520,11 +609,25 @@ public sealed class CompiledTrackPlayer
 
         if (_hasLipSyncBlendShapes)
         {
-            for (var i = 0; i < _blendShapeBindings.Count; i++)
+            var appliedViaVrm = false;
+            for (var i = 0; i < _vrmExpressionBindings.Count; i++)
             {
-                var (mesh, blendIdx, nameLower) = _blendShapeBindings[i];
-                if (lipSync.EvaluateBlendShapeWeight(nameLower) is float weight)
-                    mesh.SetBlendShapeValue(blendIdx, weight);
+                var expr = _vrmExpressionBindings[i];
+                if (lipSync.EvaluateBlendShapeWeight(expr.PresetLower) is float weight)
+                {
+                    ApplyResolvedVrmExpression(expr, weight);
+                    appliedViaVrm = true;
+                }
+            }
+
+            if (!appliedViaVrm)
+            {
+                for (var i = 0; i < _blendShapeBindings.Count; i++)
+                {
+                    var (mesh, blendIdx, nameLower) = _blendShapeBindings[i];
+                    if (lipSync.EvaluateBlendShapeWeight(nameLower) is float weight)
+                        mesh.SetBlendShapeValue(blendIdx, weight);
+                }
             }
 
             return;
@@ -784,6 +887,12 @@ public sealed class CompiledTrackPlayer
     private bool DetectLipSyncBlendShapes()
     {
         var probe = LipSyncPoseSample.FromViseme(LipSyncViseme.D, 1f);
+        for (var i = 0; i < _vrmExpressionBindings.Count; i++)
+        {
+            if (probe.EvaluateBlendShapeWeight(_vrmExpressionBindings[i].PresetLower).HasValue)
+                return true;
+        }
+
         for (var i = 0; i < _blendShapeBindings.Count; i++)
         {
             if (probe.EvaluateBlendShapeWeight(_blendShapeBindings[i].NameLower).HasValue)
@@ -791,6 +900,101 @@ public sealed class CompiledTrackPlayer
         }
 
         return false;
+    }
+
+    private void CacheVrmExpressionBindings(Node root, VrmDocumentMetadata? vrmMeta)
+    {
+        if (vrmMeta is null || vrmMeta.Expressions.Count == 0)
+            return;
+
+        var meshes = new List<MeshInstance3D>();
+        CollectMeshInstancesRecursive(root, meshes);
+        if (meshes.Count == 0)
+            return;
+
+        foreach (var expr in vrmMeta.Expressions)
+        {
+            var resolvedBinds = new List<(MeshInstance3D Mesh, int BlendIdx, float Weight)>();
+            foreach (var bind in expr.MorphTargetBinds)
+            {
+                var targetMesh = ResolveVrmMeshForBind(meshes, bind);
+                if (targetMesh is null || targetMesh.Mesh is not ArrayMesh arrayMesh)
+                    continue;
+
+                var blendIdx = ResolveMorphTargetIndex(targetMesh, arrayMesh, bind);
+                if (blendIdx >= 0)
+                    resolvedBinds.Add((targetMesh, blendIdx, bind.Weight));
+            }
+
+            if (resolvedBinds.Count > 0)
+            {
+                _vrmExpressionBindings.Add(new ResolvedVrmExpression(
+                    expr.CanonicalPresetName.ToLowerInvariant(),
+                    expr.IsBinary,
+                    resolvedBinds.ToArray()));
+            }
+        }
+    }
+
+    private static MeshInstance3D? ResolveVrmMeshForBind(List<MeshInstance3D> meshes, VrmMorphTargetBind bind)
+    {
+        if (!string.IsNullOrWhiteSpace(bind.MeshName))
+        {
+            for (var i = 0; i < meshes.Count; i++)
+            {
+                if (string.Equals(meshes[i].Name.ToString(), bind.MeshName, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(meshes[i].Mesh?.ResourceName, bind.MeshName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return meshes[i];
+                }
+            }
+        }
+
+        if (bind.MeshIndex >= 0 && bind.MeshIndex < meshes.Count)
+            return meshes[bind.MeshIndex];
+
+        for (var i = 0; i < meshes.Count; i++)
+        {
+            if (meshes[i].GetBlendShapeCount() > bind.MorphTargetIndex && bind.MorphTargetIndex >= 0)
+                return meshes[i];
+        }
+
+        return null;
+    }
+
+    private static int ResolveMorphTargetIndex(MeshInstance3D meshInst, ArrayMesh arrayMesh, VrmMorphTargetBind bind)
+    {
+        var count = Math.Min(meshInst.GetBlendShapeCount(), arrayMesh.GetBlendShapeCount());
+        if (!string.IsNullOrWhiteSpace(bind.MorphTargetName))
+        {
+            for (var i = 0; i < count; i++)
+            {
+                if (string.Equals(arrayMesh.GetBlendShapeName(i).ToString(), bind.MorphTargetName, StringComparison.OrdinalIgnoreCase))
+                    return i;
+            }
+        }
+
+        return bind.MorphTargetIndex >= 0 && bind.MorphTargetIndex < count ? bind.MorphTargetIndex : -1;
+    }
+
+    private static void ApplyResolvedVrmExpression(ResolvedVrmExpression expr, float strength)
+    {
+        var binds = expr.Binds;
+        for (var i = 0; i < binds.Length; i++)
+        {
+            var (mesh, blendIdx, weight) = binds[i];
+            var cur = mesh.GetBlendShapeValue(blendIdx);
+            mesh.SetBlendShapeValue(blendIdx, MathF.Max(cur, strength * weight));
+        }
+    }
+
+    private static void CollectMeshInstancesRecursive(Node node, List<MeshInstance3D> output)
+    {
+        if (node is MeshInstance3D mi)
+            output.Add(mi);
+
+        foreach (var child in node.GetChildren())
+            CollectMeshInstancesRecursive(child, output);
     }
 
     private void CacheBlendShapeBindings(Node node)
@@ -816,6 +1020,11 @@ public sealed class CompiledTrackPlayer
         resolver.RegisterDirectoryPack("default", directory);
         return resolver;
     }
+
+    private sealed record ResolvedVrmExpression(
+        string PresetLower,
+        bool IsBinary,
+        (MeshInstance3D Mesh, int BlendIdx, float Weight)[] Binds);
 
     private readonly record struct BoundTrack(int TrackIndex, int BoneIndex, Animation.TrackType TrackType);
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text.Json.Serialization;
 using ModularRender.Core.Abstractions;
 using ModularRender.Core.Audio;
+using ModularRender.Core.Physics;
 
 namespace ModularRender.Core.Timeline;
 
@@ -136,6 +137,12 @@ public sealed record CharacterTrack
     public bool Muted { get; init; }
 
     /// <summary>
+    /// Deterministic secondary-motion (SpringBone hair/cloth) simulation parameters for this character.
+    /// </summary>
+    [JsonPropertyName("secondary_motion")]
+    public SecondaryMotionSettings SecondaryMotion { get; init; } = new();
+
+    /// <summary>
     /// Returns the ordered timelines for this character (index <c>0</c> = highest priority).
     /// Synthesizes a single Timeline 0 from the legacy scalar fields when <see cref="Timelines"/> is empty.
     /// </summary>
@@ -183,6 +190,9 @@ public sealed record CharacterTrack
                 errors.AddRange(layer.Validate(TrackId));
             }
         }
+
+        if (SecondaryMotion is not null)
+            errors.AddRange(SecondaryMotion.Validate(TrackId));
 
         return errors;
     }
