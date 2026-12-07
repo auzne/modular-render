@@ -27,3 +27,7 @@ window/size/viewport_height=900
 
 project/assembly_name="ModularRender.App"
 project/solution_directory="../.."
+
+[rendering]
+
+textures/vram_compression/import_etc2_astc=true

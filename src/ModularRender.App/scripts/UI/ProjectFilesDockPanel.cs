@@ -52,7 +52,7 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
     private ProjectFileInventorySnapshot _snapshot = new() { Entries = [] };
     private ProjectFileEntry? _contextEntry;
     private int _nextEntryToken = 1;
-    private bool _showPathColumn = true;
+    private bool _showPathColumn = false;
 
     private SceneProject? _lastProject;
     private CoreAnimationLibrary? _lastLibrary;
@@ -90,7 +90,7 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
         {
             Text = Loc.T("files_dock.col_path", "Path"),
             ToggleMode = true,
-            ButtonPressed = true,
+            ButtonPressed = false,
             TooltipText = Loc.T("files_dock.toggle_path_tooltip", "Show or hide the Path column")
         };
         _showPathToggle.Toggled += visible => SetPathColumnVisible(visible);
@@ -129,7 +129,7 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
 
         _tree = new Tree
         {
-            Columns = 2,
+            Columns = 1,
             HideRoot = true,
             ColumnTitlesVisible = true,
             AllowRmbSelect = true,
@@ -137,8 +137,6 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill
         };
-        _tree.SetColumnTitle(0, Loc.T("files_dock.col_name", "File / Group"));
-        _tree.SetColumnTitle(1, Loc.T("files_dock.col_path", "Path"));
         ApplyTreeColumnLayout();
 
         _tree.ItemCollapsed += OnTreeItemCollapsed;
