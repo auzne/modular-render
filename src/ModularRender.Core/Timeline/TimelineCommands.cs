@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using ModularRender.Core.Commands;
 using ModularRender.Core.Interactions;
+using ModularRender.Core.Physics;
 using ModularRender.Core.SceneGraph;
 
 namespace ModularRender.Core.Timeline;
@@ -597,6 +598,98 @@ public sealed class UpdateCharacterStateCueCommand : IEditCommand
             string.Equals(_updatedCue.CueId, other._updatedCue.CueId, StringComparison.Ordinal))
         {
             _updatedCue = other._updatedCue;
+            return true;
+        }
+
+        return false;
+    }
+}
+
+public sealed class AddCharacterRagdollSpanCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _trackId;
+    private readonly CharacterRagdollSpan _span;
+
+    public AddCharacterRagdollSpanCommand(SceneProject project, string trackId, CharacterRagdollSpan span)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        _trackId = trackId;
+        _span = span ?? throw new ArgumentNullException(nameof(span));
+    }
+
+    public string Description => $"Add ragdoll span '{_span.EffectiveLabel}'";
+
+    public void Execute() => _project.AddCharacterRagdollSpan(_trackId, _span);
+
+    public void Undo() => _project.RemoveCharacterRagdollSpan(_trackId, _span.SpanId);
+}
+
+public sealed class RemoveCharacterRagdollSpanCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _trackId;
+    private readonly string _spanId;
+    private CharacterRagdollSpan? _removedSpan;
+
+    public RemoveCharacterRagdollSpanCommand(SceneProject project, string trackId, string spanId)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(spanId);
+        _trackId = trackId;
+        _spanId = spanId;
+    }
+
+    public string Description => $"Remove ragdoll span '{_removedSpan?.EffectiveLabel ?? _spanId}'";
+
+    public void Execute() => _removedSpan = _project.RemoveCharacterRagdollSpan(_trackId, _spanId);
+
+    public void Undo()
+    {
+        if (_removedSpan is not null)
+            _project.AddCharacterRagdollSpan(_trackId, _removedSpan);
+    }
+}
+
+public sealed class UpdateCharacterRagdollSpanCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _trackId;
+    private CharacterRagdollSpan _updatedSpan;
+    private CharacterRagdollSpan? _previousSpan;
+
+    public UpdateCharacterRagdollSpanCommand(SceneProject project, string trackId, CharacterRagdollSpan updatedSpan)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        _trackId = trackId;
+        _updatedSpan = updatedSpan ?? throw new ArgumentNullException(nameof(updatedSpan));
+    }
+
+    public string Description => $"Update ragdoll span '{_updatedSpan.EffectiveLabel}'";
+
+    public void Execute()
+    {
+        var prev = _project.UpdateCharacterRagdollSpan(_trackId, _updatedSpan);
+        _previousSpan ??= prev;
+    }
+
+    public void Undo()
+    {
+        if (_previousSpan is not null)
+            _project.UpdateCharacterRagdollSpan(_trackId, _previousSpan);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdateCharacterRagdollSpanCommand other &&
+            ReferenceEquals(_project, other._project) &&
+            string.Equals(_trackId, other._trackId, StringComparison.Ordinal) &&
+            string.Equals(_updatedSpan.SpanId, other._updatedSpan.SpanId, StringComparison.Ordinal))
+        {
+            _updatedSpan = other._updatedSpan;
             return true;
         }
 

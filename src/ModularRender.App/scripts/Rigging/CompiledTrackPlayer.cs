@@ -54,9 +54,8 @@ public sealed class CompiledTrackPlayer
     private readonly bool[] _claimedBlendShapes;
     private readonly bool _hasLipSyncBlendShapes;
 
-    // Reusable scratch buffers for zero-allocation BakedBonePoseCache playback (SpringBone + future Ragdoll).
-    private string? _boundBakeCacheKey;
-    private int[] _boundBakeBoneIndices = [];
+    // Reusable scratch buffers for zero-allocation BakedBonePoseCache playback (SpringBone + Ragdoll).
+    private readonly Dictionary<string, int[]> _boundBakeBoneIndicesByKey = new(StringComparer.Ordinal);
     private NumQuaternion[] _bakedRotScratch = [];
     private NumVector3[] _bakedPosScratch = [];
 
@@ -201,17 +200,24 @@ public sealed class CompiledTrackPlayer
     /// Deterministically overlays local bone rotations (and optional positions) from a
     /// <see cref="BakedBonePoseCache"/> (Step 3.4 SpringBone or Step 3.5 Ragdoll) at
     /// <paramref name="timeSeconds"/> with zero per-frame allocations.
+    /// Supports partial <paramref name="blendWeight"/> in <c>(0, 1]</c> for smooth ragdoll recovery blend-out.
     /// </summary>
-    public int ApplyBakedBonePoseCache(BakedBonePoseCache? cache, float timeSeconds)
+    public int ApplyBakedBonePoseCache(BakedBonePoseCache? cache, float timeSeconds, float blendWeight = 1.0f)
     {
         if (cache is null || cache.IsEmpty)
             return 0;
 
-        if (!string.Equals(_boundBakeCacheKey, cache.CacheKey, StringComparison.Ordinal) ||
-            _boundBakeBoneIndices.Length != cache.BoneCount)
+        var weight = Math.Clamp(blendWeight, 0f, 1f);
+        if (weight <= 1e-4f)
+            return 0;
+
+        if (!_boundBakeBoneIndicesByKey.TryGetValue(cache.CacheKey, out var boneIndices) ||
+            boneIndices.Length != cache.BoneCount)
         {
-            _boundBakeCacheKey = cache.CacheKey;
-            _boundBakeBoneIndices = new int[cache.BoneCount];
+            if (_boundBakeBoneIndicesByKey.Count >= 16)
+                _boundBakeBoneIndicesByKey.Clear();
+
+            boneIndices = new int[cache.BoneCount];
             for (var i = 0; i < cache.BoneCount; i++)
             {
                 var boneName = cache.BoneNames[i];
@@ -228,33 +234,51 @@ public sealed class CompiledTrackPlayer
                     }
                 }
 
-                _boundBakeBoneIndices[i] = idx;
+                boneIndices[i] = idx;
             }
 
-            if (_bakedRotScratch.Length < cache.BoneCount)
-                _bakedRotScratch = new NumQuaternion[cache.BoneCount];
-            if (cache.HasPositions && _bakedPosScratch.Length < cache.BoneCount)
-                _bakedPosScratch = new NumVector3[cache.BoneCount];
+            _boundBakeBoneIndicesByKey[cache.CacheKey] = boneIndices;
         }
+
+        if (_bakedRotScratch.Length < cache.BoneCount)
+            _bakedRotScratch = new NumQuaternion[cache.BoneCount];
+        if (cache.HasPositions && _bakedPosScratch.Length < cache.BoneCount)
+            _bakedPosScratch = new NumVector3[cache.BoneCount];
 
         var rotSpan = _bakedRotScratch.AsSpan(0, cache.BoneCount);
         var posSpan = cache.HasPositions ? _bakedPosScratch.AsSpan(0, cache.BoneCount) : Span<NumVector3>.Empty;
         if (!cache.SamplePose(timeSeconds, rotSpan, posSpan, out var wrotePositions))
             return 0;
 
+        var fullWeight = weight >= 1f - 1e-4f;
         var applied = 0;
         for (var i = 0; i < cache.BoneCount; i++)
         {
-            var boneIdx = _boundBakeBoneIndices[i];
+            var boneIdx = boneIndices[i];
             if (boneIdx < 0 || boneIdx >= _boneCount)
                 continue;
 
             var q = rotSpan[i];
-            _rig.Skeleton.SetBonePoseRotation(boneIdx, new Quaternion(q.X, q.Y, q.Z, q.W).Normalized());
-            if (wrotePositions)
+            var targetRot = new Quaternion(q.X, q.Y, q.Z, q.W).Normalized();
+            if (fullWeight)
             {
-                var p = posSpan[i];
-                _rig.Skeleton.SetBonePosePosition(boneIdx, new Vector3(p.X, p.Y, p.Z));
+                _rig.Skeleton.SetBonePoseRotation(boneIdx, targetRot);
+                if (wrotePositions)
+                {
+                    var p = posSpan[i];
+                    _rig.Skeleton.SetBonePosePosition(boneIdx, new Vector3(p.X, p.Y, p.Z));
+                }
+            }
+            else
+            {
+                var curRot = _rig.Skeleton.GetBonePoseRotation(boneIdx).Normalized();
+                _rig.Skeleton.SetBonePoseRotation(boneIdx, curRot.Slerp(targetRot, weight).Normalized());
+                if (wrotePositions)
+                {
+                    var p = posSpan[i];
+                    var curPos = _rig.Skeleton.GetBonePosePosition(boneIdx);
+                    _rig.Skeleton.SetBonePosePosition(boneIdx, curPos.Lerp(new Vector3(p.X, p.Y, p.Z), weight));
+                }
             }
 
             applied++;
@@ -453,7 +477,7 @@ public sealed class CompiledTrackPlayer
     /// Evaluates topologically ordered MMD append/inherit transform rules (e.g., D-bones <c>左足D</c>,
     /// <c>左ひざD</c>, <c>左足首D</c>, arm twist bones, and shoulder/hip cancel bones) with zero per-frame allocations.
     /// </summary>
-    private void ApplyBoneInheritanceRules()
+    public void ApplyBoneInheritanceRules()
     {
         var rules = _rig.BoneInheritanceRules;
         if (rules.Count == 0)

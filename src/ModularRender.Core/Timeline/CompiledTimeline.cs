@@ -1260,6 +1260,16 @@ public static class TimelineCompiler
                 if (cue.StartTime > maxEndTime)
                     maxEndTime = cue.StartTime;
             }
+
+            foreach (var span in ct.RagdollSpans)
+            {
+                if (!span.Enabled)
+                    continue;
+
+                var spanEnd = span.HoldUntilEnd ? span.StartTime + MathF.Max(1.0f, span.DurationSeconds) : span.EndTime;
+                if (spanEnd > maxEndTime)
+                    maxEndTime = spanEnd;
+            }
         }
 
         foreach (var audioTrack in project.AudioTracks)

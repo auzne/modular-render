@@ -1,11 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using Godot;
 using ModularRender.Core.Interactions;
 using ModularRender.Core.Packs;
+using ModularRender.Core.Physics;
 using ModularRender.Core.Timeline;
+using NumVector3 = System.Numerics.Vector3;
 
 namespace ModularRender.App.Viewport;
 
@@ -19,6 +23,9 @@ public sealed class SceneryStageController
     private readonly IPackAssetResolver _assetResolver;
     private readonly MeshInstance3D? _referenceFloor;
     private readonly Dictionary<string, RuntimeScenery> _sceneries = new(StringComparer.Ordinal);
+    private IReadOnlyList<RagdollTriangleCollider>? _cachedCollisionTriangles;
+    private string _cachedCollisionFingerprint = string.Empty;
+    private const int MaxCollisionTriangles = 60_000;
 
     public SceneryStageController(
         Node sceneParent,
@@ -79,6 +86,110 @@ public sealed class SceneryStageController
 
         if (_referenceFloor is not null)
             _referenceFloor.Visible = !hideFloor;
+
+        var newFingerprint = ComputeSceneriesFingerprint(project.Sceneries);
+        if (!string.Equals(newFingerprint, _cachedCollisionFingerprint, StringComparison.Ordinal))
+        {
+            _cachedCollisionFingerprint = newFingerprint;
+            _cachedCollisionTriangles = null;
+        }
+    }
+
+    /// <summary>
+    /// Extracts cached world-space static triangles from all visible imported sceneries
+    /// for deterministic Step 3.5 ragdoll collision baking.
+    /// </summary>
+    public (IReadOnlyList<RagdollTriangleCollider> Triangles, string Fingerprint) GetCollisionTriangles()
+    {
+        if (_cachedCollisionTriangles is not null)
+            return (_cachedCollisionTriangles, _cachedCollisionFingerprint);
+
+        if (_sceneries.Count == 0)
+        {
+            _cachedCollisionTriangles = [];
+            return (_cachedCollisionTriangles, _cachedCollisionFingerprint);
+        }
+
+        var rawFaces = new List<(Vector3 A, Vector3 B, Vector3 C)>();
+        foreach (var rs in _sceneries.Values)
+        {
+            if (!rs.Scenery.Visible || !GodotObject.IsInstanceValid(rs.RootNode))
+                continue;
+
+            CollectSceneryTriangles(rs.RootNode, Transform3D.Identity, rawFaces);
+        }
+
+        if (rawFaces.Count == 0)
+        {
+            _cachedCollisionTriangles = [];
+            return (_cachedCollisionTriangles, _cachedCollisionFingerprint);
+        }
+
+        // Deterministic uniform subsampling only if a massive Blender scene exceeds 60k triangles.
+        var stride = rawFaces.Count > MaxCollisionTriangles
+            ? Math.Max(1, rawFaces.Count / MaxCollisionTriangles)
+            : 1;
+
+        var result = new List<RagdollTriangleCollider>((rawFaces.Count / stride) + 1);
+        for (var i = 0; i < rawFaces.Count; i += stride)
+        {
+            var (a, b, c) = rawFaces[i];
+            var na = new NumVector3(a.X, a.Y, a.Z);
+            var nb = new NumVector3(b.X, b.Y, b.Z);
+            var nc = new NumVector3(c.X, c.Y, c.Z);
+            if (NumVector3.Cross(nb - na, nc - na).LengthSquared() > 1e-10f)
+                result.Add(new RagdollTriangleCollider(na, nb, nc));
+        }
+
+        _cachedCollisionTriangles = result;
+        return (_cachedCollisionTriangles, _cachedCollisionFingerprint);
+    }
+
+    private static void CollectSceneryTriangles(
+        Node node,
+        Transform3D parentWorld,
+        List<(Vector3 A, Vector3 B, Vector3 C)> output)
+    {
+        var current = node is Node3D n3d ? parentWorld * n3d.Transform : parentWorld;
+        if (node is MeshInstance3D mi && mi.Visible && mi.Mesh is not null)
+        {
+            var faces = mi.Mesh.GetFaces();
+            if (faces is { Length: >= 3 })
+            {
+                for (var i = 0; i + 2 < faces.Length; i += 3)
+                {
+                    var wa = current * faces[i];
+                    var wb = current * faces[i + 1];
+                    var wc = current * faces[i + 2];
+                    output.Add((wa, wb, wc));
+                }
+            }
+        }
+
+        foreach (var child in node.GetChildren())
+            CollectSceneryTriangles(child, current, output);
+    }
+
+    private static string ComputeSceneriesFingerprint(IReadOnlyList<SceneScenery> sceneries)
+    {
+        if (sceneries.Count == 0)
+            return string.Empty;
+
+        var sb = new StringBuilder();
+        for (var i = 0; i < sceneries.Count; i++)
+        {
+            var s = sceneries[i];
+            sb.Append(s.SceneryId).Append(':')
+              .Append(s.AssetPath).Append(':')
+              .Append(s.Visible ? '1' : '0').Append(':')
+              .Append(s.Transform.Position.X.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+              .Append(s.Transform.Position.Y.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+              .Append(s.Transform.Position.Z.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+              .Append(s.Transform.YawDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
+              .Append(s.Transform.Scale.ToString("F3", CultureInfo.InvariantCulture)).Append(';');
+        }
+
+        return sb.ToString();
     }
 
     public float GetHighlightRadius(string sceneryId)

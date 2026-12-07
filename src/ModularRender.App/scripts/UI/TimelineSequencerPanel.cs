@@ -8,6 +8,7 @@ using ModularRender.Core.Animations;
 using ModularRender.Core.Commands;
 using ModularRender.Core.Compiler;
 using ModularRender.Core.Interactions;
+using ModularRender.Core.Physics;
 using ModularRender.Core.SceneGraph;
 using ModularRender.Core.Timeline;
 using CoreAnimationLibrary = ModularRender.Core.Packs.AnimationLibrary;
@@ -38,6 +39,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     private readonly MenuButton _addPropMenu;
     private readonly Button _importSceneryButton;
     private readonly Button _addSyncGroupButton;
+    private readonly Button _addRagdollButton;
     private readonly HSlider _zoomSlider;
     private readonly Label _rulerCornerTimeLabel;
     private readonly VBoxContainer _headersColumn;
@@ -191,6 +193,14 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _addSyncGroupButton.Pressed += AddSyncGroupAtPlayhead;
         toolbar.AddChild(_addSyncGroupButton);
 
+        _addRagdollButton = new Button
+        {
+            Text = Loc.T("timeline.add_ragdoll", "+ Ragdoll"),
+            TooltipText = Loc.T("timeline.add_ragdoll_tooltip", "Add a deterministic Ragdoll physics span for the active character at the playhead")
+        };
+        _addRagdollButton.Pressed += AddRagdollSpanAtPlayhead;
+        toolbar.AddChild(_addRagdollButton);
+
         toolbar.AddChild(new Label { Text = Loc.T("timeline.zoom", "Zoom:") });
         _zoomSlider = new HSlider
         {
@@ -326,7 +336,9 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             () => _playbackTime);
         _inspector.AddTimelineLayerRequested += AppendTimelineLayer;
         _inspector.AddCharacterStateCueRequested += trackId => AddCharacterStateCueAtTime(trackId, _playbackTime);
+        _inspector.AddCharacterRagdollSpanRequested += trackId => AddCharacterRagdollSpanAtTime(trackId, _playbackTime);
         _inspector.RebakeSecondaryMotionRequested += trackId => RebakeSecondaryMotionRequested?.Invoke(trackId);
+        _inspector.RebakeRagdollRequested += trackId => RebakeRagdollRequested?.Invoke(trackId);
         _inspector.SelectionDeleted += () =>
         {
             ApplySelection(default);
@@ -342,6 +354,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     public event Action<bool>? CameraFollowChanged;
     public event Action<SequencerSelection>? SelectionChanged;
     public event Action<string>? RebakeSecondaryMotionRequested;
+    public event Action<string>? RebakeRagdollRequested;
 
     public Func<string, SecondaryMotionActorStatus?>? SecondaryMotionStatusProvider
     {
@@ -435,6 +448,13 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 ApplySelection(new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: cueTrackId));
                 return true;
 
+            case SequencerSelectionKind.CharacterRagdollSpan when _selection.TrackId is string ragTrackId && _selection.ItemId is string ragSpanId:
+                if (_project.TryGetCharacterRagdollSpan(ragTrackId, ragSpanId) is null)
+                    return false;
+                _history.Execute(new RemoveCharacterRagdollSpanCommand(_project, ragTrackId, ragSpanId), allowMerge: false);
+                ApplySelection(new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: ragTrackId));
+                return true;
+
             case SequencerSelectionKind.AudioTrack when _selection.TrackId is string audTrackId:
                 if (!_project.AudioTracks.Any(t => string.Equals(t.TrackId, audTrackId, StringComparison.Ordinal)))
                     return false;
@@ -470,6 +490,9 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
             case SequencerSelectionKind.CharacterStateCue when _selection.TrackId is string cueCharId && _selection.ItemId is string charCueId:
                 return PromptRenameCharacterStateCue(cueCharId, charCueId);
+
+            case SequencerSelectionKind.CharacterRagdollSpan when _selection.TrackId is string ragCharId && _selection.ItemId is string ragSpanId:
+                return PromptRenameCharacterRagdollSpan(ragCharId, ragSpanId);
 
             case SequencerSelectionKind.SceneProp when _selection.ItemId is string propId:
                 return PromptRenameProp(propId);
@@ -940,6 +963,9 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             SequencerSelectionKind.CharacterStateCue =>
                 _selection.TrackId is string ctid && _selection.ItemId is string ccid &&
                 _project.TryGetCharacterStateCue(ctid, ccid) is not null,
+            SequencerSelectionKind.CharacterRagdollSpan =>
+                _selection.TrackId is string rtid && _selection.ItemId is string rsid &&
+                _project.TryGetCharacterRagdollSpan(rtid, rsid) is not null,
             SequencerSelectionKind.SceneProp =>
                 _selection.ItemId is string pid && _project.TryGetProp(pid) is not null,
             SequencerSelectionKind.SceneScenery =>
@@ -1273,6 +1299,39 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     ct.TrackId,
                     CompiledCharacter: compiledChar));
             }
+
+            // Compact Deterministic Ragdoll sub-row (only shown when this character has 1+ ragdoll spans)
+            if (ct.RagdollSpans.Count > 0)
+            {
+                var ragRowSelected = _selection.Kind == SequencerSelectionKind.CharacterRagdollSpan &&
+                                     string.Equals(_selection.TrackId, ct.TrackId, StringComparison.Ordinal);
+                var ragCell = CreateHeaderCell(TrackRowHeight, ragRowSelected ? palette.ButtonPressed : new Color(0.22f, 0.16f, 0.14f));
+                var ragRowBox = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+                ragCell.AddChild(ragRowBox);
+
+                ragRowBox.AddChild(new Label
+                {
+                    Text = $"  Ragdoll ({ct.RagdollSpans.Count})",
+                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                    ClipText = true,
+                    Modulate = new Color(0.98f, 0.72f, 0.46f)
+                });
+
+                var addRagMiniBtn = new Button
+                {
+                    Text = "+",
+                    TooltipText = "Add deterministic Ragdoll span at playhead",
+                    CustomMinimumSize = new Vector2(22, 0)
+                };
+                addRagMiniBtn.Pressed += () => AddCharacterRagdollSpanAtTime(capturedTrackId, _playbackTime);
+                ragRowBox.AddChild(addRagMiniBtn);
+
+                _headersColumn.AddChild(ragCell);
+                rows.Add(new SequencerRowDescriptor(
+                    SequencerRowKind.CharacterRagdoll,
+                    ct.TrackId,
+                    CompiledCharacter: compiledChar));
+            }
         }
 
         // Multi-Character Sync Locks Row (shown when any sync group exists)
@@ -1588,6 +1647,52 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _canvas.GrabFocus();
     }
 
+    private void AddRagdollSpanAtPlayhead()
+    {
+        var trackId = _activeCharacterTrackId ?? _project?.CharacterTracks.FirstOrDefault()?.TrackId;
+        if (!string.IsNullOrWhiteSpace(trackId))
+            AddCharacterRagdollSpanAtTime(trackId, _playbackTime);
+    }
+
+    private void AddCharacterRagdollSpanAtTime(string trackId, float timeSeconds)
+    {
+        if (_project?.TryGetCharacterTrack(trackId) is not CharacterTrack ct)
+            return;
+
+        var spanId = AllocateId("ragdoll");
+        var span = new CharacterRagdollSpan
+        {
+            SpanId = spanId,
+            StartTime = MathF.Round(MathF.Max(0f, timeSeconds), 2),
+            DurationSeconds = 3.0f,
+            Label = $"Ragdoll {ct.RagdollSpans.Count + 1}"
+        };
+
+        _history.Execute(new AddCharacterRagdollSpanCommand(_project, trackId, span), allowMerge: false);
+        ApplySelection(new SequencerSelection(SequencerSelectionKind.CharacterRagdollSpan, TrackId: trackId, ItemId: spanId));
+        RebuildHeadersAndRows();
+        _canvas.GrabFocus();
+    }
+
+    private bool PromptRenameCharacterRagdollSpan(string trackId, string spanId)
+    {
+        if (_project?.TryGetCharacterRagdollSpan(trackId, spanId) is not CharacterRagdollSpan span)
+            return false;
+
+        OpenRenameDialog(
+            "Rename Ragdoll Span",
+            span.EffectiveLabel,
+            newName =>
+            {
+                if (_project?.TryGetCharacterRagdollSpan(trackId, spanId) is CharacterRagdollSpan cur &&
+                    !string.Equals(cur.Label, newName, StringComparison.Ordinal))
+                {
+                    _history.Execute(new UpdateCharacterRagdollSpanCommand(_project, trackId, cur with { Label = newName }), allowMerge: false);
+                }
+            });
+        return true;
+    }
+
     private void AddEnvironmentCueAtPlayhead() => AddEnvironmentCueAtTime(_playbackTime);
 
     private void AddEnvironmentCueAtTime(float timeSeconds)
@@ -1733,6 +1838,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         BeginContextMenu(out var id);
         AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameCharacterTrack(trackId));
         AddContextItem(ref id, Loc.T("context_menu.add_layer", "Add Timeline Layer"), () => AppendTimelineLayer(trackId));
+        AddContextItem(ref id, "Add Ragdoll Span at Playhead", () => AddCharacterRagdollSpanAtTime(trackId, _playbackTime));
         AddContextItem(ref id, Loc.T("context_menu.toggle_visibility", "Toggle Visibility"), () =>
         {
             if (_project.TryGetCharacterTrack(trackId) is CharacterTrack cur)
@@ -1887,6 +1993,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
                 AddContextItem(ref id, Loc.T("context_menu.add_layer", "Add Timeline Layer"), () => AppendTimelineLayer(trackId));
                 AddContextItem(ref id, "Add Part / Physics Cue Here", () => AddCharacterStateCueAtTime(trackId, _contextClickTime));
+                AddContextItem(ref id, "Add Ragdoll Span Here", () => AddCharacterRagdollSpanAtTime(trackId, _contextClickTime));
 
                 if (cct.Layers.Count > 1)
                 {
@@ -1931,6 +2038,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameCharacterTrack(trackId));
                 AddContextItem(ref id, Loc.T("context_menu.add_layer", "Add Timeline Layer"), () => AppendTimelineLayer(trackId));
                 AddContextItem(ref id, "Add Part / Physics Cue Here", () => AddCharacterStateCueAtTime(trackId, _contextClickTime));
+                AddContextItem(ref id, "Add Ragdoll Span Here", () => AddCharacterRagdollSpanAtTime(trackId, _contextClickTime));
                 AddContextItem(ref id, Loc.T("context_menu.toggle_visibility", "Toggle Visibility"), () =>
                 {
                     if (_project.TryGetCharacterTrack(trackId) is CharacterTrack cur)
@@ -1959,6 +2067,32 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 }
 
                 AddContextItem(ref id, "Add Part / Physics Cue Here", () => AddCharacterStateCueAtTime(trackId, _contextClickTime));
+                break;
+            }
+
+            case SequencerRowKind.CharacterRagdoll when row.CompiledCharacter is CompiledCharacterTrack ragCct:
+            {
+                var trackId = ragCct.Track.TrackId;
+                var totalDur = _compiledTimeline?.TotalDuration ?? 0f;
+                var hitSpan = ragCct.Track.RagdollSpans.LastOrDefault(
+                    s => _contextClickTime >= s.StartTime && _contextClickTime <= s.GetEffectiveEndTime(totalDur));
+                if (hitSpan is not null)
+                {
+                    AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameCharacterRagdollSpan(trackId, hitSpan.SpanId));
+                    AddContextItem(ref id, hitSpan.Enabled ? "Disable Ragdoll Span" : "Enable Ragdoll Span", () =>
+                    {
+                        if (_project.TryGetCharacterRagdollSpan(trackId, hitSpan.SpanId) is CharacterRagdollSpan cur)
+                            _history.Execute(new UpdateCharacterRagdollSpanCommand(_project, trackId, cur with { Enabled = !cur.Enabled }), allowMerge: false);
+                    });
+                    AddContextItem(ref id, "Re-Bake Ragdoll Cache", () => RebakeRagdollRequested?.Invoke(trackId));
+                    AddContextItem(ref id, "Delete Ragdoll Span  [Del]", () =>
+                    {
+                        _history.Execute(new RemoveCharacterRagdollSpanCommand(_project, trackId, hitSpan.SpanId), allowMerge: false);
+                    });
+                    _contextMenu.AddSeparator();
+                }
+
+                AddContextItem(ref id, "Add Ragdoll Span Here", () => AddCharacterRagdollSpanAtTime(trackId, _contextClickTime));
                 break;
             }
 
@@ -2135,6 +2269,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         CharacterGroupHeader,
         CharacterLayer,
         CharacterCues,
+        CharacterRagdoll,
         SyncGroup,
         SceneProp,
         SceneScenery,
@@ -2372,6 +2507,10 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     HandleCharacterCuesLaneClick(cuesCct, pos.X, clickedTime);
                     break;
 
+                case SequencerRowKind.CharacterRagdoll when row.CompiledCharacter is CompiledCharacterTrack ragCct:
+                    HandleCharacterRagdollLaneClick(ragCct, pos.X, clickedTime);
+                    break;
+
                 case SequencerRowKind.SyncGroup:
                     HandleSyncLaneClick(pos.X, clickedTime);
                     break;
@@ -2523,6 +2662,51 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         {
             var labelLen = Math.Max(4, cue.EffectiveLabel.Length);
             return Math.Clamp(22f + (labelLen * 6.8f), 48f, 150f);
+        }
+
+        private void HandleCharacterRagdollLaneClick(CompiledCharacterTrack cct, float mouseX, float clickedTime)
+        {
+            var totalDur = _compiled?.TotalDuration ?? 0f;
+            var hitSpan = cct.Track.RagdollSpans.LastOrDefault(
+                s => clickedTime >= s.StartTime && clickedTime <= s.GetEffectiveEndTime(totalDur));
+            if (hitSpan is not null)
+            {
+                SelectionRequested?.Invoke(new SequencerSelection(
+                    SequencerSelectionKind.CharacterRagdollSpan,
+                    TrackId: cct.Track.TrackId,
+                    ItemId: hitSpan.SpanId));
+
+                var rightEdgePx = hitSpan.GetEffectiveEndTime(totalDur) * _pixelsPerSecond;
+                if (!hitSpan.HoldUntilEnd && MathF.Abs(mouseX - rightEdgePx) <= 9f)
+                {
+                    _dragHasMoved = true;
+                    _pendingClickScrubTime = -1f;
+                    _dragOp = new DragOperation(
+                        DragMode.ResizeCharacterRagdollSpan,
+                        cct.Track.TrackId,
+                        hitSpan.SpanId,
+                        mouseX,
+                        hitSpan.StartTime,
+                        hitSpan.DurationSeconds);
+                }
+                else
+                {
+                    _dragHasMoved = false;
+                    _pendingClickScrubTime = clickedTime;
+                    _dragOp = new DragOperation(
+                        DragMode.MoveCharacterRagdollSpan,
+                        cct.Track.TrackId,
+                        hitSpan.SpanId,
+                        mouseX,
+                        hitSpan.StartTime,
+                        hitSpan.DurationSeconds);
+                }
+
+                return;
+            }
+
+            SelectionRequested?.Invoke(new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: cct.Track.TrackId));
+            ScrubRequested?.Invoke(clickedTime);
         }
 
         private void HandleSyncLaneClick(float mouseX, float clickedTime)
@@ -2789,6 +2973,32 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     break;
                 }
 
+                case DragMode.MoveCharacterRagdollSpan:
+                {
+                    var span = _project.TryGetCharacterRagdollSpan(_dragOp.TrackId, _dragOp.ItemId);
+                    if (span is not null)
+                    {
+                        var newStart = MathF.Round(MathF.Max(0f, _dragOp.InitialStart + deltaSeconds), 2);
+                        if (MathF.Abs(newStart - span.StartTime) > 0.005f)
+                            _history.Execute(new UpdateCharacterRagdollSpanCommand(_project, _dragOp.TrackId, span with { StartTime = newStart }));
+                    }
+
+                    break;
+                }
+
+                case DragMode.ResizeCharacterRagdollSpan:
+                {
+                    var span = _project.TryGetCharacterRagdollSpan(_dragOp.TrackId, _dragOp.ItemId);
+                    if (span is not null && !span.HoldUntilEnd)
+                    {
+                        var newDur = MathF.Round(MathF.Max(0.2f, _dragOp.InitialDuration + deltaSeconds), 2);
+                        if (MathF.Abs(newDur - span.DurationSeconds) > 0.005f)
+                            _history.Execute(new UpdateCharacterRagdollSpanCommand(_project, _dragOp.TrackId, span with { DurationSeconds = newDur }));
+                    }
+
+                    break;
+                }
+
                 case DragMode.MoveAudioClip:
                 {
                     var track = _project.AudioTracks.FirstOrDefault(t => string.Equals(t.TrackId, _dragOp.TrackId, StringComparison.Ordinal));
@@ -2874,6 +3084,23 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                             MouseDefaultCursorShape = CursorShape.Move;
                             return;
                         }
+                    }
+
+                    break;
+                }
+
+                case SequencerRowKind.CharacterRagdoll when row.CompiledCharacter is CompiledCharacterTrack ragCct:
+                {
+                    var totalDur = _compiled?.TotalDuration ?? 0f;
+                    var hitSpan = ragCct.Track.RagdollSpans.LastOrDefault(
+                        s => hoverTime >= s.StartTime && hoverTime <= s.GetEffectiveEndTime(totalDur));
+                    if (hitSpan is not null)
+                    {
+                        var rightEdgePx = hitSpan.GetEffectiveEndTime(totalDur) * _pixelsPerSecond;
+                        MouseDefaultCursorShape = !hitSpan.HoldUntilEnd && MathF.Abs(mouseX - rightEdgePx) <= 9f
+                            ? CursorShape.Hsize
+                            : CursorShape.Move;
+                        return;
                     }
 
                     break;
@@ -3014,6 +3241,10 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
                     case SequencerRowKind.CharacterCues when row.CompiledCharacter is CompiledCharacterTrack cuesCct:
                         DrawCharacterCuesLane(font, cuesCct, yTop, size.X);
+                        break;
+
+                    case SequencerRowKind.CharacterRagdoll when row.CompiledCharacter is CompiledCharacterTrack ragCct:
+                        DrawCharacterRagdollLane(font, ragCct, yTop, size.X);
                         break;
 
                     case SequencerRowKind.SyncGroup:
@@ -3361,6 +3592,74 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             }
         }
 
+        private void DrawCharacterRagdollLane(Font? font, CompiledCharacterTrack cct, float yTop, float totalWidth)
+        {
+            DrawRect(new Rect2(0, yTop + 6f, totalWidth, TrackRowHeight - 12f), new Color(0.24f, 0.14f, 0.12f, 0.36f));
+
+            var totalDur = _compiled?.TotalDuration ?? 0f;
+            foreach (var span in cct.Track.RagdollSpans)
+            {
+                var effEnd = span.GetEffectiveEndTime(totalDur);
+                var x0 = span.StartTime * _pixelsPerSecond;
+                var w = MathF.Max(10f, (effEnd - span.StartTime) * _pixelsPerSecond);
+                var rect = new Rect2(x0, yTop + 4f, w, TrackRowHeight - 8f);
+
+                var isSelected = _selection.Kind == SequencerSelectionKind.CharacterRagdollSpan &&
+                                 string.Equals(_selection.TrackId, cct.Track.TrackId, StringComparison.Ordinal) &&
+                                 string.Equals(_selection.ItemId, span.SpanId, StringComparison.Ordinal);
+
+                var fill = span.Enabled
+                    ? new Color(0.74f, 0.34f, 0.20f, 0.88f)
+                    : new Color(0.32f, 0.28f, 0.28f, 0.65f);
+                DrawRect(rect, fill);
+
+                // Visual recovery blend-out tail on bounded spans
+                if (span.Enabled && !span.HoldUntilEnd && span.BlendOutSeconds > 1e-4f)
+                {
+                    var effBlend = MathF.Min(span.BlendOutSeconds, (effEnd - span.StartTime) * 0.85f);
+                    var bw = MathF.Min(w, effBlend * _pixelsPerSecond);
+                    if (bw > 3f)
+                    {
+                        var blendRect = new Rect2(rect.End.X - bw, rect.Position.Y, bw, rect.Size.Y);
+                        DrawRect(blendRect, new Color(0.95f, 0.68f, 0.34f, 0.38f));
+                        DrawLine(
+                            new Vector2(blendRect.Position.X, blendRect.Position.Y),
+                            new Vector2(blendRect.End.X, blendRect.End.Y),
+                            new Color(1.0f, 0.88f, 0.62f, 0.80f),
+                            1.5f);
+                    }
+                }
+
+                DrawRect(
+                    rect,
+                    isSelected ? new Color(1.0f, 0.92f, 0.42f) : fill.Lightened(0.36f),
+                    filled: false,
+                    width: isSelected ? 2f : 1f);
+
+                if (font is not null && w > 24f)
+                {
+                    var badge = span.HoldUntilEnd ? " [-> End]" : string.Empty;
+                    var imp = span.ImpulseVelocity;
+                    var impLenSq = (imp.X * imp.X) + (imp.Y * imp.Y) + (imp.Z * imp.Z);
+                    if (impLenSq > 1e-4f)
+                        badge += " [Impulse]";
+                    else if (span.MuscleStiffness > 1e-3f)
+                        badge += " [Active]";
+                    if (!span.Enabled)
+                        badge += " [Off]";
+
+                    DrawString(
+                        font,
+                        new Vector2(x0 + 6f, yTop + 24f),
+                        $"{span.EffectiveLabel}{badge}",
+                        HorizontalAlignment.Left,
+                        w - 10f,
+                        12,
+                        new Color(1.0f, 0.95f, 0.90f));
+                }
+            }
+        }
+
         private void DrawEnvironmentLane(Font? font, EnvironmentTrack envTrack, float yTop, float totalWidth)
         {
             var defInfo = LookbookPresetCatalog.Get(envTrack.DefaultPreset);
@@ -3469,6 +3768,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             ResizeCameraShot,
             MoveEnvironmentCue,
             MoveCharacterStateCue,
+            MoveCharacterRagdollSpan,
+            ResizeCharacterRagdollSpan,
             MoveAudioClip,
             ResizeAudioClip
         }

@@ -23,6 +23,19 @@ public readonly record struct SecondaryMotionChainInfo(
     int JointCount);
 
 /// <summary>
+/// Live deterministic ragdoll status summary for a runtime character actor (used by Character &amp; Ragdoll Inspectors).
+/// </summary>
+public readonly record struct RagdollActorStatus(
+    int SpanCount,
+    int EnabledSpanCount,
+    bool IsBaked,
+    int BakedSpanCount,
+    int TotalBakedFrames,
+    int SimulatedBoneCount,
+    int PropColliderCount,
+    int SceneryTriangleCount);
+
+/// <summary>
 /// Live secondary-motion &amp; mesh-part inventory summary for a runtime character actor (used by Character &amp; Cue Inspectors).
 /// </summary>
 public readonly record struct SecondaryMotionActorStatus(
@@ -36,7 +49,8 @@ public readonly record struct SecondaryMotionActorStatus(
     float BakedFps,
     IReadOnlyList<SecondaryMotionChainInfo> Chains,
     IReadOnlyList<string> MeshPartNames,
-    IReadOnlyList<CharacterMeshPartPreset> MeshPartPresets);
+    IReadOnlyList<CharacterMeshPartPreset> MeshPartPresets,
+    RagdollActorStatus RagdollStatus = default);
 
 /// <summary>
 /// Manages multiple runtime 3D character rigs inside the <see cref="SubViewport"/>,
@@ -69,6 +83,11 @@ public sealed class CharacterStageController
     }
 
     public IReadOnlyDictionary<string, CharacterBoneAnchors> LatestBoneAnchors => _boneAnchorBuffer;
+
+    /// <summary>
+    /// Optional provider supplying world-space prop boxes &amp; scenery triangles for deterministic Step 3.5 ragdoll baking.
+    /// </summary>
+    public Func<RagdollWorldColliderSet>? WorldColliderProvider { get; set; }
 
     /// <summary>
     /// Ensures runtime 3D rigs match <paramref name="project"/>'s character tracks and binds compiled tracks.
@@ -127,6 +146,7 @@ public sealed class CharacterStageController
                 var headBoneIdx = FindCanonicalBoneIndex(rig, HumanoidBone.Head, HumanoidBone.Neck, HumanoidBone.Chest);
                 var skeletonLocal = ComputeRelativeTransform(rig.RootNode, rig.Skeleton);
                 var springAdapter = new GodotSpringBoneSkeletonAdapter(rig.Skeleton);
+                var ragdollAdapter = new GodotRagdollSkeletonAdapter(rig);
 
                 actor = new RuntimeActor(
                     track.TrackId,
@@ -134,6 +154,7 @@ public sealed class CharacterStageController
                     rig,
                     player,
                     springAdapter,
+                    ragdollAdapter,
                     meshes,
                     chestBoneIdx,
                     headBoneIdx,
@@ -146,7 +167,19 @@ public sealed class CharacterStageController
             actor.Track = track;
             actor.Player.SetTrack(compiledChar.CompiledGraphTrack.HasErrors ? null : compiledChar.CompiledGraphTrack);
 
-            var expectedBakeKey = ComputeSecondaryMotionCacheKey(actor, compiledChar, compiledTimeline.TotalDuration);
+            var colliderFingerprint = RagdollSpanEvaluator.HasAnyEnabledSpan(track)
+                ? (WorldColliderProvider?.Invoke().Fingerprint ?? string.Empty)
+                : string.Empty;
+
+            var expectedRagdollKey = ComputeRagdollCacheKey(actor, compiledChar, compiledTimeline.TotalDuration, colliderFingerprint);
+            if (!string.Equals(actor.ExpectedRagdollKey, expectedRagdollKey, StringComparison.Ordinal))
+            {
+                actor.ExpectedRagdollKey = expectedRagdollKey;
+                actor.BakedRagdollSpans.Clear();
+                actor.BakedRagdollKey = string.Empty;
+            }
+
+            var expectedBakeKey = ComputeSecondaryMotionCacheKey(actor, compiledChar, compiledTimeline.TotalDuration, expectedRagdollKey);
             if (!string.Equals(actor.ExpectedBakeKey, expectedBakeKey, StringComparison.Ordinal))
             {
                 actor.ExpectedBakeKey = expectedBakeKey;
@@ -170,7 +203,18 @@ public sealed class CharacterStageController
             sample.CharacterStates.Count,
             StringComparer.Ordinal);
 
-        // Pass 0: Auto-bake deterministic secondary motion (SpringBone) on demand whenever invalidated.
+        // Pass 0a: Auto-bake deterministic Ragdoll spans on demand whenever invalidated.
+        foreach (var charState in sample.CharacterStates)
+        {
+            if (!_actors.TryGetValue(charState.TrackId, out var actor))
+                continue;
+
+            if (charState.IsVisible && !charState.IsMuted)
+                EnsureRagdollBaked(actor);
+        }
+
+        // Pass 0b: Auto-bake deterministic secondary motion (SpringBone) on demand whenever invalidated
+        // (layered on top of any baked ragdoll poses so hair/cloth naturally follow the falling body).
         foreach (var charState in sample.CharacterStates)
         {
             if (!_actors.TryGetValue(charState.TrackId, out var actor))
@@ -226,6 +270,13 @@ public sealed class CharacterStageController
                 continue;
             }
 
+            var totalDurForSync = _lastCompiledTimeline?.TotalDuration ?? 0f;
+            if (RagdollSpanEvaluator.EvaluateAtTime(leaderEntry.Actor.Track, sample.TimeSeconds, totalDurForSync).IsActive ||
+                RagdollSpanEvaluator.EvaluateAtTime(followerEntry.Actor.Track, sample.TimeSeconds, totalDurForSync).IsActive)
+            {
+                continue;
+            }
+
             if (!leaderEntry.Actor.Player.TryGetLimbEndWorldPosition(sync.LeaderContactLimb, leaderEntry.SkelWorld, out var leadHandWorld) ||
                 !followerEntry.Actor.Player.TryGetLimbEndWorldPosition(sync.FollowerContactLimb, followerEntry.SkelWorld, out var followHandWorld))
             {
@@ -252,7 +303,17 @@ public sealed class CharacterStageController
                 followerEntry.State.WorldTransform.Scale);
         }
 
-        // Pass 2.5: Overlay deterministic baked secondary motion (SpringBone hair/cloth) on top of posed skeletons.
+        // Pass 2.2: Overlay deterministic baked Ragdoll spans (+ MMD D-bone inheritance) on top of posed skeletons.
+        var totalTimelineDur = _lastCompiledTimeline?.TotalDuration ?? 0f;
+        foreach (var (_, (actor, charState, _)) in actorWorldTransforms)
+        {
+            if (!charState.IsVisible || charState.IsMuted)
+                continue;
+
+            ApplyBakedRagdollAtTime(actor, sample.TimeSeconds, totalTimelineDur);
+        }
+
+        // Pass 2.5: Overlay deterministic baked secondary motion (SpringBone hair/cloth) on top of posed/ragdolled skeletons.
         foreach (var (_, (actor, charState, _)) in actorWorldTransforms)
         {
             if (!charState.IsVisible || charState.IsMuted)
@@ -296,7 +357,7 @@ public sealed class CharacterStageController
     }
 
     /// <summary>
-    /// Invalidates cached secondary motion for one character (or all characters when <paramref name="trackId"/> is null)
+    /// Invalidates cached secondary motion (and ragdoll) for one character (or all characters when <paramref name="trackId"/> is null)
     /// so the next evaluation deterministically re-bakes from scratch.
     /// </summary>
     public void ForceRebakeSecondaryMotion(string? trackId = null)
@@ -321,6 +382,40 @@ public sealed class CharacterStageController
         }
     }
 
+    /// <summary>
+    /// Invalidates cached deterministic ragdoll spans (and dependent SpringBone caches) for one or all characters
+    /// so the next evaluation re-bakes ragdoll + hair/cloth from scratch.
+    /// </summary>
+    public void ForceRebakeRagdoll(string? trackId = null)
+    {
+        if (!string.IsNullOrWhiteSpace(trackId))
+        {
+            if (_actors.TryGetValue(trackId, out var actor))
+            {
+                actor.ManualRagdollRevision++;
+                actor.BakedRagdollSpans.Clear();
+                actor.BakedRagdollKey = string.Empty;
+                actor.ExpectedRagdollKey = $"{actor.ExpectedRagdollKey}#rrev{actor.ManualRagdollRevision}";
+                actor.ManualBakeRevision++;
+                actor.BakedSecondaryMotion = null;
+                actor.ExpectedBakeKey = $"{actor.ExpectedBakeKey}#rev{actor.ManualBakeRevision}";
+            }
+
+            return;
+        }
+
+        foreach (var actor in _actors.Values)
+        {
+            actor.ManualRagdollRevision++;
+            actor.BakedRagdollSpans.Clear();
+            actor.BakedRagdollKey = string.Empty;
+            actor.ExpectedRagdollKey = $"{actor.ExpectedRagdollKey}#rrev{actor.ManualRagdollRevision}";
+            actor.ManualBakeRevision++;
+            actor.BakedSecondaryMotion = null;
+            actor.ExpectedBakeKey = $"{actor.ExpectedBakeKey}#rev{actor.ManualBakeRevision}";
+        }
+    }
+
     public bool TryGetSecondaryMotionStatus(string trackId, out SecondaryMotionActorStatus status)
     {
         if (_actors.TryGetValue(trackId, out var actor))
@@ -338,6 +433,8 @@ public sealed class CharacterStageController
             for (var i = 0; i < actor.Rig.MeshParts.Count; i++)
                 meshPartNames[i] = actor.Rig.MeshParts[i].PartName;
 
+            var ragdollStatus = BuildRagdollStatus(actor);
+
             status = new SecondaryMotionActorStatus(
                 HasSimulationData: rigDef.HasSimulationData,
                 SourceFormat: rigDef.SourceFormat,
@@ -349,12 +446,142 @@ public sealed class CharacterStageController
                 BakedFps: cache?.SampleFps ?? actor.Track.SecondaryMotion.SimulationFps,
                 Chains: chains,
                 MeshPartNames: meshPartNames,
-                MeshPartPresets: actor.Rig.MeshPartPresets);
+                MeshPartPresets: actor.Rig.MeshPartPresets,
+                RagdollStatus: ragdollStatus);
             return true;
         }
 
         status = default;
         return false;
+    }
+
+    private RagdollActorStatus BuildRagdollStatus(RuntimeActor actor)
+    {
+        var spans = actor.Track.RagdollSpans;
+        var enabledCount = 0;
+        for (var i = 0; i < spans.Count; i++)
+        {
+            if (spans[i].Enabled)
+                enabledCount++;
+        }
+
+        var totalFrames = 0;
+        var simBones = 0;
+        foreach (var baked in actor.BakedRagdollSpans.Values)
+        {
+            totalFrames += baked.FrameCount;
+            if (baked.BoneCount > simBones)
+                simBones = baked.BoneCount;
+        }
+
+        return new RagdollActorStatus(
+            SpanCount: spans.Count,
+            EnabledSpanCount: enabledCount,
+            IsBaked: actor.BakedRagdollSpans.Count > 0 && string.Equals(actor.BakedRagdollKey, actor.ExpectedRagdollKey, StringComparison.Ordinal),
+            BakedSpanCount: actor.BakedRagdollSpans.Count,
+            TotalBakedFrames: totalFrames,
+            SimulatedBoneCount: simBones,
+            PropColliderCount: actor.LastRagdollPropColliderCount,
+            SceneryTriangleCount: actor.LastRagdollSceneryTriangleCount);
+    }
+
+    private void ApplyBakedRagdollAtTime(RuntimeActor actor, float timeSeconds, float totalTimelineDuration)
+    {
+        if (actor.BakedRagdollSpans.Count == 0)
+            return;
+
+        var eval = RagdollSpanEvaluator.EvaluateAtTime(actor.Track, timeSeconds, totalTimelineDuration);
+        if (!eval.IsActive || eval.ActiveSpan is null)
+            return;
+
+        if (!actor.BakedRagdollSpans.TryGetValue(eval.ActiveSpan.SpanId, out var cache) || cache.IsEmpty)
+            return;
+
+        if (actor.Player.ApplyBakedBonePoseCache(cache, timeSeconds, eval.BlendWeight) > 0)
+            actor.Player.ApplyBoneInheritanceRules();
+    }
+
+    private void EnsureRagdollBaked(RuntimeActor actor)
+    {
+        if (!RagdollSpanEvaluator.HasAnyEnabledSpan(actor.Track))
+        {
+            actor.BakedRagdollSpans.Clear();
+            actor.BakedRagdollKey = string.Empty;
+            return;
+        }
+
+        if (_lastCompiledTimeline is null)
+            return;
+
+        var cacheKey = actor.ExpectedRagdollKey;
+        if (string.Equals(actor.BakedRagdollKey, cacheKey, StringComparison.Ordinal) &&
+            actor.BakedRagdollSpans.Count > 0)
+        {
+            return;
+        }
+
+        actor.BakedRagdollSpans.Clear();
+
+        var timeline = _lastCompiledTimeline;
+        var duration = MathF.Max(0f, timeline.TotalDuration);
+        var trackId = actor.TrackId;
+        var colliders = WorldColliderProvider?.Invoke() ?? RagdollWorldColliderSet.Empty;
+        actor.LastRagdollPropColliderCount = colliders.PropBoxes.Count;
+        actor.LastRagdollSceneryTriangleCount = colliders.SceneryTriangles.Count;
+
+        var solver = new RagdollSolver();
+        var orderedSpans = actor.Track.RagdollSpans
+            .Where(s => s.Enabled)
+            .OrderBy(s => s.StartTime)
+            .ThenBy(s => s.SpanId, StringComparer.Ordinal)
+            .ToArray();
+
+        for (var s = 0; s < orderedSpans.Length; s++)
+        {
+            var span = orderedSpans[s];
+            var effectiveEnd = span.GetEffectiveEndTime(duration);
+            var spanCacheKey = $"{cacheKey}#span:{span.SpanId}";
+
+            var baked = solver.BakeSpan(
+                spanCacheKey,
+                span,
+                actor.RagdollSkeletonAdapter,
+                colliders,
+                effectiveEnd,
+                sampleTime =>
+                {
+                    var eval = timeline.Evaluate(sampleTime);
+                    EvaluatedCharacterState? charState = null;
+                    for (var i = 0; i < eval.CharacterStates.Count; i++)
+                    {
+                        if (string.Equals(eval.CharacterStates[i].TrackId, trackId, StringComparison.Ordinal))
+                        {
+                            charState = eval.CharacterStates[i];
+                            break;
+                        }
+                    }
+
+                    if (charState is null)
+                        return;
+
+                    var wt = charState.WorldTransform;
+                    var rootBasis = Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(wt.YawDegrees), 0f))
+                        .Scaled(Vector3.One * wt.Scale);
+                    var rootWorld = new Transform3D(rootBasis, new Vector3(wt.Position.X, wt.Position.Y, wt.Position.Z));
+                    var skelWorld = rootWorld * actor.SkeletonLocalToRoot;
+
+                    actor.RagdollSkeletonAdapter.UpdateWorldTransform(skelWorld, wt.Scale);
+                    if (charState.IsVisible && !charState.IsMuted)
+                        actor.Player.ApplyEvaluatedState(charState, skelWorld, wt.Scale);
+                    else
+                        actor.Rig.Skeleton.ResetBonePoses();
+                });
+
+            if (baked is { IsEmpty: false })
+                actor.BakedRagdollSpans[span.SpanId] = baked;
+        }
+
+        actor.BakedRagdollKey = cacheKey;
     }
 
     private void EnsureSecondaryMotionBaked(RuntimeActor actor)
@@ -441,24 +668,34 @@ public sealed class CharacterStageController
 
                 actor.SpringSkeletonAdapter.UpdateWorldTransform(skelWorld, wt.Scale);
                 if (charState.IsVisible && !charState.IsMuted)
+                {
                     actor.Player.ApplyEvaluatedState(charState, skelWorld, wt.Scale);
+                    ApplyBakedRagdollAtTime(actor, sampleTime, duration);
+                }
                 else
+                {
                     actor.Rig.Skeleton.ResetBonePoses();
+                }
             },
             isChainActiveAtTime);
     }
 
-    private static string ComputeSecondaryMotionCacheKey(
+    private static string ComputeRagdollCacheKey(
         RuntimeActor actor,
         CompiledCharacterTrack compiledChar,
-        float totalTimelineDuration)
+        float totalTimelineDuration,
+        string colliderFingerprint)
     {
-        var sb = new StringBuilder(256);
+        var spansFingerprint = RagdollSpanEvaluator.ComputeSpansFingerprint(actor.Track, totalTimelineDuration);
+        if (string.IsNullOrEmpty(spansFingerprint))
+            return string.Empty;
+
+        var sb = new StringBuilder(320);
         sb.Append(actor.ModelPath).Append('|')
-          .Append(actor.ManualBakeRevision).Append('|')
+          .Append(actor.ManualRagdollRevision).Append('|')
           .Append(totalTimelineDuration.ToString("F3", CultureInfo.InvariantCulture)).Append('|')
-          .Append(actor.Track.SecondaryMotion.ComputeFingerprint()).Append('|')
-          .Append(CharacterStateCueEvaluator.ComputePhysicsCuesFingerprint(actor.Track)).Append('|')
+          .Append(spansFingerprint).Append('|')
+          .Append(colliderFingerprint).Append('|')
           .Append(actor.Track.InitialTransform.Position.X.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
           .Append(actor.Track.InitialTransform.Position.Y.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
           .Append(actor.Track.InitialTransform.Position.Z.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
@@ -466,6 +703,36 @@ public sealed class CharacterStageController
           .Append(actor.Track.InitialTransform.Scale.ToString("F3", CultureInfo.InvariantCulture)).Append('|')
           .Append(actor.Track.EnableRootMotion ? '1' : '0').Append('|');
 
+        AppendLayersFingerprint(sb, compiledChar);
+        return sb.ToString();
+    }
+
+    private static string ComputeSecondaryMotionCacheKey(
+        RuntimeActor actor,
+        CompiledCharacterTrack compiledChar,
+        float totalTimelineDuration,
+        string expectedRagdollKey)
+    {
+        var sb = new StringBuilder(256);
+        sb.Append(actor.ModelPath).Append('|')
+          .Append(actor.ManualBakeRevision).Append('|')
+          .Append(totalTimelineDuration.ToString("F3", CultureInfo.InvariantCulture)).Append('|')
+          .Append(actor.Track.SecondaryMotion.ComputeFingerprint()).Append('|')
+          .Append(CharacterStateCueEvaluator.ComputePhysicsCuesFingerprint(actor.Track)).Append('|')
+          .Append(expectedRagdollKey).Append('|')
+          .Append(actor.Track.InitialTransform.Position.X.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+          .Append(actor.Track.InitialTransform.Position.Y.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+          .Append(actor.Track.InitialTransform.Position.Z.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+          .Append(actor.Track.InitialTransform.YawDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
+          .Append(actor.Track.InitialTransform.Scale.ToString("F3", CultureInfo.InvariantCulture)).Append('|')
+          .Append(actor.Track.EnableRootMotion ? '1' : '0').Append('|');
+
+        AppendLayersFingerprint(sb, compiledChar);
+        return sb.ToString();
+    }
+
+    private static void AppendLayersFingerprint(StringBuilder sb, CompiledCharacterTrack compiledChar)
+    {
         for (var l = 0; l < compiledChar.Layers.Count; l++)
         {
             var layer = compiledChar.Layers[l];
@@ -488,8 +755,6 @@ public sealed class CharacterStageController
                   .Append(')');
             }
         }
-
-        return sb.ToString();
     }
 
     public LoadedCharacterRig? TryGetRig(string trackId)
@@ -571,6 +836,7 @@ public sealed class CharacterStageController
             LoadedCharacterRig rig,
             CompiledTrackPlayer player,
             GodotSpringBoneSkeletonAdapter springSkeletonAdapter,
+            GodotRagdollSkeletonAdapter ragdollSkeletonAdapter,
             IReadOnlyList<MeshInstance3D> meshes,
             int chestBoneIndex,
             int headBoneIndex,
@@ -581,6 +847,7 @@ public sealed class CharacterStageController
             Rig = rig;
             Player = player;
             SpringSkeletonAdapter = springSkeletonAdapter;
+            RagdollSkeletonAdapter = ragdollSkeletonAdapter;
             Meshes = meshes;
             ChestBoneIndex = chestBoneIndex;
             HeadBoneIndex = headBoneIndex;
@@ -598,6 +865,7 @@ public sealed class CharacterStageController
         public LoadedCharacterRig Rig { get; }
         public CompiledTrackPlayer Player { get; }
         public GodotSpringBoneSkeletonAdapter SpringSkeletonAdapter { get; }
+        public GodotRagdollSkeletonAdapter RagdollSkeletonAdapter { get; }
         public IReadOnlyList<MeshInstance3D> Meshes { get; }
         public int ChestBoneIndex { get; }
         public int HeadBoneIndex { get; }
@@ -606,5 +874,11 @@ public sealed class CharacterStageController
         public int ManualBakeRevision { get; set; }
         public string ExpectedBakeKey { get; set; } = string.Empty;
         public BakedBonePoseCache? BakedSecondaryMotion { get; set; }
+        public int ManualRagdollRevision { get; set; }
+        public string ExpectedRagdollKey { get; set; } = string.Empty;
+        public string BakedRagdollKey { get; set; } = string.Empty;
+        public Dictionary<string, BakedBonePoseCache> BakedRagdollSpans { get; } = new(StringComparer.Ordinal);
+        public int LastRagdollPropColliderCount { get; set; }
+        public int LastRagdollSceneryTriangleCount { get; set; }
     }
 }

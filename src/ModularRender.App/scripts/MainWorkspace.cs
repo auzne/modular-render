@@ -16,6 +16,7 @@ using ModularRender.Core.Graph;
 using ModularRender.Core.Interactions;
 using ModularRender.Core.Packaging;
 using ModularRender.Core.Packs;
+using ModularRender.Core.Physics;
 using ModularRender.Core.SceneGraph;
 using ModularRender.Core.Timeline;
 using CoreAnimationLibrary = ModularRender.Core.Packs.AnimationLibrary;
@@ -76,6 +77,7 @@ public partial class MainWorkspace : Control
 
     private SceneProject _project = new("starter_scene", "Starter Studio Scene", frameRate: 30);
     private CompiledTimeline? _compiledTimeline;
+    private RagdollWorldColliderSet? _cachedRagdollColliders;
     private string? _activeCharacterTrackId;
     private string? _activeLayerId;
 
@@ -421,6 +423,7 @@ public partial class MainWorkspace : Control
         _propStage = new PropStageController(sceneViewport);
         _sceneryStage = new SceneryStageController(sceneViewport, _assetResolver, referenceFloor);
         _sceneryStage.LoadWarning += msg => SetStatus(msg, isError: true);
+        _characterStage.WorldColliderProvider = BuildRagdollWorldColliders;
         _selectionHighlight = new SelectionHighlightController(sceneViewport);
         _viewportTransform = new ViewportTransformController(
             viewportContainer,
@@ -597,6 +600,16 @@ public partial class MainWorkspace : Control
                 NotificationLevel.Success,
                 "Secondary Motion Re-Baked",
                 $"Re-baked deterministic SpringBone cache for '{trackId}'.");
+        };
+        _sequencerPanel.RebakeRagdollRequested += trackId =>
+        {
+            _characterStage?.ForceRebakeRagdoll(trackId);
+            ApplyPlaybackTime(_playbackTime);
+            _sequencerPanel?.RefreshInspector();
+            _notificationsPanel?.Push(
+                NotificationLevel.Success,
+                "Ragdoll Physics Re-Baked",
+                $"Re-baked deterministic Ragdoll (and layered SpringBone) cache for '{trackId}'.");
         };
         _sequencerPanel.CameraFollowChanged += enabled =>
         {
@@ -1328,9 +1341,9 @@ public partial class MainWorkspace : Control
                 _clipMetadataProvider,
                 lipSyncDataProvider: _lipSyncDataProvider);
 
-            _characterStage.SyncTracks(_project, _compiledTimeline);
             _propStage?.SyncProps(_project);
             _sceneryStage?.SyncSceneries(_project);
+            _characterStage.SyncTracks(_project, _compiledTimeline);
             _inspectorPanel?.BindProject(_project);
 
             if (emitStartupLogs && _activeCharacterTrackId is not null)
@@ -2032,5 +2045,23 @@ public partial class MainWorkspace : Control
 
         var exeDir = OS.GetExecutablePath().GetBaseDir();
         return !string.IsNullOrWhiteSpace(exeDir) ? exeDir : System.Environment.CurrentDirectory;
+    }
+
+    private RagdollWorldColliderSet BuildRagdollWorldColliders()
+    {
+        var propsFingerprint = ScenePropColliderExtractor.ComputePropsFingerprint(_project.Props);
+        var (sceneryTris, sceneryFingerprint) = _sceneryStage?.GetCollisionTriangles()
+            ?? (Array.Empty<RagdollTriangleCollider>(), string.Empty);
+        var combinedFingerprint = $"{propsFingerprint}||{sceneryFingerprint}";
+
+        if (_cachedRagdollColliders is not null &&
+            string.Equals(_cachedRagdollColliders.Fingerprint, combinedFingerprint, StringComparison.Ordinal))
+        {
+            return _cachedRagdollColliders;
+        }
+
+        var propBoxes = ScenePropColliderExtractor.ExtractPropColliders(_project.Props);
+        _cachedRagdollColliders = new RagdollWorldColliderSet(propBoxes, sceneryTris, combinedFingerprint);
+        return _cachedRagdollColliders;
     }
 }

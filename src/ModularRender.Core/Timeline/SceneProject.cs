@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ModularRender.Core.Interactions;
+using ModularRender.Core.Physics;
 using ModularRender.Core.SceneGraph;
 
 namespace ModularRender.Core.Timeline;
@@ -628,6 +629,76 @@ public sealed class SceneProject
             .ToArray();
 
         UpdateCharacterTrack(track with { StateCues = updatedCues });
+        return previous;
+    }
+
+    // --- Character Ragdoll Spans (Step 3.5 Deterministic Ragdoll) ---
+
+    public CharacterRagdollSpan? TryGetCharacterRagdollSpan(string trackId, string spanId)
+    {
+        var track = TryGetCharacterTrack(trackId);
+        return track?.RagdollSpans.FirstOrDefault(s => string.Equals(s.SpanId, spanId, StringComparison.Ordinal));
+    }
+
+    public void AddCharacterRagdollSpan(string trackId, CharacterRagdollSpan span)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        ArgumentNullException.ThrowIfNull(span);
+        ArgumentException.ThrowIfNullOrWhiteSpace(span.SpanId);
+
+        var track = TryGetCharacterTrack(trackId)
+            ?? throw new KeyNotFoundException($"CharacterTrack '{trackId}' does not exist in project '{ProjectId}'.");
+
+        if (track.RagdollSpans.Any(s => string.Equals(s.SpanId, span.SpanId, StringComparison.Ordinal)))
+            throw new InvalidOperationException($"CharacterRagdollSpan '{span.SpanId}' already exists on track '{trackId}'.");
+
+        var updatedSpans = track.RagdollSpans
+            .Append(span)
+            .OrderBy(s => s.StartTime)
+            .ThenBy(s => s.SpanId, StringComparer.Ordinal)
+            .ToArray();
+
+        UpdateCharacterTrack(track with { RagdollSpans = updatedSpans });
+    }
+
+    public CharacterRagdollSpan RemoveCharacterRagdollSpan(string trackId, string spanId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(spanId);
+
+        var track = TryGetCharacterTrack(trackId)
+            ?? throw new KeyNotFoundException($"CharacterTrack '{trackId}' does not exist in project '{ProjectId}'.");
+
+        var existing = track.RagdollSpans.FirstOrDefault(s => string.Equals(s.SpanId, spanId, StringComparison.Ordinal))
+            ?? throw new KeyNotFoundException($"CharacterRagdollSpan '{spanId}' does not exist on track '{trackId}'.");
+
+        var updatedSpans = track.RagdollSpans
+            .Where(s => !string.Equals(s.SpanId, spanId, StringComparison.Ordinal))
+            .ToArray();
+
+        UpdateCharacterTrack(track with { RagdollSpans = updatedSpans });
+        return existing;
+    }
+
+    public CharacterRagdollSpan UpdateCharacterRagdollSpan(string trackId, CharacterRagdollSpan updated)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        ArgumentNullException.ThrowIfNull(updated);
+        ArgumentException.ThrowIfNullOrWhiteSpace(updated.SpanId);
+
+        var track = TryGetCharacterTrack(trackId)
+            ?? throw new KeyNotFoundException($"CharacterTrack '{trackId}' does not exist in project '{ProjectId}'.");
+
+        var previous = track.RagdollSpans.FirstOrDefault(s => string.Equals(s.SpanId, updated.SpanId, StringComparison.Ordinal))
+            ?? throw new KeyNotFoundException($"CharacterRagdollSpan '{updated.SpanId}' does not exist on track '{trackId}'.");
+
+        var updatedSpans = track.RagdollSpans
+            .Select(s => string.Equals(s.SpanId, updated.SpanId, StringComparison.Ordinal) ? updated : s)
+            .OrderBy(s => s.StartTime)
+            .ThenBy(s => s.SpanId, StringComparer.Ordinal)
+            .ToArray();
+
+        UpdateCharacterTrack(track with { RagdollSpans = updatedSpans });
         return previous;
     }
 

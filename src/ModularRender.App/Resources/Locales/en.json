@@ -290,6 +290,8 @@
       "prop_door": "Doorway (Handle Anchor)",
       "add_sync": "+ Sync Lock",
       "add_sync_tooltip": "Add a multi-character synchronization lock with optional Hand Contact IK",
+      "add_ragdoll": "+ Ragdoll",
+      "add_ragdoll_tooltip": "Add a deterministic Ragdoll physics span for the active character at the playhead",
       "sync_row_label": "Actor Sync Locks",
       "zoom": "Zoom:",
       "shot_wide": "Establishing Wide [Chest]",

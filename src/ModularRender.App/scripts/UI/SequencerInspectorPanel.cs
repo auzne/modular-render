@@ -20,6 +20,7 @@ public enum SequencerSelectionKind
     CharacterTrack,
     CharacterLayer,
     CharacterStateCue,
+    CharacterRagdollSpan,
     SceneProp,
     SceneScenery,
     SyncGroup,
@@ -75,6 +76,14 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         LipSyncMode.AudioEnvelope,
         LipSyncMode.RhubarbJson,
         LipSyncMode.Off
+    ];
+
+    private static readonly RagdollImpulseTarget[] RagdollImpulseTargetOrder =
+    [
+        RagdollImpulseTarget.Torso,
+        RagdollImpulseTarget.FullBody,
+        RagdollImpulseTarget.Head,
+        RagdollImpulseTarget.Hips
     ];
 
     private readonly CommandHistory _history;
@@ -133,8 +142,38 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     private bool _meshPartsExpanded = true;
 
     private readonly Button _addCharStateCueBtn;
+    private readonly Button _addCharRagdollSpanBtn;
     private readonly Button _addCharLayerBtn;
     private readonly Button _removeCharBtn;
+
+    // Character Ragdoll Span section (Step 3.5 Deterministic Ragdoll)
+    private readonly VBoxContainer _ragdollBox;
+    private readonly Label _ragdollStatusLabel;
+    private readonly LineEdit _ragdollLabelEdit;
+    private readonly CheckBox _ragdollEnabledCheck;
+    private readonly SpinBox _ragdollStartSpin;
+    private readonly SpinBox _ragdollDurationSpin;
+    private readonly CheckBox _ragdollHoldUntilEndCheck;
+    private readonly SpinBox _ragdollBlendOutSpin;
+    private readonly SpinBox _ragdollGravitySpin;
+    private readonly SpinBox _ragdollDampingSpin;
+    private readonly SpinBox _ragdollMuscleSpin;
+    private readonly SpinBox _ragdollFrictionSpin;
+    private readonly SpinBox _ragdollBounceSpin;
+    private readonly SpinBox _ragdollInheritVelSpin;
+    private readonly OptionButton _ragdollImpulseTargetOption;
+    private readonly SpinBox _ragdollImpulseXSpin;
+    private readonly SpinBox _ragdollImpulseYSpin;
+    private readonly SpinBox _ragdollImpulseZSpin;
+    private readonly CheckBox _ragdollCollideFloorCheck;
+    private readonly SpinBox _ragdollFloorHeightSpin;
+    private readonly CheckBox _ragdollCollidePropsCheck;
+    private readonly CheckBox _ragdollCollideSceneryCheck;
+    private readonly CheckBox _ragdollSelfCollideCheck;
+    private readonly SpinBox _ragdollFpsSpin;
+    private readonly SpinBox _ragdollSubStepsSpin;
+    private readonly Button _ragdollRebakeBtn;
+    private readonly Button _removeRagdollBtn;
 
     // Character State Cue section (timed mesh visibility & physics overrides)
     private readonly VBoxContainer _charCueBox;
@@ -559,6 +598,18 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         };
         _charBox.AddChild(_addCharStateCueBtn);
 
+        _addCharRagdollSpanBtn = new Button
+        {
+            Text = "+ Add Ragdoll Span at Playhead",
+            TooltipText = "Add a deterministic Ragdoll physics span starting at the playhead (inherits velocities & collides with floor, props, and scenery)"
+        };
+        _addCharRagdollSpanBtn.Pressed += () =>
+        {
+            if (_selection.TrackId is string tid)
+                AddCharacterRagdollSpanRequested?.Invoke(tid);
+        };
+        _charBox.AddChild(_addCharRagdollSpanBtn);
+
         _addCharLayerBtn = new Button
         {
             Text = Loc.T("sequencer_inspector.add_layer_button", "+ Add Timeline Layer"),
@@ -691,6 +742,179 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             }
         };
         _charCueBox.AddChild(_removeCharCueBtn);
+
+        // --- Character Ragdoll Span UI (Step 3.5 Deterministic Ragdoll) ---
+        _ragdollBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        _ragdollBox.AddThemeConstantOverride("separation", 5);
+        root.AddChild(_ragdollBox);
+
+        _ragdollStatusLabel = new Label
+        {
+            Text = "Ragdoll cache pending...",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Modulate = new Color(0.95f, 0.78f, 0.52f)
+        };
+        _ragdollBox.AddChild(_ragdollStatusLabel);
+
+        _ragdollLabelEdit = new LineEdit { PlaceholderText = "Ragdoll label (e.g. Knockback Fall)" };
+        _ragdollLabelEdit.TextSubmitted += _ => ApplyRagdollSpanFromUi();
+        _ragdollLabelEdit.FocusExited += ApplyRagdollSpanFromUi;
+        _ragdollBox.AddChild(MakeRow("Label", _ragdollLabelEdit));
+
+        _ragdollEnabledCheck = new CheckBox { Text = "Enabled", ButtonPressed = true };
+        _ragdollEnabledCheck.Toggled += _ => ApplyRagdollSpanFromUi();
+        _ragdollBox.AddChild(_ragdollEnabledCheck);
+
+        _ragdollStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 600.0, Step = 0.05, Suffix = "s" };
+        _ragdollStartSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
+        _ragdollBox.AddChild(MakeRow("Start Time", _ragdollStartSpin));
+
+        _ragdollDurationSpin = new SpinBox { MinValue = 0.1, MaxValue = 120.0, Step = 0.05, Value = 3.0, Suffix = "s" };
+        _ragdollDurationSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
+        _ragdollBox.AddChild(MakeRow("Duration", _ragdollDurationSpin));
+
+        _ragdollHoldUntilEndCheck = new CheckBox
+        {
+            Text = "Hold Until Scene End (No Recovery)",
+            TooltipText = "Keep the character simulated in ragdoll through the end of the timeline without blending back"
+        };
+        _ragdollHoldUntilEndCheck.Toggled += _ => ApplyRagdollSpanFromUi();
+        _ragdollBox.AddChild(_ragdollHoldUntilEndCheck);
+
+        _ragdollBlendOutSpin = new SpinBox { MinValue = 0.0, MaxValue = 5.0, Step = 0.05, Value = 0.35, Suffix = "s" };
+        _ragdollBlendOutSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
+        _ragdollBox.AddChild(MakeRow("Blend Out", _ragdollBlendOutSpin));
+
+        _ragdollBox.AddChild(new HSeparator());
+        _ragdollBox.AddChild(new Label
+        {
+            Text = "Physics & Muscle Tone",
+            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+        });
+
+        _ragdollGravitySpin = new SpinBox { MinValue = 0.0, MaxValue = 4.0, Step = 0.05, Value = 1.0, Suffix = "x" };
+        _ragdollGravitySpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
+        _ragdollBox.AddChild(MakeRow("Gravity", _ragdollGravitySpin));
+
+        _ragdollDampingSpin = new SpinBox { MinValue = 0.0, MaxValue = 4.0, Step = 0.05, Value = 0.25 };
+        _ragdollDampingSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
+        _ragdollBox.AddChild(MakeRow("Air Damping", _ragdollDampingSpin));
+
+        _ragdollMuscleSpin = new SpinBox { MinValue = 0.0, MaxValue = 1.0, Step = 0.05, Value = 0.0 };
+        _ragdollMuscleSpin.TooltipText = "0 = fully limp ragdoll; 0.1–0.6 = semi-active stumble/bracing toward animated pose";
+        _ragdollMuscleSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
+        _ragdollBox.AddChild(MakeRow("Muscle Tone", _ragdollMuscleSpin));
+
+        _ragdollFrictionSpin = new SpinBox { MinValue = 0.0, MaxValue = 1.0, Step = 0.05, Value = 0.72 };
+        _ragdollFrictionSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
+        _ragdollBox.AddChild(MakeRow("Friction", _ragdollFrictionSpin));
+
+        _ragdollBounceSpin = new SpinBox { MinValue = 0.0, MaxValue = 0.9, Step = 0.05, Value = 0.12 };
+        _ragdollBounceSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
+        _ragdollBox.AddChild(MakeRow("Bounciness", _ragdollBounceSpin));
+
+        _ragdollInheritVelSpin = new SpinBox { MinValue = 0.0, MaxValue = 3.0, Step = 0.05, Value = 1.0, Suffix = "x" };
+        _ragdollInheritVelSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
+        _ragdollBox.AddChild(MakeRow("Inherit Vel", _ragdollInheritVelSpin));
+
+        _ragdollBox.AddChild(new HSeparator());
+        _ragdollBox.AddChild(new Label
+        {
+            Text = "Impulse / Knockback (m/s)",
+            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+        });
+
+        var impulsePresetRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        impulsePresetRow.AddThemeConstantOverride("separation", 4);
+        var limpPresetBtn = new Button { Text = "Drop Limp", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        limpPresetBtn.Pressed += () => ApplyRagdollImpulsePreset(SceneVec3.Zero, RagdollImpulseTarget.FullBody, muscle: 0.0f);
+        var shovePresetBtn = new Button { Text = "Shove Back", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        shovePresetBtn.Pressed += () => ApplyRagdollImpulsePreset(new SceneVec3(0f, 1.2f, -4.5f), RagdollImpulseTarget.Torso, muscle: 0.0f);
+        var launchPresetBtn = new Button { Text = "Launch Up", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        launchPresetBtn.Pressed += () => ApplyRagdollImpulsePreset(new SceneVec3(0f, 4.8f, -2.5f), RagdollImpulseTarget.FullBody, muscle: 0.0f);
+        impulsePresetRow.AddChild(limpPresetBtn);
+        impulsePresetRow.AddChild(shovePresetBtn);
+        impulsePresetRow.AddChild(launchPresetBtn);
+        _ragdollBox.AddChild(impulsePresetRow);
+
+        _ragdollImpulseTargetOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _ragdollImpulseTargetOption.AddItem("Torso (Chest/Spine)");
+        _ragdollImpulseTargetOption.AddItem("Full Body");
+        _ragdollImpulseTargetOption.AddItem("Head");
+        _ragdollImpulseTargetOption.AddItem("Hips / Legs");
+        _ragdollImpulseTargetOption.ItemSelected += _ => ApplyRagdollSpanFromUi();
+        _ragdollBox.AddChild(MakeRow("Target", _ragdollImpulseTargetOption));
+
+        _ragdollImpulseXSpin = new SpinBox { MinValue = -30.0, MaxValue = 30.0, Step = 0.25, Suffix = "m/s" };
+        _ragdollImpulseXSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
+        _ragdollBox.AddChild(MakeRow("Impulse X", _ragdollImpulseXSpin));
+
+        _ragdollImpulseYSpin = new SpinBox { MinValue = -30.0, MaxValue = 30.0, Step = 0.25, Suffix = "m/s" };
+        _ragdollImpulseYSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
+        _ragdollBox.AddChild(MakeRow("Impulse Y", _ragdollImpulseYSpin));
+
+        _ragdollImpulseZSpin = new SpinBox { MinValue = -30.0, MaxValue = 30.0, Step = 0.25, Suffix = "m/s" };
+        _ragdollImpulseZSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
+        _ragdollBox.AddChild(MakeRow("Impulse Z", _ragdollImpulseZSpin));
+
+        _ragdollBox.AddChild(new HSeparator());
+        _ragdollBox.AddChild(new Label
+        {
+            Text = "Collisions & Solver",
+            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+        });
+
+        _ragdollCollideFloorCheck = new CheckBox { Text = "Collide with Floor", ButtonPressed = true };
+        _ragdollCollideFloorCheck.Toggled += _ => ApplyRagdollSpanFromUi();
+        _ragdollBox.AddChild(_ragdollCollideFloorCheck);
+
+        _ragdollFloorHeightSpin = new SpinBox { MinValue = -50.0, MaxValue = 50.0, Step = 0.05, Value = 0.0, Suffix = "m" };
+        _ragdollFloorHeightSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
+        _ragdollBox.AddChild(MakeRow("Floor Height", _ragdollFloorHeightSpin));
+
+        var ragColRow = new HBoxContainer();
+        _ragdollCollidePropsCheck = new CheckBox { Text = "Props", ButtonPressed = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _ragdollCollidePropsCheck.Toggled += _ => ApplyRagdollSpanFromUi();
+        _ragdollCollideSceneryCheck = new CheckBox { Text = "Scenery", ButtonPressed = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _ragdollCollideSceneryCheck.Toggled += _ => ApplyRagdollSpanFromUi();
+        ragColRow.AddChild(_ragdollCollidePropsCheck);
+        ragColRow.AddChild(_ragdollCollideSceneryCheck);
+        _ragdollBox.AddChild(ragColRow);
+
+        _ragdollSelfCollideCheck = new CheckBox { Text = "Limb Self-Collision", ButtonPressed = true };
+        _ragdollSelfCollideCheck.Toggled += _ => ApplyRagdollSpanFromUi();
+        _ragdollBox.AddChild(_ragdollSelfCollideCheck);
+
+        _ragdollFpsSpin = new SpinBox { MinValue = 24, MaxValue = 120, Step = 6, Value = 60, Suffix = "Hz" };
+        _ragdollFpsSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
+        _ragdollBox.AddChild(MakeRow("Bake Rate", _ragdollFpsSpin));
+
+        _ragdollSubStepsSpin = new SpinBox { MinValue = 1, MaxValue = 12, Step = 1, Value = 4 };
+        _ragdollSubStepsSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
+        _ragdollBox.AddChild(MakeRow("Sub-Steps", _ragdollSubStepsSpin));
+
+        _ragdollRebakeBtn = new Button
+        {
+            Text = "Re-Bake Ragdoll Cache",
+            TooltipText = "Invalidate and deterministically re-bake ragdoll (and layered SpringBone hair/cloth) physics"
+        };
+        _ragdollRebakeBtn.Pressed += () =>
+        {
+            if (_selection.TrackId is string tid)
+                RebakeRagdollRequested?.Invoke(tid);
+        };
+        _ragdollBox.AddChild(_ragdollRebakeBtn);
+
+        _removeRagdollBtn = new Button { Text = "Delete Ragdoll Span" };
+        _removeRagdollBtn.Pressed += () =>
+        {
+            if (_project is not null && _selection.TrackId is string tid && _selection.ItemId is string sid)
+            {
+                _history.Execute(new RemoveCharacterRagdollSpanCommand(_project, tid, sid), allowMerge: false);
+                SelectionDeleted?.Invoke();
+            }
+        };
+        _ragdollBox.AddChild(_removeRagdollBtn);
 
         // --- Character Timeline Layer UI ---
         _layerBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
@@ -1248,7 +1472,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     public event Action? SelectionDeleted;
     public event Action<string>? AddTimelineLayerRequested;
     public event Action<string>? AddCharacterStateCueRequested;
+    public event Action<string>? AddCharacterRagdollSpanRequested;
     public event Action<string>? RebakeSecondaryMotionRequested;
+    public event Action<string>? RebakeRagdollRequested;
 
     public Func<string, SecondaryMotionActorStatus?>? SecondaryMotionStatusProvider { get; set; }
 
@@ -1266,6 +1492,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         {
             _charBox.Visible = false;
             _charCueBox.Visible = false;
+            _ragdollBox.Visible = false;
             _layerBox.Visible = false;
             _propBox.Visible = false;
             _sceneryBox.Visible = false;
@@ -1292,6 +1519,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
                     break;
                 case SequencerSelectionKind.CharacterStateCue:
                     RefreshCharacterStateCueInspector();
+                    break;
+                case SequencerSelectionKind.CharacterRagdollSpan:
+                    RefreshRagdollSpanInspector();
                     break;
                 case SequencerSelectionKind.SceneProp:
                     RefreshPropInspector();
@@ -2794,6 +3024,152 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         if (updated != existing)
             _history.Execute(new UpdateAudioClipCommand(_project, trackId, updated));
+    }
+
+    private void RefreshRagdollSpanInspector()
+    {
+        if (_project is null ||
+            _selection.TrackId is not string tid ||
+            _selection.ItemId is not string sid ||
+            _project.TryGetCharacterTrack(tid) is not CharacterTrack track ||
+            _project.TryGetCharacterRagdollSpan(tid, sid) is not CharacterRagdollSpan span)
+        {
+            _emptyLabel.Visible = true;
+            return;
+        }
+
+        _headerLabel.Text = $"Ragdoll ({track.DisplayName}): {span.EffectiveLabel}";
+        _ragdollBox.Visible = true;
+
+        var status = SecondaryMotionStatusProvider?.Invoke(tid);
+        if (status is SecondaryMotionActorStatus actorStatus)
+        {
+            var rs = actorStatus.RagdollStatus;
+            if (!span.Enabled)
+            {
+                _ragdollStatusLabel.Text = "Ragdoll span disabled.";
+                _ragdollStatusLabel.Modulate = new Color(0.68f, 0.74f, 0.80f);
+            }
+            else if (rs.IsBaked)
+            {
+                _ragdollStatusLabel.Text =
+                    $"Baked {rs.TotalBakedFrames}f · {rs.SimulatedBoneCount} bones · {rs.PropColliderCount} prop box(es) · {rs.SceneryTriangleCount} scenery tri(s)";
+                _ragdollStatusLabel.Modulate = new Color(0.55f, 0.90f, 0.72f);
+            }
+            else
+            {
+                _ragdollStatusLabel.Text = "Auto-bake pending (will bake deterministically on next evaluation).";
+                _ragdollStatusLabel.Modulate = new Color(0.95f, 0.78f, 0.52f);
+            }
+        }
+        else
+        {
+            _ragdollStatusLabel.Text = "Deterministic XPBD Ragdoll ready.";
+            _ragdollStatusLabel.Modulate = new Color(0.95f, 0.78f, 0.52f);
+        }
+
+        _ragdollLabelEdit.Text = span.Label;
+        _ragdollEnabledCheck.ButtonPressed = span.Enabled;
+        _ragdollStartSpin.Value = span.StartTime;
+        _ragdollDurationSpin.Value = span.DurationSeconds;
+        _ragdollDurationSpin.Editable = !span.HoldUntilEnd;
+        _ragdollHoldUntilEndCheck.ButtonPressed = span.HoldUntilEnd;
+        _ragdollBlendOutSpin.Value = span.BlendOutSeconds;
+        _ragdollBlendOutSpin.Editable = !span.HoldUntilEnd;
+
+        _ragdollGravitySpin.Value = span.GravityScale;
+        _ragdollDampingSpin.Value = span.Damping;
+        _ragdollMuscleSpin.Value = span.MuscleStiffness;
+        _ragdollFrictionSpin.Value = span.Friction;
+        _ragdollBounceSpin.Value = span.Bounciness;
+        _ragdollInheritVelSpin.Value = span.InheritVelocityScale;
+
+        var targetIdx = Array.IndexOf(RagdollImpulseTargetOrder, span.ImpulseTarget);
+        _ragdollImpulseTargetOption.Selected = targetIdx >= 0 ? targetIdx : 0;
+        _ragdollImpulseXSpin.Value = span.ImpulseVelocity.X;
+        _ragdollImpulseYSpin.Value = span.ImpulseVelocity.Y;
+        _ragdollImpulseZSpin.Value = span.ImpulseVelocity.Z;
+
+        _ragdollCollideFloorCheck.ButtonPressed = span.CollideWithFloor;
+        _ragdollFloorHeightSpin.Value = span.FloorHeight;
+        _ragdollFloorHeightSpin.Editable = span.CollideWithFloor;
+        _ragdollCollidePropsCheck.ButtonPressed = span.CollideWithProps;
+        _ragdollCollideSceneryCheck.ButtonPressed = span.CollideWithScenery;
+        _ragdollSelfCollideCheck.ButtonPressed = span.SelfCollision;
+        _ragdollFpsSpin.Value = span.SimulationFps;
+        _ragdollSubStepsSpin.Value = span.SubSteps;
+        _ragdollRebakeBtn.Disabled = !span.Enabled;
+    }
+
+    private void ApplyRagdollSpanFromUi()
+    {
+        if (_suppressEvents ||
+            _project is null ||
+            _selection.TrackId is not string tid ||
+            _selection.ItemId is not string sid ||
+            _project.TryGetCharacterRagdollSpan(tid, sid) is not CharacterRagdollSpan existing)
+        {
+            return;
+        }
+
+        var holdUntilEnd = _ragdollHoldUntilEndCheck.ButtonPressed;
+        var collideFloor = _ragdollCollideFloorCheck.ButtonPressed;
+        _ragdollDurationSpin.Editable = !holdUntilEnd;
+        _ragdollBlendOutSpin.Editable = !holdUntilEnd;
+        _ragdollFloorHeightSpin.Editable = collideFloor;
+
+        var target = RagdollImpulseTargetOrder[Math.Clamp(_ragdollImpulseTargetOption.Selected, 0, RagdollImpulseTargetOrder.Length - 1)];
+        var updated = existing with
+        {
+            Label = string.IsNullOrWhiteSpace(_ragdollLabelEdit.Text) ? existing.Label : _ragdollLabelEdit.Text.Trim(),
+            Enabled = _ragdollEnabledCheck.ButtonPressed,
+            StartTime = (float)_ragdollStartSpin.Value,
+            DurationSeconds = MathF.Max(0.1f, (float)_ragdollDurationSpin.Value),
+            HoldUntilEnd = holdUntilEnd,
+            BlendOutSeconds = (float)_ragdollBlendOutSpin.Value,
+            GravityScale = (float)_ragdollGravitySpin.Value,
+            Damping = (float)_ragdollDampingSpin.Value,
+            MuscleStiffness = (float)_ragdollMuscleSpin.Value,
+            Friction = (float)_ragdollFrictionSpin.Value,
+            Bounciness = (float)_ragdollBounceSpin.Value,
+            InheritVelocityScale = (float)_ragdollInheritVelSpin.Value,
+            ImpulseTarget = target,
+            ImpulseVelocity = new SceneVec3(
+                (float)_ragdollImpulseXSpin.Value,
+                (float)_ragdollImpulseYSpin.Value,
+                (float)_ragdollImpulseZSpin.Value),
+            CollideWithFloor = collideFloor,
+            FloorHeight = (float)_ragdollFloorHeightSpin.Value,
+            CollideWithProps = _ragdollCollidePropsCheck.ButtonPressed,
+            CollideWithScenery = _ragdollCollideSceneryCheck.ButtonPressed,
+            SelfCollision = _ragdollSelfCollideCheck.ButtonPressed,
+            SimulationFps = (int)Math.Clamp(Math.Round(_ragdollFpsSpin.Value), 24, 120),
+            SubSteps = (int)Math.Clamp(Math.Round(_ragdollSubStepsSpin.Value), 1, 12)
+        };
+
+        if (updated != existing)
+            _history.Execute(new UpdateCharacterRagdollSpanCommand(_project, tid, updated));
+    }
+
+    private void ApplyRagdollImpulsePreset(SceneVec3 velocity, RagdollImpulseTarget target, float muscle)
+    {
+        if (_project is null ||
+            _selection.TrackId is not string tid ||
+            _selection.ItemId is not string sid ||
+            _project.TryGetCharacterRagdollSpan(tid, sid) is not CharacterRagdollSpan existing)
+        {
+            return;
+        }
+
+        var updated = existing with
+        {
+            ImpulseVelocity = velocity,
+            ImpulseTarget = target,
+            MuscleStiffness = muscle
+        };
+
+        if (updated != existing)
+            _history.Execute(new UpdateCharacterRagdollSpanCommand(_project, tid, updated), allowMerge: false);
     }
 
     private static HBoxContainer MakeRow(string labelText, Control editor)

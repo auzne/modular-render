@@ -353,6 +353,13 @@ public sealed record CharacterTrack
     public IReadOnlyList<CharacterStateCue> StateCues { get; init; } = [];
 
     /// <summary>
+    /// Optional deterministic ragdoll physics spans transitioning this character from animation
+    /// into simulated articulated ragdoll physics with inherited velocities and environment collisions.
+    /// </summary>
+    [JsonPropertyName("ragdoll_spans")]
+    public IReadOnlyList<CharacterRagdollSpan> RagdollSpans { get; init; } = [];
+
+    /// <summary>
     /// Returns the ordered timelines for this character (index <c>0</c> = highest priority).
     /// Synthesizes a single Timeline 0 from the legacy scalar fields when <see cref="Timelines"/> is empty.
     /// </summary>
@@ -413,6 +420,18 @@ public sealed record CharacterTrack
                 if (!string.IsNullOrWhiteSpace(cue.CueId) && !seenCueIds.Add(cue.CueId))
                     errors.Add($"CharacterTrack '{TrackId}' contains duplicate state cue_id '{cue.CueId}'.");
                 errors.AddRange(cue.Validate(TrackId));
+            }
+        }
+
+        if (RagdollSpans is { Count: > 0 })
+        {
+            var seenSpanIds = new HashSet<string>(StringComparer.Ordinal);
+            for (var i = 0; i < RagdollSpans.Count; i++)
+            {
+                var span = RagdollSpans[i];
+                if (!string.IsNullOrWhiteSpace(span.SpanId) && !seenSpanIds.Add(span.SpanId))
+                    errors.Add($"CharacterTrack '{TrackId}' contains duplicate ragdoll span_id '{span.SpanId}'.");
+                errors.AddRange(span.Validate(TrackId));
             }
         }
 
