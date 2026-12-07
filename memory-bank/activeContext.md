@@ -51,5 +51,5 @@ Full solution builds with 0 warnings/0 errors across `Debug` & `Release`, 83/83 
   - Backlog / Low-priority: GitHub Pages project site; UI improvements & additional themes (beyond Dark Studio); non-English translation catalogs; Animation inheritance (e.g. `hand-holding-walk` inheriting `walk`); Executable signing (Phase 4); Object deformation (couches/beds via deterministic contact-zone blendshapes/shaders + character weight).
 
 ## Immediate Next Steps (Phase 3)
-1. **Step 3.4**: Re-evaluate **VRM** + deterministic **Hair / Secondary-Motion Simulation (SpringBone)**, and enable experimental unsigned Apple Silicon (`arm64`) **macOS** builds in CI.
+1. **Step 3.4**: Full **VRM** support + deterministic **Hair / Secondary-Motion Simulation (SpringBone)**, **Native Pure-C# MMD (`.pmx`/`.pmd`) Runtime Loader** (mesh, skeleton, materials, vertex morphs/blendshapes, zero external tools), and experimental unsigned Apple Silicon (`arm64`) **macOS** builds in CI.
 2. **Step 3.5**: **Deterministic Ragdoll Support** reusing Step 3.4's baked bone-pose cache architecture.

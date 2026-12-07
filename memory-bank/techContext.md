@@ -11,8 +11,8 @@
   - **Built-in Assets (Models & Modular Animations)**: **CC0 1.0 (Public Domain)** (`ASSETS_LICENSE.md`).
 - **Scene Authoring UX**: **Node Graph + Timeline Hybrid** inside a Visual Studio–style retractable/movable dock shell (`WorkspaceDockHost`) with a startup Project Launcher, dedicated Diagnostics & Notifications docks, structured JSON localization (`Resources/Locales/en.json` embedded + external `locales/*.json`), and theme compatibility (`WorkspaceThemeManager`, Dark Studio default).
 - **3D Asset & Rigging Standard**:
-  - **Initial**: **glTF 2.0 (`.glb`/`.gltf`) + Godot `SkeletonProfileHumanoid`** (compatible with Mixamo, Blender Rigify, and standard humanoid rigs).
-  - **Evolution Note**: Keep the character/rig import & retargeting layer abstracted (`ICharacterRigAdapter`) so the project can adopt or pivot to **VRM** later if VRM proves to be a better fit (e.g., for standardized blendshapes, spring physics, or community models).
+  - **Current**: **glTF 2.0 (`.glb`/`.gltf`) + `.vrm` + Godot `SkeletonProfileHumanoid`** (supporting 30-bone fingers, toes, Mixamo, Blender Rigify, VRM, and Japanese/English MMD bone names, plus extra-bone rest-pose retargeting and `CharacterImportDialog`).
+  - **Planned (Step 3.4)**: Full **VRM** metadata/SpringBone/MToon extensions and a **native pure-C# MMD (`.pmx`/`.pmd`) runtime loader** behind `ICharacterRigAdapter` (zero external tools required).
 - **Rendering Strategy (3 Versatile Modes)**:
   - **Lightweight / Stylized Mode**: Toon, low-poly, and anime/VRM-friendly NPR shaders & low-overhead lighting presets switchable **instantly at runtime** inside Godot 4 Forward+ (Vulkan). *(Optional OpenGL Compatibility backend toggle via `--rendering-method` is low priority compared to Vulkan runtime presets.)*
   - **Real-Time PBR Mode**: Game-engine quality real-time viewport preview and fast video/sequence export (Godot 4 Forward+ Vulkan PBR, switchable live with Stylized presets).
