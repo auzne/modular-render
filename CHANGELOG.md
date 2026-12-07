@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-07
+
 ### Added
 - **Character Model Import Wizard (`.glb` / `.gltf` / `.vrm`) & Japanese MMD Bone Mapping** (`CharacterImportDialog`, `HumanoidBoneMap`, `GltfHumanoidRigAdapter`, `AssetBrowserPanel`, `MainWorkspace`): Added **File -> Import Character Model (.glb / .gltf / .vrm)...** and an Asset Browser Characters import button with live skeleton/rig inspection (canonical bone count, fingers, toes, missing core bones), editable Display Name, Scale, and Body Types/Races, 1-click **Apply to Active Character** or **Spawn New Character** (with automatic `.mrender` bundling), `.vrm` glTF container support, and Japanese/English MMD bone aliases (including full-width digits `０`–`９`) for Blender `mmd_tools` exports.
 - **Timeline Vertical Scrolling (`Shift + Scroll`)** (`TimelineSequencerPanel`): Holding `Shift` while scrolling the mouse wheel anywhere over the timeline canvas or track lanes scrolls the timeline vertically.

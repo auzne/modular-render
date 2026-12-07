@@ -1,15 +1,15 @@
 # Active Context
 
 ## Current Stage
-**Phase 3 — Step 3.3.5 Complete (Pre-3.4 Polish, Fixes & Authoring Upgrades)** — Built on top of Step 3.3 (`v0.9.0`–`v0.9.2`):
-- **Step 3.3.5 Batch 2 (Unreleased)**:
+**Phase 3 — Step 3.3.5 Complete (`v0.9.3`)** — Built on top of Step 3.3 (`v0.9.0`–`v0.9.2`):
+- **Step 3.3.5 Batch 2 (`v0.9.3`)**:
   - **Character Model Import (`.glb`/`.gltf`/`.vrm` + MMD Bone Aliases)**: Added `CharacterImportDialog` (File menu + Asset Browser Characters tab) with live `RigBoneMapping` inspection, `body_types`/scale setup, and Apply/Spawn Undo/Redo actions; added `.vrm` support to `GltfHumanoidRigAdapter` and full Japanese/English MMD bone aliases (including full-width digits) in `HumanoidBoneMap`.
   - **Timeline `Shift + Scroll` & Same-Chair Loop Fix**: Added `Shift + Scroll` vertical scrolling over the timeline canvas/lanes; fixed `PropSteeringSolver` same-chair walk/run loops (`startPos ≈ approachPos` with `totalDisp > 0.65m`) to travel a smooth deterministic teardrop arc instead of running in place.
   - **Full 30-Bone Finger & Toe Rig Retargeting**: Added all 30 canonical `SkeletonProfileHumanoid`/VRM finger bones to `HumanoidBone` & `HumanoidBoneMap` (Godot, VRM, Mixamo, Rigify aliases + mirroring + `LeftHand`/`RightHand` masks) plus raw-bone rest-pose delta retargeting & left/right name mirroring for unmapped extra bones (individual toes, wings, tails).
   - **Character `body_types` (`string[]`) & Advisory Animation Suggestions**: Added freeform user-defined `body_types` on `CharacterTrack`/`CharacterModelEntry` and `compatible_body_types` on `ModularAnimation`, non-blocking `BODY_TYPE_SUGGESTION` Info diagnostics in `TimelineCompiler`, Character Inspector & Pack Creator fields, and soft Asset Browser hints.
   - **Blender `.glb`/`.gltf` Scenery Import**: Added `SceneScenery`, `SceneryStageController` (runtime `GltfDocument` loader + toggleable studio floor hiding), Undo/Redo commands, `.mrender` archive bundling/extraction, Timeline Scenery rows/Inspector, and File/Toolbar import triggers.
   - **Blender-Style Viewport Transforms & Click-Select (`ViewportTransformController`)**: Left-click picking of characters/props + modal `G` (Move with `X/Y/Z` & `Shift+X/Y/Z` constraints, 3D axis guide lines, numeric meter entry, `Ctrl` snap) and `R` (Rotate yaw with numeric degree entry & `Ctrl` 15° snap), committing as a single Undo step.
-- **Step 3.3.5 Batch 1 (Unreleased)**:
+- **Step 3.3.5 Batch 1 (`v0.9.3`)**:
   - **Bug Fixes (`teleportchair.mrender` & Clipboard)**: Wired `GraphEdit`'s native `Copy`/`Paste`/`Cut`/`Duplicate` signals (`Ctrl+C/V/X/D`) and guarded single-key shortcuts from modifier combos; fixed `PropSteeringSolver` to steer over expanded/manual stance-changing bridges (`stand_to_sit`), extend seated dwell across same-stance clips (`sit_talk`), and smoothly step clear of chair geometry on `sit_to_stand` (`PropAnchor.ExitClearanceMeters`); added post-sync world continuity (`ReturnToTrackAfterSync = false` default), pre-sync locomotion steering, and `SYNC_DISTANCE_JUMP`/`SYNC_STANCE_MISMATCH` diagnostics; enforced strict concrete stance matching in `CompatibilityGraph`/`AutoConnector`/`SceneGraphCompiler` with posture-preserving `"any"` tracking (`nod_agree` updated to `"any"`).
   - **Workspace & Timeline UX**: Disabled Transition Ghosts by default and moved shortcut to **`O`** (freeing `G` for Blender-style Move); added Timeline **`Delete`** track/item removal and **`F2` / Context-Menu Rename** across all track/row types (including selectable Audio Tracks); added editor-only 3D **`SelectionHighlightController`** for selected characters and props (automatically hidden during export).
 - **Step 3.3 (`v0.9.0`–`v0.9.2`)**:
