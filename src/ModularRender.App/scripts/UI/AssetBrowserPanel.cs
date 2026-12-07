@@ -10,6 +10,7 @@ using ModularRender.Core.Animations;
 using ModularRender.Core.Compiler;
 using ModularRender.Core.Graph;
 using ModularRender.Core.Interactions;
+using ModularRender.Core.Packaging;
 using ModularRender.Core.Packs;
 using ModularRender.Core.SceneGraph;
 using ModularRender.Core.Timeline;
@@ -39,6 +40,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     private readonly AnimationGraphController _graphController;
     private readonly IPoseContinuityProvider? _continuityProvider;
     private readonly IClipMetadataProvider? _clipMetadataProvider;
+    private readonly UserCharacterLibrary? _userCharacters;
 
     private readonly Button _tabAnimsBtn;
     private readonly Button _tabCharsBtn;
@@ -77,7 +79,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         string defaultCharacterPath,
         AnimationGraphController graphController,
         IPoseContinuityProvider? continuityProvider = null,
-        IClipMetadataProvider? clipMetadataProvider = null)
+        IClipMetadataProvider? clipMetadataProvider = null,
+        UserCharacterLibrary? userCharacters = null)
     {
         _library = library ?? throw new ArgumentNullException(nameof(library));
         _rigAdapter = rigAdapter ?? throw new ArgumentNullException(nameof(rigAdapter));
@@ -86,6 +89,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         _graphController = graphController ?? throw new ArgumentNullException(nameof(graphController));
         _continuityProvider = continuityProvider;
         _clipMetadataProvider = clipMetadataProvider;
+        _userCharacters = userCharacters;
         _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
 
         CustomMinimumSize = new Vector2(280, 0);
@@ -205,6 +209,9 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
     public event Action<PackCharacterAsset>? ApplyCharacterToActiveRequested;
     public event Action<PackCharacterAsset>? SpawnCharacterTrackRequested;
+    public event Action<ImportedCharacterRecord>? ApplyImportedCharacterRequested;
+    public event Action<ImportedCharacterRecord>? SpawnImportedCharacterRequested;
+    public event Action<ImportedCharacterRecord>? RemoveImportedCharacterRequested;
     public event Action? ImportCharacterModelRequested;
     public event Action<ScenePropKind>? AddPropRequested;
     public event Action? OpenPackCreatorRequested;
@@ -421,6 +428,16 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         importBtn.Pressed += () => ImportCharacterModelRequested?.Invoke();
         _listBox.AddChild(importBtn);
 
+        var importedChars = _userCharacters is not null && string.IsNullOrEmpty(_selectedPackFilter)
+            ? _userCharacters.Entries
+                .Where(c => string.IsNullOrEmpty(query) ||
+                            c.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                            c.FilePath.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                            (!string.IsNullOrWhiteSpace(c.FormatLabel) && c.FormatLabel.Contains(query, StringComparison.OrdinalIgnoreCase)) ||
+                            c.BodyTypes.Any(b => b.Contains(query, StringComparison.OrdinalIgnoreCase)))
+                .ToArray()
+            : Array.Empty<ImportedCharacterRecord>();
+
         var chars = _library.GetAllCharacters()
             .Where(c => string.IsNullOrEmpty(_selectedPackFilter) || string.Equals(c.PackId, _selectedPackFilter, StringComparison.Ordinal))
             .Where(c => string.IsNullOrEmpty(query) ||
@@ -430,7 +447,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                         c.Entry.Tags.Any(t => t.Contains(query, StringComparison.OrdinalIgnoreCase)))
             .ToArray();
 
-        if (chars.Length == 0)
+        if (importedChars.Length == 0 && chars.Length == 0)
         {
             _listBox.AddChild(new Label
             {
@@ -438,6 +455,101 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 Modulate = WorkspaceThemeManager.CurrentPalette.TextMuted
             });
             return;
+        }
+
+        if (importedChars.Length > 0)
+        {
+            _listBox.AddChild(new Label
+            {
+                Text = $"Imported Characters ({importedChars.Length})",
+                Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+            });
+
+            foreach (var record in importedChars)
+            {
+                var captured = record;
+                var fileExists = File.Exists(record.FilePath);
+                var card = CreateCardShell();
+                card.GuiInput += @event =>
+                {
+                    if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
+                    {
+                        PreviewImportedCharacter(captured);
+                        card.AcceptEvent();
+                    }
+                };
+
+                var vbox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Pass };
+                card.AddChild(vbox);
+
+                var top = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Pass };
+                vbox.AddChild(top);
+
+                var titleText = fileExists ? record.DisplayName : $"{record.DisplayName} (Missing)";
+                top.AddChild(new Label
+                {
+                    Text = titleText,
+                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                    ClipText = true,
+                    MouseFilter = MouseFilterEnum.Ignore,
+                    Modulate = !fileExists
+                        ? WorkspaceThemeManager.CurrentPalette.SeverityWarning
+                        : string.Equals(_selectedItemId, record.Id, StringComparison.Ordinal)
+                            ? WorkspaceThemeManager.CurrentPalette.AccentHover
+                            : WorkspaceThemeManager.CurrentPalette.TextPrimary
+                });
+
+                var applyBtn = new Button
+                {
+                    Text = Loc.T("browser.apply_char", "Apply"),
+                    Disabled = !fileExists,
+                    TooltipText = Loc.T("browser.apply_char_tooltip", "Switch the currently selected character track to this model (Undoable)")
+                };
+                applyBtn.Pressed += () => ApplyImportedCharacterRequested?.Invoke(captured);
+                top.AddChild(applyBtn);
+
+                var spawnBtn = new Button
+                {
+                    Text = "+",
+                    Disabled = !fileExists,
+                    TooltipText = Loc.T("browser.spawn_char_tooltip", "Add a new character track using this model")
+                };
+                spawnBtn.Pressed += () => SpawnImportedCharacterRequested?.Invoke(captured);
+                top.AddChild(spawnBtn);
+
+                var removeBtn = new Button
+                {
+                    Text = "x",
+                    TooltipText = "Remove from workspace imported characters (keeps file on disk)"
+                };
+                removeBtn.Pressed += () => RemoveImportedCharacterRequested?.Invoke(captured);
+                top.AddChild(removeBtn);
+
+                var formatPart = string.IsNullOrWhiteSpace(record.FormatLabel)
+                    ? Path.GetExtension(record.FilePath).TrimStart('.').ToUpperInvariant()
+                    : record.FormatLabel;
+                var scalePart = MathF.Abs(record.Scale - 1.0f) > 0.005f ? $"  •  {record.Scale:0.00}x" : string.Empty;
+                var detailLabel = new Label
+                {
+                    Text = $"{formatPart}{scalePart}  •  {Path.GetFileName(record.FilePath)}",
+                    ClipText = true,
+                    TooltipText = record.FilePath,
+                    Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary,
+                    MouseFilter = MouseFilterEnum.Ignore
+                };
+                vbox.AddChild(detailLabel);
+
+                _listBox.AddChild(card);
+            }
+
+            if (chars.Length > 0)
+            {
+                _listBox.AddChild(new Label
+                {
+                    Text = "Pack Characters",
+                    Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+                });
+            }
         }
 
         foreach (var asset in chars)
@@ -647,6 +759,43 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             _previewPlayer.ApplyTime(0f);
     }
 
+    private void PreviewImportedCharacter(ImportedCharacterRecord record)
+    {
+        _selectedItemId = record.Id;
+        if (!File.Exists(record.FilePath))
+        {
+            _previewCaption.Text = $"Missing file: {Path.GetFileName(record.FilePath)}";
+            return;
+        }
+
+        var formatSuffix = string.IsNullOrWhiteSpace(record.FormatLabel) ? "Imported" : record.FormatLabel;
+        _previewCaption.Text = $"Character: {record.DisplayName} ({formatSuffix})";
+        if (_isHeadless)
+            return;
+
+        ClearPreviewProp();
+        SetPreviewFraming(distance: 2.65f, targetY: 0.92f, heightY: 1.32f);
+        EnsurePreviewRig(record.FilePath);
+        if (_previewRig is null || _previewPlayer is null)
+            return;
+
+        var safeScale = Math.Clamp(record.Scale, 0.05f, 10.0f);
+        _previewRig.RootNode.Scale = new Vector3(safeScale, safeScale, safeScale);
+
+        if (_library.TryGetAnimation("builtin_starter/idle:stand_relaxed", out var idle) && idle is not null)
+        {
+            var tempGraph = new SceneFlowGraph("preview_imported_char_idle");
+            tempGraph.AddNode(new SceneFlowNode { NodeId = "p0", AnimationId = idle.Id });
+            tempGraph.SetEntryNode("p0");
+            var compiled = SceneGraphCompiler.Compile(tempGraph, _library, CompatibilityGraph.Build(_library), _clipMetadataProvider);
+            _previewTrack = compiled.HasErrors ? null : compiled;
+            _previewPlayer.SetTrack(_previewTrack);
+            _previewTime = 0f;
+            if (_previewTrack is not null)
+                _previewPlayer.ApplyTime(0f);
+        }
+    }
+
     private void PreviewCharacter(PackCharacterAsset asset)
     {
         _selectedItemId = asset.Id;
@@ -668,6 +817,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         EnsurePreviewRig(resolved);
         if (_previewRig is null || _previewPlayer is null)
             return;
+
+        _previewRig.RootNode.Scale = Vector3.One;
 
         // Play relaxed stand idle if available so the character breathes gently on the turntable.
         if (_library.TryGetAnimation("builtin_starter/idle:stand_relaxed", out var idle) && idle is not null)

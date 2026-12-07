@@ -2064,6 +2064,9 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         private float _playheadTime;
 
         private DragOperation _dragOp;
+        private IReadOnlyList<(string LayerId, float InitialOffset)>? _dragGroupInitialOffsets;
+        private bool _dragHasMoved;
+        private float _pendingClickScrubTime = -1f;
 
         public SequencerCanvas(CoreAnimationLibrary library, CommandHistory history)
         {
@@ -2144,7 +2147,13 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     }
                     else
                     {
+                        if (_dragOp.Mode != DragMode.None && !_dragHasMoved && _pendingClickScrubTime >= 0f)
+                            ScrubRequested?.Invoke(_pendingClickScrubTime);
+
                         _dragOp = default;
+                        _dragGroupInitialOffsets = null;
+                        _dragHasMoved = false;
+                        _pendingClickScrubTime = -1f;
                     }
                     AcceptEvent();
                     break;
@@ -2189,6 +2198,10 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     ContinueDrag(mm.Position);
                     AcceptEvent();
                     break;
+
+                case InputEventMouseMotion hoverMm:
+                    UpdateHoverCursor(hoverMm.Position);
+                    break;
             }
         }
 
@@ -2216,6 +2229,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             // Clicking inside Time Ruler scrubs immediately.
             if (pos.Y <= RulerHeight)
             {
+                _dragHasMoved = true;
+                _pendingClickScrubTime = -1f;
                 _dragOp = new DragOperation(DragMode.ScrubRuler, string.Empty, string.Empty, pos.X, clickedTime, 0f);
                 ScrubRequested?.Invoke(clickedTime);
                 return;
@@ -2224,6 +2239,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             var rowIdx = (int)MathF.Floor((pos.Y - RulerHeight) / TrackRowHeight);
             if (rowIdx < 0 || rowIdx >= _rows.Count)
             {
+                _dragHasMoved = true;
+                _pendingClickScrubTime = -1f;
                 _dragOp = new DragOperation(DragMode.ScrubRuler, string.Empty, string.Empty, pos.X, clickedTime, 0f);
                 ScrubRequested?.Invoke(clickedTime);
                 return;
@@ -2237,8 +2254,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     break;
 
                 case SequencerRowKind.CharacterGroupHeader when row.CompiledCharacter is CompiledCharacterTrack groupCct:
-                    SelectionRequested?.Invoke(new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: groupCct.Track.TrackId));
-                    ScrubRequested?.Invoke(clickedTime);
+                    HandleCharacterGroupLaneClick(groupCct, pos.X, clickedTime);
                     break;
 
                 case SequencerRowKind.CharacterLayer when row.CompiledCharacter is CompiledCharacterTrack layerCct && row.CompiledLayer is CompiledCharacterTimelineLayer compiledLayer:
@@ -2273,6 +2289,47 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             }
         }
 
+        private void HandleCharacterGroupLaneClick(
+            CompiledCharacterTrack cct,
+            float mouseX,
+            float clickedTime)
+        {
+            var startPx = cct.StartTime * _pixelsPerSecond;
+            var endPx = MathF.Max(startPx + 8f, cct.EndTime * _pixelsPerSecond);
+            var selection = new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: cct.Track.TrackId);
+            SelectionRequested?.Invoke(selection);
+
+            if (mouseX >= startPx - 10f && mouseX <= endPx)
+            {
+                var layers = cct.Track.EffectiveTimelines;
+                var initialOffsets = new (string LayerId, float InitialOffset)[layers.Count];
+                var minOffset = float.MaxValue;
+                for (var i = 0; i < layers.Count; i++)
+                {
+                    initialOffsets[i] = (layers[i].LayerId, layers[i].StartOffsetSeconds);
+                    if (layers[i].StartOffsetSeconds < minOffset)
+                        minOffset = layers[i].StartOffsetSeconds;
+                }
+
+                if (minOffset == float.MaxValue)
+                    minOffset = 0f;
+
+                _dragGroupInitialOffsets = initialOffsets;
+                _dragHasMoved = MathF.Abs(mouseX - startPx) <= 10f;
+                _pendingClickScrubTime = _dragHasMoved ? -1f : clickedTime;
+                _dragOp = new DragOperation(
+                    DragMode.MoveCharacterGroupOffset,
+                    cct.Track.TrackId,
+                    string.Empty,
+                    mouseX,
+                    minOffset,
+                    0f);
+                return;
+            }
+
+            ScrubRequested?.Invoke(clickedTime);
+        }
+
         private void HandleLayerLaneClick(
             CompiledCharacterTrack cct,
             CompiledCharacterTimelineLayer compiledLayer,
@@ -2282,15 +2339,17 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         {
             var layer = compiledLayer.Layer;
             var offsetPx = layer.StartOffsetSeconds * _pixelsPerSecond;
-            var endPx = compiledLayer.EndTime * _pixelsPerSecond;
+            var endPx = MathF.Max(offsetPx + 12f, compiledLayer.EndTime * _pixelsPerSecond);
             var selection = isMultiLayer
                 ? new SequencerSelection(SequencerSelectionKind.CharacterLayer, TrackId: cct.Track.TrackId, ItemId: layer.LayerId)
                 : new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: cct.Track.TrackId);
 
-            // Grabbing within 10px of start edge drags StartOffsetSeconds!
+            // Grabbing the left start-offset handle drags StartOffsetSeconds immediately.
             if (MathF.Abs(mouseX - offsetPx) <= 10f)
             {
                 SelectionRequested?.Invoke(selection);
+                _dragHasMoved = true;
+                _pendingClickScrubTime = -1f;
                 _dragOp = new DragOperation(
                     isMultiLayer ? DragMode.MoveLayerOffset : DragMode.MoveCharacterOffset,
                     cct.Track.TrackId,
@@ -2301,7 +2360,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 return;
             }
 
-            // Clicking inside a compiled segment selects the layer/character + highlights its SceneFlowNode + scrubs!
+            // Clicking inside a compiled segment selects the layer/character + focuses its SceneFlowNode,
+            // and allows dragging horizontally to move StartOffsetSeconds (plain click scrubs on mouse-up).
             if (mouseX >= offsetPx && mouseX <= endPx)
             {
                 var localTime = clickedTime - layer.StartOffsetSeconds;
@@ -2312,7 +2372,15 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 if (hitSeg is not null && !hitSeg.IsBridgeSegment)
                     GraphNodeFocusRequested?.Invoke(cct.Track.TrackId, layer.LayerId, hitSeg.SourceNodeId);
 
-                ScrubRequested?.Invoke(clickedTime);
+                _dragHasMoved = false;
+                _pendingClickScrubTime = clickedTime;
+                _dragOp = new DragOperation(
+                    isMultiLayer ? DragMode.MoveLayerOffset : DragMode.MoveCharacterOffset,
+                    cct.Track.TrackId,
+                    layer.LayerId,
+                    mouseX,
+                    layer.StartOffsetSeconds,
+                    0f);
                 return;
             }
 
@@ -2331,9 +2399,15 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 SelectionRequested?.Invoke(new SequencerSelection(SequencerSelectionKind.SyncGroup, ItemId: hitSync.SyncId));
                 var rightEdgePx = hitSync.EndTime * _pixelsPerSecond;
                 if (MathF.Abs(mouseX - rightEdgePx) <= 9f)
+                {
+                    _dragHasMoved = true;
                     _dragOp = new DragOperation(DragMode.ResizeSyncGroup, string.Empty, hitSync.SyncId, mouseX, hitSync.StartTime, hitSync.DurationSeconds);
+                }
                 else
+                {
+                    _dragHasMoved = false;
                     _dragOp = new DragOperation(DragMode.MoveSyncGroup, string.Empty, hitSync.SyncId, mouseX, hitSync.StartTime, hitSync.DurationSeconds);
+                }
                 return;
             }
 
@@ -2354,10 +2428,12 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 var rightEdgePx = hitShot.EndTime * _pixelsPerSecond;
                 if (MathF.Abs(mouseX - rightEdgePx) <= 9f)
                 {
+                    _dragHasMoved = true;
                     _dragOp = new DragOperation(DragMode.ResizeCameraShot, string.Empty, hitShot.ShotId, mouseX, hitShot.StartTime, hitShot.DurationSeconds);
                 }
                 else
                 {
+                    _dragHasMoved = false;
                     _dragOp = new DragOperation(DragMode.MoveCameraShot, string.Empty, hitShot.ShotId, mouseX, hitShot.StartTime, hitShot.DurationSeconds);
                 }
 
@@ -2396,9 +2472,15 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 SelectionRequested?.Invoke(new SequencerSelection(SequencerSelectionKind.AudioClip, TrackId: track.TrackId, ItemId: hitClip.ClipId));
                 var rightEdgePx = hitClip.EndTime * _pixelsPerSecond;
                 if (MathF.Abs(mouseX - rightEdgePx) <= 9f)
+                {
+                    _dragHasMoved = true;
                     _dragOp = new DragOperation(DragMode.ResizeAudioClip, track.TrackId, hitClip.ClipId, mouseX, hitClip.StartTime, hitClip.DurationSeconds);
+                }
                 else
+                {
+                    _dragHasMoved = false;
                     _dragOp = new DragOperation(DragMode.MoveAudioClip, track.TrackId, hitClip.ClipId, mouseX, hitClip.StartTime, hitClip.DurationSeconds);
+                }
                 return;
             }
 
@@ -2411,7 +2493,17 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             if (_project is null)
                 return;
 
-            var deltaSeconds = (pos.X - _dragOp.StartMouseX) / _pixelsPerSecond;
+            var deltaPx = pos.X - _dragOp.StartMouseX;
+            if (!_dragHasMoved)
+            {
+                if (MathF.Abs(deltaPx) < 4f)
+                    return;
+
+                _dragHasMoved = true;
+                _pendingClickScrubTime = -1f;
+            }
+
+            var deltaSeconds = deltaPx / _pixelsPerSecond;
             switch (_dragOp.Mode)
             {
                 case DragMode.ScrubRuler:
@@ -2439,6 +2531,44 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                         var newOffset = MathF.Round(MathF.Max(0f, _dragOp.InitialStart + deltaSeconds), 2);
                         if (MathF.Abs(newOffset - layer.StartOffsetSeconds) > 0.005f)
                             _history.Execute(new UpdateCharacterTimelineLayerCommand(_project, _dragOp.TrackId, layer with { StartOffsetSeconds = newOffset }));
+                    }
+
+                    break;
+                }
+
+                case DragMode.MoveCharacterGroupOffset:
+                {
+                    var ct = _project.TryGetCharacterTrack(_dragOp.TrackId);
+                    if (ct is not null && _dragGroupInitialOffsets is { Count: > 0 } initialOffsets)
+                    {
+                        // Clamp group delta so the earliest layer never goes below 0.0s.
+                        var clampedDelta = MathF.Max(-_dragOp.InitialStart, deltaSeconds);
+                        var roundedDelta = MathF.Round(clampedDelta, 2);
+                        var currentLayers = ct.EffectiveTimelines;
+                        if (currentLayers.Count == initialOffsets.Count)
+                        {
+                            var changed = false;
+                            var updatedLayers = new List<CharacterTimelineLayer>(currentLayers.Count);
+                            for (var i = 0; i < currentLayers.Count; i++)
+                            {
+                                var targetOffset = MathF.Round(MathF.Max(0f, initialOffsets[i].InitialOffset + roundedDelta), 2);
+                                if (MathF.Abs(targetOffset - currentLayers[i].StartOffsetSeconds) > 0.005f)
+                                    changed = true;
+                                updatedLayers.Add(currentLayers[i] with { StartOffsetSeconds = targetOffset });
+                            }
+
+                            if (changed)
+                            {
+                                var primaryOffset = updatedLayers[0].StartOffsetSeconds;
+                                _history.Execute(new UpdateCharacterTrackCommand(
+                                    _project,
+                                    ct with
+                                    {
+                                        StartOffsetSeconds = primaryOffset,
+                                        Timelines = updatedLayers
+                                    }));
+                            }
+                        }
                     }
 
                     break;
@@ -2537,6 +2667,112 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     break;
                 }
             }
+        }
+
+        private void UpdateHoverCursor(Vector2 pos)
+        {
+            if (_project is null || _compiled is null || pos.Y <= RulerHeight)
+            {
+                MouseDefaultCursorShape = CursorShape.Arrow;
+                return;
+            }
+
+            var rowIdx = (int)MathF.Floor((pos.Y - RulerHeight) / TrackRowHeight);
+            if (rowIdx < 0 || rowIdx >= _rows.Count)
+            {
+                MouseDefaultCursorShape = CursorShape.Arrow;
+                return;
+            }
+
+            var mouseX = pos.X;
+            var hoverTime = MathF.Max(0f, mouseX / _pixelsPerSecond);
+            var row = _rows[rowIdx];
+
+            switch (row.Kind)
+            {
+                case SequencerRowKind.Character or SequencerRowKind.CharacterLayer when row.CompiledLayer is CompiledCharacterTimelineLayer singleLayer:
+                {
+                    var offsetPx = singleLayer.Layer.StartOffsetSeconds * _pixelsPerSecond;
+                    var endPx = MathF.Max(offsetPx + 12f, singleLayer.EndTime * _pixelsPerSecond);
+                    if (MathF.Abs(mouseX - offsetPx) <= 10f)
+                        MouseDefaultCursorShape = CursorShape.Hsize;
+                    else if (mouseX >= offsetPx && mouseX <= endPx)
+                        MouseDefaultCursorShape = CursorShape.Move;
+                    else
+                        MouseDefaultCursorShape = CursorShape.Arrow;
+                    return;
+                }
+
+                case SequencerRowKind.CharacterGroupHeader when row.CompiledCharacter is CompiledCharacterTrack groupCct:
+                {
+                    var startPx = groupCct.StartTime * _pixelsPerSecond;
+                    var endPx = MathF.Max(startPx + 8f, groupCct.EndTime * _pixelsPerSecond);
+                    MouseDefaultCursorShape = mouseX >= startPx - 10f && mouseX <= endPx
+                        ? CursorShape.Move
+                        : CursorShape.Arrow;
+                    return;
+                }
+
+                case SequencerRowKind.SyncGroup:
+                {
+                    var hitSync = _project.SyncGroups.LastOrDefault(s => hoverTime >= s.StartTime && hoverTime <= s.EndTime);
+                    if (hitSync is not null)
+                    {
+                        MouseDefaultCursorShape = MathF.Abs(mouseX - (hitSync.EndTime * _pixelsPerSecond)) <= 9f
+                            ? CursorShape.Hsize
+                            : CursorShape.Move;
+                        return;
+                    }
+
+                    break;
+                }
+
+                case SequencerRowKind.Camera:
+                {
+                    var hitShot = _project.CameraTrack.Shots.LastOrDefault(s => hoverTime >= s.StartTime && hoverTime <= s.EndTime);
+                    if (hitShot is not null)
+                    {
+                        MouseDefaultCursorShape = MathF.Abs(mouseX - (hitShot.EndTime * _pixelsPerSecond)) <= 9f
+                            ? CursorShape.Hsize
+                            : CursorShape.Move;
+                        return;
+                    }
+
+                    break;
+                }
+
+                case SequencerRowKind.Environment:
+                {
+                    foreach (var cue in _project.EnvironmentTrack.Cues.Reverse())
+                    {
+                        var cueStartPx = cue.StartTime * _pixelsPerSecond;
+                        var cueEndPx = (cue.StartTime + MathF.Max(0.25f, cue.TransitionDurationSeconds)) * _pixelsPerSecond;
+                        if (mouseX >= cueStartPx - 8f && mouseX <= cueEndPx + 6f)
+                        {
+                            MouseDefaultCursorShape = CursorShape.Move;
+                            return;
+                        }
+                    }
+
+                    break;
+                }
+
+                case SequencerRowKind.Audio when row.AudioTrack is AudioTrack audTrack:
+                {
+                    var hitClip = audTrack.Clips.LastOrDefault(c => hoverTime >= c.StartTime && hoverTime <= c.EndTime);
+                    if (hitClip is not null)
+                    {
+                        MouseDefaultCursorShape = MathF.Abs(mouseX - (hitClip.EndTime * _pixelsPerSecond)) <= 9f
+                            ? CursorShape.Hsize
+                            : CursorShape.Move;
+                        return;
+                    }
+
+                    break;
+                }
+            }
+
+            MouseDefaultCursorShape = CursorShape.Arrow;
         }
 
         public override void _Draw()
@@ -3005,6 +3241,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             ScrubRuler,
             MoveCharacterOffset,
             MoveLayerOffset,
+            MoveCharacterGroupOffset,
             MoveSyncGroup,
             ResizeSyncGroup,
             MoveCameraShot,

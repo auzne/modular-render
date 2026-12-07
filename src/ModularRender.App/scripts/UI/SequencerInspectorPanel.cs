@@ -753,10 +753,13 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _audioLipSyncGainSpin.ValueChanged += _ => ApplyAudioClipFromUi();
         _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.lipsync_gain", "Lip-Sync Gain"), _audioLipSyncGainSpin));
 
+        var useNativeDialog = !string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
+
         _audioFileDialog = new FileDialog
         {
             FileMode = FileDialog.FileModeEnum.OpenFile,
             Access = FileDialog.AccessEnum.Filesystem,
+            UseNativeDialog = useNativeDialog,
             Title = Loc.T("sequencer_inspector.browse_audio_title", "Select Audio File (.wav, .ogg, .mp3)"),
             Filters = ["*.wav ; WAV Audio", "*.ogg ; OGG Audio", "*.mp3 ; MP3 Audio"]
         };
@@ -771,6 +774,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         {
             FileMode = FileDialog.FileModeEnum.OpenFile,
             Access = FileDialog.AccessEnum.Filesystem,
+            UseNativeDialog = useNativeDialog,
             Title = Loc.T("sequencer_inspector.browse_rhubarb_title", "Select Rhubarb Lip Sync JSON (.json)"),
             Filters = ["*.json ; Rhubarb Lip Sync JSON"]
         };

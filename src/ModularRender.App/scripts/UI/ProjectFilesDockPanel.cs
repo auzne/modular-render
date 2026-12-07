@@ -267,6 +267,8 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
                 var tooltip = string.IsNullOrWhiteSpace(entry.Detail)
                     ? $"{entry.RelativePath}\n{entry.AbsolutePath}"
                     : $"{entry.Detail}\nRelative: {entry.RelativePath}\nAbsolute: {entry.AbsolutePath}";
+                if (entry.RelatedFiles.Count > 0)
+                    tooltip += $"\nGrouped files: {entry.RelatedFiles.Count} referenced texture(s)";
                 if (!entry.Exists)
                     tooltip = $"[Missing on disk]\n{tooltip}";
 

@@ -172,4 +172,91 @@ public sealed class ProjectFileInventoryTests
                 Directory.Delete(tempRoot, recursive: true);
         }
     }
+
+    [Fact]
+    public void Collect_GroupsMmdCharacterTexturesIntoSingleCharacterEntryWithMainPmxPath()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"mr_mmd_files_inv_{Guid.NewGuid():N}");
+        var modelDir = Path.Combine(tempRoot, "mmd_char");
+        var texDir = Path.Combine(modelDir, "tex");
+        Directory.CreateDirectory(texDir);
+
+        try
+        {
+            var projectFile = Path.Combine(tempRoot, "mmd_demo.mrender");
+            var pmxFile = Path.Combine(modelDir, "heroine.pmx");
+            File.WriteAllBytes(projectFile, [1, 2, 3]);
+            File.WriteAllBytes(pmxFile, MmdLoaderAndPackagingTests.BuildSyntheticPmx(utf8: true));
+            File.WriteAllBytes(Path.Combine(texDir, "face.png"), [1, 2, 3]);
+            File.WriteAllBytes(Path.Combine(texDir, "hair.png"), [1, 2, 3]);
+
+            var library = new AnimationLibrary();
+            var resolver = new MultiPackAssetResolver();
+            var project = new SceneProject("mmd_proj", "MMD Scene", 30);
+            project.AddCharacterTrack(new CharacterTrack
+            {
+                TrackId = "c_mmd",
+                DisplayName = "Heroine",
+                GraphId = "g_mmd",
+                CharacterAssetPath = pmxFile
+            }, new SceneFlowGraph("g_mmd"));
+
+            var snapshot = ProjectFileInventory.Collect(project, library, resolver, projectFile);
+
+            var characters = snapshot.GetByCategory(ProjectFileCategory.Characters);
+            var singleChar = Assert.Single(characters);
+            Assert.Equal(Path.GetFullPath(pmxFile), singleChar.AbsolutePath);
+            Assert.Equal("mmd_char/heroine.pmx", singleChar.RelativePath);
+            Assert.Equal(2, singleChar.RelatedFiles.Count);
+            Assert.All(singleChar.RelatedFiles, rf => Assert.True(rf.Exists));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void UserCharacterLibrary_PersistsUpsertsDeduplicatesAndRemovesImportedCharacters()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"mr_user_chars_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+
+        try
+        {
+            var storePath = Path.Combine(tempRoot, "imported_characters.json");
+            var pmxPath = Path.Combine(tempRoot, "Faelynn.pmx");
+            var vrmPath = Path.Combine(tempRoot, "Avatar.vrm");
+
+            var store = new UserCharacterLibrary(storePath);
+            var rec1 = store.Upsert(pmxPath, "Faelynn", 1.0f, ["humanoid"], "MMD PMX 2.0");
+            store.Upsert(vrmPath, "Avatar", 1.15f, ["humanoid", "anime"], "VRM 1.0");
+            // Upserting the same path updates name/scale without duplicating and preserves Id.
+            var rec1Updated = store.Upsert(pmxPath, "Faelynn Default", 0.95f, ["humanoid"], "MMD PMX 2.0");
+
+            Assert.Equal(rec1.Id, rec1Updated.Id);
+            Assert.Equal(2, store.Entries.Count);
+            Assert.Equal("Faelynn Default", store.Entries[0].DisplayName);
+
+            // Reload from disk in a fresh instance.
+            var reloaded = new UserCharacterLibrary(storePath);
+            Assert.Equal(2, reloaded.Entries.Count);
+            Assert.Equal("Faelynn Default", reloaded.Entries[0].DisplayName);
+            Assert.Equal(0.95f, reloaded.Entries[0].Scale, precision: 4);
+            Assert.Equal("MMD PMX 2.0", reloaded.Entries[0].FormatLabel);
+
+            Assert.True(reloaded.Remove(pmxPath));
+            Assert.Single(reloaded.Entries);
+            Assert.Equal("Avatar", reloaded.Entries[0].DisplayName);
+
+            var reloadedAfterRemove = new UserCharacterLibrary(storePath);
+            Assert.Single(reloadedAfterRemove.Entries);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
 }

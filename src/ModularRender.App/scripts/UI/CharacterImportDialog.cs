@@ -21,7 +21,15 @@ public sealed partial class CharacterImportDialog : Window
         string FilePath,
         string DisplayName,
         float Scale,
-        IReadOnlyList<string> BodyTypes);
+        IReadOnlyList<string> BodyTypes,
+        string? FormatLabel = null);
+
+    private enum ImportSubmitAction
+    {
+        ApplyToActive,
+        SpawnNew,
+        SaveToLibraryOnly
+    }
 
     private readonly IGodotCharacterRigAdapter _rigAdapter;
 
@@ -30,6 +38,7 @@ public sealed partial class CharacterImportDialog : Window
     private readonly SpinBox _scaleSpin;
     private readonly LineEdit _bodyTypesEdit;
     private readonly RichTextLabel _rigReportLabel;
+    private readonly Button _doneBtn;
     private readonly Button _applyActiveBtn;
     private readonly Button _spawnNewBtn;
     private FileDialog? _fileDialog;
@@ -141,12 +150,21 @@ public sealed partial class CharacterImportDialog : Window
         var buttonsRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         buttonsRow.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
 
+        _doneBtn = new Button
+        {
+            Text = "Done",
+            TooltipText = "Save this character to your Asset Browser library without spawning or replacing an active character",
+            Disabled = true
+        };
+        _doneBtn.Pressed += () => SubmitImport(ImportSubmitAction.SaveToLibraryOnly);
+        buttonsRow.AddChild(_doneBtn);
+
         _applyActiveBtn = new Button
         {
             Text = "Apply to Active Character",
             Disabled = true
         };
-        _applyActiveBtn.Pressed += () => SubmitImport(spawnNew: false);
+        _applyActiveBtn.Pressed += () => SubmitImport(ImportSubmitAction.ApplyToActive);
         buttonsRow.AddChild(_applyActiveBtn);
 
         _spawnNewBtn = new Button
@@ -154,7 +172,7 @@ public sealed partial class CharacterImportDialog : Window
             Text = "Spawn New Character",
             Disabled = true
         };
-        _spawnNewBtn.Pressed += () => SubmitImport(spawnNew: true);
+        _spawnNewBtn.Pressed += () => SubmitImport(ImportSubmitAction.SpawnNew);
         buttonsRow.AddChild(_spawnNewBtn);
 
         var cancelBtn = new Button { Text = "Cancel" };
@@ -163,6 +181,7 @@ public sealed partial class CharacterImportDialog : Window
         root.AddChild(buttonsRow);
     }
 
+    public event Action<ImportedCharacterSpec>? ImportToLibraryRequested;
     public event Action<ImportedCharacterSpec>? ApplyToActiveRequested;
     public event Action<ImportedCharacterSpec>? SpawnNewCharacterRequested;
 
@@ -182,7 +201,7 @@ public sealed partial class CharacterImportDialog : Window
                 Title = "Select Rigged Character Model (.glb / .gltf / .vrm / .pmx / .pmd)",
                 FileMode = FileDialog.FileModeEnum.OpenFile,
                 Access = FileDialog.AccessEnum.Filesystem,
-                UseNativeDialog = false,
+                UseNativeDialog = !string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase),
                 Filters =
                 [
                     "*.glb, *.gltf, *.vrm, *.pmx, *.pmd ; All Rigged Characters (glTF / VRM / MMD)",
@@ -203,6 +222,7 @@ public sealed partial class CharacterImportDialog : Window
     {
         _inspectedPath = null;
         _lastMapping = null;
+        _doneBtn.Disabled = true;
         _applyActiveBtn.Disabled = true;
         _spawnNewBtn.Disabled = true;
 
@@ -225,6 +245,7 @@ public sealed partial class CharacterImportDialog : Window
             var mapping = _rigAdapter.InspectRig(fullPath);
             _inspectedPath = fullPath;
             _lastMapping = mapping;
+            _doneBtn.Disabled = false;
             _applyActiveBtn.Disabled = false;
             _spawnNewBtn.Disabled = false;
 
@@ -279,7 +300,7 @@ public sealed partial class CharacterImportDialog : Window
         }
     }
 
-    private void SubmitImport(bool spawnNew)
+    private void SubmitImport(ImportSubmitAction action)
     {
         if (string.IsNullOrWhiteSpace(_inspectedPath) || _lastMapping is null)
             return;
@@ -289,13 +310,24 @@ public sealed partial class CharacterImportDialog : Window
             : _displayNameEdit.Text.Trim();
         var scale = Math.Clamp((float)_scaleSpin.Value, 0.05f, 10.0f);
         var bodyTypes = BodyTypeCompatibility.ParseCsv(_bodyTypesEdit.Text);
+        var formatLabel = !string.IsNullOrWhiteSpace(_lastMapping.VrmVersionLabel)
+            ? _lastMapping.VrmVersionLabel
+            : _lastMapping.FormatName;
 
-        var spec = new ImportedCharacterSpec(_inspectedPath, name, scale, bodyTypes);
+        var spec = new ImportedCharacterSpec(_inspectedPath, name, scale, bodyTypes, formatLabel);
         Hide();
 
-        if (spawnNew)
-            SpawnNewCharacterRequested?.Invoke(spec);
-        else
-            ApplyToActiveRequested?.Invoke(spec);
+        switch (action)
+        {
+            case ImportSubmitAction.SaveToLibraryOnly:
+                ImportToLibraryRequested?.Invoke(spec);
+                break;
+            case ImportSubmitAction.SpawnNew:
+                SpawnNewCharacterRequested?.Invoke(spec);
+                break;
+            default:
+                ApplyToActiveRequested?.Invoke(spec);
+                break;
+        }
     }
 }

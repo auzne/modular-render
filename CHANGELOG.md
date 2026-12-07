@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Persistent Imported Characters Library & `Done` Import Action** (`UserCharacterLibrary`, `CharacterImportDialog`, `AssetBrowserPanel`, `MainWorkspace`): Imported custom character models (`.glb`, `.gltf`, `.vrm`, `.pmx`, `.pmd`) are now persisted across sessions in `user://imported_characters.json` and displayed directly in the Asset Browser **Characters** tab with live 3D turntable preview, 1-click **Apply**, **`+` Spawn**, and **`x` Remove** (keeps file on disk). Added a **`Done`** button to `CharacterImportDialog` to save a character into the workspace library without spawning a track or replacing the active character.
+- **Native System File Explorer Dialogs** (`MainWorkspace`, `CharacterImportDialog`, `SequencerInspectorPanel`): Enabled `UseNativeDialog = true` (when not headless) across character import, scenery import, audio clip, and Rhubarb lip-sync file browsers so all project/asset browsing consistently opens the OS native file picker.
+- **Timeline Mouse Start-Offset Dragging** (`TimelineSequencerPanel`): Dragging horizontally anywhere on a character track body, multi-layer character layer body, or multi-layer character group summary bar now smoothly moves its start offset with coalesced Undo/Redo, 4px click-vs-drag protection (plain click still selects, focuses the graph node, and scrubs), and hover cursor feedback (`Move` / `Hsize`).
+
+### Changed
+- **Grouped MMD Character Entries in Files Dock** (`ProjectFileInventory`, `ProjectFilesDockPanel`): MMD character sibling textures are now grouped under the single character entry (`RelatedFiles`) instead of flooding the **Characters** category with individual texture rows, showing only the main model file (e.g. `.pmx` / `.pmd`) in the **Path** column and summarizing the grouped texture count in the entry detail/tooltip.
+
+### Fixed
+- **MMD Character T-Pose, D-Bone Leg Rigging & A-Pose/T-Pose Retargeting** (`MmdCharacterRigAdapter`, `MmdBinaryParser`, `MmdModel`, `LoadedCharacterRig`, `CompiledTrackPlayer`, `HumanoidRetargetMath`, `GltfHumanoidRigAdapter`): Fixed unbound `MeshInstance3D.Skeleton = ".."` on procedurally built MMD meshes (which previously left skinned meshes frozen in bind pose while animating `Skeleton3D`), added PMX bone transform inheritance (`flags & 0x0100 / 0x0200`) parsing and topologically sorted deterministic evaluation in `CompiledTrackPlayer` (so MMD D-bones such as `左足D`/`左ひざD`/`左足首D`, arm twist bones, and cancel bones animate accurately), and added semantic world-space limb bind-pose alignment (`HumanoidRetargetMath.ComputeLimbBindPoseAlignments`) so A-pose MMD and T-pose rigs retarget accurately from arms-down clips (including mirrored clips).
+
 ## [0.10.2] - 2026-12-07
 
 ### Fixed

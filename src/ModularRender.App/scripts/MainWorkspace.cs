@@ -67,6 +67,7 @@ public partial class MainWorkspace : Control
     private ProjectFilesDockPanel? _filesPanel;
     private WorkspaceDockHost? _dockHost;
     private RecentProjectsStore? _recentProjects;
+    private UserCharacterLibrary? _userCharacterLibrary;
     private ProjectLauncherOverlay? _launcherOverlay;
     private MenuButton? _viewMenuButton;
     private WorkspacePackageController? _packageController;
@@ -434,6 +435,7 @@ public partial class MainWorkspace : Control
         _transitionGhosts = new TransitionGhostController(sceneViewport, _rigAdapter, _assetResolver);
 
         _recentProjects = new RecentProjectsStore(ResolveUserDataFilePath("recent_projects.json"));
+        _userCharacterLibrary = new UserCharacterLibrary(ResolveUserDataFilePath("imported_characters.json"));
 
         _sceneRenderer = new DeterministicSceneRenderer(
             this,
@@ -530,9 +532,13 @@ public partial class MainWorkspace : Control
             humanoidPath,
             _graphController,
             _poseContinuityProvider,
-            _clipMetadataProvider);
+            _clipMetadataProvider,
+            _userCharacterLibrary);
         _assetBrowserPanel.ApplyCharacterToActiveRequested += ApplyCharacterModelToActiveTrack;
         _assetBrowserPanel.SpawnCharacterTrackRequested += asset => SpawnNewCharacterTrack(asset);
+        _assetBrowserPanel.ApplyImportedCharacterRequested += record => ApplyImportedCharacterToActiveTrack(ToImportedSpec(record));
+        _assetBrowserPanel.SpawnImportedCharacterRequested += record => SpawnImportedCharacterTrack(ToImportedSpec(record));
+        _assetBrowserPanel.RemoveImportedCharacterRequested += RemoveImportedCharacterFromLibrary;
         _assetBrowserPanel.ImportCharacterModelRequested += () => _characterImportDialog?.OpenDialog();
         _assetBrowserPanel.AddPropRequested += AddScenePropFromBrowser;
         _assetBrowserPanel.OpenPackCreatorRequested += () => _packCreatorDialog?.OpenCreator();
@@ -558,6 +564,7 @@ public partial class MainWorkspace : Control
         AddChild(_packCreatorDialog);
 
         _characterImportDialog = new CharacterImportDialog(_rigAdapter);
+        _characterImportDialog.ImportToLibraryRequested += SaveImportedCharacterToLibrary;
         _characterImportDialog.ApplyToActiveRequested += ApplyImportedCharacterToActiveTrack;
         _characterImportDialog.SpawnNewCharacterRequested += SpawnImportedCharacterTrack;
         AddChild(_characterImportDialog);
@@ -1433,8 +1440,38 @@ public partial class MainWorkspace : Control
         SetStatus($"Applied '{characterAsset.Entry.DisplayName}' to '{existing.DisplayName}'.", isError: false);
     }
 
+    private static CharacterImportDialog.ImportedCharacterSpec ToImportedSpec(ImportedCharacterRecord record)
+        => new(record.FilePath, record.DisplayName, record.Scale, record.BodyTypes, record.FormatLabel);
+
+    private void RememberImportedCharacter(CharacterImportDialog.ImportedCharacterSpec spec)
+    {
+        _userCharacterLibrary?.Upsert(
+            spec.FilePath,
+            spec.DisplayName,
+            spec.Scale,
+            spec.BodyTypes,
+            spec.FormatLabel);
+        _assetBrowserPanel?.Refresh();
+    }
+
+    private void SaveImportedCharacterToLibrary(CharacterImportDialog.ImportedCharacterSpec spec)
+    {
+        RememberImportedCharacter(spec);
+        SetStatus($"Saved '{spec.DisplayName}' to your workspace Assets library.", isError: false);
+    }
+
+    private void RemoveImportedCharacterFromLibrary(ImportedCharacterRecord record)
+    {
+        if (_userCharacterLibrary is not null && _userCharacterLibrary.Remove(record.FilePath))
+        {
+            _assetBrowserPanel?.Refresh();
+            SetStatus($"Removed '{record.DisplayName}' from workspace Assets library.", isError: false);
+        }
+    }
+
     private void ApplyImportedCharacterToActiveTrack(CharacterImportDialog.ImportedCharacterSpec spec)
     {
+        RememberImportedCharacter(spec);
         var targetTrackId = _activeCharacterTrackId ?? _project.CharacterTracks.FirstOrDefault()?.TrackId;
         if (targetTrackId is null || _project.TryGetCharacterTrack(targetTrackId) is not CharacterTrack existing)
             return;
@@ -1453,6 +1490,7 @@ public partial class MainWorkspace : Control
 
     private void SpawnImportedCharacterTrack(CharacterImportDialog.ImportedCharacterSpec spec)
     {
+        RememberImportedCharacter(spec);
         var idx = _addedActorCounter++;
         var trackId = $"char_actor_{idx}";
         var graphId = $"graph_actor_{idx}";
@@ -1517,7 +1555,7 @@ public partial class MainWorkspace : Control
                 Title = "Import Scenery (.glb / .gltf from Blender or Scenery Pack)",
                 FileMode = FileDialog.FileModeEnum.OpenFile,
                 Access = FileDialog.AccessEnum.Filesystem,
-                UseNativeDialog = false,
+                UseNativeDialog = !string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase),
                 Filters = ["*.glb, *.gltf ; glTF 2.0 3D Scenery (Blender / Standard)"],
                 Size = new Vector2I(760, 500)
             };

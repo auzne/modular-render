@@ -36,6 +36,7 @@ public sealed record ProjectFileEntry
     public bool IsDirectory { get; init; }
     public string? Detail { get; init; }
     public string? PackId { get; init; }
+    public IReadOnlyList<ProjectFileEntry> RelatedFiles { get; init; } = [];
 }
 
 /// <summary>
@@ -98,7 +99,8 @@ public static class ProjectFileInventory
             string resolvedPath,
             bool isDirectory = false,
             string? detail = null,
-            string? packId = null)
+            string? packId = null,
+            IReadOnlyList<ProjectFileEntry>? relatedFiles = null)
         {
             if (string.IsNullOrWhiteSpace(resolvedPath))
                 return;
@@ -117,7 +119,8 @@ public static class ProjectFileInventory
                 Exists = exists,
                 IsDirectory = isDirectory,
                 Detail = detail,
-                PackId = packId
+                PackId = packId,
+                RelatedFiles = relatedFiles ?? []
             });
         }
 
@@ -131,7 +134,7 @@ public static class ProjectFileInventory
                 detail: "Project Archive");
         }
 
-        // 2. Character rigs (+ referenced MMD sibling textures)
+        // 2. Character rigs (MMD sibling textures grouped into the single character item)
         foreach (var ct in project.CharacterTracks)
         {
             if (!string.IsNullOrWhiteSpace(ct.PackId))
@@ -141,32 +144,57 @@ public static class ProjectFileInventory
             if (string.IsNullOrWhiteSpace(resolved))
                 continue;
 
-            var fileName = Path.GetFileName(resolved);
-            AddEntry(
-                ProjectFileCategory.Characters,
-                $"{ct.DisplayName} ({fileName})",
-                resolved,
-                detail: string.IsNullOrWhiteSpace(ct.PackId) ? "Custom Character" : $"Pack: {ct.PackId}",
-                packId: ct.PackId);
-
+            List<ProjectFileEntry>? relatedFiles = null;
+            var missingRelatedCount = 0;
             if (MmdBinaryParser.IsMmdFilePath(resolved) && File.Exists(resolved))
             {
                 var baseDir = Path.GetDirectoryName(Path.GetFullPath(resolved));
                 if (!string.IsNullOrWhiteSpace(baseDir))
                 {
+                    var seenTex = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    relatedFiles = [];
                     foreach (var relTex in MmdBinaryParser.ExtractReferencedTexturePaths(resolved))
                     {
                         var resolvedTex = ResolveSiblingFileCaseInsensitive(baseDir, relTex)
                             ?? Path.GetFullPath(Path.Combine(baseDir, relTex.Replace('/', Path.DirectorySeparatorChar)));
-                        AddEntry(
-                            ProjectFileCategory.Characters,
-                            $"{ct.DisplayName} · {Path.GetFileName(resolvedTex)}",
-                            resolvedTex,
-                            detail: $"MMD Texture ({relTex})",
-                            packId: ct.PackId);
+                        var fullTex = TryGetFullPath(resolvedTex);
+                        if (!seenTex.Add(fullTex))
+                            continue;
+
+                        var texExists = File.Exists(fullTex);
+                        if (!texExists)
+                            missingRelatedCount++;
+
+                        relatedFiles.Add(new ProjectFileEntry
+                        {
+                            Category = ProjectFileCategory.Characters,
+                            Label = Path.GetFileName(fullTex),
+                            AbsolutePath = fullTex,
+                            RelativePath = ComputeDisplayRelativePath(fullTex, relativeBaseDir),
+                            Exists = texExists,
+                            Detail = $"MMD Texture ({relTex})",
+                            PackId = ct.PackId
+                        });
                     }
                 }
             }
+
+            var fileName = Path.GetFileName(resolved);
+            var baseDetail = string.IsNullOrWhiteSpace(ct.PackId) ? "Custom Character" : $"Pack: {ct.PackId}";
+            if (relatedFiles is { Count: > 0 })
+            {
+                baseDetail = missingRelatedCount > 0
+                    ? $"{baseDetail} · MMD (+{relatedFiles.Count} texture(s), {missingRelatedCount} missing)"
+                    : $"{baseDetail} · MMD (+{relatedFiles.Count} texture(s))";
+            }
+
+            AddEntry(
+                ProjectFileCategory.Characters,
+                $"{ct.DisplayName} ({fileName})",
+                resolved,
+                detail: baseDetail,
+                packId: ct.PackId,
+                relatedFiles: relatedFiles);
         }
 
         // 3. Custom mesh props
