@@ -495,4 +495,99 @@ public sealed class VrmAndSecondaryMotionTests
             public List<int> Children { get; } = [];
         }
     }
+
+    [Fact]
+    public void SpringBoneSolver_EnforcesMaxAngleRadians_LocksZeroLimitJoints_AndSkipsDisabledChains()
+    {
+        var rigDef = new SecondaryMotionRigDefinition
+        {
+            SourceFormat = "Synthetic",
+            Chains =
+            [
+                new SpringBoneChainDefinition
+                {
+                    Name = "Ear_L01",
+                    Category = SecondaryMotionCategorizer.CategoryEarsAndTail,
+                    Joints =
+                    [
+                        new SpringBoneJointDefinition
+                        {
+                            BoneName = "EarBase",
+                            Stiffness = 1.5f,
+                            DragForce = 0.5f,
+                            GravityPower = 1.0f,
+                            MaxAngleRadians = 0f // locked!
+                        },
+                        new SpringBoneJointDefinition
+                        {
+                            BoneName = "EarTip",
+                            Stiffness = 1.5f,
+                            DragForce = 0.5f,
+                            GravityPower = 1.0f,
+                            MaxAngleRadians = 0.2618f // 15 deg hard limit
+                        }
+                    ]
+                },
+                new SpringBoneChainDefinition
+                {
+                    Name = "HairA1",
+                    Category = SecondaryMotionCategorizer.CategoryHair,
+                    Joints =
+                    [
+                        new SpringBoneJointDefinition
+                        {
+                            BoneName = "Hair_0",
+                            Stiffness = 0.8f,
+                            DragForce = 0.4f,
+                            GravityPower = 0.5f,
+                            MaxAngleRadians = 0.35f
+                        }
+                    ]
+                }
+            ]
+        };
+
+        InMemorySpringSkeleton BuildSkel()
+        {
+            var s = new InMemorySpringSkeleton();
+            var head = s.AddBone("Head", -1, new Vector3(0f, 1.5f, 0f));
+            var earBase = s.AddBone("EarBase", head, new Vector3(0.08f, 0.12f, 0f));
+            var earTip = s.AddBone("EarTip", earBase, new Vector3(0.02f, 0.12f, 0f));
+            s.AddBone("EarEnd", earTip, new Vector3(0.01f, 0.10f, 0f));
+            var hair0 = s.AddBone("Hair_0", head, new Vector3(0f, -0.05f, -0.08f));
+            s.AddBone("Hair_End", hair0, new Vector3(0f, -0.20f, 0f));
+            return s;
+        }
+
+        // 1. Both chains enabled under strong wind: EarBase stays locked (0 deg), EarTip clamps <= 15 deg.
+        var allOnSettings = new SecondaryMotionSettings
+        {
+            Enabled = true,
+            WindVelocity = new SceneVec3(6.0f, -2.0f, 0f),
+            SimulationFps = 60,
+            WarmupSeconds = 0.2f
+        };
+        var skelAll = BuildSkel();
+        var solverAll = new SpringBoneSolver();
+        var cacheAll = solverAll.BakeTimeline("k_all", rigDef, skelAll, allOnSettings, 0.4f, _ => skelAll.ResetPoses());
+        Assert.Equal(3, cacheAll.BoneCount);
+
+        var rots = new Quaternion[cacheAll.BoneCount];
+        Assert.True(cacheAll.SamplePose(0.35f, rots, default, out _));
+        // EarBase (slot 0) must stay exactly identity (0 deg deflection)
+        Assert.True(MathF.Abs(Quaternion.Dot(rots[0], Quaternion.Identity)) > 0.9999f);
+        // EarTip (slot 1) angle must never exceed 15 deg (+ tiny float epsilon)
+        var earTipAngle = 2f * MathF.Acos(Math.Clamp(MathF.Abs(rots[1].W), 0f, 1f));
+        Assert.True(earTipAngle <= 0.263f, $"Expected EarTip angle <= 15 deg (0.262 rad), got {earTipAngle:F4} rad.");
+
+        // 2. Disabling Ear_L01 changes fingerprint and excludes its bones from the baked cache while HairA1 still bakes!
+        var earDisabledSettings = allOnSettings with { DisabledChains = ["Ear_L01"] };
+        Assert.NotEqual(allOnSettings.ComputeFingerprint(), earDisabledSettings.ComputeFingerprint());
+
+        var skelFiltered = BuildSkel();
+        var solverFiltered = new SpringBoneSolver();
+        var cacheFiltered = solverFiltered.BakeTimeline("k_filt", rigDef, skelFiltered, earDisabledSettings, 0.4f, _ => skelFiltered.ResetPoses());
+        Assert.Equal(1, cacheFiltered.BoneCount);
+        Assert.Equal("Hair_0", cacheFiltered.BoneNames[0]);
+    }
 }

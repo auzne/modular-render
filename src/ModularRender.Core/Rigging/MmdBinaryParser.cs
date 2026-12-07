@@ -505,10 +505,10 @@ public static class MmdBinaryParser
                     var rbB = ReadSignedIndex(reader, rbIdxSize);
                     var pos = ReadVec3(reader);
                     var rot = ReadVec3(reader);
-                    _ = ReadVec3(reader); // posMin
-                    _ = ReadVec3(reader); // posMax
-                    _ = ReadVec3(reader); // rotMin
-                    _ = ReadVec3(reader); // rotMax
+                    var posMin = ReadVec3(reader);
+                    var posMax = ReadVec3(reader);
+                    var rotMin = ReadVec3(reader);
+                    var rotMax = ReadVec3(reader);
                     var springPos = ReadVec3(reader);
                     var springRot = ReadVec3(reader);
 
@@ -519,6 +519,10 @@ public static class MmdBinaryParser
                         RigidBodyIndexB = rbB,
                         Position = pos,
                         RotationRadians = rot,
+                        PositionLimitMin = posMin,
+                        PositionLimitMax = posMax,
+                        RotationLimitMin = rotMin,
+                        RotationLimitMax = rotMax,
                         SpringPosition = springPos,
                         SpringRotation = springRot
                     });
@@ -851,10 +855,10 @@ public static class MmdBinaryParser
                             var rbB = (int)reader.ReadUInt32();
                             var pos = ReadVec3(reader);
                             var rot = ReadVec3(reader);
-                            _ = ReadVec3(reader); // posMin
-                            _ = ReadVec3(reader); // posMax
-                            _ = ReadVec3(reader); // rotMin
-                            _ = ReadVec3(reader); // rotMax
+                            var posMin = ReadVec3(reader);
+                            var posMax = ReadVec3(reader);
+                            var rotMin = ReadVec3(reader);
+                            var rotMax = ReadVec3(reader);
                             var springPos = ReadVec3(reader);
                             var springRot = ReadVec3(reader);
 
@@ -865,6 +869,10 @@ public static class MmdBinaryParser
                                 RigidBodyIndexB = rbB,
                                 Position = pos,
                                 RotationRadians = rot,
+                                PositionLimitMin = posMin,
+                                PositionLimitMax = posMax,
+                                RotationLimitMin = rotMin,
+                                RotationLimitMax = rotMax,
                                 SpringPosition = springPos,
                                 SpringRotation = springRot
                             });

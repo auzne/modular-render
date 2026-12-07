@@ -110,6 +110,15 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     private readonly SpinBox _charPhysicsTurbulenceSpin;
     private readonly SpinBox _charPhysicsFpsSpin;
     private readonly Button _charRebakePhysicsBtn;
+    private readonly VBoxContainer _charPhysicsChainsSection;
+    private readonly Button _charPhysicsChainsToggleBtn;
+    private readonly Button _charPhysicsAllOnBtn;
+    private readonly Button _charPhysicsAllOffBtn;
+    private readonly Tree _charPhysicsChainsTree;
+    private readonly HashSet<string> _collapsedPhysicsCategories = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, IReadOnlyList<string>> _physicsChainsByCategory = new(StringComparer.OrdinalIgnoreCase);
+    private IReadOnlyList<SecondaryMotionChainInfo> _currentPhysicsChains = [];
+    private bool _physicsChainsExpanded = true;
     private readonly Button _addCharLayerBtn;
     private readonly Button _removeCharBtn;
 
@@ -385,6 +394,63 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
                 RebakeSecondaryMotionRequested?.Invoke(tid);
         };
         _charBox.AddChild(_charRebakePhysicsBtn);
+
+        _charPhysicsChainsSection = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Visible = false
+        };
+        _charPhysicsChainsSection.AddThemeConstantOverride("separation", 4);
+
+        var chainsHeaderRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        chainsHeaderRow.AddThemeConstantOverride("separation", 4);
+        _charPhysicsChainsToggleBtn = new Button
+        {
+            Text = "v Physics Parts",
+            Flat = true,
+            Alignment = HorizontalAlignment.Left,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            TooltipText = "Show or hide per-group and per-chain physics toggles"
+        };
+        chainsHeaderRow.AddChild(_charPhysicsChainsToggleBtn);
+
+        _charPhysicsAllOnBtn = new Button
+        {
+            Text = "All On",
+            TooltipText = "Enable physics on all spring chains for this character"
+        };
+        _charPhysicsAllOnBtn.Pressed += () => SetAllPhysicsChainsEnabled(true);
+        chainsHeaderRow.AddChild(_charPhysicsAllOnBtn);
+
+        _charPhysicsAllOffBtn = new Button
+        {
+            Text = "All Off",
+            TooltipText = "Disable physics on all individual spring chains for this character"
+        };
+        _charPhysicsAllOffBtn.Pressed += () => SetAllPhysicsChainsEnabled(false);
+        chainsHeaderRow.AddChild(_charPhysicsAllOffBtn);
+        _charPhysicsChainsSection.AddChild(chainsHeaderRow);
+
+        _charPhysicsChainsTree = new Tree
+        {
+            Columns = 1,
+            HideRoot = true,
+            SelectMode = Tree.SelectModeEnum.Single,
+            CustomMinimumSize = new Vector2(0, 175),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _charPhysicsChainsTree.ItemEdited += OnPhysicsChainTreeItemEdited;
+        _charPhysicsChainsTree.ItemCollapsed += OnPhysicsChainTreeItemCollapsed;
+        _charPhysicsChainsSection.AddChild(_charPhysicsChainsTree);
+
+        _charPhysicsChainsToggleBtn.Pressed += () =>
+        {
+            _physicsChainsExpanded = !_physicsChainsExpanded;
+            _charPhysicsChainsTree.Visible = _physicsChainsExpanded;
+            UpdatePhysicsChainsHeaderText();
+        };
+
+        _charBox.AddChild(_charPhysicsChainsSection);
         _charBox.AddChild(new HSeparator());
 
         _addCharLayerBtn = new Button
@@ -1094,18 +1160,22 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         var physStatus = SecondaryMotionStatusProvider?.Invoke(track.TrackId);
         if (physStatus is { HasSimulationData: true } activeStatus)
         {
+            var enabledChainsCount = activeStatus.Chains.Count(c => !sm.IsChainDisabled(c.Name));
             var bakeText = activeStatus.IsBaked
                 ? $"Baked {activeStatus.BakedFrameCount}f @ {activeStatus.BakedFps:0}Hz"
-                : sm.Enabled ? "Auto-bake pending" : "Disabled";
-            _charPhysicsStatusLabel.Text = $"{activeStatus.SourceFormat}: {activeStatus.ChainCount} chain(s), {activeStatus.JointCount} joint(s), {activeStatus.ColliderCount} collider(s) · {bakeText}";
+                : sm.Enabled ? (enabledChainsCount > 0 ? "Auto-bake pending" : "All parts off") : "Disabled";
+            _charPhysicsStatusLabel.Text = $"{activeStatus.SourceFormat}: {enabledChainsCount}/{activeStatus.ChainCount} chain(s) active, {activeStatus.JointCount} joint(s), {activeStatus.ColliderCount} collider(s) · {bakeText}";
             _charPhysicsStatusLabel.Modulate = new Color(0.55f, 0.90f, 0.72f);
-            _charRebakePhysicsBtn.Disabled = !sm.Enabled;
+            _charRebakePhysicsBtn.Disabled = !sm.Enabled || enabledChainsCount == 0;
+            RebuildPhysicsChainsTree(activeStatus.Chains, sm);
         }
         else
         {
             _charPhysicsStatusLabel.Text = "No SpringBone chains on this rig (load a VRM or MMD model with hair/cloth physics).";
             _charPhysicsStatusLabel.Modulate = new Color(0.68f, 0.76f, 0.84f);
             _charRebakePhysicsBtn.Disabled = true;
+            _currentPhysicsChains = [];
+            _charPhysicsChainsSection.Visible = false;
         }
 
         _removeCharBtn.Disabled = _project.CharacterTracks.Count <= 1;
@@ -1563,6 +1633,215 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         if (bodyTypesChanged || updated != existing)
             _history.Execute(new UpdateCharacterTrackCommand(_project, updated));
+    }
+
+    private void RebuildPhysicsChainsTree(
+        IReadOnlyList<SecondaryMotionChainInfo> chains,
+        SecondaryMotionSettings settings)
+    {
+        _currentPhysicsChains = chains;
+        _physicsChainsByCategory.Clear();
+        _charPhysicsChainsTree.Clear();
+
+        if (chains.Count == 0)
+        {
+            _charPhysicsChainsSection.Visible = false;
+            return;
+        }
+
+        _charPhysicsChainsSection.Visible = true;
+        _charPhysicsChainsTree.Visible = _physicsChainsExpanded;
+        _charPhysicsChainsSection.Modulate = settings.Enabled
+            ? Colors.White
+            : new Color(0.70f, 0.72f, 0.76f, 0.85f);
+
+        var prevSuppress = _suppressEvents;
+        _suppressEvents = true;
+        try
+        {
+            var root = _charPhysicsChainsTree.CreateItem();
+            var palette = WorkspaceThemeManager.CurrentPalette;
+
+            var grouped = chains
+                .GroupBy(c => c.Category, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(g =>
+                {
+                    for (var i = 0; i < SecondaryMotionCategorizer.CategoryOrder.Count; i++)
+                    {
+                        if (string.Equals(SecondaryMotionCategorizer.CategoryOrder[i], g.Key, StringComparison.OrdinalIgnoreCase))
+                            return i;
+                    }
+
+                    return SecondaryMotionCategorizer.CategoryOrder.Count;
+                })
+                .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var group in grouped)
+            {
+                var categoryName = group.Key;
+                var items = group.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+                _physicsChainsByCategory[categoryName] = items.Select(i => i.Name).ToArray();
+
+                var enabledInGroup = items.Count(i => !settings.IsChainDisabled(i.Name));
+                var groupItem = _charPhysicsChainsTree.CreateItem(root);
+                groupItem.SetCellMode(0, TreeItem.TreeCellMode.Check);
+                groupItem.SetEditable(0, true);
+                groupItem.SetText(0, $"{categoryName} ({enabledInGroup}/{items.Length})");
+                groupItem.SetMetadata(0, $"cat:{categoryName}");
+                groupItem.SetCustomColor(0, palette.AccentHover);
+
+                if (enabledInGroup == 0)
+                {
+                    groupItem.SetChecked(0, false);
+                }
+                else if (enabledInGroup == items.Length)
+                {
+                    groupItem.SetChecked(0, true);
+                }
+                else
+                {
+                    groupItem.SetIndeterminate(0, true);
+                }
+
+                // Start categories collapsed if there are many chains so the tree stays compact,
+                // unless the user already toggled it explicitly.
+                groupItem.Collapsed = _collapsedPhysicsCategories.Contains(categoryName);
+
+                foreach (var chain in items)
+                {
+                    var isEnabled = !settings.IsChainDisabled(chain.Name);
+                    var childItem = _charPhysicsChainsTree.CreateItem(groupItem);
+                    childItem.SetCellMode(0, TreeItem.TreeCellMode.Check);
+                    childItem.SetEditable(0, true);
+                    childItem.SetChecked(0, isEnabled);
+                    var jointSuffix = chain.JointCount == 1 ? "1 joint" : $"{chain.JointCount} joints";
+                    childItem.SetText(0, $"{chain.Name} ({jointSuffix})");
+                    childItem.SetMetadata(0, $"chain:{chain.Name}");
+                    childItem.SetCustomColor(0, isEnabled ? palette.TextPrimary : palette.TextMuted);
+                }
+            }
+
+            UpdatePhysicsChainsHeaderText(settings);
+        }
+        finally
+        {
+            _suppressEvents = prevSuppress;
+        }
+    }
+
+    private void UpdatePhysicsChainsHeaderText(SecondaryMotionSettings? settings = null)
+    {
+        var sm = settings;
+        if (sm is null && _project is not null && _selection.TrackId is string tid)
+            sm = _project.TryGetCharacterTrack(tid)?.SecondaryMotion;
+
+        var total = _currentPhysicsChains.Count;
+        var enabled = sm is null
+            ? total
+            : _currentPhysicsChains.Count(c => !sm.IsChainDisabled(c.Name));
+        var arrow = _physicsChainsExpanded ? "v" : ">";
+        _charPhysicsChainsToggleBtn.Text = $"{arrow} Physics Parts ({enabled}/{total})";
+    }
+
+    private void OnPhysicsChainTreeItemCollapsed(TreeItem item)
+    {
+        var meta = item.GetMetadata(0).AsString();
+        if (string.IsNullOrEmpty(meta) || !meta.StartsWith("cat:", StringComparison.Ordinal))
+            return;
+
+        var cat = meta["cat:".Length..];
+        if (item.Collapsed)
+            _collapsedPhysicsCategories.Add(cat);
+        else
+            _collapsedPhysicsCategories.Remove(cat);
+    }
+
+    private void OnPhysicsChainTreeItemEdited()
+    {
+        if (_suppressEvents || _project is null || _selection.TrackId is not string tid)
+            return;
+
+        var edited = _charPhysicsChainsTree.GetEdited();
+        if (edited is null)
+            return;
+
+        var existing = _project.TryGetCharacterTrack(tid);
+        if (existing is null)
+            return;
+
+        var meta = edited.GetMetadata(0).AsString();
+        if (string.IsNullOrEmpty(meta))
+            return;
+
+        var isChecked = edited.IsChecked(0);
+        var sm = existing.SecondaryMotion ?? new SecondaryMotionSettings();
+        var disabledSet = new HashSet<string>(sm.DisabledChains ?? [], StringComparer.OrdinalIgnoreCase);
+
+        if (meta.StartsWith("cat:", StringComparison.Ordinal))
+        {
+            var cat = meta["cat:".Length..];
+            if (_physicsChainsByCategory.TryGetValue(cat, out var chainNames))
+            {
+                foreach (var name in chainNames)
+                {
+                    if (isChecked)
+                        disabledSet.Remove(name);
+                    else
+                        disabledSet.Add(name);
+                }
+            }
+        }
+        else if (meta.StartsWith("chain:", StringComparison.Ordinal))
+        {
+            var chainName = meta["chain:".Length..];
+            if (isChecked)
+                disabledSet.Remove(chainName);
+            else
+                disabledSet.Add(chainName);
+        }
+        else
+        {
+            return;
+        }
+
+        CommitDisabledPhysicsChains(existing, sm, disabledSet);
+    }
+
+    private void SetAllPhysicsChainsEnabled(bool enabled)
+    {
+        if (_suppressEvents || _project is null || _selection.TrackId is not string tid)
+            return;
+
+        var existing = _project.TryGetCharacterTrack(tid);
+        if (existing is null || _currentPhysicsChains.Count == 0)
+            return;
+
+        var sm = existing.SecondaryMotion ?? new SecondaryMotionSettings();
+        var disabledSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!enabled)
+        {
+            foreach (var c in _currentPhysicsChains)
+                disabledSet.Add(c.Name);
+        }
+
+        CommitDisabledPhysicsChains(existing, sm, disabledSet);
+    }
+
+    private void CommitDisabledPhysicsChains(
+        CharacterTrack existing,
+        SecondaryMotionSettings sm,
+        HashSet<string> disabledSet)
+    {
+        var sorted = disabledSet.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
+        var currentSorted = (sm.DisabledChains ?? []).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
+        if (sorted.SequenceEqual(currentSorted, StringComparer.OrdinalIgnoreCase))
+            return;
+
+        var updated = existing with
+        {
+            SecondaryMotion = sm with { DisabledChains = sorted }
+        };
+        _history.Execute(new UpdateCharacterTrackCommand(_project!, updated), allowMerge: false);
     }
 
     private void ApplyLayerFromUi()

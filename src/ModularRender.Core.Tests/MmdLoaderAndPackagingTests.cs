@@ -201,6 +201,77 @@ public sealed class MmdLoaderAndPackagingTests
         Assert.Equal(-0.5f, twistBone.InheritWeight, precision: 4);
     }
 
+    [Fact]
+    public void BuildSecondaryMotionRig_HonorsJointRotationLimits_SkipsLockedChains_AndBalancesUprightBones()
+    {
+        // Pure synthetic PMX model with:
+        // - Head (FollowBone collider, grp 0)
+        // - LockedChest (dynamic single bone, joint rotLimit = 0..0 -> must be skipped!)
+        // - Ear_L01 (dynamic, rotLimit = 0..0) -> Ear_L02 (dynamic, rotLimit = +-15 deg, pointing +Y)
+        // - HairA1 (dynamic, rotLimit = +-10 deg, pointing -Y)
+        var doc = new MmdModelDocument
+        {
+            Format = MmdModelFormat.Pmx,
+            Version = 2.0f,
+            Name = "SyntheticPhysicsModel",
+            Vertices = [],
+            Indices = [],
+            Textures = [],
+            Materials = [],
+            VertexMorphs = [],
+            Bones =
+            [
+                new MmdBone { Index = 0, Name = "頭", ParentIndex = -1, Position = new Vector3(0f, 18f, 0f) },
+                new MmdBone { Index = 1, Name = "Chest_L", ParentIndex = 0, Position = new Vector3(1f, 14f, -1f) },
+                new MmdBone { Index = 2, Name = "Ear_L01", ParentIndex = 0, Position = new Vector3(1f, 19f, 0f) },
+                new MmdBone { Index = 3, Name = "Ear_L02", ParentIndex = 2, Position = new Vector3(1.5f, 21f, 0f) },
+                new MmdBone { Index = 4, Name = "HairA1", ParentIndex = 0, Position = new Vector3(0f, 18f, 1f) },
+                new MmdBone { Index = 5, Name = "HairA2", ParentIndex = 4, Position = new Vector3(0f, 15f, 1f) }
+            ],
+            RigidBodies =
+            [
+                new MmdRigidBody { Name = "HeadCol", BoneIndex = 0, GroupIndex = 0, CollisionGroupMask = 0xFFFF, Shape = MmdRigidBodyShape.Sphere, ShapeSize = new Vector3(1.2f, 0f, 0f), Position = new Vector3(0f, 18f, 0f), Mode = MmdRigidBodyMode.FollowBone },
+                new MmdRigidBody { Name = "Chest_L", BoneIndex = 1, GroupIndex = 1, CollisionGroupMask = 0x0000, Shape = MmdRigidBodyShape.Sphere, ShapeSize = new Vector3(0.3f, 0f, 0f), Position = new Vector3(1f, 14f, -1f), Mode = MmdRigidBodyMode.Dynamic },
+                new MmdRigidBody { Name = "Ear_L01", BoneIndex = 2, GroupIndex = 2, CollisionGroupMask = 0x0001, Shape = MmdRigidBodyShape.Capsule, ShapeSize = new Vector3(0.3f, 0.4f, 0f), Position = new Vector3(1f, 19.5f, 0f), LinearDamping = 0.9f, AngularDamping = 0.9f, Mode = MmdRigidBodyMode.Dynamic },
+                new MmdRigidBody { Name = "Ear_L02", BoneIndex = 3, GroupIndex = 2, CollisionGroupMask = 0x0000, Shape = MmdRigidBodyShape.Capsule, ShapeSize = new Vector3(0.3f, 0.4f, 0f), Position = new Vector3(1.5f, 21.5f, 0f), LinearDamping = 0.95f, AngularDamping = 0.95f, Mode = MmdRigidBodyMode.Dynamic },
+                new MmdRigidBody { Name = "HairA1", BoneIndex = 4, GroupIndex = 3, CollisionGroupMask = 0x0001, Shape = MmdRigidBodyShape.Sphere, ShapeSize = new Vector3(0.5f, 0f, 0f), Position = new Vector3(0f, 16.5f, 1f), LinearDamping = 0.8f, AngularDamping = 0.8f, Mode = MmdRigidBodyMode.Dynamic }
+            ],
+            Joints =
+            [
+                // Rotation locked at 0 deg (translation-only chest)
+                new MmdJoint { Name = "Chest_L", RigidBodyIndexA = 0, RigidBodyIndexB = 1, PositionLimitMax = new Vector3(0f, 0.15f, 0f), RotationLimitMin = Vector3.Zero, RotationLimitMax = Vector3.Zero },
+                // Ear base locked at 0 deg, ear tip limited to +-15 deg (~0.2618 rad)
+                new MmdJoint { Name = "Ear_L01", RigidBodyIndexA = 0, RigidBodyIndexB = 2, RotationLimitMin = Vector3.Zero, RotationLimitMax = Vector3.Zero },
+                new MmdJoint { Name = "Ear_L02", RigidBodyIndexA = 2, RigidBodyIndexB = 3, RotationLimitMin = new Vector3(0f, -0.17f, -0.2618f), RotationLimitMax = new Vector3(0.2618f, 0.17f, 0.2618f) },
+                // Hair limited to +-10 deg (~0.1745 rad)
+                new MmdJoint { Name = "HairA1", RigidBodyIndexA = 0, RigidBodyIndexB = 4, RotationLimitMin = new Vector3(-0.1745f, -0.1745f, -0.1745f), RotationLimitMax = new Vector3(0.1745f, 0.1745f, 0.1745f) }
+            ]
+        };
+
+        var rig = MmdSecondaryMotionMapper.BuildSecondaryMotionRig(doc);
+
+        // Locked single-bone Chest_L must be skipped so it never collapses into rotational liquid.
+        Assert.DoesNotContain(rig.Chains, c => c.Name == "Chest_L");
+        Assert.Equal(2, rig.Chains.Count);
+
+        var earChain = Assert.Single(rig.Chains, c => c.Name == "Ear_L01");
+        Assert.Equal(SecondaryMotionCategorizer.CategoryEarsAndTail, earChain.EffectiveCategory);
+        Assert.Equal(2, earChain.Joints.Count);
+        Assert.Equal(0f, earChain.Joints[0].MaxAngleRadians!.Value, precision: 4);
+        Assert.Equal(0.2618f, earChain.Joints[1].MaxAngleRadians!.Value, precision: 3);
+        // Upright ear tip has minimal downward gravity and strong restoring stiffness
+        Assert.True(earChain.Joints[1].GravityPower < 0.10f);
+        Assert.True(earChain.Joints[1].Stiffness > earChain.Joints[1].GravityPower * 10f);
+        // Per-joint collider masks are preserved separately (Ear_L01 collides grp 0, Ear_L02 collides none)
+        Assert.Single(earChain.Joints[0].ColliderGroupIds!);
+        Assert.Empty(earChain.Joints[1].ColliderGroupIds!);
+
+        var hairChain = Assert.Single(rig.Chains, c => c.Name == "HairA1");
+        Assert.Equal(SecondaryMotionCategorizer.CategoryHair, hairChain.EffectiveCategory);
+        Assert.Equal(0.1745f, hairChain.Joints[0].MaxAngleRadians!.Value, precision: 3);
+        Assert.True(hairChain.Joints[0].Stiffness > hairChain.Joints[0].GravityPower);
+    }
+
     private static byte[] BuildSyntheticPmxWithInheritance()
     {
         var enc = Encoding.UTF8;

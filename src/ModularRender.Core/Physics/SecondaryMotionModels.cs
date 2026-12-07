@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Text.Json.Serialization;
 using ModularRender.Core.Timeline;
@@ -45,6 +46,17 @@ public sealed record SpringBoneJointDefinition
     public float DragForce { get; init; } = 0.4f;
     public float GravityPower { get; init; } = 0.0f;
     public Vector3 GravityDirection { get; init; } = new(0f, -1f, 0f);
+
+    /// <summary>
+    /// Optional maximum angular deflection (radians) from the bone's animated rest direction.
+    /// <c>null</c> = unconstrained (VRM default); <c>0</c> = rotationally locked; <c>&gt; 0</c> = swing cone limit.
+    /// </summary>
+    public float? MaxAngleRadians { get; init; }
+
+    /// <summary>
+    /// Optional per-joint collider group IDs overriding <see cref="SpringBoneChainDefinition.ColliderGroupIds"/>.
+    /// </summary>
+    public IReadOnlyList<string>? ColliderGroupIds { get; init; }
 }
 
 /// <summary>
@@ -54,9 +66,72 @@ public sealed record SpringBoneJointDefinition
 public sealed record SpringBoneChainDefinition
 {
     public required string Name { get; init; }
+    public string? Category { get; init; }
     public string? CenterBoneName { get; init; }
     public IReadOnlyList<SpringBoneJointDefinition> Joints { get; init; } = [];
     public IReadOnlyList<string> ColliderGroupIds { get; init; } = [];
+
+    /// <summary>
+    /// Returns the explicit <see cref="Category"/> if set, or infers a clean UI category from <see cref="Name"/>.
+    /// </summary>
+    public string EffectiveCategory => !string.IsNullOrWhiteSpace(Category)
+        ? Category!
+        : SecondaryMotionCategorizer.CategorizeChainName(Name);
+}
+
+/// <summary>
+/// Deterministic name-based categorizer grouping VRM and MMD spring chains into logical body/costume parts
+/// for per-group and per-chain physics toggling in the Inspector.
+/// </summary>
+public static class SecondaryMotionCategorizer
+{
+    public const string CategoryHair = "Hair";
+    public const string CategoryEarsAndTail = "Ears & Tail";
+    public const string CategoryClothAndSkirt = "Cloth & Skirt";
+    public const string CategoryChest = "Chest";
+    public const string CategoryAccessories = "Accessories & Other";
+
+    public static readonly IReadOnlyList<string> CategoryOrder =
+    [
+        CategoryHair,
+        CategoryEarsAndTail,
+        CategoryClothAndSkirt,
+        CategoryChest,
+        CategoryAccessories
+    ];
+
+    public static string CategorizeChainName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return CategoryAccessories;
+
+        var lower = name.ToLowerInvariant();
+
+        if (ContainsAny(lower, "hair", "bang", "ahoge", "pony", "twin", "braid", "fringe", "髪", "前髪", "後髪", "横髪", "もみあげ", "おさげ", "ツインテ", "ポニテ"))
+            return CategoryHair;
+
+        if (ContainsAny(lower, "ear", "tail", "wing", "horn", "耳", "尻尾", "しっぽ", "尾", "羽", "翼"))
+            return CategoryEarsAndTail;
+
+        if (ContainsAny(lower, "chest", "bust", "breast", "oppai", "boob", "胸", "乳", "おっぱい", "バスト"))
+            return CategoryChest;
+
+        if (ContainsAny(lower, "skirt", "shirt", "coat", "cape", "cloak", "dress", "sleeve", "ribbon", "bow", "tie", "scarf", "collar", "tape", "cloth", "mantle", "frill", "apron", "sash", "belt", "hem", "hood", "jacket", "スカート", "服", "袖", "マント", "リボン", "ネクタイ", "マフラー", "襟", "布", "フリル", "エプロン", "帯", "コート"))
+            return CategoryClothAndSkirt;
+
+        return CategoryAccessories;
+    }
+
+    private static bool ContainsAny(string haystack, params string[] needles)
+    {
+        for (var i = 0; i < needles.Length; i++)
+        {
+            if (haystack.Contains(needles[i], StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
 }
 
 /// <summary>
@@ -119,6 +194,23 @@ public sealed record SecondaryMotionSettings
     [JsonPropertyName("warmup_seconds")]
     public float WarmupSeconds { get; init; } = 0.35f;
 
+    [JsonPropertyName("disabled_chains")]
+    public IReadOnlyList<string> DisabledChains { get; init; } = [];
+
+    public bool IsChainDisabled(string chainName)
+    {
+        if (string.IsNullOrWhiteSpace(chainName) || DisabledChains is null || DisabledChains.Count == 0)
+            return false;
+
+        for (var i = 0; i < DisabledChains.Count; i++)
+        {
+            if (string.Equals(DisabledChains[i], chainName, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
     public IReadOnlyList<string> Validate(string characterTrackId)
     {
         var errors = new List<string>();
@@ -139,9 +231,17 @@ public sealed record SecondaryMotionSettings
 
     public string ComputeFingerprint()
     {
+        var disabledPart = DisabledChains is { Count: > 0 }
+            ? string.Join(",", DisabledChains
+                .Where(c => !string.IsNullOrWhiteSpace(c))
+                .Select(c => c.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(c => c, StringComparer.OrdinalIgnoreCase))
+            : string.Empty;
+
         return string.Format(
             System.Globalization.CultureInfo.InvariantCulture,
-            "en={0};st={1:F3};gr={2:F3};dr={3:F3};w={4:F3},{5:F3},{6:F3};tb={7:F3};fps={8};wu={9:F3}",
+            "en={0};st={1:F3};gr={2:F3};dr={3:F3};w={4:F3},{5:F3},{6:F3};tb={7:F3};fps={8};wu={9:F3};off={10}",
             Enabled ? 1 : 0,
             StiffnessScale,
             GravityScale,
@@ -151,6 +251,7 @@ public sealed record SecondaryMotionSettings
             WindVelocity.Z,
             WindTurbulence,
             SimulationFps,
-            WarmupSeconds);
+            WarmupSeconds,
+            disabledPart);
     }
 }

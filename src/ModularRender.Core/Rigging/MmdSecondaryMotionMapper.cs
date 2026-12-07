@@ -139,18 +139,29 @@ public static class MmdSecondaryMotionMapper
             };
         }
 
-        var jointStiffnessByBone = new Dictionary<int, float>();
+        // Collect primary structural MMD joint per dynamic bone (preferring parent-bone / FollowBone anchors over cross-links)
+        var primaryJointByBone = new Dictionary<int, (MmdJoint Joint, bool IsParentAnchor)>();
         foreach (var joint in doc.Joints)
         {
-            if (joint.RigidBodyIndexB >= 0 && joint.RigidBodyIndexB < doc.RigidBodies.Count)
+            if (joint.RigidBodyIndexB < 0 || joint.RigidBodyIndexB >= doc.RigidBodies.Count)
+                continue;
+
+            var rbB = doc.RigidBodies[joint.RigidBodyIndexB];
+            if (rbB.BoneIndex < 0 || rbB.BoneIndex >= doc.Bones.Count)
+                continue;
+
+            var isParentAnchor = false;
+            if (joint.RigidBodyIndexA >= 0 && joint.RigidBodyIndexA < doc.RigidBodies.Count)
             {
-                var rbB = doc.RigidBodies[joint.RigidBodyIndexB];
-                if (rbB.BoneIndex >= 0)
-                {
-                    var rotMag = (MathF.Abs(joint.SpringRotation.X) + MathF.Abs(joint.SpringRotation.Y) + MathF.Abs(joint.SpringRotation.Z)) / 3f;
-                    var normalized = Math.Clamp(0.25f + (rotMag * 0.04f), 0.15f, 3.0f);
-                    jointStiffnessByBone[rbB.BoneIndex] = normalized;
-                }
+                var rbA = doc.RigidBodies[joint.RigidBodyIndexA];
+                var boneParentIdx = doc.Bones[rbB.BoneIndex].ParentIndex;
+                isParentAnchor = rbA.BoneIndex == boneParentIdx || rbA.Mode == MmdRigidBodyMode.FollowBone;
+            }
+
+            if (!primaryJointByBone.TryGetValue(rbB.BoneIndex, out var existing) ||
+                (!existing.IsParentAnchor && isParentAnchor))
+            {
+                primaryJointByBone[rbB.BoneIndex] = (joint, isParentAnchor);
             }
         }
 
@@ -190,16 +201,44 @@ public static class MmdSecondaryMotionMapper
                 var path = expandedPaths[p];
                 var joints = new List<SpringBoneJointDefinition>(path.Count);
                 ushort combinedMask = 0;
+                var hasAnyMovableJoint = false;
 
-                foreach (var bIdx in path)
+                for (var idxInPath = 0; idxInPath < path.Count; idxInPath++)
                 {
+                    var bIdx = path[idxInPath];
                     var bone = doc.Bones[bIdx];
                     var rb = dynamicByBone[bIdx];
                     combinedMask |= rb.CollisionGroupMask;
 
+                    var hasJoint = primaryJointByBone.TryGetValue(bIdx, out var jointInfo);
+                    var maxAngleRad = hasJoint
+                        ? ComputeMaxRotationLimitRadians(jointInfo.Joint)
+                        : 0.5236f; // 30 deg safe cap when no explicit PMX joint constraint exists
+
+                    if (maxAngleRad > 1e-4f)
+                        hasAnyMovableJoint = true;
+
+                    var restDirGodot = EstimateBoneRestDirectionGodot(doc, path, idxInPath, rb, childrenByBone, scale);
+                    var downness = Math.Clamp(-restDirGodot.Y, 0f, 1f);
+
+                    // MMD bones are already authored in their natural rest pose:
+                    // upright/horizontal bones (ears, ornaments) receive near-zero gravity and higher stiffness,
+                    // while hanging hair/cloth receive modest gravity strictly weaker than stiffness.
+                    var gravityPower = 0.04f + (0.28f * downness);
+                    var jointSpringBoost = hasJoint
+                        ? ((MathF.Abs(jointInfo.Joint.SpringRotation.X) +
+                            MathF.Abs(jointInfo.Joint.SpringRotation.Y) +
+                            MathF.Abs(jointInfo.Joint.SpringRotation.Z)) / 3f) * 0.05f
+                        : 0f;
+                    var dampingStiffnessBoost = rb.AngularDamping > 0.75f ? (rb.AngularDamping - 0.75f) * 2.0f : 0f;
+                    var uprightBoost = (1f - downness) * 0.90f;
+                    var stiffness = Math.Clamp(1.25f + jointSpringBoost + dampingStiffnessBoost + uprightBoost, 1.0f, 4.0f);
+
                     var hitRadius = Math.Clamp(rb.ShapeSize.X * scale, 0.005f, 0.25f);
-                    var drag = Math.Clamp(0.25f + (rb.LinearDamping * 0.45f) + (rb.AngularDamping * 0.25f), 0.15f, 0.92f);
-                    var stiffness = jointStiffnessByBone.TryGetValue(bIdx, out var js) ? js : 0.65f;
+                    var drag = Math.Clamp(0.30f + (rb.LinearDamping * 0.35f) + (rb.AngularDamping * 0.25f), 0.25f, 0.90f);
+
+                    // Per-joint collider group filter (PMX bit g == 1 -> collide with group g; bit g == 0 -> ignore)
+                    var jointLinkedGroups = ResolveColliderGroups(rb.CollisionGroupMask, activeColliderGroups);
 
                     joints.Add(new SpringBoneJointDefinition
                     {
@@ -207,24 +246,25 @@ public static class MmdSecondaryMotionMapper
                         HitRadius = hitRadius,
                         Stiffness = stiffness,
                         DragForce = drag,
-                        GravityPower = 1.0f,
-                        GravityDirection = new Vector3(0f, -1f, 0f)
+                        GravityPower = gravityPower,
+                        GravityDirection = new Vector3(0f, -1f, 0f),
+                        MaxAngleRadians = maxAngleRad,
+                        ColliderGroupIds = jointLinkedGroups
                     });
                 }
 
-                // In PMX/PMD, CollisionGroupMask bit `g` is 1 when colliding with group `g` (non-collision mask inverted in PMX spec:
-                // bit g == 1 means COLLIDE with group g; bit g == 0 means IGNORE group g).
-                var linkedGroups = new List<string>();
-                for (var g = 0; g < 16; g++)
-                {
-                    if (activeColliderGroups.Contains(g) && (combinedMask & (1 << g)) != 0)
-                        linkedGroups.Add($"mmd_grp_{g}");
-                }
+                // Skip chains whose joints are all explicitly locked at 0 deg rotation (e.g. translation-only chest/collar)
+                if (!hasAnyMovableJoint)
+                    continue;
 
+                var linkedGroups = ResolveColliderGroups(combinedMask, activeColliderGroups);
                 var rootName = doc.Bones[rootBoneIdx].Name;
+                var chainName = expandedPaths.Count == 1 ? rootName : $"{rootName}_{p}";
+
                 chains.Add(new SpringBoneChainDefinition
                 {
-                    Name = expandedPaths.Count == 1 ? rootName : $"{rootName}_{p}",
+                    Name = chainName,
+                    Category = SecondaryMotionCategorizer.CategorizeChainName(rootName),
                     CenterBoneName = null,
                     Joints = joints,
                     ColliderGroupIds = linkedGroups
@@ -296,6 +336,85 @@ public static class MmdSecondaryMotionMapper
         }
 
         current.RemoveAt(current.Count - 1);
+    }
+
+    private static List<string> ResolveColliderGroups(ushort collisionMask, HashSet<int> activeColliderGroups)
+    {
+        var linked = new List<string>();
+        for (var g = 0; g < 16; g++)
+        {
+            if (activeColliderGroups.Contains(g) && (collisionMask & (1 << g)) != 0)
+                linked.Add($"mmd_grp_{g}");
+        }
+
+        return linked;
+    }
+
+    private static float ComputeMaxRotationLimitRadians(MmdJoint joint)
+    {
+        static float AxisFreedom(float min, float max)
+        {
+            if (!float.IsFinite(min) || !float.IsFinite(max))
+                return 0f;
+
+            // Bullet 6-DOF convention: min > max indicates an unconstrained axis -> cap safely at 60 deg.
+            if (min > max + 1e-4f)
+                return 1.0472f;
+
+            return MathF.Max(MathF.Abs(min), MathF.Abs(max));
+        }
+
+        var maxRad = MathF.Max(
+            AxisFreedom(joint.RotationLimitMin.X, joint.RotationLimitMax.X),
+            MathF.Max(
+                AxisFreedom(joint.RotationLimitMin.Y, joint.RotationLimitMax.Y),
+                AxisFreedom(joint.RotationLimitMin.Z, joint.RotationLimitMax.Z)));
+
+        return Math.Clamp(maxRad, 0f, 1.2217f); // <= 70 deg hard ceiling
+    }
+
+    private static Vector3 EstimateBoneRestDirectionGodot(
+        MmdModelDocument doc,
+        List<int> path,
+        int idxInPath,
+        MmdRigidBody rb,
+        Dictionary<int, List<int>> childrenByBone,
+        float scale)
+    {
+        var bIdx = path[idxInPath];
+        var bonePos = MmdModelDocument.ToGodotPosition(doc.Bones[bIdx].Position, scale);
+
+        if (idxInPath + 1 < path.Count)
+        {
+            var nextPos = MmdModelDocument.ToGodotPosition(doc.Bones[path[idxInPath + 1]].Position, scale);
+            var delta = nextPos - bonePos;
+            if (delta.LengthSquared() > 1e-8f)
+                return Vector3.Normalize(delta);
+        }
+
+        if (childrenByBone.TryGetValue(bIdx, out var children) && children.Count > 0)
+        {
+            var childPos = MmdModelDocument.ToGodotPosition(doc.Bones[children[0]].Position, scale);
+            var delta = childPos - bonePos;
+            if (delta.LengthSquared() > 1e-8f)
+                return Vector3.Normalize(delta);
+        }
+
+        var rbPos = MmdModelDocument.ToGodotPosition(rb.Position, scale);
+        var toRb = rbPos - bonePos;
+        if (toRb.LengthSquared() > 1e-8f)
+            return Vector3.Normalize(toRb);
+
+        var parentIdx = doc.Bones[bIdx].ParentIndex;
+        if (parentIdx >= 0 && parentIdx < doc.Bones.Count)
+        {
+            var parentPos = MmdModelDocument.ToGodotPosition(doc.Bones[parentIdx].Position, scale);
+            var fromParent = bonePos - parentPos;
+            if (fromParent.LengthSquared() > 1e-8f)
+                return Vector3.Normalize(fromParent);
+        }
+
+        return new Vector3(0f, -1f, 0f);
     }
 
     private static Quaternion MmdEulerToGodotQuaternion(Vector3 mmdEulerRad)

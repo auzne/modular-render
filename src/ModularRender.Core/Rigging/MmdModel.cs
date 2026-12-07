@@ -123,6 +123,10 @@ public sealed record MmdJoint
     public int RigidBodyIndexB { get; init; } = -1;
     public Vector3 Position { get; init; }
     public Vector3 RotationRadians { get; init; }
+    public Vector3 PositionLimitMin { get; init; }
+    public Vector3 PositionLimitMax { get; init; }
+    public Vector3 RotationLimitMin { get; init; }
+    public Vector3 RotationLimitMax { get; init; }
     public Vector3 SpringPosition { get; init; }
     public Vector3 SpringRotation { get; init; }
 }

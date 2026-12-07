@@ -47,7 +47,10 @@ public sealed class SpringBoneSolver
     /// Binds a <see cref="SecondaryMotionRigDefinition"/> to <paramref name="skeleton"/> using the
     /// skeleton's current pose as initial tail positions.
     /// </summary>
-    public void Initialize(SecondaryMotionRigDefinition rig, ISpringBoneSkeletonAdapter skeleton)
+    public void Initialize(
+        SecondaryMotionRigDefinition rig,
+        ISpringBoneSkeletonAdapter skeleton,
+        IReadOnlyCollection<string>? disabledChains = null)
     {
         ArgumentNullException.ThrowIfNull(rig);
         ArgumentNullException.ThrowIfNull(skeleton);
@@ -59,6 +62,17 @@ public sealed class SpringBoneSolver
 
         if (!rig.HasSimulationData)
             return;
+
+        HashSet<string>? disabledSet = null;
+        if (disabledChains is { Count: > 0 })
+        {
+            disabledSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var name in disabledChains)
+            {
+                if (!string.IsNullOrWhiteSpace(name))
+                    disabledSet.Add(name.Trim());
+            }
+        }
 
         // 1. Bind colliders grouped by GroupId
         var colliderIndicesByGroup = new Dictionary<string, List<int>>(StringComparer.Ordinal);
@@ -88,28 +102,42 @@ public sealed class SpringBoneSolver
         // 2. Bind spring chains and compute local tail vectors + lengths from rest hierarchy
         var worldScale = MathF.Max(1e-3f, skeleton.GetWorldScale());
 
+        static int[] ResolveColliderIndices(
+            IReadOnlyList<string> groupIds,
+            Dictionary<string, List<int>> map)
+        {
+            if (groupIds.Count == 0)
+                return [];
+
+            var resolved = new List<int>();
+            var seen = new HashSet<int>();
+            for (var g = 0; g < groupIds.Count; g++)
+            {
+                if (map.TryGetValue(groupIds[g], out var indices))
+                {
+                    for (var k = 0; k < indices.Count; k++)
+                    {
+                        if (seen.Add(indices[k]))
+                            resolved.Add(indices[k]);
+                    }
+                }
+            }
+
+            return resolved.ToArray();
+        }
+
         foreach (var chainDef in rig.Chains)
         {
             if (chainDef.Joints.Count == 0)
+                continue;
+            if (disabledSet is not null && disabledSet.Contains(chainDef.Name))
                 continue;
 
             var centerBoneIdx = !string.IsNullOrWhiteSpace(chainDef.CenterBoneName)
                 ? skeleton.FindBone(chainDef.CenterBoneName)
                 : -1;
 
-            var resolvedColliders = new List<int>();
-            var seenCols = new HashSet<int>();
-            foreach (var groupId in chainDef.ColliderGroupIds)
-            {
-                if (colliderIndicesByGroup.TryGetValue(groupId, out var indices))
-                {
-                    foreach (var ci in indices)
-                    {
-                        if (seenCols.Add(ci))
-                            resolvedColliders.Add(ci);
-                    }
-                }
-            }
+            var chainColliderIndices = ResolveColliderIndices(chainDef.ColliderGroupIds, colliderIndicesByGroup);
 
             var runtimeJoints = new List<RuntimeJoint>(chainDef.Joints.Count);
             for (var j = 0; j < chainDef.Joints.Count; j++)
@@ -136,6 +164,10 @@ public sealed class SpringBoneSolver
                     _simulatedBoneNames.Add(jointDef.BoneName);
                 }
 
+                var jointColliders = jointDef.ColliderGroupIds is not null
+                    ? ResolveColliderIndices(jointDef.ColliderGroupIds, colliderIndicesByGroup)
+                    : chainColliderIndices;
+
                 runtimeJoints.Add(new RuntimeJoint(
                     boneIdx,
                     parentIdx,
@@ -146,7 +178,9 @@ public sealed class SpringBoneSolver
                     jointDef.Stiffness,
                     jointDef.DragForce,
                     jointDef.GravityPower,
-                    jointDef.GravityDirection)
+                    jointDef.GravityDirection,
+                    jointDef.MaxAngleRadians,
+                    jointColliders)
                 {
                     CurrentTail = storedTail,
                     PrevTail = storedTail
@@ -158,8 +192,7 @@ public sealed class SpringBoneSolver
                 _chains.Add(new RuntimeChain(
                     chainDef.Name,
                     centerBoneIdx,
-                    runtimeJoints.ToArray(),
-                    resolvedColliders.ToArray()));
+                    runtimeJoints.ToArray()));
             }
         }
     }
@@ -257,6 +290,20 @@ public sealed class SpringBoneSolver
                 var targetWorldRot = Quaternion.Normalize(parentWorldRot * animLocalRot);
                 var targetDirWorld = SafeNormalize(Vector3.Transform(joint.LocalTailDirection, targetWorldRot), Vector3.UnitY * -1f);
 
+                // Rotationally locked joint (e.g. MMD 0-deg angular limit on ear base, collar, or rigid anchor)
+                if (joint.MaxAngleRadians is float lockedLimit && lockedLimit <= 1e-4f)
+                {
+                    var lockedTailWorld = headWorld + (targetDirWorld * worldLen);
+                    skeleton.SetBoneLocalPoseRotation(joint.BoneIndex, animLocalRot);
+                    if (outSlotRotations.Length > joint.SlotIndex)
+                        outSlotRotations[joint.SlotIndex] = animLocalRot;
+
+                    var lockedStored = WorldToCenterSpace(lockedTailWorld, centerIdx, skeleton);
+                    joint.PrevTail = lockedStored;
+                    joint.CurrentTail = lockedStored;
+                    continue;
+                }
+
                 // Verlet integration: inertia + stiffness restoration + gravity + deterministic wind
                 var drag = Math.Clamp(joint.DragForce * dragScale, 0.01f, 0.99f);
                 var inertia = (currentTailWorld - prevTailWorld) * (1f - drag);
@@ -281,12 +328,12 @@ public sealed class SpringBoneSolver
                 var rawDir = nextTailWorld - headWorld;
                 nextTailWorld = headWorld + (SafeNormalize(rawDir, targetDirWorld) * worldLen);
 
-                // Resolve sphere & capsule colliders linked to this chain
+                // Resolve sphere & capsule colliders linked to this joint
                 var hitRadiusWorld = joint.HitRadius * worldScale;
-                var chainCols = chain.ColliderIndices;
-                for (var ci = 0; ci < chainCols.Length; ci++)
+                var jointCols = joint.ColliderIndices;
+                for (var ci = 0; ci < jointCols.Length; ci++)
                 {
-                    var colIdx = chainCols[ci];
+                    var colIdx = jointCols[ci];
                     var col = _colliders[colIdx];
                     var combinedRadius = colRadiusWorld[colIdx] + hitRadiusWorld;
                     var combinedRadiusSq = combinedRadius * combinedRadius;
@@ -313,8 +360,24 @@ public sealed class SpringBoneSolver
                     }
                 }
 
-                // Compute minimal swing rotation aligning targetDirWorld -> solvedDirWorld
+                // Compute minimal swing rotation aligning targetDirWorld -> solvedDirWorld,
+                // clamping strictly inside MaxAngleRadians (when specified) so joints never flip or explode.
                 var solvedDirWorld = SafeNormalize(nextTailWorld - headWorld, targetDirWorld);
+                if (joint.MaxAngleRadians is float maxAngle && maxAngle > 0f && maxAngle < MathF.PI)
+                {
+                    var cosLimit = MathF.Cos(maxAngle);
+                    var dot = Math.Clamp(Vector3.Dot(targetDirWorld, solvedDirWorld), -1f, 1f);
+                    if (dot < cosLimit)
+                    {
+                        var perp = solvedDirWorld - (targetDirWorld * dot);
+                        var perpLenSq = perp.LengthSquared();
+                        solvedDirWorld = perpLenSq > 1e-10f
+                            ? Vector3.Normalize((targetDirWorld * cosLimit) + ((perp / MathF.Sqrt(perpLenSq)) * MathF.Sin(maxAngle)))
+                            : targetDirWorld;
+                        nextTailWorld = headWorld + (solvedDirWorld * worldLen);
+                    }
+                }
+
                 var worldDelta = FromToRotation(targetDirWorld, solvedDirWorld);
                 var solvedWorldRot = Quaternion.Normalize(worldDelta * targetWorldRot);
                 var solvedLocalRot = Quaternion.Normalize(Quaternion.Inverse(parentWorldRot) * solvedWorldRot);
@@ -354,9 +417,9 @@ public sealed class SpringBoneSolver
         var clampedDuration = MathF.Max(0f, float.IsFinite(durationSeconds) ? durationSeconds : 0f);
         var frameCount = Math.Max(1, (int)MathF.Ceiling(clampedDuration * simFps) + 1);
 
-        // Pose at t=0 and initialize rest tails
+        // Pose at t=0 and initialize rest tails (respecting DisabledChains)
         applyAnimatedPoseAtTime(0f);
-        Initialize(rig, skeleton);
+        Initialize(rig, skeleton, settings.DisabledChains);
 
         if (!HasActiveJoints)
         {
@@ -510,7 +573,9 @@ public sealed class SpringBoneSolver
         float stiffness,
         float dragForce,
         float gravityPower,
-        Vector3 gravityDirection)
+        Vector3 gravityDirection,
+        float? maxAngleRadians,
+        int[] colliderIndices)
     {
         public int BoneIndex { get; } = boneIndex;
         public int ParentBoneIndex { get; } = parentBoneIndex;
@@ -522,6 +587,8 @@ public sealed class SpringBoneSolver
         public float DragForce { get; } = dragForce;
         public float GravityPower { get; } = gravityPower;
         public Vector3 GravityDirection { get; } = gravityDirection;
+        public float? MaxAngleRadians { get; } = maxAngleRadians;
+        public int[] ColliderIndices { get; } = colliderIndices;
         public Vector3 CurrentTail { get; set; }
         public Vector3 PrevTail { get; set; }
     }
@@ -529,6 +596,5 @@ public sealed class SpringBoneSolver
     private sealed record RuntimeChain(
         string Name,
         int CenterBoneIndex,
-        RuntimeJoint[] Joints,
-        int[] ColliderIndices);
+        RuntimeJoint[] Joints);
 }

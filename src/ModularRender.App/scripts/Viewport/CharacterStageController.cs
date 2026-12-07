@@ -15,6 +15,14 @@ using NumVector3 = System.Numerics.Vector3;
 namespace ModularRender.App.Viewport;
 
 /// <summary>
+/// Per-chain summary exposed to the Character Inspector for granular per-part physics toggling.
+/// </summary>
+public readonly record struct SecondaryMotionChainInfo(
+    string Name,
+    string Category,
+    int JointCount);
+
+/// <summary>
 /// Live secondary-motion status summary for a runtime character actor (used by Character Inspector).
 /// </summary>
 public readonly record struct SecondaryMotionActorStatus(
@@ -25,7 +33,8 @@ public readonly record struct SecondaryMotionActorStatus(
     int ColliderCount,
     bool IsBaked,
     int BakedFrameCount,
-    float BakedFps);
+    float BakedFps,
+    IReadOnlyList<SecondaryMotionChainInfo> Chains);
 
 /// <summary>
 /// Manages multiple runtime 3D character rigs inside the <see cref="SubViewport"/>,
@@ -308,6 +317,13 @@ public sealed class CharacterStageController
         {
             var rigDef = actor.Rig.SecondaryMotionRig;
             var cache = actor.BakedSecondaryMotion;
+            var chains = new SecondaryMotionChainInfo[rigDef.Chains.Count];
+            for (var i = 0; i < rigDef.Chains.Count; i++)
+            {
+                var c = rigDef.Chains[i];
+                chains[i] = new SecondaryMotionChainInfo(c.Name, c.EffectiveCategory, c.Joints.Count);
+            }
+
             status = new SecondaryMotionActorStatus(
                 HasSimulationData: rigDef.HasSimulationData,
                 SourceFormat: rigDef.SourceFormat,
@@ -316,7 +332,8 @@ public sealed class CharacterStageController
                 ColliderCount: rigDef.Colliders.Count,
                 IsBaked: cache is { IsEmpty: false },
                 BakedFrameCount: cache?.FrameCount ?? 0,
-                BakedFps: cache?.SampleFps ?? actor.Track.SecondaryMotion.SimulationFps);
+                BakedFps: cache?.SampleFps ?? actor.Track.SecondaryMotion.SimulationFps,
+                Chains: chains);
             return true;
         }
 
