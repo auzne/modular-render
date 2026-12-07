@@ -23,6 +23,7 @@ jobs:
   package-linux:
     name: Package Linux Alpha (x86_64)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -138,6 +139,7 @@ jobs:
   package-windows:
     name: Package Windows Alpha (x86_64)
     runs-on: windows-latest
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -258,6 +260,7 @@ jobs:
   package-macos:
     name: Package macOS Alpha (arm64 + x86_64)
     runs-on: macos-latest
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository
@@ -298,12 +301,12 @@ jobs:
           mkdir -p "$CACHE_DIR" "$TPL_DIR"
 
           EDITOR_ZIP="Godot_v${GODOT_VERSION}-stable_mono_macos.universal.zip"
-          curl -fSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/${EDITOR_ZIP}" -o "/tmp/${EDITOR_ZIP}"
+          curl -fSL --retry 3 --retry-delay 5 "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/${EDITOR_ZIP}" -o "/tmp/${EDITOR_ZIP}"
           ditto -x -k "/tmp/${EDITOR_ZIP}" "$CACHE_DIR"
           rm -f "/tmp/${EDITOR_ZIP}"
 
           TPL_TPZ="Godot_v${GODOT_VERSION}-stable_mono_export_templates.tpz"
-          curl -fSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/${TPL_TPZ}" -o "/tmp/${TPL_TPZ}"
+          curl -fSL --retry 3 --retry-delay 5 "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/${TPL_TPZ}" -o "/tmp/${TPL_TPZ}"
           unzip -q "/tmp/${TPL_TPZ}" -d "/tmp/godot_tpl"
           mv /tmp/godot_tpl/templates/* "$TPL_DIR/"
           rm -rf "/tmp/${TPL_TPZ}" "/tmp/godot_tpl"
