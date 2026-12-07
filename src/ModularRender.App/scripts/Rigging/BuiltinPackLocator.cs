@@ -25,6 +25,8 @@ public static class BuiltinPackLocator
         [
             Path.Combine(projectDir, "assets", "examples"),
             Path.Combine(exeDir, "assets", "examples"),
+            Path.GetFullPath(Path.Combine(exeDir, "..", "Resources", "assets", "examples")),
+            Path.GetFullPath(Path.Combine(exeDir, "..", "..", "..", "assets", "examples")),
             Path.GetFullPath(Path.Combine(projectDir, "..", "..", "assets", "examples"))
         ];
 
@@ -56,6 +58,8 @@ public static class BuiltinPackLocator
         [
             Path.Combine(projectDir, "assets", "builtin-packs"),
             Path.Combine(exeDir, "assets", "builtin-packs"),
+            Path.GetFullPath(Path.Combine(exeDir, "..", "Resources", "assets", "builtin-packs")),
+            Path.GetFullPath(Path.Combine(exeDir, "..", "..", "..", "assets", "builtin-packs")),
             Path.GetFullPath(Path.Combine(projectDir, "..", "..", "assets", "builtin-packs"))
         ];
 

@@ -45,6 +45,16 @@ public static class Loc
             _initialized = true;
             LoadEmbeddedCatalogs();
             LoadExternalCatalogsFromDirectory(Path.Combine(AppContext.BaseDirectory, "locales"));
+            try
+            {
+                var exeDir = OS.GetExecutablePath().GetBaseDir();
+                if (!string.IsNullOrWhiteSpace(exeDir))
+                    LoadExternalCatalogsFromDirectory(Path.GetFullPath(Path.Combine(exeDir, "..", "Resources", "locales")));
+            }
+            catch (Exception)
+            {
+                // Ignore executable path inspection failures in unit/headless contexts.
+            }
 
             try
             {

@@ -40,14 +40,33 @@ public sealed class FfmpegCliVideoEncoder : IVideoEncoder
     /// </summary>
     public static string? DiscoverFfmpegPath(string? configuredPath = null)
     {
-        if (!string.IsNullOrWhiteSpace(configuredPath) && File.Exists(configuredPath))
-            return Path.GetFullPath(configuredPath);
-
-        var envPath = Environment.GetEnvironmentVariable("MODULAR_RENDER_FFMPEG");
-        if (!string.IsNullOrWhiteSpace(envPath) && File.Exists(envPath))
-            return Path.GetFullPath(envPath);
-
         var exeName = OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg";
+
+        static string? ResolveConfigured(string? raw, string binaryName)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                return null;
+
+            var trimmed = raw.Trim().Trim('"');
+            if (File.Exists(trimmed))
+                return Path.GetFullPath(trimmed);
+
+            if (Directory.Exists(trimmed))
+            {
+                var nested = Path.Combine(trimmed, binaryName);
+                if (File.Exists(nested))
+                    return Path.GetFullPath(nested);
+            }
+
+            return null;
+        }
+
+        if (ResolveConfigured(configuredPath, exeName) is string explicitPath)
+            return explicitPath;
+
+        if (ResolveConfigured(Environment.GetEnvironmentVariable("MODULAR_RENDER_FFMPEG"), exeName) is string envResolved)
+            return envResolved;
+
         var pathEnv = Environment.GetEnvironmentVariable("PATH");
         if (!string.IsNullOrWhiteSpace(pathEnv))
         {
@@ -63,10 +82,10 @@ public sealed class FfmpegCliVideoEncoder : IVideoEncoder
             }
         }
 
-        // Common macOS Homebrew fallback locations when launched from GUI bundles without full shell PATH.
+        // Common macOS Homebrew & MacPorts fallback locations when launched from GUI .app bundles without shell PATH.
         if (OperatingSystem.IsMacOS())
         {
-            string[] macCandidates = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"];
+            string[] macCandidates = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/opt/local/bin/ffmpeg"];
             foreach (var c in macCandidates)
             {
                 if (File.Exists(c))

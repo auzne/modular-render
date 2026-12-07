@@ -186,4 +186,25 @@ public sealed class ExportPipelineTests
         Assert.False(invalid.IsValid);
         Assert.True(invalid.Errors.Count >= 3);
     }
+
+    [Fact]
+    public void FfmpegCliVideoEncoder_DiscoverFfmpegPath_ResolvesConfiguredDirectoryAndFile()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"mr_ffmpeg_disc_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var exeName = OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg";
+            var fakeBin = Path.Combine(tempDir, exeName);
+            File.WriteAllBytes(fakeBin, [0x01, 0x02]);
+
+            Assert.Equal(Path.GetFullPath(fakeBin), FfmpegCliVideoEncoder.DiscoverFfmpegPath(tempDir));
+            Assert.Equal(Path.GetFullPath(fakeBin), FfmpegCliVideoEncoder.DiscoverFfmpegPath(fakeBin));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

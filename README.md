@@ -2,7 +2,7 @@
 
 An open-source, cross-platform 3D rendering and scene-creation studio featuring built-in modular animations and character models. Build full 3D scenes without scripting using a **Node Graph + Timeline Hybrid** workflow.
 
-> **Current Status:** **v0.9.3 Alpha (Phase 3 — Step 3.3.5: Character & Scenery Import, 30-Bone Fingers/MMD Rigging, Blender Viewport Transforms, Body Types & Steering/Stance Fixes)** — see [CHANGELOG.md](CHANGELOG.md) and [memory-bank/roadmap.md](memory-bank/roadmap.md).
+> **Current Status:** **v0.10.0 Alpha (Phase 3 — Step 3.4: Full VRM 0.x/1.0 Support, Deterministic SpringBone Hair/Cloth Physics & Bake Cache, Native Pure-C# MMD `.pmx`/`.pmd` Loader, and Experimental macOS `arm64` Builds)** — see [CHANGELOG.md](CHANGELOG.md) and [memory-bank/roadmap.md](memory-bank/roadmap.md).
 
 ## Key Features (Available in Alpha)
 - **No-Code Modular Animation Graph**: Chain modular animations visually in a Godot `GraphEdit` with automatic `enter`/`exit` transitions, multi-point `neutral_points` switching, crossfade blending, creator-defined typed animation parameters (`float`/`bool`/`enum`), and project-wide Undo/Redo.
@@ -11,19 +11,17 @@ An open-source, cross-platform 3D rendering and scene-creation studio featuring 
 - **Instant Runtime Stylized ↔ Real-Time PBR Switching**: Flip live between **Lightweight / Stylized** (*Anime Cel + Ink Outlines*, *Clay Mannequin*) and **Real-Time PBR** (*Soft Studio PBR*, *Golden Hour Rim*, *High-Contrast Noir*) **Lookbook Studio Presets** without restarting.
 - **Deterministic Export & Headless CLI `--render` Mode**: Export `PNG` (8-bit) and `EXR` (HDR linear) sequences natively via Godot 4, or pipe raw frames directly into FFmpeg for `MP4`, `WebM`, and `MKV` (`Ctrl/Cmd+E`) — interactively or headless via CLI. See [docs/export-and-packaging.md](docs/export-and-packaging.md).
 - **Portable Project & Pack Archives**: Save/open portable `.mrender` ZIP projects (built-in-referenced + custom-embedded by default, or **Save Self-Contained / Bundle All**) and drag-and-drop `.mranim` / `.mrpack` animation bundles directly onto the window.
-- **Built-in CC0 Starter Pack**: Ships with a CC0 humanoid mannequin and modular animation pack built on glTF 2.0 + `SkeletonProfileHumanoid` (abstracted behind `ICharacterRigAdapter` for future VRM support).
+- **Built-in CC0 Library & Multi-Format Character Rigging**: Ships with CC0 humanoid characters and modular animation packs (`starter-humanoid`, `studio-expressive`) plus native runtime support for **glTF 2.0 (`.glb`/`.gltf`)**, **VRM 0.x & 1.0 (`.vrm`)**, and **MMD (`.pmx`/`.pmd`)** characters — complete with 30-bone fingers, vertex morph lip-sync, and deterministic auto-baked **SpringBone** hair/cloth secondary motion.
 
-## Upcoming (Phase 3–4 Roadmap)
-- Upper-body & facial animation layering + audio-driven auto lip-sync
-- Prop interaction anchors ("Walk to Chair & Sit") & optional contact IK adjustments
-- Automated pose continuity scoring, asset browser previews, and in-app pack authoring tools
-- VRM evaluation, deterministic hair/SpringBone secondary motion, experimental macOS (`arm64`) builds, offline path-tracing bridge (e.g., headless Blender Cycles), and `glTF`/`USD`/`FBX` scene export
+## Upcoming (Phase 3.5–4 Roadmap)
+- Deterministic Ragdoll support (Step 3.5) reusing the `BakedBonePoseCache` pipeline
+- Offline path-tracing render bridge (e.g., headless Blender Cycles), `glTF`/`USD`/`FBX` scene export, liquid simulation support, community pack marketplace, and code signing/notarization
 
 ## Technology Stack
 - **Engine**: Godot 4.7+ (.NET)
 - **Languages**: C# (.NET 10) primary + C++ (GDExtension) for future native modules
 - **Architecture**: Pure-C# decoupled domain core (`src/ModularRender.Core`) + Godot 4 `.NET` editor/runtime (`src/ModularRender.App`) + native C++ modules (`src/native`)
-- **Platforms**: Linux (`x86_64`) and Windows (`x86_64`) alpha builds; experimental macOS (`arm64`) planned in Phase 3
+- **Platforms**: Linux (`x86_64`), Windows (`x86_64`), and experimental unsigned Apple Silicon macOS (`arm64`) alpha builds
 
 ## Repository Layout
 - `src/ModularRender.Core/` — Engine-agnostic C# domain library (modular animation schema, compatibility graph, solver, timeline compiler, ZIP packaging, FFmpeg CLI encoder, CLI parser).

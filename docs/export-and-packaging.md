@@ -21,10 +21,10 @@ Video exports never write intermediate PNGs to disk. `DeterministicSceneRenderer
 
 ### FFmpeg Discovery
 `FfmpegCliVideoEncoder` resolves the `ffmpeg` executable in this order:
-1. Explicit `--ffmpeg <path>` CLI override.
+1. Explicit `--ffmpeg <path>` CLI override (file path or directory containing `ffmpeg`).
 2. `MODULAR_RENDER_FFMPEG` environment variable (file path or directory containing `ffmpeg`).
 3. System `PATH` (`ffmpeg` / `ffmpeg.exe`).
-4. Common macOS Homebrew locations (`/opt/homebrew/bin/ffmpeg`, `/usr/local/bin/ffmpeg`).
+4. Common macOS Homebrew & MacPorts locations (`/opt/homebrew/bin/ffmpeg`, `/usr/local/bin/ffmpeg`, `/opt/local/bin/ffmpeg`).
 
 ---
 
@@ -35,6 +35,12 @@ Run Modular Render without a desktop UI for overnight renders, render farms, or 
 ```bash
 # Packaged Linux binary
 ./modular-render.x86_64 --headless -- \
+  --render path/to/scene.mrender \
+  --out renders/final_cut.mp4 \
+  --fps 30 --width 1920 --height 1080 --crf 18
+
+# Packaged macOS (Apple Silicon arm64) .app bundle
+./ModularRender.app/Contents/MacOS/ModularRender --headless -- \
   --render path/to/scene.mrender \
   --out renders/final_cut.mp4 \
   --fps 30 --width 1920 --height 1080 --crf 18
@@ -82,11 +88,20 @@ godot-mono --headless --path src/ModularRender.App -- \
 
 ---
 
-## 4. Alpha Build Packaging (Linux & Windows)
+## 4. Alpha Build Packaging (Linux, Windows & Experimental macOS)
 
-Alpha standalone packages for Linux (`x86_64` `.tar.gz`) and Windows (`x86_64` `.zip`) are built automatically by [`.github/workflows/release-alpha.yml`](../.github/workflows/release-alpha.yml) on `v*` git tags and manual `workflow_dispatch` runs.
+Alpha standalone packages for Linux (`x86_64` `.tar.gz`), Windows (`x86_64` `.zip`), and experimental unsigned Apple Silicon macOS (`arm64` `.zip`) are built automatically by [`.github/workflows/release-alpha.yml`](../.github/workflows/release-alpha.yml) on `v*` git tags and manual `workflow_dispatch` runs.
 
 Each package bundles:
-- The exported Godot 4.7 (.NET) desktop executable (`modular-render.x86_64` or `modular-render.exe`) and `.pck` / managed assemblies.
-- Built-in CC0 starter humanoid pack under `assets/builtin-packs/starter-humanoid/`.
+- The exported Godot 4.7 (.NET) desktop executable (`modular-render.x86_64`, `modular-render.exe`, or `ModularRender.app`) and `.pck` / managed assemblies.
+- All built-in CC0 character & animation packs under `assets/builtin-packs/` (embedded inside `ModularRender.app/Contents/Resources/assets/` on macOS so dragging the app to `/Applications` stays self-contained) plus `assets/examples/starter_demo.mrender`.
 - `LICENSE`, `ASSETS_LICENSE.md`, `README.md`, and this guide.
+
+### Experimental macOS (`arm64`) First-Launch Notes
+- Apple Silicon alpha builds are **ad-hoc signed only** (not Apple Developer ID signed/notarized yet — full signing/notarization is scheduled for Phase 4).
+- On first launch after downloading from GitHub Releases, clear the macOS quarantine attribute before opening `ModularRender.app`:
+  ```bash
+  xattr -cr ModularRender.app
+  open ModularRender.app
+  ```
+- For `MP4`/`WebM`/`MKV` video exports on macOS, install FFmpeg via Homebrew (`brew install ffmpeg`) — `ModularRender.app` automatically checks `/opt/homebrew/bin/ffmpeg` even when launched from Finder. (`PNG` and `EXR` image sequence exports work out of the box without FFmpeg.)

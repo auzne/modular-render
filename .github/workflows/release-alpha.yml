@@ -251,10 +251,143 @@ jobs:
           name: modular-render-windows-x86_64
           path: dist/artifacts/*.zip
 
+  package-macos:
+    name: Package macOS Alpha (arm64, Experimental Unsigned)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Resolve version label
+        id: version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            TAG="${{ github.event.inputs.release_tag }}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Godot .NET binary and export templates
+        id: cache-godot
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/Library/Caches/godot-mono-${{ env.GODOT_VERSION }}
+            ~/Library/Application Support/Godot/export_templates/${{ env.GODOT_VERSION }}.stable.mono
+          key: godot-mono-release-macos-arm64-${{ env.GODOT_VERSION }}
+
+      - name: Download Godot ${{ env.GODOT_VERSION }} (.NET) and export templates
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          CACHE_DIR="$HOME/Library/Caches/godot-mono-${GODOT_VERSION}"
+          TPL_DIR="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable.mono"
+          mkdir -p "$CACHE_DIR" "$TPL_DIR"
+
+          EDITOR_ZIP="Godot_v${GODOT_VERSION}-stable_mono_macos.universal.zip"
+          curl -fSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/${EDITOR_ZIP}" -o "/tmp/${EDITOR_ZIP}"
+          ditto -x -k "/tmp/${EDITOR_ZIP}" "$CACHE_DIR"
+          rm -f "/tmp/${EDITOR_ZIP}"
+
+          TPL_TPZ="Godot_v${GODOT_VERSION}-stable_mono_export_templates.tpz"
+          curl -fSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/${TPL_TPZ}" -o "/tmp/${TPL_TPZ}"
+          unzip -q "/tmp/${TPL_TPZ}" -d "/tmp/godot_tpl"
+          mv /tmp/godot_tpl/templates/* "$TPL_DIR/"
+          rm -rf "/tmp/${TPL_TPZ}" "/tmp/godot_tpl"
+
+      - name: Run Core unit tests
+        run: |
+          dotnet restore ModularRender.sln
+          dotnet test src/ModularRender.Core.Tests/ModularRender.Core.Tests.csproj --configuration Release
+
+      - name: Generate CI export_presets.cfg and export unsigned macOS arm64 app bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          CACHE_DIR="$HOME/Library/Caches/godot-mono-${GODOT_VERSION}"
+          GODOT_BIN="$(find "$CACHE_DIR" -maxdepth 4 -type f -path '*.app/Contents/MacOS/Godot' | head -n 1)"
+          NUPKG_DIR="$(find "$CACHE_DIR" -maxdepth 6 -type d -path '*/GodotSharp/Tools/nupkgs' | head -n 1)"
+
+          if [ -z "$GODOT_BIN" ]; then
+            echo "ERROR: Godot macOS binary not found in $CACHE_DIR"
+            exit 1
+          fi
+
+          chmod +x "$GODOT_BIN"
+
+          if [ -n "$NUPKG_DIR" ]; then
+            dotnet restore src/ModularRender.App/ModularRender.App.csproj \
+              --source "$NUPKG_DIR" \
+              --source https://api.nuget.org/v3/index.json
+          fi
+
+          dotnet build src/ModularRender.App/ModularRender.App.csproj --no-restore --configuration Release
+
+          TAG="${{ steps.version.outputs.tag }}"
+          CLEAN_VER="${TAG#v}"
+          STAGE_DIR="$GITHUB_WORKSPACE/dist/modular-render-${TAG}-macos-arm64"
+          APP_BUNDLE="${STAGE_DIR}/ModularRender.app"
+          mkdir -p "$STAGE_DIR"
+
+          cat > src/ModularRender.App/export_presets.cfg <<EOF
+          [preset.0]
+          name="macOS"
+          platform="macOS"
+          runnable=true
+          dedicated_server=false
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path="${APP_BUNDLE}"
+
+          [preset.0.options]
+          binary_format/architecture="arm64"
+          application/bundle_identifier="org.modularrender.studio"
+          application/short_version="${CLEAN_VER}"
+          application/version="${CLEAN_VER}"
+          codesign/codesign=0
+          notarization/notarization=0
+          EOF
+
+          "$GODOT_BIN" --headless --path src/ModularRender.App --export-release "macOS" "${APP_BUNDLE}"
+
+          # Embed built-in CC0 packs and starter demo inside the .app bundle so moving ModularRender.app stays self-contained
+          RESOURCES_ASSETS="${APP_BUNDLE}/Contents/Resources/assets"
+          mkdir -p "${RESOURCES_ASSETS}/builtin-packs" "${RESOURCES_ASSETS}/examples"
+          cp -R assets/builtin-packs/* "${RESOURCES_ASSETS}/builtin-packs/"
+          cp -R assets/examples/* "${RESOURCES_ASSETS}/examples/"
+          cp LICENSE ASSETS_LICENSE.md README.md docs/export-and-packaging.md "${STAGE_DIR}/"
+
+          # Apply ad-hoc signature required by Apple Silicon (arm64) to execute unsigned binaries locally
+          codesign --force --deep --sign - "${APP_BUNDLE}"
+
+          # Smoke-test exported macOS arm64 binary with Headless CLI deterministic PNG render
+          EXPORTED_BIN="$(find "${APP_BUNDLE}/Contents/MacOS" -maxdepth 1 -type f -perm +111 | head -n 1)"
+          "${EXPORTED_BIN}" --headless -- --render demo --out /tmp/alpha_smoke_macos/frame.png --fps 10 --width 128 --height 72 --end 0.2 --format png
+          test -f /tmp/alpha_smoke_macos/frame_000001.png
+
+          mkdir -p dist/artifacts
+          ditto -c -k --sequesterRsrc --keepParent "${STAGE_DIR}" "dist/artifacts/modular-render-${TAG}-macos-arm64.zip"
+
+      - name: Upload macOS experimental alpha archive
+        uses: actions/upload-artifact@v6
+        with:
+          name: modular-render-macos-arm64
+          path: dist/artifacts/*.zip
+
   publish-release:
     name: Publish GitHub Alpha Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [package-linux, package-windows]
+    needs: [package-linux, package-windows, package-macos]
     runs-on: ubuntu-latest
 
     steps:
