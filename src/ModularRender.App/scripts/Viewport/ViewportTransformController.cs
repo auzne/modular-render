@@ -1,0 +1,812 @@
+using System;
+using System.Globalization;
+using Godot;
+using ModularRender.App.UI;
+using ModularRender.Core.Commands;
+using ModularRender.Core.Interactions;
+using ModularRender.Core.Timeline;
+
+namespace ModularRender.App.Viewport;
+
+/// <summary>
+/// Blender-style interactive 3D viewport selection and modal transform controller supporting:
+/// <list type="bullet">
+/// <item>Left-click raycast picking of Characters and Props directly in the 3D viewport</item>
+/// <item><c>G</c> (Grab/Move) on XZ plane with <c>X</c>/<c>Y</c>/<c>Z</c> axis locks, <c>Shift+X/Y/Z</c> plane locks, numeric meter input, and <c>Ctrl</c> grid snapping</item>
+/// <item><c>R</c> (Rotate) around world Y (yaw) with numeric degree input and <c>Ctrl</c> 15° snapping</item>
+/// <item><c>LMB</c>/<c>Enter</c> to commit as a single Undoable command, <c>RMB</c>/<c>Esc</c> to cancel</item>
+/// </list>
+/// </summary>
+public sealed class ViewportTransformController
+{
+    public enum TransformMode
+    {
+        None,
+        Move,
+        Rotate
+    }
+
+    public enum AxisConstraint
+    {
+        PlaneXZ,
+        AxisX,
+        AxisY,
+        AxisZ,
+        PlaneYZ,
+        PlaneXY
+    }
+
+    private readonly SubViewportContainer _viewportContainer;
+    private readonly Camera3D _camera;
+    private readonly CommandHistory _history;
+    private readonly Func<SceneProject> _getProject;
+    private readonly Func<TimelineEvaluationSample?> _getLastSample;
+    private readonly Func<SequencerSelection> _getSelection;
+    private readonly Action<SequencerSelection> _selectItem;
+    private readonly Action _refreshLiveViewport;
+
+    private readonly Node3D _guideRoot;
+    private readonly MeshInstance3D _axisLineMesh;
+    private readonly StandardMaterial3D _axisLineMat;
+    private readonly Label _hudLabel;
+    private readonly PanelContainer _hudPanel;
+
+    private TransformMode _mode = TransformMode.None;
+    private AxisConstraint _constraint = AxisConstraint.PlaneXZ;
+    private SequencerSelection _targetSelection;
+    private string _targetName = string.Empty;
+    private SceneTransform _originalTransform;
+    private SceneTransform _currentTransform;
+    private Vector3 _pivotWorld;
+    private Vector3 _startWorldHit;
+    private Vector2 _pivotScreen;
+    private float _startScreenAngle;
+    private Vector2 _lastMousePos;
+    private string _numericBuffer = string.Empty;
+
+    public ViewportTransformController(
+        SubViewportContainer viewportContainer,
+        Node sceneParent,
+        Camera3D camera,
+        CommandHistory history,
+        Func<SceneProject> getProject,
+        Func<TimelineEvaluationSample?> getLastSample,
+        Func<SequencerSelection> getSelection,
+        Action<SequencerSelection> selectItem,
+        Action refreshLiveViewport)
+    {
+        _viewportContainer = viewportContainer ?? throw new ArgumentNullException(nameof(viewportContainer));
+        ArgumentNullException.ThrowIfNull(sceneParent);
+        _camera = camera ?? throw new ArgumentNullException(nameof(camera));
+        _history = history ?? throw new ArgumentNullException(nameof(history));
+        _getProject = getProject ?? throw new ArgumentNullException(nameof(getProject));
+        _getLastSample = getLastSample ?? throw new ArgumentNullException(nameof(getLastSample));
+        _getSelection = getSelection ?? throw new ArgumentNullException(nameof(getSelection));
+        _selectItem = selectItem ?? throw new ArgumentNullException(nameof(selectItem));
+        _refreshLiveViewport = refreshLiveViewport ?? throw new ArgumentNullException(nameof(refreshLiveViewport));
+
+        _guideRoot = new Node3D { Name = "ViewportTransformGuide", Visible = false };
+        sceneParent.AddChild(_guideRoot);
+
+        _axisLineMat = new StandardMaterial3D
+        {
+            AlbedoColor = new Color(1f, 0.32f, 0.32f, 0.92f),
+            EmissionEnabled = true,
+            Emission = new Color(1f, 0.32f, 0.32f),
+            EmissionEnergyMultiplier = 1.4f,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
+        };
+
+        _axisLineMesh = new MeshInstance3D
+        {
+            Name = "AxisGuideLine",
+            Mesh = new BoxMesh { Size = new Vector3(40f, 0.022f, 0.022f) },
+            MaterialOverride = _axisLineMat
+        };
+        _guideRoot.AddChild(_axisLineMesh);
+
+        // Floating HUD overlay inside the viewport container
+        _hudPanel = new PanelContainer
+        {
+            Name = "TransformHudBanner",
+            Visible = false,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Position = new Vector2(12, 12)
+        };
+        var hudStyle = new StyleBoxFlat
+        {
+            BgColor = new Color(0.08f, 0.11f, 0.16f, 0.88f),
+            BorderColor = new Color(0.28f, 0.78f, 0.98f, 0.92f),
+            BorderWidthTop = 1,
+            BorderWidthBottom = 1,
+            BorderWidthLeft = 1,
+            BorderWidthRight = 1,
+            CornerRadiusTopLeft = 4,
+            CornerRadiusTopRight = 4,
+            CornerRadiusBottomLeft = 4,
+            CornerRadiusBottomRight = 4,
+            ContentMarginLeft = 10,
+            ContentMarginRight = 10,
+            ContentMarginTop = 5,
+            ContentMarginBottom = 5
+        };
+        _hudPanel.AddThemeStyleboxOverride("panel", hudStyle);
+
+        _hudLabel = new Label
+        {
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Modulate = new Color(0.95f, 0.98f, 1.0f)
+        };
+        _hudPanel.AddChild(_hudLabel);
+        _viewportContainer.AddChild(_hudPanel);
+    }
+
+    public bool IsActive => _mode != TransformMode.None;
+
+    /// <summary>
+    /// Handles mouse &amp; click events inside the 3D viewport container.
+    /// Returns <see langword="true"/> if the event was consumed (preventing orbit camera interference).
+    /// </summary>
+    public bool HandleViewportGuiInput(InputEvent @event)
+    {
+        if (@event is InputEventMouseMotion mm)
+        {
+            _lastMousePos = mm.Position;
+            if (IsActive)
+            {
+                if (string.IsNullOrEmpty(_numericBuffer))
+                    UpdateModalFromMouse(mm.Position, mm.IsCommandOrControlPressed());
+                return true;
+            }
+
+            return false;
+        }
+
+        if (@event is InputEventMouseButton mb && mb.Pressed)
+        {
+            _lastMousePos = mb.Position;
+
+            if (IsActive)
+            {
+                if (mb.ButtonIndex == MouseButton.Left)
+                {
+                    ConfirmTransform();
+                    return true;
+                }
+
+                if (mb.ButtonIndex == MouseButton.Right)
+                {
+                    CancelTransform();
+                    return true;
+                }
+
+                return false;
+            }
+
+            // Left click inside viewport selects characters/props under cursor.
+            if (mb.ButtonIndex == MouseButton.Left && !mb.AltPressed)
+            {
+                _viewportContainer.GrabFocus();
+                if (TryPickObject(mb.Position, out var picked))
+                {
+                    _selectItem(picked);
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Handles Blender-style hotkeys (<c>G</c> Move, <c>R</c> Rotate, <c>X/Y/Z</c> axis locks,
+    /// numeric entry, <c>Enter</c> confirm, <c>Esc</c> cancel).
+    /// </summary>
+    public bool HandleKeyInput(InputEventKey keyEvent)
+    {
+        if (!keyEvent.Pressed || keyEvent.Echo)
+            return false;
+
+        if (IsActive)
+            return HandleActiveModalKey(keyEvent);
+
+        if (keyEvent.IsCommandOrControlPressed() || keyEvent.AltPressed)
+            return false;
+
+        if (keyEvent.Keycode == Key.G)
+            return BeginTransform(TransformMode.Move);
+
+        if (keyEvent.Keycode == Key.R)
+            return BeginTransform(TransformMode.Rotate);
+
+        return false;
+    }
+
+    public bool BeginTransform(TransformMode mode)
+    {
+        if (mode == TransformMode.None)
+            return false;
+
+        if (!TryReadTargetTransform(_getSelection(), out var sel, out var name, out var currentT, out var pivotWorld))
+            return false;
+
+        _mode = mode;
+        _constraint = AxisConstraint.PlaneXZ;
+        _targetSelection = sel;
+        _targetName = name;
+        _originalTransform = currentT;
+        _currentTransform = currentT;
+        _pivotWorld = pivotWorld;
+        _numericBuffer = string.Empty;
+
+        var localMouse = _viewportContainer.GetLocalMousePosition();
+        if (localMouse.X >= 0f && localMouse.Y >= 0f &&
+            localMouse.X <= _viewportContainer.Size.X && localMouse.Y <= _viewportContainer.Size.Y)
+        {
+            _lastMousePos = localMouse;
+        }
+        else
+        {
+            _lastMousePos = _viewportContainer.Size * 0.5f;
+        }
+
+        _pivotScreen = _camera.UnprojectPosition(_pivotWorld);
+        var rel = _lastMousePos - _pivotScreen;
+        _startScreenAngle = MathF.Atan2(rel.Y, rel.X);
+        _startWorldHit = ProjectMouseToMoveConstraint(_lastMousePos, _constraint) ?? _pivotWorld;
+
+        UpdateGuideVisual();
+        UpdateHudText();
+        _hudPanel.Visible = true;
+        return true;
+    }
+
+    public void ConfirmTransform()
+    {
+        if (!IsActive)
+            return;
+
+        var finalTransform = _currentTransform;
+        var origTransform = _originalTransform;
+        var sel = _targetSelection;
+
+        EndModalState();
+
+        // Restore original momentarily, then execute a single reversible Undo/Redo command.
+        ApplyLivePreviewTransform(sel, origTransform);
+
+        if (finalTransform == origTransform)
+        {
+            _refreshLiveViewport();
+            return;
+        }
+
+        var project = _getProject();
+        switch (sel.Kind)
+        {
+            case SequencerSelectionKind.CharacterTrack or SequencerSelectionKind.CharacterLayer
+                when sel.TrackId is string tid && project.TryGetCharacterTrack(tid) is CharacterTrack ct:
+                _history.Execute(new UpdateCharacterTrackCommand(project, ct with { InitialTransform = finalTransform }), allowMerge: false);
+                break;
+
+            case SequencerSelectionKind.SceneProp
+                when sel.ItemId is string pid && project.TryGetProp(pid) is SceneProp prop:
+                _history.Execute(new UpdateScenePropCommand(project, prop with { Transform = finalTransform }), allowMerge: false);
+                break;
+
+            case SequencerSelectionKind.SceneScenery
+                when sel.ItemId is string scid && project.TryGetScenery(scid) is SceneScenery sc:
+                _history.Execute(new UpdateSceneSceneryCommand(project, sc with { Transform = finalTransform }), allowMerge: false);
+                break;
+        }
+    }
+
+    public void CancelTransform()
+    {
+        if (!IsActive)
+            return;
+
+        var orig = _originalTransform;
+        var sel = _targetSelection;
+        EndModalState();
+
+        ApplyLivePreviewTransform(sel, orig);
+        _refreshLiveViewport();
+    }
+
+    private void EndModalState()
+    {
+        _mode = TransformMode.None;
+        _numericBuffer = string.Empty;
+        _guideRoot.Visible = false;
+        _hudPanel.Visible = false;
+    }
+
+    private bool HandleActiveModalKey(InputEventKey keyEvent)
+    {
+        switch (keyEvent.Keycode)
+        {
+            case Key.Escape:
+                CancelTransform();
+                return true;
+
+            case Key.Enter or Key.KpEnter:
+                ConfirmTransform();
+                return true;
+
+            case Key.G when _mode != TransformMode.Move:
+                CancelTransform();
+                BeginTransform(TransformMode.Move);
+                return true;
+
+            case Key.R when _mode != TransformMode.Rotate:
+                CancelTransform();
+                BeginTransform(TransformMode.Rotate);
+                return true;
+
+            case Key.X when _mode == TransformMode.Move:
+                ToggleMoveConstraint(keyEvent.ShiftPressed ? AxisConstraint.PlaneYZ : AxisConstraint.AxisX);
+                return true;
+
+            case Key.Y when _mode == TransformMode.Move:
+                ToggleMoveConstraint(keyEvent.ShiftPressed ? AxisConstraint.PlaneXZ : AxisConstraint.AxisY);
+                return true;
+
+            case Key.Z when _mode == TransformMode.Move:
+                ToggleMoveConstraint(keyEvent.ShiftPressed ? AxisConstraint.PlaneXY : AxisConstraint.AxisZ);
+                return true;
+
+            case Key.Backspace:
+                if (_numericBuffer.Length > 0)
+                {
+                    _numericBuffer = _numericBuffer[..^1];
+                    ApplyNumericOrMouse(keyEvent.IsCommandOrControlPressed());
+                }
+                return true;
+
+            case Key.Minus or Key.KpSubtract:
+                _numericBuffer = _numericBuffer.StartsWith('-')
+                    ? _numericBuffer[1..]
+                    : "-" + _numericBuffer;
+                ApplyNumericOrMouse(keyEvent.IsCommandOrControlPressed());
+                return true;
+
+            case Key.Period or Key.KpPeriod:
+                if (!_numericBuffer.Contains('.'))
+                {
+                    _numericBuffer += ".";
+                    ApplyNumericOrMouse(keyEvent.IsCommandOrControlPressed());
+                }
+                return true;
+        }
+
+        if (TryExtractDigit(keyEvent.Keycode, out var digit))
+        {
+            _numericBuffer += digit;
+            ApplyNumericOrMouse(keyEvent.IsCommandOrControlPressed());
+            return true;
+        }
+
+        return false;
+    }
+
+    private void ToggleMoveConstraint(AxisConstraint desired)
+    {
+        _constraint = _constraint == desired ? AxisConstraint.PlaneXZ : desired;
+        _startWorldHit = ProjectMouseToMoveConstraint(_lastMousePos, _constraint) ?? _pivotWorld;
+        UpdateGuideVisual();
+        ApplyNumericOrMouse(ctrlSnap: false);
+    }
+
+    private void ApplyNumericOrMouse(bool ctrlSnap)
+    {
+        if (string.IsNullOrEmpty(_numericBuffer))
+        {
+            UpdateModalFromMouse(_lastMousePos, ctrlSnap);
+            return;
+        }
+
+        if (float.TryParse(_numericBuffer, NumberStyles.Float, CultureInfo.InvariantCulture, out var numVal) &&
+            float.IsFinite(numVal))
+        {
+            if (_mode == TransformMode.Move)
+            {
+                var delta = _constraint switch
+                {
+                    AxisConstraint.AxisX => new SceneVec3(numVal, 0f, 0f),
+                    AxisConstraint.AxisY => new SceneVec3(0f, numVal, 0f),
+                    AxisConstraint.AxisZ => new SceneVec3(0f, 0f, numVal),
+                    _ => new SceneVec3(numVal, 0f, 0f)
+                };
+                _currentTransform = _originalTransform with { Position = _originalTransform.Position + delta };
+            }
+            else if (_mode == TransformMode.Rotate)
+            {
+                var yaw = NormalizeDegrees(_originalTransform.YawDegrees + numVal);
+                _currentTransform = _originalTransform with { YawDegrees = yaw };
+            }
+
+            ApplyLivePreviewTransform(_targetSelection, _currentTransform);
+            _refreshLiveViewport();
+        }
+
+        UpdateHudText();
+    }
+
+    private void UpdateModalFromMouse(Vector2 mousePos, bool ctrlSnap)
+    {
+        if (_mode == TransformMode.Move)
+        {
+            var hit = ProjectMouseToMoveConstraint(mousePos, _constraint);
+            if (hit is null)
+                return;
+
+            var delta = hit.Value - _startWorldHit;
+            delta = _constraint switch
+            {
+                AxisConstraint.AxisX => new Vector3(delta.X, 0f, 0f),
+                AxisConstraint.AxisY => new Vector3(0f, delta.Y, 0f),
+                AxisConstraint.AxisZ => new Vector3(0f, 0f, delta.Z),
+                AxisConstraint.PlaneXZ => new Vector3(delta.X, 0f, delta.Z),
+                AxisConstraint.PlaneYZ => new Vector3(0f, delta.Y, delta.Z),
+                AxisConstraint.PlaneXY => new Vector3(delta.X, delta.Y, 0f),
+                _ => delta
+            };
+
+            if (ctrlSnap)
+            {
+                delta = new Vector3(
+                    MathF.Round(delta.X * 4f) / 4f,
+                    MathF.Round(delta.Y * 4f) / 4f,
+                    MathF.Round(delta.Z * 4f) / 4f);
+            }
+
+            var newPos = new SceneVec3(
+                MathF.Round(_originalTransform.Position.X + delta.X, 3),
+                MathF.Round(_originalTransform.Position.Y + delta.Y, 3),
+                MathF.Round(_originalTransform.Position.Z + delta.Z, 3));
+
+            _currentTransform = _originalTransform with { Position = newPos };
+        }
+        else if (_mode == TransformMode.Rotate)
+        {
+            var rel = mousePos - _pivotScreen;
+            if (rel.LengthSquared() < 9f)
+                return;
+
+            var angle = MathF.Atan2(rel.Y, rel.X);
+            var deltaRad = angle - _startScreenAngle;
+            // Wrap deltaRad to [-pi, pi]
+            while (deltaRad > Mathf.Pi) deltaRad -= Mathf.Tau;
+            while (deltaRad < -Mathf.Pi) deltaRad += Mathf.Tau;
+
+            var deltaDeg = -Mathf.RadToDeg(deltaRad);
+            if (ctrlSnap)
+                deltaDeg = MathF.Round(deltaDeg / 15f) * 15f;
+
+            var newYaw = MathF.Round(NormalizeDegrees(_originalTransform.YawDegrees + deltaDeg), 1);
+            _currentTransform = _originalTransform with { YawDegrees = newYaw };
+        }
+
+        ApplyLivePreviewTransform(_targetSelection, _currentTransform);
+        _refreshLiveViewport();
+        UpdateHudText();
+    }
+
+    private Vector3? ProjectMouseToMoveConstraint(Vector2 mousePos, AxisConstraint constraint)
+    {
+        var rayOrigin = _camera.ProjectRayOrigin(mousePos);
+        var rayDir = _camera.ProjectRayNormal(mousePos);
+
+        Vector3 planeNormal;
+        switch (constraint)
+        {
+            case AxisConstraint.PlaneXZ or AxisConstraint.AxisX or AxisConstraint.AxisZ:
+                planeNormal = Vector3.Up;
+                break;
+
+            case AxisConstraint.PlaneYZ:
+                planeNormal = Vector3.Right;
+                break;
+
+            case AxisConstraint.PlaneXY:
+                planeNormal = Vector3.Back;
+                break;
+
+            case AxisConstraint.AxisY:
+            {
+                var camFwd = -_camera.GlobalBasis.Z;
+                camFwd.Y = 0f;
+                planeNormal = camFwd.LengthSquared() > 1e-4f ? camFwd.Normalized() : Vector3.Back;
+                break;
+            }
+
+            default:
+                planeNormal = Vector3.Up;
+                break;
+        }
+
+        var denom = rayDir.Dot(planeNormal);
+        if (MathF.Abs(denom) < 1e-4f)
+            return null;
+
+        var t = (_pivotWorld - rayOrigin).Dot(planeNormal) / denom;
+        if (t < 0f || t > 250f)
+            return null;
+
+        return rayOrigin + (rayDir * t);
+    }
+
+    private bool TryPickObject(Vector2 mousePos, out SequencerSelection selection)
+    {
+        selection = default;
+        var project = _getProject();
+        var sample = _getLastSample();
+        var rayOrigin = _camera.ProjectRayOrigin(mousePos);
+        var rayDir = _camera.ProjectRayNormal(mousePos).Normalized();
+
+        var bestDist = float.MaxValue;
+        var found = false;
+
+        // 1. Test Characters (bounding cylinder approximated by capsule/sphere stack along standing height)
+        foreach (var ct in project.CharacterTracks)
+        {
+            if (!ct.Visible)
+                continue;
+
+            var wt = sample is not null && sample.CharactersByTrackId.TryGetValue(ct.TrackId, out var evalState)
+                ? evalState.WorldTransform
+                : ct.InitialTransform;
+
+            var scale = float.IsFinite(wt.Scale) && wt.Scale > 0f ? wt.Scale : 1f;
+            var center = new Vector3(wt.Position.X, wt.Position.Y + (0.90f * scale), wt.Position.Z);
+            var halfExtents = new Vector3(0.42f * scale, 0.92f * scale, 0.42f * scale);
+
+            if (RayIntersectsAabb(rayOrigin, rayDir, center - halfExtents, center + halfExtents, out var tHit) &&
+                tHit < bestDist)
+            {
+                bestDist = tHit;
+                selection = new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: ct.TrackId);
+                found = true;
+            }
+        }
+
+        // 2. Test Props
+        foreach (var prop in project.Props)
+        {
+            if (!prop.Visible)
+                continue;
+
+            var scale = float.IsFinite(prop.Transform.Scale) && prop.Transform.Scale > 0f ? prop.Transform.Scale : 1f;
+            var (halfW, halfH, halfD) = prop.Kind switch
+            {
+                ScenePropKind.Chair => (0.34f, 0.50f, 0.34f),
+                ScenePropKind.Stool => (0.28f, 0.40f, 0.28f),
+                ScenePropKind.Table => (0.64f, 0.44f, 0.42f),
+                ScenePropKind.Door => (0.58f, 1.12f, 0.24f),
+                _ => (0.40f, 0.40f, 0.40f)
+            };
+
+            var center = new Vector3(prop.Transform.Position.X, prop.Transform.Position.Y + (halfH * scale), prop.Transform.Position.Z);
+            var ext = new Vector3(halfW * scale, halfH * scale, halfD * scale);
+            if (RayIntersectsAabb(rayOrigin, rayDir, center - ext, center + ext, out var tHit) &&
+                tHit < bestDist)
+            {
+                bestDist = tHit;
+                selection = new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: prop.PropId);
+                found = true;
+            }
+        }
+
+        return found;
+    }
+
+    private bool TryReadTargetTransform(
+        SequencerSelection selection,
+        out SequencerSelection resolvedSelection,
+        out string targetName,
+        out SceneTransform transform,
+        out Vector3 pivotWorld)
+    {
+        var project = _getProject();
+        var sample = _getLastSample();
+
+        switch (selection.Kind)
+        {
+            case SequencerSelectionKind.CharacterTrack or SequencerSelectionKind.CharacterLayer
+                when selection.TrackId is string tid && project.TryGetCharacterTrack(tid) is CharacterTrack ct:
+            {
+                resolvedSelection = selection;
+                targetName = ct.DisplayName;
+                transform = ct.InitialTransform;
+                var evalPos = sample is not null && sample.CharactersByTrackId.TryGetValue(tid, out var st)
+                    ? st.WorldTransform.Position
+                    : ct.InitialTransform.Position;
+                pivotWorld = new Vector3(evalPos.X, evalPos.Y, evalPos.Z);
+                return true;
+            }
+
+            case SequencerSelectionKind.SceneProp
+                when selection.ItemId is string pid && project.TryGetProp(pid) is SceneProp prop:
+            {
+                resolvedSelection = selection;
+                targetName = prop.DisplayName;
+                transform = prop.Transform;
+                pivotWorld = new Vector3(prop.Transform.Position.X, prop.Transform.Position.Y, prop.Transform.Position.Z);
+                return true;
+            }
+
+            case SequencerSelectionKind.SceneScenery
+                when selection.ItemId is string scid && project.TryGetScenery(scid) is SceneScenery sc:
+            {
+                resolvedSelection = selection;
+                targetName = sc.DisplayName;
+                transform = sc.Transform;
+                pivotWorld = new Vector3(sc.Transform.Position.X, sc.Transform.Position.Y, sc.Transform.Position.Z);
+                return true;
+            }
+
+            default:
+                resolvedSelection = default;
+                targetName = string.Empty;
+                transform = SceneTransform.Identity;
+                pivotWorld = Vector3.Zero;
+                return false;
+        }
+    }
+
+    private void ApplyLivePreviewTransform(SequencerSelection sel, SceneTransform transform)
+    {
+        var project = _getProject();
+        switch (sel.Kind)
+        {
+            case SequencerSelectionKind.CharacterTrack or SequencerSelectionKind.CharacterLayer
+                when sel.TrackId is string tid && project.TryGetCharacterTrack(tid) is CharacterTrack ct:
+                project.UpdateCharacterTrack(ct with { InitialTransform = transform });
+                break;
+
+            case SequencerSelectionKind.SceneProp
+                when sel.ItemId is string pid && project.TryGetProp(pid) is SceneProp prop:
+                project.UpdateProp(prop with { Transform = transform });
+                break;
+
+            case SequencerSelectionKind.SceneScenery
+                when sel.ItemId is string scid && project.TryGetScenery(scid) is SceneScenery sc:
+                project.UpdateScenery(sc with { Transform = transform });
+                break;
+        }
+    }
+
+    private void UpdateGuideVisual()
+    {
+        if (_mode == TransformMode.Move && _constraint is AxisConstraint.AxisX or AxisConstraint.AxisY or AxisConstraint.AxisZ)
+        {
+            _guideRoot.Position = _pivotWorld;
+            switch (_constraint)
+            {
+                case AxisConstraint.AxisX:
+                    _axisLineMesh.Scale = new Vector3(1f, 1f, 1f);
+                    _axisLineMesh.Rotation = Vector3.Zero;
+                    SetAxisColor(new Color(0.98f, 0.30f, 0.30f, 0.92f));
+                    break;
+                case AxisConstraint.AxisY:
+                    _axisLineMesh.Scale = new Vector3(1f, 1f, 1f);
+                    _axisLineMesh.Rotation = new Vector3(0f, 0f, Mathf.Pi * 0.5f);
+                    SetAxisColor(new Color(0.32f, 0.94f, 0.42f, 0.92f));
+                    break;
+                case AxisConstraint.AxisZ:
+                    _axisLineMesh.Scale = new Vector3(1f, 1f, 1f);
+                    _axisLineMesh.Rotation = new Vector3(0f, Mathf.Pi * 0.5f, 0f);
+                    SetAxisColor(new Color(0.32f, 0.62f, 1.0f, 0.92f));
+                    break;
+            }
+
+            _guideRoot.Visible = true;
+        }
+        else if (_mode == TransformMode.Rotate)
+        {
+            _guideRoot.Position = _pivotWorld;
+            _axisLineMesh.Scale = new Vector3(0.25f, 1f, 1f);
+            _axisLineMesh.Rotation = new Vector3(0f, 0f, Mathf.Pi * 0.5f);
+            SetAxisColor(new Color(0.32f, 0.94f, 0.42f, 0.85f));
+            _guideRoot.Visible = true;
+        }
+        else
+        {
+            _guideRoot.Visible = false;
+        }
+    }
+
+    private void SetAxisColor(Color color)
+    {
+        _axisLineMat.AlbedoColor = color;
+        _axisLineMat.Emission = color;
+    }
+
+    private void UpdateHudText()
+    {
+        var numTag = string.IsNullOrEmpty(_numericBuffer) ? string.Empty : $"  [Typed: {_numericBuffer}]";
+        if (_mode == TransformMode.Move)
+        {
+            var dx = _currentTransform.Position.X - _originalTransform.Position.X;
+            var dy = _currentTransform.Position.Y - _originalTransform.Position.Y;
+            var dz = _currentTransform.Position.Z - _originalTransform.Position.Z;
+            var axisTag = _constraint switch
+            {
+                AxisConstraint.AxisX => "X",
+                AxisConstraint.AxisY => "Y",
+                AxisConstraint.AxisZ => "Z",
+                AxisConstraint.PlaneYZ => "YZ",
+                AxisConstraint.PlaneXY => "XY",
+                _ => "XZ"
+            };
+            _hudLabel.Text =
+                $"Move '{_targetName}' [{axisTag}]  dX:{dx:+0.00;-0.00;0.00}m  dY:{dy:+0.00;-0.00;0.00}m  dZ:{dz:+0.00;-0.00;0.00}m{numTag}   |   X/Y/Z axis · Ctrl snap · LMB/Enter confirm · RMB/Esc cancel";
+        }
+        else if (_mode == TransformMode.Rotate)
+        {
+            var dyaw = _currentTransform.YawDegrees - _originalTransform.YawDegrees;
+            _hudLabel.Text =
+                $"Rotate '{_targetName}' [Y]  Yaw: {_currentTransform.YawDegrees:0.0}deg (d{dyaw:+0.0;-0.0;0.0}deg){numTag}   |   Type angle · Ctrl 15deg snap · LMB/Enter confirm · RMB/Esc cancel";
+        }
+    }
+
+    private static bool RayIntersectsAabb(Vector3 origin, Vector3 dir, Vector3 min, Vector3 max, out float tNear)
+    {
+        tNear = float.NegativeInfinity;
+        var tFar = float.PositiveInfinity;
+
+        for (var axis = 0; axis < 3; axis++)
+        {
+            var o = origin[axis];
+            var d = dir[axis];
+            var bMin = min[axis];
+            var bMax = max[axis];
+
+            if (MathF.Abs(d) < 1e-6f)
+            {
+                if (o < bMin || o > bMax)
+                    return false;
+            }
+            else
+            {
+                var invD = 1f / d;
+                var t1 = (bMin - o) * invD;
+                var t2 = (bMax - o) * invD;
+                if (t1 > t2) (t1, t2) = (t2, t1);
+                if (t1 > tNear) tNear = t1;
+                if (t2 < tFar) tFar = t2;
+                if (tNear > tFar || tFar < 0f)
+                    return false;
+            }
+        }
+
+        if (tNear < 0f)
+            tNear = tFar;
+        return tNear >= 0f;
+    }
+
+    private static bool TryExtractDigit(Key key, out char digit)
+    {
+        if (key is >= Key.Key0 and <= Key.Key9)
+        {
+            digit = (char)('0' + (key - Key.Key0));
+            return true;
+        }
+
+        if (key is >= Key.Kp0 and <= Key.Kp9)
+        {
+            digit = (char)('0' + (key - Key.Kp0));
+            return true;
+        }
+
+        digit = default;
+        return false;
+    }
+
+    private static float NormalizeDegrees(float deg)
+    {
+        return ((deg % 360f) + 540f) % 360f - 180f;
+    }
+}

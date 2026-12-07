@@ -463,3 +463,45 @@ public sealed record ActiveSyncPairSample(
     ContactIkLimb LeaderContactLimb,
     ContactIkLimb FollowerContactLimb,
     float ContactHeightRatio);
+
+/// <summary>
+/// Imported 3D scenery / environment mesh (<c>.glb</c>/<c>.gltf</c>, e.g., exported from Blender or a scenery pack)
+/// placed in a <see cref="SceneProject"/>.
+/// </summary>
+public sealed record SceneScenery
+{
+    [JsonPropertyName("scenery_id")]
+    public required string SceneryId { get; init; }
+
+    [JsonPropertyName("display_name")]
+    public required string DisplayName { get; init; }
+
+    [JsonPropertyName("asset_path")]
+    public required string AssetPath { get; init; }
+
+    [JsonPropertyName("pack_id")]
+    public string? PackId { get; init; }
+
+    [JsonPropertyName("transform")]
+    public SceneTransform Transform { get; init; } = SceneTransform.Identity;
+
+    [JsonPropertyName("visible")]
+    public bool Visible { get; init; } = true;
+
+    [JsonPropertyName("hide_reference_floor")]
+    public bool HideReferenceFloor { get; init; } = false;
+
+    public IReadOnlyList<string> Validate()
+    {
+        var errors = new List<string>();
+        if (string.IsNullOrWhiteSpace(SceneryId))
+            errors.Add("SceneScenery scenery_id must not be empty.");
+        if (string.IsNullOrWhiteSpace(DisplayName))
+            errors.Add($"SceneScenery '{SceneryId}' display_name must not be empty.");
+        if (string.IsNullOrWhiteSpace(AssetPath))
+            errors.Add($"SceneScenery '{SceneryId}' asset_path must not be empty.");
+        if (!float.IsFinite(Transform.Scale) || Transform.Scale <= 0f)
+            errors.Add($"SceneScenery '{SceneryId}' transform.scale must be > 0.");
+        return errors;
+    }
+}

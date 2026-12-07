@@ -55,6 +55,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     private BrowserCategory _activeCategory = BrowserCategory.Animations;
     private string _selectedPackFilter = string.Empty;
     private string? _selectedItemId;
+    public IReadOnlyList<string> ActiveCharacterBodyTypes { get; set; } = [];
 
     private LoadedCharacterRig? _previewRig;
     private string? _previewRigPath;
@@ -369,8 +370,15 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             var partsSuffix = anim.AffectedBodyParts != BodyPartMask.FullBody
                 ? $" | {BodyPartMaskUtility.FormatDisplay(anim.AffectedBodyParts)}"
                 : string.Empty;
-            var metaText = $"[{anim.GroupId}] {anim.EntryStance ?? "any"}->{anim.EffectiveExitStance ?? "any"}{partsSuffix}";
-            var metaColor = WorkspaceThemeManager.CurrentPalette.TextSecondary;
+            var bodyTypesSuffix = anim.CompatibleBodyTypes is { Count: > 0 }
+                ? $" | For: {BodyTypeCompatibility.FormatCsv(anim.CompatibleBodyTypes)}"
+                : string.Empty;
+            var bodyMatch = BodyTypeCompatibility.Evaluate(ActiveCharacterBodyTypes, anim.CompatibleBodyTypes);
+            var bodyHint = bodyMatch == BodyTypeMatchStatus.SuggestionMismatch ? " (diff body type)" : string.Empty;
+            var metaText = $"[{anim.GroupId}] {anim.EntryStance ?? "any"}->{anim.EffectiveExitStance ?? "any"}{partsSuffix}{bodyTypesSuffix}{bodyHint}";
+            var metaColor = bodyMatch == BodyTypeMatchStatus.SuggestionMismatch
+                ? new Color(0.95f, 0.78f, 0.36f)
+                : WorkspaceThemeManager.CurrentPalette.TextSecondary;
 
             if (selectedGraphAnim is not null && !string.Equals(selectedGraphAnim.Id, anim.Id, StringComparison.Ordinal))
             {
@@ -408,6 +416,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             .Where(c => string.IsNullOrEmpty(query) ||
                         c.Entry.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                         c.Entry.CharacterId.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                        c.Entry.BodyTypes.Any(b => b.Contains(query, StringComparison.OrdinalIgnoreCase)) ||
                         c.Entry.Tags.Any(t => t.Contains(query, StringComparison.OrdinalIgnoreCase)))
             .ToArray();
 

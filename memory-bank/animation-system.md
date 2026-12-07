@@ -19,8 +19,9 @@ Animations are authored as self-contained modular units combining animation clip
 | `neutral_points` | `float[]` | One or more normalized timestamps in `[0.0, 1.0]` within `main` representing optimal phase points for fast intra-group switching (e.g., `[0.0, 0.5]` for left/right foot passing). Users can override the active neutral point per node in the scene graph. |
 | `default_blend_seconds` | `float` | Optional short crossfade window (e.g., `0.15s`) to smooth minor pose differences during transitions. Overridable per link/node. |
 | `parent_groups` | `string[]` | Explicit list of `group_id`s that this animation can transition from. |
-| `entry_stance` | `string?` | Optional base stance tag expected when entering this animation (e.g., `standing`, `sitting`, `prone`), enabling cross-pack compatibility even when explicit `group_id`s are unknown. |
-| `exit_stance` | `string?` | Optional base stance tag left after `exit` finishes (defaults to `entry_stance` if omitted). |
+| `entry_stance` | `string?` | Optional base stance/posture tag expected when entering this animation (e.g., `standing`, `sitting`, `laying`, or `any` for posture-preserving partial-body animations), strictly enforced across cross-group bridges. |
+| `exit_stance` | `string?` | Optional base stance/posture tag left after `exit` finishes (defaults to `entry_stance` if omitted; `any` preserves the incoming concrete stance). |
+| `compatible_body_types` | `string[]` | Optional advisory list of compatible character body types / races (e.g., `["humanoid"]`, `["bird"]`, `["dog"]`). Empty means any; mismatches emit non-blocking suggestions only. |
 | `enter` | `ClipRef?` | Optional transition clip played when entering from a parent animation's exited/neutral state (`enter` -> `main`). If empty, transitions directly to `main` at its `neutral_point` (using crossfade blend). |
 | `exit` | `ClipRef?` | Optional transition clip played when leaving `main` toward a child animation in a different group. If empty and `enter` exists, `enter` is played in reverse. If both are empty, blends out from the nearest `neutral_point`. |
 | `parameters` | `AnimationParameterDefinition[]` | Optional creator-defined typed parameter schemas (`float` with min/max/step/default, `bool`, or `enum` with options/default) resolved onto `CompiledSegment` and interpolated across crossfades. |

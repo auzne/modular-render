@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using ModularRender.Core.Abstractions;
+using ModularRender.Core.Animations;
 using ModularRender.Core.Audio;
 using ModularRender.Core.Commands;
 using ModularRender.Core.Interactions;
@@ -16,6 +17,7 @@ public enum SequencerSelectionKind
     CharacterTrack,
     CharacterLayer,
     SceneProp,
+    SceneScenery,
     SyncGroup,
     CameraShot,
     EnvironmentDefault,
@@ -85,6 +87,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     // Character section
     private readonly VBoxContainer _charBox;
     private readonly LineEdit _charNameEdit;
+    private readonly LineEdit _charBodyTypesEdit;
     private readonly SpinBox _charOffsetSpin;
     private readonly SpinBox _charPosXSpin;
     private readonly SpinBox _charPosYSpin;
@@ -181,6 +184,19 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     private readonly CheckBox _propVisibleCheck;
     private readonly Button _removePropBtn;
 
+    // Scene Scenery section
+    private readonly VBoxContainer _sceneryBox;
+    private readonly LineEdit _sceneryNameEdit;
+    private readonly Label _sceneryPathLabel;
+    private readonly SpinBox _sceneryPosXSpin;
+    private readonly SpinBox _sceneryPosYSpin;
+    private readonly SpinBox _sceneryPosZSpin;
+    private readonly SpinBox _sceneryYawSpin;
+    private readonly SpinBox _sceneryScaleSpin;
+    private readonly CheckBox _sceneryVisibleCheck;
+    private readonly CheckBox _sceneryHideFloorCheck;
+    private readonly Button _removeSceneryBtn;
+
     // Multi-Character Sync Group section
     private readonly VBoxContainer _syncBox;
     private readonly LineEdit _syncLabelEdit;
@@ -243,6 +259,15 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _charNameEdit.TextSubmitted += _ => ApplyCharacterFromUi();
         _charNameEdit.FocusExited += ApplyCharacterFromUi;
         _charBox.AddChild(MakeRow("Name", _charNameEdit));
+
+        _charBodyTypesEdit = new LineEdit
+        {
+            PlaceholderText = "e.g. humanoid, bird, dog (optional)",
+            TooltipText = "Optional user-defined body types / races (comma-separated) for non-blocking animation suggestions"
+        };
+        _charBodyTypesEdit.TextSubmitted += _ => ApplyCharacterFromUi();
+        _charBodyTypesEdit.FocusExited += ApplyCharacterFromUi;
+        _charBox.AddChild(MakeRow("Body Types", _charBodyTypesEdit));
 
         _charOffsetSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
         _charOffsetSpin.ValueChanged += _ => ApplyCharacterFromUi();
@@ -742,6 +767,61 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         };
         _propBox.AddChild(_removePropBtn);
 
+        // --- Imported Scenery UI ---
+        _sceneryBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        root.AddChild(_sceneryBox);
+
+        _sceneryNameEdit = new LineEdit();
+        _sceneryNameEdit.TextSubmitted += _ => ApplySceneryFromUi();
+        _sceneryNameEdit.FocusExited += ApplySceneryFromUi;
+        _sceneryBox.AddChild(MakeRow("Name", _sceneryNameEdit));
+
+        _sceneryPathLabel = new Label
+        {
+            ClipText = true,
+            Modulate = new Color(0.70f, 0.78f, 0.85f)
+        };
+        _sceneryBox.AddChild(MakeRow("File", _sceneryPathLabel));
+
+        _sceneryPosXSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Suffix = "m" };
+        _sceneryPosXSpin.ValueChanged += _ => ApplySceneryFromUi();
+        _sceneryBox.AddChild(MakeRow("Pos X", _sceneryPosXSpin));
+
+        _sceneryPosYSpin = new SpinBox { MinValue = -50.0, MaxValue = 50.0, Step = 0.05, Suffix = "m" };
+        _sceneryPosYSpin.ValueChanged += _ => ApplySceneryFromUi();
+        _sceneryBox.AddChild(MakeRow("Pos Y", _sceneryPosYSpin));
+
+        _sceneryPosZSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Suffix = "m" };
+        _sceneryPosZSpin.ValueChanged += _ => ApplySceneryFromUi();
+        _sceneryBox.AddChild(MakeRow("Pos Z", _sceneryPosZSpin));
+
+        _sceneryYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _sceneryYawSpin.ValueChanged += _ => ApplySceneryFromUi();
+        _sceneryBox.AddChild(MakeRow("Yaw", _sceneryYawSpin));
+
+        _sceneryScaleSpin = new SpinBox { MinValue = 0.01, MaxValue = 50.0, Step = 0.05, Value = 1.0, Suffix = "x" };
+        _sceneryScaleSpin.ValueChanged += _ => ApplySceneryFromUi();
+        _sceneryBox.AddChild(MakeRow("Scale", _sceneryScaleSpin));
+
+        _sceneryVisibleCheck = new CheckBox { Text = "Visible", ButtonPressed = true };
+        _sceneryVisibleCheck.Toggled += _ => ApplySceneryFromUi();
+        _sceneryBox.AddChild(_sceneryVisibleCheck);
+
+        _sceneryHideFloorCheck = new CheckBox { Text = "Hide Studio Reference Floor", ButtonPressed = false };
+        _sceneryHideFloorCheck.Toggled += _ => ApplySceneryFromUi();
+        _sceneryBox.AddChild(_sceneryHideFloorCheck);
+
+        _removeSceneryBtn = new Button { Text = "Remove Scenery" };
+        _removeSceneryBtn.Pressed += () =>
+        {
+            if (_project is not null && _selection.ItemId is string sceneryId)
+            {
+                _history.Execute(new RemoveSceneSceneryCommand(_project, sceneryId), allowMerge: false);
+                SelectionDeleted?.Invoke();
+            }
+        };
+        _sceneryBox.AddChild(_removeSceneryBtn);
+
         // --- Multi-Character Sync Lock UI ---
         _syncBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
         root.AddChild(_syncBox);
@@ -821,6 +901,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             _charBox.Visible = false;
             _layerBox.Visible = false;
             _propBox.Visible = false;
+            _sceneryBox.Visible = false;
             _syncBox.Visible = false;
             _camBox.Visible = false;
             _envBox.Visible = false;
@@ -844,6 +925,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
                     break;
                 case SequencerSelectionKind.SceneProp:
                     RefreshPropInspector();
+                    break;
+                case SequencerSelectionKind.SceneScenery:
+                    RefreshSceneryInspector();
                     break;
                 case SequencerSelectionKind.SyncGroup:
                     RefreshSyncGroupInspector();
@@ -902,6 +986,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _charBox.Visible = true;
 
         _charNameEdit.Text = track.DisplayName;
+        _charBodyTypesEdit.Text = BodyTypeCompatibility.FormatCsv(track.BodyTypes);
         _charOffsetSpin.Value = track.StartOffsetSeconds;
         _charPosXSpin.Value = track.InitialTransform.Position.X;
         _charPosYSpin.Value = track.InitialTransform.Position.Y;
@@ -1220,6 +1305,54 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             _history.Execute(new UpdateScenePropCommand(_project, updated));
     }
 
+    private void RefreshSceneryInspector()
+    {
+        if (_project is null || _selection.ItemId is not string sceneryId ||
+            _project.TryGetScenery(sceneryId) is not SceneScenery scenery)
+        {
+            _emptyLabel.Visible = true;
+            return;
+        }
+
+        _headerLabel.Text = $"Scenery: {scenery.DisplayName}";
+        _sceneryBox.Visible = true;
+
+        _sceneryNameEdit.Text = scenery.DisplayName;
+        _sceneryPathLabel.Text = System.IO.Path.GetFileName(scenery.AssetPath);
+        _sceneryPathLabel.TooltipText = scenery.AssetPath;
+        _sceneryPosXSpin.Value = scenery.Transform.Position.X;
+        _sceneryPosYSpin.Value = scenery.Transform.Position.Y;
+        _sceneryPosZSpin.Value = scenery.Transform.Position.Z;
+        _sceneryYawSpin.Value = scenery.Transform.YawDegrees;
+        _sceneryScaleSpin.Value = scenery.Transform.Scale;
+        _sceneryVisibleCheck.ButtonPressed = scenery.Visible;
+        _sceneryHideFloorCheck.ButtonPressed = scenery.HideReferenceFloor;
+    }
+
+    private void ApplySceneryFromUi()
+    {
+        if (_suppressEvents || _project is null || _selection.ItemId is not string sceneryId)
+            return;
+
+        var existing = _project.TryGetScenery(sceneryId);
+        if (existing is null)
+            return;
+
+        var updated = existing with
+        {
+            DisplayName = string.IsNullOrWhiteSpace(_sceneryNameEdit.Text) ? existing.DisplayName : _sceneryNameEdit.Text.Trim(),
+            Transform = new SceneTransform(
+                new SceneVec3((float)_sceneryPosXSpin.Value, (float)_sceneryPosYSpin.Value, (float)_sceneryPosZSpin.Value),
+                yawDegrees: (float)_sceneryYawSpin.Value,
+                scale: (float)_sceneryScaleSpin.Value),
+            Visible = _sceneryVisibleCheck.ButtonPressed,
+            HideReferenceFloor = _sceneryHideFloorCheck.ButtonPressed
+        };
+
+        if (updated != existing)
+            _history.Execute(new UpdateSceneSceneryCommand(_project, updated));
+    }
+
     private void ApplySyncGroupFromUi()
     {
         if (_suppressEvents || _project is null || _selection.ItemId is not string syncId)
@@ -1290,9 +1423,12 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             return;
 
         var name = string.IsNullOrWhiteSpace(_charNameEdit.Text) ? existing.DisplayName : _charNameEdit.Text.Trim();
+        var bodyTypes = BodyTypeCompatibility.ParseCsv(_charBodyTypesEdit.Text);
+        var bodyTypesChanged = !existing.BodyTypes.SequenceEqual(bodyTypes, StringComparer.Ordinal);
         var updated = existing with
         {
             DisplayName = name,
+            BodyTypes = bodyTypesChanged ? bodyTypes : existing.BodyTypes,
             StartOffsetSeconds = (float)_charOffsetSpin.Value,
             InitialTransform = new SceneTransform(
                 position: new SceneVec3((float)_charPosXSpin.Value, (float)_charPosYSpin.Value, (float)_charPosZSpin.Value),
@@ -1304,7 +1440,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             Muted = _charMutedCheck.ButtonPressed
         };
 
-        if (updated != existing)
+        if (bodyTypesChanged || updated != existing)
             _history.Execute(new UpdateCharacterTrackCommand(_project, updated));
     }
 

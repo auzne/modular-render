@@ -1210,6 +1210,34 @@ public static class TimelineCompiler
                 BodyPartConflicts = conflicts
             };
             compiledCharacters.Add(compiledChar);
+
+            // Advisory non-blocking body-type / race suggestion check (never prevents playback).
+            if (charTrack.BodyTypes is { Count: > 0 })
+            {
+                var seenMismatchKey = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var layer in compiledLayers)
+                {
+                    foreach (var seg in layer.CompiledGraphTrack.Segments)
+                    {
+                        if (seg.IsBridgeSegment)
+                            continue;
+                        if (!library.TryGetAnimation(seg.AnimationId, out var anim) || anim is null)
+                            continue;
+                        if (BodyTypeCompatibility.Evaluate(charTrack.BodyTypes, anim.CompatibleBodyTypes) != BodyTypeMatchStatus.SuggestionMismatch)
+                            continue;
+
+                        var key = $"{seg.SourceNodeId}|{anim.Id}";
+                        if (!seenMismatchKey.Add(key))
+                            continue;
+
+                        diagnostics.Add(new CompileDiagnostic(
+                            DiagnosticSeverity.Info,
+                            "BODY_TYPE_SUGGESTION",
+                            $"[{charTrack.DisplayName}] Animation '{anim.EffectiveDisplayName}' suggests body type(s) [{BodyTypeCompatibility.FormatCsv(anim.CompatibleBodyTypes)}], while character has [{BodyTypeCompatibility.FormatCsv(charTrack.BodyTypes)}] (suggestion only).",
+                            NodeId: seg.SourceNodeId));
+                    }
+                }
+            }
         }
 
         foreach (var shot in project.CameraTrack.Shots)

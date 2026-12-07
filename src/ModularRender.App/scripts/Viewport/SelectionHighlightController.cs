@@ -25,6 +25,8 @@ public sealed class SelectionHighlightController
     private static readonly Color CharacterHalo = new(0.18f, 0.78f, 0.98f, 0.14f);
     private static readonly Color PropAccent = new(1.00f, 0.74f, 0.20f, 0.94f);
     private static readonly Color PropHalo = new(1.00f, 0.68f, 0.16f, 0.14f);
+    private static readonly Color SceneryAccent = new(0.26f, 0.92f, 0.62f, 0.92f);
+    private static readonly Color SceneryHalo = new(0.22f, 0.85f, 0.56f, 0.12f);
 
     private SequencerSelection _selection;
     private bool _enabled = true;
@@ -215,6 +217,25 @@ public sealed class SelectionHighlightController
                     height: baseHeight * scale,
                     accent: PropAccent,
                     halo: PropHalo);
+                return;
+            }
+
+            case SequencerSelectionKind.SceneScenery when _selection.ItemId is string sceneryId:
+            {
+                if (project.TryGetScenery(sceneryId) is not SceneScenery scenery || !scenery.Visible)
+                {
+                    _root.Visible = false;
+                    return;
+                }
+
+                var scale = float.IsFinite(scenery.Transform.Scale) && scenery.Transform.Scale > 0f ? scenery.Transform.Scale : 1f;
+                ApplyHighlight(
+                    position: new Vector3(scenery.Transform.Position.X, scenery.Transform.Position.Y, scenery.Transform.Position.Z),
+                    yawDegrees: scenery.Transform.YawDegrees,
+                    radius: Math.Clamp(1.35f * scale, 0.65f, 6.0f),
+                    height: 1.6f,
+                    accent: SceneryAccent,
+                    halo: SceneryHalo);
                 return;
             }
 

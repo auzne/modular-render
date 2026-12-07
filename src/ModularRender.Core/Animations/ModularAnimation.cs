@@ -114,6 +114,14 @@ public sealed record ModularAnimation
     public IReadOnlyList<string> Tags { get; init; } = [];
 
     /// <summary>
+    /// Optional advisory list of compatible character body types / races (e.g., <c>["humanoid"]</c>,
+    /// <c>["bird"]</c>, <c>["dog"]</c>). Empty means compatible with any character; mismatches emit
+    /// non-blocking suggestions only.
+    /// </summary>
+    [JsonPropertyName("compatible_body_types")]
+    public IReadOnlyList<string> CompatibleBodyTypes { get; init; } = [];
+
+    /// <summary>
     /// Optional creator-defined typed custom parameter schemas (<c>float</c>, <c>bool</c>, <c>enum</c>)
     /// for driving blend spaces, procedural posture tweaks, or blendshapes without scripting.
     /// </summary>

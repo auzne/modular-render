@@ -85,6 +85,18 @@ public static class BodyPartMaskUtility
         HumanoidBone.RightLowerLeg => BodyPartMask.RightLeg,
         HumanoidBone.RightFoot => BodyPartMask.RightLeg,
         HumanoidBone.RightToes => BodyPartMask.RightLeg,
+        HumanoidBone.LeftThumbMetacarpal or HumanoidBone.LeftThumbProximal or HumanoidBone.LeftThumbDistal
+            or HumanoidBone.LeftIndexProximal or HumanoidBone.LeftIndexIntermediate or HumanoidBone.LeftIndexDistal
+            or HumanoidBone.LeftMiddleProximal or HumanoidBone.LeftMiddleIntermediate or HumanoidBone.LeftMiddleDistal
+            or HumanoidBone.LeftRingProximal or HumanoidBone.LeftRingIntermediate or HumanoidBone.LeftRingDistal
+            or HumanoidBone.LeftLittleProximal or HumanoidBone.LeftLittleIntermediate or HumanoidBone.LeftLittleDistal
+            => BodyPartMask.LeftHand,
+        HumanoidBone.RightThumbMetacarpal or HumanoidBone.RightThumbProximal or HumanoidBone.RightThumbDistal
+            or HumanoidBone.RightIndexProximal or HumanoidBone.RightIndexIntermediate or HumanoidBone.RightIndexDistal
+            or HumanoidBone.RightMiddleProximal or HumanoidBone.RightMiddleIntermediate or HumanoidBone.RightMiddleDistal
+            or HumanoidBone.RightRingProximal or HumanoidBone.RightRingIntermediate or HumanoidBone.RightRingDistal
+            or HumanoidBone.RightLittleProximal or HumanoidBone.RightLittleIntermediate or HumanoidBone.RightLittleDistal
+            => BodyPartMask.RightHand,
         _ => BodyPartMask.FullBody
     };
 
@@ -133,6 +145,14 @@ public static class BodyPartMaskUtility
                 return BodyPartMask.LeftHand;
             if (isRight)
                 return BodyPartMask.RightHand;
+        }
+
+        if (lower.Contains("toe", StringComparison.Ordinal))
+        {
+            if (isLeft)
+                return BodyPartMask.LeftLeg;
+            if (isRight)
+                return BodyPartMask.RightLeg;
         }
 
         return BodyPartMask.None;

@@ -47,8 +47,12 @@ public partial class MainWorkspace : Control
     private OrbitCameraRig? _orbitCamera;
     private CharacterStageController? _characterStage;
     private PropStageController? _propStage;
+    private SceneryStageController? _sceneryStage;
     private SelectionHighlightController? _selectionHighlight;
+    private ViewportTransformController? _viewportTransform;
     private TransitionGhostController? _transitionGhosts;
+    private TimelineEvaluationSample? _lastEvaluationSample;
+    private FileDialog? _sceneryFileDialog;
     private LookbookViewportController? _lookbookController;
     private AnimationGraphController? _graphController;
     private CompatibilityMapPanel? _compatibilityPanel;
@@ -169,6 +173,12 @@ public partial class MainWorkspace : Control
         if (@event is not InputEventKey { Pressed: true, Echo: false } keyEvent)
             return;
 
+        if (_viewportTransform is { IsActive: true } && _viewportTransform.HandleKeyInput(keyEvent))
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
         if (keyEvent.IsCommandOrControlPressed())
         {
             if (keyEvent.Keycode == Key.Z && keyEvent.ShiftPressed)
@@ -285,6 +295,10 @@ public partial class MainWorkspace : Control
         {
             GetViewport().SetInputAsHandled();
         }
+        else if (_viewportTransform?.HandleKeyInput(keyEvent) == true)
+        {
+            GetViewport().SetInputAsHandled();
+        }
     }
 
     private void InitializeWorkspace(string appVersion, bool showStartupLauncher)
@@ -316,7 +330,16 @@ public partial class MainWorkspace : Control
         };
 
         viewportContainer.FocusMode = FocusModeEnum.Click;
-        viewportContainer.GuiInput += @event => _orbitCamera.HandleViewportGuiInput(@event);
+        viewportContainer.GuiInput += @event =>
+        {
+            if (_viewportTransform?.HandleViewportGuiInput(@event) == true)
+            {
+                viewportContainer.AcceptEvent();
+                return;
+            }
+
+            _orbitCamera.HandleViewportGuiInput(@event);
+        };
 
         _lookbookController = new LookbookViewportController(
             sceneViewport,
@@ -387,7 +410,19 @@ public partial class MainWorkspace : Control
         _lipSyncDataProvider = new FileLipSyncDataProvider(_assetResolver, loadResult.Manifest.PackId);
         _characterStage = new CharacterStageController(sceneViewport, _rigAdapter, _assetResolver, humanoidPath);
         _propStage = new PropStageController(sceneViewport);
+        _sceneryStage = new SceneryStageController(sceneViewport, _assetResolver, referenceFloor);
+        _sceneryStage.LoadWarning += msg => SetStatus(msg, isError: true);
         _selectionHighlight = new SelectionHighlightController(sceneViewport);
+        _viewportTransform = new ViewportTransformController(
+            viewportContainer,
+            sceneViewport,
+            camera,
+            _commandHistory,
+            getProject: () => _project,
+            getLastSample: () => _lastEvaluationSample,
+            getSelection: () => _sequencerPanel?.CurrentSelection ?? default,
+            selectItem: sel => _sequencerPanel?.SelectItem(sel),
+            refreshLiveViewport: RefreshLiveViewportPreview);
         _transitionGhosts = new TransitionGhostController(sceneViewport, _rigAdapter, _assetResolver);
 
         _recentProjects = new RecentProjectsStore(ResolveUserDataFilePath("recent_projects.json"));
@@ -527,6 +562,7 @@ public partial class MainWorkspace : Control
             _graphController.SelectNode(nodeId);
         };
         _sequencerPanel.AddCharacterRequested += () => SpawnNewCharacterTrack();
+        _sequencerPanel.ImportSceneryRequested += PromptImportScenery;
         _sequencerPanel.CameraFollowChanged += enabled =>
         {
             _pilotFreeOrbit = !enabled;
@@ -721,6 +757,7 @@ public partial class MainWorkspace : Control
         filePopup.AddItem(Loc.T("menu.file.save_as", "Save As (.mrender)..."), 2);
         filePopup.AddItem(Loc.T("menu.file.save_self_contained", "Save Self-Contained (Bundle All)..."), 3);
         filePopup.AddItem(Loc.T("menu.file.open", "Open Project (.mrender)...  [Ctrl+O]"), 4);
+        filePopup.AddItem(Loc.T("menu.file.import_scenery", "Import Scenery (.glb / .gltf)..."), 9);
         filePopup.AddSeparator();
         filePopup.AddItem(Loc.T("menu.file.export", "Export Video / Image Sequence...  [Ctrl+E]"), 6);
         filePopup.AddSeparator();
@@ -761,6 +798,9 @@ public partial class MainWorkspace : Control
                         LoadSceneProject(CreateEmptySceneProject(), emitStartupLogs: false);
                         _hasActiveUserSession = true;
                     });
+                    break;
+                case 9:
+                    PromptImportScenery();
                     break;
             }
         };
@@ -1232,6 +1272,7 @@ public partial class MainWorkspace : Control
 
             _characterStage.SyncTracks(_project, _compiledTimeline);
             _propStage?.SyncProps(_project);
+            _sceneryStage?.SyncSceneries(_project);
             _inspectorPanel?.BindProject(_project);
 
             if (emitStartupLogs && _activeCharacterTrackId is not null)
@@ -1271,6 +1312,12 @@ public partial class MainWorkspace : Control
             }
 
             _sequencerPanel.BindTimeline(_project, _compiledTimeline, _activeCharacterTrackId, _activeLayerId);
+        if (_assetBrowserPanel is not null)
+        {
+            var activeChar = _activeCharacterTrackId is not null ? _project.TryGetCharacterTrack(_activeCharacterTrackId) : null;
+            _assetBrowserPanel.ActiveCharacterBodyTypes = activeChar?.BodyTypes ?? [];
+            _assetBrowserPanel.Refresh();
+        }
             _diagnosticsPanel?.UpdateFromCompiledTimeline(_project, _compiledTimeline, _poseContinuityProvider);
             UpdateLookbookToolbarVisuals(_project.EnvironmentTrack.DefaultPreset);
             UpdateCameraModeButton();
@@ -1325,6 +1372,7 @@ public partial class MainWorkspace : Control
         {
             PackId = characterAsset.PackId,
             CharacterAssetPath = characterAsset.Entry.File,
+            BodyTypes = characterAsset.Entry.BodyTypes.Count > 0 ? characterAsset.Entry.BodyTypes : existing.BodyTypes,
             InitialTransform = existing.InitialTransform with { Scale = characterAsset.Entry.DefaultScale }
         };
 
@@ -1345,6 +1393,58 @@ public partial class MainWorkspace : Control
             kind,
             new SceneTransform(new SceneVec3(offsetX, 0f, 1.5f), yawDegrees: 180f, scale: 1.0f));
         _commandHistory.Execute(new AddScenePropCommand(_project, prop), allowMerge: false);
+    }
+
+    private void PromptImportScenery()
+    {
+        if (_sceneryFileDialog is null)
+        {
+            _sceneryFileDialog = new FileDialog
+            {
+                Title = "Import Scenery (.glb / .gltf from Blender or Scenery Pack)",
+                FileMode = FileDialog.FileModeEnum.OpenFile,
+                Access = FileDialog.AccessEnum.Filesystem,
+                UseNativeDialog = false,
+                Filters = ["*.glb, *.gltf ; glTF 2.0 3D Scenery (Blender / Standard)"],
+                Size = new Vector2I(760, 500)
+            };
+            _sceneryFileDialog.FileSelected += ImportSceneryFromFile;
+            AddChild(_sceneryFileDialog);
+        }
+
+        _sceneryFileDialog.PopupCentered();
+    }
+
+    private void ImportSceneryFromFile(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        {
+            SetStatus($"Scenery file not found: {filePath}", isError: true);
+            return;
+        }
+
+        var idx = _project.Sceneries.Count + 1;
+        var sceneryId = $"scenery_{idx}";
+        while (_project.TryGetScenery(sceneryId) is not null)
+            sceneryId = $"scenery_{++idx}";
+
+        var displayName = Path.GetFileNameWithoutExtension(filePath);
+        if (string.IsNullOrWhiteSpace(displayName))
+            displayName = $"Scenery {idx}";
+
+        var scenery = new SceneScenery
+        {
+            SceneryId = sceneryId,
+            DisplayName = displayName,
+            AssetPath = Path.GetFullPath(filePath),
+            Transform = SceneTransform.Identity,
+            Visible = true,
+            HideReferenceFloor = false
+        };
+
+        _commandHistory.Execute(new AddSceneSceneryCommand(_project, scenery), allowMerge: false);
+        _sequencerPanel?.SelectItem(new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: sceneryId));
+        SetStatus($"Imported scenery '{displayName}' ({Path.GetFileName(filePath)}).", isError: false);
     }
 
     private void SpawnNewCharacterTrack(PackCharacterAsset? characterAsset = null)
@@ -1387,6 +1487,7 @@ public partial class MainWorkspace : Control
             GraphId = graphId,
             PackId = characterAsset?.PackId ?? "builtin_starter",
             CharacterAssetPath = characterAsset?.Entry.File ?? "characters/humanoid_mannequin.glb",
+            BodyTypes = characterAsset?.Entry.BodyTypes is { Count: > 0 } bts ? bts : ["humanoid"],
             StartOffsetSeconds = MathF.Round(_playbackTime, 2),
             InitialTransform = new SceneTransform(pos, yawDegrees: yaw, scale: characterAsset?.Entry.DefaultScale ?? 1.0f),
             TintColor = tint
@@ -1431,6 +1532,22 @@ public partial class MainWorkspace : Control
         }
     }
 
+    private void RefreshLiveViewportPreview()
+    {
+        if (_animationLibrary is null || _compatibilityGraph is null)
+            return;
+
+        _propStage?.SyncProps(_project);
+        _sceneryStage?.SyncSceneries(_project);
+        _compiledTimeline = TimelineCompiler.Compile(
+            _project,
+            _animationLibrary,
+            _compatibilityGraph,
+            _clipMetadataProvider,
+            lipSyncDataProvider: _lipSyncDataProvider);
+        ApplyPlaybackTime(_playbackTime);
+    }
+
     private void ScrubToTime(float timeSeconds)
     {
         var maxDur = _compiledTimeline?.TotalDuration ?? 0f;
@@ -1449,6 +1566,7 @@ public partial class MainWorkspace : Control
 
         // Pass 2: Evaluate full scene with live Head/Chest bone anchors so Director Assist cameras track animated poses!
         var sample = _compiledTimeline.Evaluate(timeSeconds, liveBoneAnchors);
+        _lastEvaluationSample = sample;
 
         if (!_pilotFreeOrbit && sample.Camera.IsTrackEnabled && sample.Camera.HasActiveShot)
             _orbitCamera?.ApplyEvaluatedCamera(sample.Camera);

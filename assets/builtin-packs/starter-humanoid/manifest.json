@@ -407,6 +407,9 @@
         "balanced",
         "starter"
       ],
+      "body_types": [
+        "humanoid"
+      ],
       "default_scale": 1.0
     },
     {
@@ -418,6 +421,9 @@
         "stylized",
         "hero",
         "tall"
+      ],
+      "body_types": [
+        "humanoid"
       ],
       "default_scale": 1.0
     },
@@ -431,6 +437,9 @@
         "compact",
         "companion"
       ],
+      "body_types": [
+        "humanoid"
+      ],
       "default_scale": 1.0
     },
     {
@@ -442,6 +451,9 @@
         "robot",
         "scifi",
         "metallic"
+      ],
+      "body_types": [
+        "humanoid"
       ],
       "default_scale": 1.0
     }

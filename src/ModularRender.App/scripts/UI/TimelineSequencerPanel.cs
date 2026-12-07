@@ -35,6 +35,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     private readonly Button _addEnvCueButton;
     private readonly Button _addAudioClipButton;
     private readonly MenuButton _addPropMenu;
+    private readonly Button _importSceneryButton;
     private readonly Button _addSyncGroupButton;
     private readonly HSlider _zoomSlider;
     private readonly Label _rulerCornerTimeLabel;
@@ -171,6 +172,14 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         propPopup.AddItem(Loc.T("timeline.prop_door", "Doorway (Handle Anchor)"), (int)ScenePropKind.Door);
         propPopup.IdPressed += id => AddSceneProp((ScenePropKind)id);
         toolbar.AddChild(_addPropMenu);
+
+        _importSceneryButton = new Button
+        {
+            Text = Loc.T("timeline.import_scenery", "+ Scenery"),
+            TooltipText = Loc.T("timeline.import_scenery_tooltip", "Import a 3D scenery/environment (.glb/.gltf, e.g., exported from Blender)")
+        };
+        _importSceneryButton.Pressed += () => ImportSceneryRequested?.Invoke();
+        toolbar.AddChild(_importSceneryButton);
 
         _addSyncGroupButton = new Button
         {
@@ -314,6 +323,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     public event Action<string, string>? ActiveGraphChanged;
     public event Action<string, string, string>? GraphNodeFocusRequested;
     public event Action? AddCharacterRequested;
+    public event Action? ImportSceneryRequested;
     public event Action<bool>? CameraFollowChanged;
     public event Action<SequencerSelection>? SelectionChanged;
 
@@ -363,6 +373,13 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 if (_project.TryGetProp(propId) is null)
                     return false;
                 _history.Execute(new RemoveScenePropCommand(_project, propId), allowMerge: false);
+                ApplySelection(default);
+                return true;
+
+            case SequencerSelectionKind.SceneScenery when _selection.ItemId is string sceneryId:
+                if (_project.TryGetScenery(sceneryId) is null)
+                    return false;
+                _history.Execute(new RemoveSceneSceneryCommand(_project, sceneryId), allowMerge: false);
                 ApplySelection(default);
                 return true;
 
@@ -423,6 +440,9 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             case SequencerSelectionKind.SceneProp when _selection.ItemId is string propId:
                 return PromptRenameProp(propId);
 
+            case SequencerSelectionKind.SceneScenery when _selection.ItemId is string sceneryId:
+                return PromptRenameScenery(sceneryId);
+
             case SequencerSelectionKind.AudioTrack when _selection.TrackId is string audTrackId:
                 return PromptRenameAudioTrack(audTrackId);
 
@@ -438,6 +458,27 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             default:
                 return false;
         }
+    }
+
+    public void SelectItem(SequencerSelection selection)
+    {
+        if (_project is null)
+            return;
+
+        if (selection.Kind == SequencerSelectionKind.CharacterTrack && selection.TrackId is string cid)
+        {
+            SelectActiveCharacter(cid, selectInInspector: true);
+            return;
+        }
+
+        if (selection.Kind == SequencerSelectionKind.CharacterLayer && selection.TrackId is string lcid && selection.ItemId is string lid)
+        {
+            SelectActiveGraph(lcid, lid, selectInInspector: true, inspectLayerInsteadOfCharacter: true);
+            return;
+        }
+
+        ApplySelection(selection);
+        RebuildHeadersAndRows();
     }
 
     private void ApplySelection(SequencerSelection selection)
@@ -519,6 +560,25 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     !string.Equals(cur.DisplayName, newName, StringComparison.Ordinal))
                 {
                     _history.Execute(new UpdateScenePropCommand(_project, cur with { DisplayName = newName }), allowMerge: false);
+                }
+            });
+        return true;
+    }
+
+    private bool PromptRenameScenery(string sceneryId)
+    {
+        if (_project?.TryGetScenery(sceneryId) is not SceneScenery scenery)
+            return false;
+
+        OpenRenameDialog(
+            "Rename Scenery",
+            scenery.DisplayName,
+            newName =>
+            {
+                if (_project?.TryGetScenery(sceneryId) is SceneScenery cur &&
+                    !string.Equals(cur.DisplayName, newName, StringComparison.Ordinal))
+                {
+                    _history.Execute(new UpdateSceneSceneryCommand(_project, cur with { DisplayName = newName }), allowMerge: false);
                 }
             });
         return true;
@@ -775,6 +835,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 _project.TryGetTimelineLayer(ltid, lid) is not null,
             SequencerSelectionKind.SceneProp =>
                 _selection.ItemId is string pid && _project.TryGetProp(pid) is not null,
+            SequencerSelectionKind.SceneScenery =>
+                _selection.ItemId is string scid && _project.TryGetScenery(scid) is not null,
             SequencerSelectionKind.SyncGroup =>
                 _selection.ItemId is string sgid && _project.TryGetSyncGroup(sgid) is not null,
             SequencerSelectionKind.CameraShot =>
@@ -1113,6 +1175,59 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
             _headersColumn.AddChild(propCell);
             rows.Add(new SequencerRowDescriptor(SequencerRowKind.SceneProp, prop.PropId, SceneProp: prop));
+        }
+
+        // Imported Sceneries Rows
+        foreach (var scenery in _project.Sceneries)
+        {
+            var capturedSceneryId = scenery.SceneryId;
+            var isSelectedScenery = _selection.Kind == SequencerSelectionKind.SceneScenery &&
+                                    string.Equals(_selection.ItemId, scenery.SceneryId, StringComparison.Ordinal);
+            var scCell = CreateHeaderCell(TrackRowHeight, isSelectedScenery ? palette.ButtonPressed : new Color(0.14f, 0.20f, 0.17f));
+            var scRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            scCell.AddChild(scRow);
+
+            var scBtn = new Button
+            {
+                Text = $"Scenery: {scenery.DisplayName}",
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                Alignment = HorizontalAlignment.Left,
+                ClipText = true,
+                Flat = !isSelectedScenery,
+                Modulate = new Color(0.56f, 0.94f, 0.74f),
+                TooltipText = $"Inspect scenery '{scenery.DisplayName}' ({scenery.AssetPath})"
+            };
+            scBtn.Pressed += () =>
+            {
+                ApplySelection(new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: capturedSceneryId));
+                RebuildHeadersAndRows();
+            };
+            scBtn.GuiInput += @event =>
+            {
+                if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
+                {
+                    ApplySelection(new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: capturedSceneryId));
+                    ShowSceneryContextMenu(capturedSceneryId);
+                    scBtn.AcceptEvent();
+                }
+            };
+            scRow.AddChild(scBtn);
+
+            var scVisBtn = new Button
+            {
+                Text = scenery.Visible ? "V" : "-",
+                TooltipText = "Toggle visibility",
+                CustomMinimumSize = new Vector2(26, 0)
+            };
+            scVisBtn.Pressed += () =>
+            {
+                if (_project?.TryGetScenery(capturedSceneryId) is SceneScenery cur)
+                    _history.Execute(new UpdateSceneSceneryCommand(_project, cur with { Visible = !cur.Visible }), allowMerge: false);
+            };
+            scRow.AddChild(scVisBtn);
+
+            _headersColumn.AddChild(scCell);
+            rows.Add(new SequencerRowDescriptor(SequencerRowKind.SceneScenery, scenery.SceneryId, SceneScenery: scenery));
         }
 
         // Camera Track Row
@@ -1473,6 +1588,27 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         PopupContextMenuAtCursor();
     }
 
+    private void ShowSceneryContextMenu(string sceneryId)
+    {
+        if (_project is null || _project.TryGetScenery(sceneryId) is null)
+            return;
+
+        BeginContextMenu(out var id);
+        AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameScenery(sceneryId));
+        AddContextItem(ref id, Loc.T("context_menu.toggle_visibility", "Toggle Visibility"), () =>
+        {
+            if (_project.TryGetScenery(sceneryId) is SceneScenery cur)
+                _history.Execute(new UpdateSceneSceneryCommand(_project, cur with { Visible = !cur.Visible }), allowMerge: false);
+        });
+        _contextMenu.AddSeparator();
+        AddContextItem(ref id, "Remove Scenery  [Del]", () =>
+        {
+            _history.Execute(new RemoveSceneSceneryCommand(_project, sceneryId), allowMerge: false);
+            ApplySelection(default);
+        });
+        PopupContextMenuAtCursor();
+    }
+
     private void ShowAudioTrackHeaderContextMenu(string audioTrackId)
     {
         var track = _project?.AudioTracks.FirstOrDefault(t => string.Equals(t.TrackId, audioTrackId, StringComparison.Ordinal));
@@ -1706,6 +1842,19 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     () => _history.Execute(new RemoveScenePropCommand(_project, prop.PropId), allowMerge: false));
                 break;
             }
+
+            case SequencerRowKind.SceneScenery when row.SceneScenery is SceneScenery scenery:
+            {
+                AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameScenery(scenery.SceneryId));
+                AddContextItem(ref id, Loc.T("context_menu.toggle_visibility", "Toggle Visibility"), () =>
+                {
+                    if (_project.TryGetScenery(scenery.SceneryId) is SceneScenery cur)
+                        _history.Execute(new UpdateSceneSceneryCommand(_project, cur with { Visible = !cur.Visible }), allowMerge: false);
+                });
+                AddContextItem(ref id, "Remove Scenery  [Del]",
+                    () => _history.Execute(new RemoveSceneSceneryCommand(_project, scenery.SceneryId), allowMerge: false));
+                break;
+            }
         }
 
         _contextMenu.AddSeparator();
@@ -1752,6 +1901,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         CharacterLayer,
         SyncGroup,
         SceneProp,
+        SceneScenery,
         Camera,
         Environment,
         Audio
@@ -1763,7 +1913,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         CompiledCharacterTrack? CompiledCharacter = null,
         CompiledCharacterTimelineLayer? CompiledLayer = null,
         AudioTrack? AudioTrack = null,
-        SceneProp? SceneProp = null);
+        SceneProp? SceneProp = null,
+        SceneScenery? SceneScenery = null);
 
     /// <summary>
     /// Custom-drawn time-proportional multi-track lane canvas with interactive ruler scrubbing,
@@ -1940,6 +2091,11 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
                 case SequencerRowKind.SceneProp when row.SceneProp is SceneProp prop:
                     SelectionRequested?.Invoke(new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: prop.PropId));
+                    ScrubRequested?.Invoke(clickedTime);
+                    break;
+
+                case SequencerRowKind.SceneScenery when row.SceneScenery is SceneScenery scenery:
+                    SelectionRequested?.Invoke(new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: scenery.SceneryId));
                     ScrubRequested?.Invoke(clickedTime);
                     break;
 
@@ -2302,6 +2458,10 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                         DrawPropSummaryLane(font, prop, yTop, size.X);
                         break;
 
+                    case SequencerRowKind.SceneScenery when row.SceneScenery is SceneScenery scenery:
+                        DrawScenerySummaryLane(font, scenery, yTop, size.X);
+                        break;
+
                     case SequencerRowKind.Camera:
                         DrawCameraLane(font, _project.CameraTrack, yTop);
                         break;
@@ -2495,6 +2655,31 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     font,
                     new Vector2(8f, yTop + 24f),
                     anchorSummary,
+                    HorizontalAlignment.Left,
+                    totalWidth - 16f,
+                    11,
+                    palette.TextSecondary);
+            }
+        }
+
+        private void DrawScenerySummaryLane(Font? font, SceneScenery scenery, float yTop, float totalWidth)
+        {
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            var rect = new Rect2(0, yTop + 8f, totalWidth, TrackRowHeight - 16f);
+            var fill = scenery.Visible
+                ? new Color(0.18f, 0.56f, 0.42f, 0.34f)
+                : new Color(palette.SurfaceElevated.R, palette.SurfaceElevated.G, palette.SurfaceElevated.B, 0.25f);
+            DrawRect(rect, fill);
+
+            if (font is not null)
+            {
+                var fileName = System.IO.Path.GetFileName(scenery.AssetPath);
+                var floorTag = scenery.HideReferenceFloor ? " | Floor Hidden" : string.Empty;
+                var summary = $"glTF '{fileName}' @ ({scenery.Transform.Position.X:0.0}, {scenery.Transform.Position.Y:0.0}, {scenery.Transform.Position.Z:0.0}) yaw {scenery.Transform.YawDegrees:0}deg | {scenery.Transform.Scale:0.00}x{floorTag}";
+                DrawString(
+                    font,
+                    new Vector2(8f, yTop + 24f),
+                    summary,
                     HorizontalAlignment.Left,
                     totalWidth - 16f,
                     11,

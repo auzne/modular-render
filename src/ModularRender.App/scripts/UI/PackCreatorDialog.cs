@@ -38,6 +38,7 @@ public sealed partial class PackCreatorDialog : Window
         public string NeutralPointsCsv { get; set; } = "0.0";
         public float DefaultBlendSeconds { get; set; } = 0.15f;
         public string TagsCsv { get; set; } = "custom";
+        public string CompatibleBodyTypesCsv { get; set; } = string.Empty;
         public BodyPartMask AffectedBodyParts { get; set; } = BodyPartMask.FullBody;
         public string? SourcePackId { get; set; }
     }
@@ -74,6 +75,7 @@ public sealed partial class PackCreatorDialog : Window
     private readonly LineEdit _neutralPointsEdit;
     private readonly SpinBox _blendSpin;
     private readonly LineEdit _tagsEdit;
+    private readonly LineEdit _compatibleBodyTypesEdit;
     private readonly OptionButton _bodyPartsPresetOption;
     private readonly CheckBox _importAfterExportCheck;
     private readonly RichTextLabel _validationReport;
@@ -243,6 +245,8 @@ public sealed partial class PackCreatorDialog : Window
         animGrid.AddChild(_blendSpin);
 
         _tagsEdit = AddFieldRow(animGrid, "Tags (csv)", "custom", OnAnimFieldChanged);
+        _compatibleBodyTypesEdit = AddFieldRow(animGrid, "Body Types (csv)", "", OnAnimFieldChanged);
+        _compatibleBodyTypesEdit.PlaceholderText = "Optional: humanoid, bird, dog...";
 
         animGrid.AddChild(new Label { Text = "Affected Body Parts" });
         _bodyPartsPresetOption = new OptionButton();
@@ -352,6 +356,7 @@ public sealed partial class PackCreatorDialog : Window
                 NeutralPointsCsv = string.Join(", ", anim.NeutralPoints.Select(n => n.ToString("0.##", CultureInfo.InvariantCulture))),
                 DefaultBlendSeconds = anim.DefaultBlendSeconds,
                 TagsCsv = string.Join(", ", anim.Tags),
+                CompatibleBodyTypesCsv = string.Join(", ", anim.CompatibleBodyTypes),
                 AffectedBodyParts = anim.AffectedBodyParts,
                 SourcePackId = pack.PackId
             });
@@ -438,6 +443,7 @@ public sealed partial class PackCreatorDialog : Window
             NeutralPointsCsv = src.NeutralPointsCsv,
             DefaultBlendSeconds = src.DefaultBlendSeconds,
             TagsCsv = src.TagsCsv,
+            CompatibleBodyTypesCsv = src.CompatibleBodyTypesCsv,
             AffectedBodyParts = src.AffectedBodyParts,
             SourcePackId = src.SourcePackId
         });
@@ -502,6 +508,7 @@ public sealed partial class PackCreatorDialog : Window
         _neutralPointsEdit.Text = d.NeutralPointsCsv;
         _blendSpin.Value = d.DefaultBlendSeconds;
         _tagsEdit.Text = d.TagsCsv;
+        _compatibleBodyTypesEdit.Text = d.CompatibleBodyTypesCsv;
         var maskIdx = _bodyPartsPresetOption.GetItemIndex((int)d.AffectedBodyParts);
         _bodyPartsPresetOption.Selected = maskIdx >= 0 ? maskIdx : 0;
         _suppressUiEvents = false;
@@ -533,6 +540,7 @@ public sealed partial class PackCreatorDialog : Window
         d.NeutralPointsCsv = _neutralPointsEdit.Text;
         d.DefaultBlendSeconds = (float)_blendSpin.Value;
         d.TagsCsv = _tagsEdit.Text;
+        d.CompatibleBodyTypesCsv = _compatibleBodyTypesEdit.Text;
         d.AffectedBodyParts = (BodyPartMask)_bodyPartsPresetOption.GetItemId(_bodyPartsPresetOption.Selected);
 
         _animList.SetItemText(_selectedAnimIndex, $"[{d.GroupId}] {d.DisplayName} ({d.AnimationId})");
@@ -600,6 +608,7 @@ public sealed partial class PackCreatorDialog : Window
             var neutralPoints = ParseNeutralPoints(d.NeutralPointsCsv);
             var parentGroups = ParseCsv(d.ParentGroupsCsv);
             var tags = ParseCsv(d.TagsCsv);
+            var compatibleBodyTypes = ParseCsv(d.CompatibleBodyTypesCsv);
 
             anims.Add(new ModularAnimation
             {
@@ -619,7 +628,8 @@ public sealed partial class PackCreatorDialog : Window
                 ParentGroups = parentGroups,
                 EntryStance = string.IsNullOrWhiteSpace(d.EntryStance) ? null : d.EntryStance,
                 ExitStance = string.IsNullOrWhiteSpace(d.ExitStance) ? null : d.ExitStance,
-                Tags = tags
+                Tags = tags,
+                CompatibleBodyTypes = compatibleBodyTypes
             });
         }
 

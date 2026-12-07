@@ -49,6 +49,9 @@ public sealed record SceneProjectSnapshot
     [JsonPropertyName("props")]
     public IReadOnlyList<SceneProp> Props { get; init; } = [];
 
+    [JsonPropertyName("sceneries")]
+    public IReadOnlyList<SceneScenery> Sceneries { get; init; } = [];
+
     [JsonPropertyName("sync_groups")]
     public IReadOnlyList<MultiCharacterSyncGroup> SyncGroups { get; init; } = [];
 }
@@ -72,6 +75,7 @@ public sealed class SceneProject
     private readonly Dictionary<string, SceneFlowGraph> _characterGraphs = new(StringComparer.Ordinal);
     private readonly List<AudioTrack> _audioTracks = [];
     private readonly List<SceneProp> _props = [];
+    private readonly List<SceneScenery> _sceneries = [];
     private readonly List<MultiCharacterSyncGroup> _syncGroups = [];
 
     public SceneProject(string projectId, string name = "Untitled Scene", int frameRate = 30)
@@ -97,6 +101,7 @@ public sealed class SceneProject
     public EnvironmentTrack EnvironmentTrack { get; private set; } = new();
     public IReadOnlyList<AudioTrack> AudioTracks => _audioTracks;
     public IReadOnlyList<SceneProp> Props => _props;
+    public IReadOnlyList<SceneScenery> Sceneries => _sceneries;
     public IReadOnlyList<MultiCharacterSyncGroup> SyncGroups => _syncGroups;
 
     public (string PreviousName, int PreviousFrameRate, float? PreviousDurationOverride) SetProjectSettings(
@@ -769,6 +774,54 @@ public sealed class SceneProject
         return _syncGroups.FirstOrDefault(s => string.Equals(s.SyncId, syncId, StringComparison.Ordinal));
     }
 
+    // --- Imported Sceneries / Environments ---
+
+    public void AddScenery(SceneScenery scenery, int? insertIndex = null)
+    {
+        ArgumentNullException.ThrowIfNull(scenery);
+        ArgumentException.ThrowIfNullOrWhiteSpace(scenery.SceneryId);
+
+        if (_sceneries.Any(s => string.Equals(s.SceneryId, scenery.SceneryId, StringComparison.Ordinal)))
+            throw new InvalidOperationException($"SceneScenery '{scenery.SceneryId}' already exists.");
+
+        if (insertIndex is int idx)
+            _sceneries.Insert(Math.Clamp(idx, 0, _sceneries.Count), scenery);
+        else
+            _sceneries.Add(scenery);
+    }
+
+    public (SceneScenery RemovedScenery, int OriginalIndex) RemoveScenery(string sceneryId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sceneryId);
+
+        var index = _sceneries.FindIndex(s => string.Equals(s.SceneryId, sceneryId, StringComparison.Ordinal));
+        if (index < 0)
+            throw new KeyNotFoundException($"SceneScenery '{sceneryId}' does not exist.");
+
+        var removed = _sceneries[index];
+        _sceneries.RemoveAt(index);
+        return (removed, index);
+    }
+
+    public SceneScenery UpdateScenery(SceneScenery updated)
+    {
+        ArgumentNullException.ThrowIfNull(updated);
+        ArgumentException.ThrowIfNullOrWhiteSpace(updated.SceneryId);
+
+        var index = _sceneries.FindIndex(s => string.Equals(s.SceneryId, updated.SceneryId, StringComparison.Ordinal));
+        if (index < 0)
+            throw new KeyNotFoundException($"SceneScenery '{updated.SceneryId}' does not exist.");
+
+        var previous = _sceneries[index];
+        _sceneries[index] = updated;
+        return previous;
+    }
+
+    public SceneScenery? TryGetScenery(string sceneryId)
+    {
+        return _sceneries.FirstOrDefault(s => string.Equals(s.SceneryId, sceneryId, StringComparison.Ordinal));
+    }
+
     // --- Validation & Serialization ---
 
     public IReadOnlyList<string> Validate()
@@ -804,6 +857,9 @@ public sealed class SceneProject
         foreach (var prop in _props)
             errors.AddRange(prop.Validate());
 
+        foreach (var scenery in _sceneries)
+            errors.AddRange(scenery.Validate());
+
         foreach (var sync in _syncGroups)
             errors.AddRange(sync.Validate());
 
@@ -825,6 +881,7 @@ public sealed class SceneProject
         EnvironmentTrack = EnvironmentTrack,
         AudioTracks = _audioTracks.ToArray(),
         Props = _props.ToArray(),
+        Sceneries = _sceneries.ToArray(),
         SyncGroups = _syncGroups.ToArray()
     };
 
@@ -883,6 +940,9 @@ public sealed class SceneProject
 
         foreach (var prop in snapshot.Props)
             project.AddProp(prop);
+
+        foreach (var scenery in snapshot.Sceneries)
+            project.AddScenery(scenery);
 
         foreach (var sync in snapshot.SyncGroups)
             project.AddSyncGroup(sync);

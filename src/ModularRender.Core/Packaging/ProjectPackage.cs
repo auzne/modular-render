@@ -282,6 +282,12 @@ public static class ProjectPackager
                 TryEmbedExternalFile(prop.CustomAssetPath, "props");
         }
 
+        foreach (var scenery in project.Sceneries)
+        {
+            if (Path.IsPathRooted(scenery.AssetPath) || string.IsNullOrWhiteSpace(scenery.PackId))
+                TryEmbedExternalFile(scenery.AssetPath, "scenery");
+        }
+
         // 4. Write package_manifest.json
         var pkgManifest = new ProjectPackageManifest
         {
@@ -575,6 +581,15 @@ public static class ProjectPackager
                         LipSyncDataPath = newLipSyncPath
                     });
                 }
+            }
+        }
+
+        foreach (var scenery in project.Sceneries.ToArray())
+        {
+            if (!File.Exists(scenery.AssetPath) &&
+                extractedAssets.TryGetValue(scenery.AssetPath, out var extractedScenery))
+            {
+                project.UpdateScenery(scenery with { AssetPath = extractedScenery });
             }
         }
 

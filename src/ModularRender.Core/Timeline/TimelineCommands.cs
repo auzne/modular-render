@@ -855,3 +855,88 @@ public sealed class UpdateSyncGroupCommand : IEditCommand
         return false;
     }
 }
+
+public sealed class AddSceneSceneryCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly SceneScenery _scenery;
+    private readonly int? _insertIndex;
+
+    public AddSceneSceneryCommand(SceneProject project, SceneScenery scenery, int? insertIndex = null)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _scenery = scenery ?? throw new ArgumentNullException(nameof(scenery));
+        _insertIndex = insertIndex;
+    }
+
+    public string Description => $"Import scenery '{_scenery.DisplayName}'";
+
+    public void Execute() => _project.AddScenery(_scenery, _insertIndex);
+
+    public void Undo() => _project.RemoveScenery(_scenery.SceneryId);
+}
+
+public sealed class RemoveSceneSceneryCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _sceneryId;
+    private SceneScenery? _removed;
+    private int _originalIndex;
+
+    public RemoveSceneSceneryCommand(SceneProject project, string sceneryId)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(sceneryId);
+        _sceneryId = sceneryId;
+    }
+
+    public string Description => $"Remove scenery '{_removed?.DisplayName ?? _sceneryId}'";
+
+    public void Execute() => (_removed, _originalIndex) = _project.RemoveScenery(_sceneryId);
+
+    public void Undo()
+    {
+        if (_removed is not null)
+            _project.AddScenery(_removed, _originalIndex);
+    }
+}
+
+public sealed class UpdateSceneSceneryCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private SceneScenery _updated;
+    private SceneScenery? _previous;
+
+    public UpdateSceneSceneryCommand(SceneProject project, SceneScenery updated)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _updated = updated ?? throw new ArgumentNullException(nameof(updated));
+    }
+
+    public string Description => $"Update scenery '{_updated.DisplayName}'";
+
+    public void Execute()
+    {
+        var prev = _project.UpdateScenery(_updated);
+        _previous ??= prev;
+    }
+
+    public void Undo()
+    {
+        if (_previous is not null)
+            _project.UpdateScenery(_previous);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdateSceneSceneryCommand other &&
+            ReferenceEquals(_project, other._project) &&
+            string.Equals(_updated.SceneryId, other._updated.SceneryId, StringComparison.Ordinal))
+        {
+            _updated = other._updated;
+            return true;
+        }
+
+        return false;
+    }
+}

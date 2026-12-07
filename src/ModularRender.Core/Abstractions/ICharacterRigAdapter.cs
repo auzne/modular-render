@@ -32,7 +32,41 @@ public enum HumanoidBone
     RightUpperLeg,
     RightLowerLeg,
     RightFoot,
-    RightToes
+    RightToes,
+
+    // Canonical Godot SkeletonProfileHumanoid / VRM Left Fingers (15 bones)
+    LeftThumbMetacarpal,
+    LeftThumbProximal,
+    LeftThumbDistal,
+    LeftIndexProximal,
+    LeftIndexIntermediate,
+    LeftIndexDistal,
+    LeftMiddleProximal,
+    LeftMiddleIntermediate,
+    LeftMiddleDistal,
+    LeftRingProximal,
+    LeftRingIntermediate,
+    LeftRingDistal,
+    LeftLittleProximal,
+    LeftLittleIntermediate,
+    LeftLittleDistal,
+
+    // Canonical Godot SkeletonProfileHumanoid / VRM Right Fingers (15 bones)
+    RightThumbMetacarpal,
+    RightThumbProximal,
+    RightThumbDistal,
+    RightIndexProximal,
+    RightIndexIntermediate,
+    RightIndexDistal,
+    RightMiddleProximal,
+    RightMiddleIntermediate,
+    RightMiddleDistal,
+    RightRingProximal,
+    RightRingIntermediate,
+    RightRingDistal,
+    RightLittleProximal,
+    RightLittleIntermediate,
+    RightLittleDistal
 }
 
 /// <summary>
@@ -176,7 +210,231 @@ public static class HumanoidBoneMap
         ["righttoes"] = HumanoidBone.RightToes,
         ["righttoebase"] = HumanoidBone.RightToes,
         ["toer"] = HumanoidBone.RightToes,
-        ["toesr"] = HumanoidBone.RightToes
+        ["toesr"] = HumanoidBone.RightToes,
+
+        // --- Left Fingers (Godot SkeletonProfileHumanoid, VRM, Mixamo, Blender Rigify) ---
+        ["leftthumbmetacarpal"] = HumanoidBone.LeftThumbMetacarpal,
+        ["leftthumb1"] = HumanoidBone.LeftThumbMetacarpal,
+        ["lefthandthumb1"] = HumanoidBone.LeftThumbMetacarpal,
+        ["thumb01l"] = HumanoidBone.LeftThumbMetacarpal,
+        ["thumb1l"] = HumanoidBone.LeftThumbMetacarpal,
+
+        ["leftthumbproximal"] = HumanoidBone.LeftThumbProximal,
+        ["leftthumb2"] = HumanoidBone.LeftThumbProximal,
+        ["lefthandthumb2"] = HumanoidBone.LeftThumbProximal,
+        ["thumb02l"] = HumanoidBone.LeftThumbProximal,
+        ["thumb2l"] = HumanoidBone.LeftThumbProximal,
+
+        ["leftthumbdistal"] = HumanoidBone.LeftThumbDistal,
+        ["leftthumb3"] = HumanoidBone.LeftThumbDistal,
+        ["lefthandthumb3"] = HumanoidBone.LeftThumbDistal,
+        ["thumb03l"] = HumanoidBone.LeftThumbDistal,
+        ["thumb3l"] = HumanoidBone.LeftThumbDistal,
+
+        ["leftindexproximal"] = HumanoidBone.LeftIndexProximal,
+        ["leftindex1"] = HumanoidBone.LeftIndexProximal,
+        ["lefthandindex1"] = HumanoidBone.LeftIndexProximal,
+        ["findex01l"] = HumanoidBone.LeftIndexProximal,
+        ["index01l"] = HumanoidBone.LeftIndexProximal,
+        ["index1l"] = HumanoidBone.LeftIndexProximal,
+
+        ["leftindexintermediate"] = HumanoidBone.LeftIndexIntermediate,
+        ["leftindex2"] = HumanoidBone.LeftIndexIntermediate,
+        ["lefthandindex2"] = HumanoidBone.LeftIndexIntermediate,
+        ["findex02l"] = HumanoidBone.LeftIndexIntermediate,
+        ["index02l"] = HumanoidBone.LeftIndexIntermediate,
+        ["index2l"] = HumanoidBone.LeftIndexIntermediate,
+
+        ["leftindexdistal"] = HumanoidBone.LeftIndexDistal,
+        ["leftindex3"] = HumanoidBone.LeftIndexDistal,
+        ["lefthandindex3"] = HumanoidBone.LeftIndexDistal,
+        ["findex03l"] = HumanoidBone.LeftIndexDistal,
+        ["index03l"] = HumanoidBone.LeftIndexDistal,
+        ["index3l"] = HumanoidBone.LeftIndexDistal,
+
+        ["leftmiddleproximal"] = HumanoidBone.LeftMiddleProximal,
+        ["leftmiddle1"] = HumanoidBone.LeftMiddleProximal,
+        ["lefthandmiddle1"] = HumanoidBone.LeftMiddleProximal,
+        ["fmiddle01l"] = HumanoidBone.LeftMiddleProximal,
+        ["middle01l"] = HumanoidBone.LeftMiddleProximal,
+        ["middle1l"] = HumanoidBone.LeftMiddleProximal,
+
+        ["leftmiddleintermediate"] = HumanoidBone.LeftMiddleIntermediate,
+        ["leftmiddle2"] = HumanoidBone.LeftMiddleIntermediate,
+        ["lefthandmiddle2"] = HumanoidBone.LeftMiddleIntermediate,
+        ["fmiddle02l"] = HumanoidBone.LeftMiddleIntermediate,
+        ["middle02l"] = HumanoidBone.LeftMiddleIntermediate,
+        ["middle2l"] = HumanoidBone.LeftMiddleIntermediate,
+
+        ["leftmiddledistal"] = HumanoidBone.LeftMiddleDistal,
+        ["leftmiddle3"] = HumanoidBone.LeftMiddleDistal,
+        ["lefthandmiddle3"] = HumanoidBone.LeftMiddleDistal,
+        ["fmiddle03l"] = HumanoidBone.LeftMiddleDistal,
+        ["middle03l"] = HumanoidBone.LeftMiddleDistal,
+        ["middle3l"] = HumanoidBone.LeftMiddleDistal,
+
+        ["leftringproximal"] = HumanoidBone.LeftRingProximal,
+        ["leftring1"] = HumanoidBone.LeftRingProximal,
+        ["lefthandring1"] = HumanoidBone.LeftRingProximal,
+        ["fring01l"] = HumanoidBone.LeftRingProximal,
+        ["ring01l"] = HumanoidBone.LeftRingProximal,
+        ["ring1l"] = HumanoidBone.LeftRingProximal,
+
+        ["leftringintermediate"] = HumanoidBone.LeftRingIntermediate,
+        ["leftring2"] = HumanoidBone.LeftRingIntermediate,
+        ["lefthandring2"] = HumanoidBone.LeftRingIntermediate,
+        ["fring02l"] = HumanoidBone.LeftRingIntermediate,
+        ["ring02l"] = HumanoidBone.LeftRingIntermediate,
+        ["ring2l"] = HumanoidBone.LeftRingIntermediate,
+
+        ["leftringdistal"] = HumanoidBone.LeftRingDistal,
+        ["leftring3"] = HumanoidBone.LeftRingDistal,
+        ["lefthandring3"] = HumanoidBone.LeftRingDistal,
+        ["fring03l"] = HumanoidBone.LeftRingDistal,
+        ["ring03l"] = HumanoidBone.LeftRingDistal,
+        ["ring3l"] = HumanoidBone.LeftRingDistal,
+
+        ["leftlittleproximal"] = HumanoidBone.LeftLittleProximal,
+        ["leftlittle1"] = HumanoidBone.LeftLittleProximal,
+        ["leftpinky1"] = HumanoidBone.LeftLittleProximal,
+        ["lefthandpinky1"] = HumanoidBone.LeftLittleProximal,
+        ["fpinky01l"] = HumanoidBone.LeftLittleProximal,
+        ["pinky01l"] = HumanoidBone.LeftLittleProximal,
+        ["pinky1l"] = HumanoidBone.LeftLittleProximal,
+        ["little01l"] = HumanoidBone.LeftLittleProximal,
+        ["little1l"] = HumanoidBone.LeftLittleProximal,
+
+        ["leftlittleintermediate"] = HumanoidBone.LeftLittleIntermediate,
+        ["leftlittle2"] = HumanoidBone.LeftLittleIntermediate,
+        ["leftpinky2"] = HumanoidBone.LeftLittleIntermediate,
+        ["lefthandpinky2"] = HumanoidBone.LeftLittleIntermediate,
+        ["fpinky02l"] = HumanoidBone.LeftLittleIntermediate,
+        ["pinky02l"] = HumanoidBone.LeftLittleIntermediate,
+        ["pinky2l"] = HumanoidBone.LeftLittleIntermediate,
+        ["little02l"] = HumanoidBone.LeftLittleIntermediate,
+        ["little2l"] = HumanoidBone.LeftLittleIntermediate,
+
+        ["leftlittledistal"] = HumanoidBone.LeftLittleDistal,
+        ["leftlittle3"] = HumanoidBone.LeftLittleDistal,
+        ["leftpinky3"] = HumanoidBone.LeftLittleDistal,
+        ["lefthandpinky3"] = HumanoidBone.LeftLittleDistal,
+        ["fpinky03l"] = HumanoidBone.LeftLittleDistal,
+        ["pinky03l"] = HumanoidBone.LeftLittleDistal,
+        ["pinky3l"] = HumanoidBone.LeftLittleDistal,
+        ["little03l"] = HumanoidBone.LeftLittleDistal,
+        ["little3l"] = HumanoidBone.LeftLittleDistal,
+
+        // --- Right Fingers (Godot SkeletonProfileHumanoid, VRM, Mixamo, Blender Rigify) ---
+        ["rightthumbmetacarpal"] = HumanoidBone.RightThumbMetacarpal,
+        ["rightthumb1"] = HumanoidBone.RightThumbMetacarpal,
+        ["righthandthumb1"] = HumanoidBone.RightThumbMetacarpal,
+        ["thumb01r"] = HumanoidBone.RightThumbMetacarpal,
+        ["thumb1r"] = HumanoidBone.RightThumbMetacarpal,
+
+        ["rightthumbproximal"] = HumanoidBone.RightThumbProximal,
+        ["rightthumb2"] = HumanoidBone.RightThumbProximal,
+        ["righthandthumb2"] = HumanoidBone.RightThumbProximal,
+        ["thumb02r"] = HumanoidBone.RightThumbProximal,
+        ["thumb2r"] = HumanoidBone.RightThumbProximal,
+
+        ["rightthumbdistal"] = HumanoidBone.RightThumbDistal,
+        ["rightthumb3"] = HumanoidBone.RightThumbDistal,
+        ["righthandthumb3"] = HumanoidBone.RightThumbDistal,
+        ["thumb03r"] = HumanoidBone.RightThumbDistal,
+        ["thumb3r"] = HumanoidBone.RightThumbDistal,
+
+        ["rightindexproximal"] = HumanoidBone.RightIndexProximal,
+        ["rightindex1"] = HumanoidBone.RightIndexProximal,
+        ["righthandindex1"] = HumanoidBone.RightIndexProximal,
+        ["findex01r"] = HumanoidBone.RightIndexProximal,
+        ["index01r"] = HumanoidBone.RightIndexProximal,
+        ["index1r"] = HumanoidBone.RightIndexProximal,
+
+        ["rightindexintermediate"] = HumanoidBone.RightIndexIntermediate,
+        ["rightindex2"] = HumanoidBone.RightIndexIntermediate,
+        ["righthandindex2"] = HumanoidBone.RightIndexIntermediate,
+        ["findex02r"] = HumanoidBone.RightIndexIntermediate,
+        ["index02r"] = HumanoidBone.RightIndexIntermediate,
+        ["index2r"] = HumanoidBone.RightIndexIntermediate,
+
+        ["rightindexdistal"] = HumanoidBone.RightIndexDistal,
+        ["rightindex3"] = HumanoidBone.RightIndexDistal,
+        ["righthandindex3"] = HumanoidBone.RightIndexDistal,
+        ["findex03r"] = HumanoidBone.RightIndexDistal,
+        ["index03r"] = HumanoidBone.RightIndexDistal,
+        ["index3r"] = HumanoidBone.RightIndexDistal,
+
+        ["rightmiddleproximal"] = HumanoidBone.RightMiddleProximal,
+        ["rightmiddle1"] = HumanoidBone.RightMiddleProximal,
+        ["righthandmiddle1"] = HumanoidBone.RightMiddleProximal,
+        ["fmiddle01r"] = HumanoidBone.RightMiddleProximal,
+        ["middle01r"] = HumanoidBone.RightMiddleProximal,
+        ["middle1r"] = HumanoidBone.RightMiddleProximal,
+
+        ["rightmiddleintermediate"] = HumanoidBone.RightMiddleIntermediate,
+        ["rightmiddle2"] = HumanoidBone.RightMiddleIntermediate,
+        ["righthandmiddle2"] = HumanoidBone.RightMiddleIntermediate,
+        ["fmiddle02r"] = HumanoidBone.RightMiddleIntermediate,
+        ["middle02r"] = HumanoidBone.RightMiddleIntermediate,
+        ["middle2r"] = HumanoidBone.RightMiddleIntermediate,
+
+        ["rightmiddledistal"] = HumanoidBone.RightMiddleDistal,
+        ["rightmiddle3"] = HumanoidBone.RightMiddleDistal,
+        ["righthandmiddle3"] = HumanoidBone.RightMiddleDistal,
+        ["fmiddle03r"] = HumanoidBone.RightMiddleDistal,
+        ["middle03r"] = HumanoidBone.RightMiddleDistal,
+        ["middle3r"] = HumanoidBone.RightMiddleDistal,
+
+        ["rightringproximal"] = HumanoidBone.RightRingProximal,
+        ["rightring1"] = HumanoidBone.RightRingProximal,
+        ["righthandring1"] = HumanoidBone.RightRingProximal,
+        ["fring01r"] = HumanoidBone.RightRingProximal,
+        ["ring01r"] = HumanoidBone.RightRingProximal,
+        ["ring1r"] = HumanoidBone.RightRingProximal,
+
+        ["rightringintermediate"] = HumanoidBone.RightRingIntermediate,
+        ["rightring2"] = HumanoidBone.RightRingIntermediate,
+        ["righthandring2"] = HumanoidBone.RightRingIntermediate,
+        ["fring02r"] = HumanoidBone.RightRingIntermediate,
+        ["ring02r"] = HumanoidBone.RightRingIntermediate,
+        ["ring2r"] = HumanoidBone.RightRingIntermediate,
+
+        ["rightringdistal"] = HumanoidBone.RightRingDistal,
+        ["rightring3"] = HumanoidBone.RightRingDistal,
+        ["righthandring3"] = HumanoidBone.RightRingDistal,
+        ["fring03r"] = HumanoidBone.RightRingDistal,
+        ["ring03r"] = HumanoidBone.RightRingDistal,
+        ["ring3r"] = HumanoidBone.RightRingDistal,
+
+        ["rightlittleproximal"] = HumanoidBone.RightLittleProximal,
+        ["rightlittle1"] = HumanoidBone.RightLittleProximal,
+        ["rightpinky1"] = HumanoidBone.RightLittleProximal,
+        ["righthandpinky1"] = HumanoidBone.RightLittleProximal,
+        ["fpinky01r"] = HumanoidBone.RightLittleProximal,
+        ["pinky01r"] = HumanoidBone.RightLittleProximal,
+        ["pinky1r"] = HumanoidBone.RightLittleProximal,
+        ["little01r"] = HumanoidBone.RightLittleProximal,
+        ["little1r"] = HumanoidBone.RightLittleProximal,
+
+        ["rightlittleintermediate"] = HumanoidBone.RightLittleIntermediate,
+        ["rightlittle2"] = HumanoidBone.RightLittleIntermediate,
+        ["rightpinky2"] = HumanoidBone.RightLittleIntermediate,
+        ["righthandpinky2"] = HumanoidBone.RightLittleIntermediate,
+        ["fpinky02r"] = HumanoidBone.RightLittleIntermediate,
+        ["pinky02r"] = HumanoidBone.RightLittleIntermediate,
+        ["pinky2r"] = HumanoidBone.RightLittleIntermediate,
+        ["little02r"] = HumanoidBone.RightLittleIntermediate,
+        ["little2r"] = HumanoidBone.RightLittleIntermediate,
+
+        ["rightlittledistal"] = HumanoidBone.RightLittleDistal,
+        ["rightlittle3"] = HumanoidBone.RightLittleDistal,
+        ["rightpinky3"] = HumanoidBone.RightLittleDistal,
+        ["righthandpinky3"] = HumanoidBone.RightLittleDistal,
+        ["fpinky03r"] = HumanoidBone.RightLittleDistal,
+        ["pinky03r"] = HumanoidBone.RightLittleDistal,
+        ["pinky3r"] = HumanoidBone.RightLittleDistal,
+        ["little03r"] = HumanoidBone.RightLittleDistal,
+        ["little3r"] = HumanoidBone.RightLittleDistal
     };
 
     /// <summary>
@@ -205,8 +463,92 @@ public static class HumanoidBoneMap
         HumanoidBone.RightFoot => HumanoidBone.LeftFoot,
         HumanoidBone.LeftToes => HumanoidBone.RightToes,
         HumanoidBone.RightToes => HumanoidBone.LeftToes,
+        HumanoidBone.LeftThumbMetacarpal => HumanoidBone.RightThumbMetacarpal,
+        HumanoidBone.RightThumbMetacarpal => HumanoidBone.LeftThumbMetacarpal,
+        HumanoidBone.LeftThumbProximal => HumanoidBone.RightThumbProximal,
+        HumanoidBone.RightThumbProximal => HumanoidBone.LeftThumbProximal,
+        HumanoidBone.LeftThumbDistal => HumanoidBone.RightThumbDistal,
+        HumanoidBone.RightThumbDistal => HumanoidBone.LeftThumbDistal,
+        HumanoidBone.LeftIndexProximal => HumanoidBone.RightIndexProximal,
+        HumanoidBone.RightIndexProximal => HumanoidBone.LeftIndexProximal,
+        HumanoidBone.LeftIndexIntermediate => HumanoidBone.RightIndexIntermediate,
+        HumanoidBone.RightIndexIntermediate => HumanoidBone.LeftIndexIntermediate,
+        HumanoidBone.LeftIndexDistal => HumanoidBone.RightIndexDistal,
+        HumanoidBone.RightIndexDistal => HumanoidBone.LeftIndexDistal,
+        HumanoidBone.LeftMiddleProximal => HumanoidBone.RightMiddleProximal,
+        HumanoidBone.RightMiddleProximal => HumanoidBone.LeftMiddleProximal,
+        HumanoidBone.LeftMiddleIntermediate => HumanoidBone.RightMiddleIntermediate,
+        HumanoidBone.RightMiddleIntermediate => HumanoidBone.LeftMiddleIntermediate,
+        HumanoidBone.LeftMiddleDistal => HumanoidBone.RightMiddleDistal,
+        HumanoidBone.RightMiddleDistal => HumanoidBone.LeftMiddleDistal,
+        HumanoidBone.LeftRingProximal => HumanoidBone.RightRingProximal,
+        HumanoidBone.RightRingProximal => HumanoidBone.LeftRingProximal,
+        HumanoidBone.LeftRingIntermediate => HumanoidBone.RightRingIntermediate,
+        HumanoidBone.RightRingIntermediate => HumanoidBone.LeftRingIntermediate,
+        HumanoidBone.LeftRingDistal => HumanoidBone.RightRingDistal,
+        HumanoidBone.RightRingDistal => HumanoidBone.LeftRingDistal,
+        HumanoidBone.LeftLittleProximal => HumanoidBone.RightLittleProximal,
+        HumanoidBone.RightLittleProximal => HumanoidBone.LeftLittleProximal,
+        HumanoidBone.LeftLittleIntermediate => HumanoidBone.RightLittleIntermediate,
+        HumanoidBone.RightLittleIntermediate => HumanoidBone.LeftLittleIntermediate,
+        HumanoidBone.LeftLittleDistal => HumanoidBone.RightLittleDistal,
+        HumanoidBone.RightLittleDistal => HumanoidBone.LeftLittleDistal,
         _ => bone
     };
+
+    /// <summary>
+    /// Attempts to swap common left/right naming conventions on an unmapped extra bone name
+    /// (e.g., <c>ToeBig.L</c> &lt;-&gt; <c>ToeBig.R</c>, <c>Wing_L</c> &lt;-&gt; <c>Wing_R</c>, <c>LeftEar</c> &lt;-&gt; <c>RightEar</c>).
+    /// </summary>
+    public static bool TryMirrorRawBoneName(string rawBoneName, out string mirrored)
+    {
+        if (string.IsNullOrWhiteSpace(rawBoneName))
+        {
+            mirrored = rawBoneName;
+            return false;
+        }
+
+        (string Left, string Right)[] pairs =
+        [
+            (".L", ".R"), (".l", ".r"),
+            ("_L", "_R"), ("_l", "_r"),
+            ("-L", "-R"), ("-l", "-r"),
+            ("Left", "Right"), ("left", "right"), ("LEFT", "RIGHT")
+        ];
+
+        foreach (var (left, right) in pairs)
+        {
+            if (rawBoneName.EndsWith(left, StringComparison.Ordinal))
+            {
+                mirrored = rawBoneName[..^left.Length] + right;
+                return true;
+            }
+
+            if (rawBoneName.EndsWith(right, StringComparison.Ordinal))
+            {
+                mirrored = rawBoneName[..^right.Length] + left;
+                return true;
+            }
+        }
+
+        foreach (var (left, right) in new (string, string)[] { ("Left", "Right"), ("left", "right"), ("LEFT", "RIGHT") })
+        {
+            if (rawBoneName.Contains(left, StringComparison.Ordinal))
+            {
+                mirrored = rawBoneName.Replace(left, right, StringComparison.Ordinal);
+                return true;
+            }
+
+            if (rawBoneName.Contains(right, StringComparison.Ordinal))
+            {
+                mirrored = rawBoneName.Replace(right, left, StringComparison.Ordinal);
+                return true;
+            }
+        }
+
+        mirrored = rawBoneName;
+        return false;
+    }
 
     /// <summary>
     /// Attempts to resolve an arbitrary skeleton bone name (e.g., <c>LeftUpperArm</c>, <c>mixamorig:LeftArm</c>,

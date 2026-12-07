@@ -25,6 +25,13 @@ public sealed record CharacterModelEntry
     [JsonPropertyName("tags")]
     public IReadOnlyList<string> Tags { get; init; } = [];
 
+    /// <summary>
+    /// Optional user-defined body types or races for this character (e.g., <c>["humanoid"]</c>, <c>["bird"]</c>).
+    /// Empty means unspecified.
+    /// </summary>
+    [JsonPropertyName("body_types")]
+    public IReadOnlyList<string> BodyTypes { get; init; } = [];
+
     [JsonPropertyName("default_scale")]
     public float DefaultScale { get; init; } = 1.0f;
 }

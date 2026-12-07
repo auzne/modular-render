@@ -107,6 +107,13 @@ public sealed record CharacterTrack
     [JsonPropertyName("pack_id")]
     public string? PackId { get; init; } = "builtin_starter";
 
+    /// <summary>
+    /// Optional user-defined body types / races for this character (e.g., <c>["humanoid"]</c>,
+    /// <c>["bird"]</c>, <c>["cat"]</c>). Used for non-blocking animation compatibility suggestions.
+    /// </summary>
+    [JsonPropertyName("body_types")]
+    public IReadOnlyList<string> BodyTypes { get; init; } = [];
+
     [JsonPropertyName("start_offset_seconds")]
     public float StartOffsetSeconds { get; init; }
 
