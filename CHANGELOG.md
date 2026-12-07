@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-07
+
 ### Added
 - **Step 3.5 — Deterministic Articulated Ragdoll Physics & SpringBone Layering** (`RagdollModels`, `RagdollSolver`, `ScenePropColliderExtractor`, `GodotRagdollSkeletonAdapter`, `CompiledTrackPlayer`, `SceneryStageController`, `CharacterStageController`, `TimelineSequencerPanel`, `SequencerInspectorPanel`, `MainWorkspace`):
   - Implemented a pure-C# fixed-timestep **XPBD articulated humanoid ragdoll solver** (`RagdollSolver`) reusing Step 3.4's `BakedBonePoseCache` (with both local bone rotations and world-anchored hips local positions) for instant (~10ms), bit-deterministic baking across Linux/Windows/macOS, interactive forward/reverse scrubbing, and headless CLI `--render` export across glTF, VRM, and MMD rigs (including MMD D-bone inheritance).

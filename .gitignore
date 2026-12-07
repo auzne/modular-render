@@ -48,3 +48,6 @@ desktop.ini
 # Sessions history
 .sessions.md
 
+# Assets for local testing
+assets/local
+

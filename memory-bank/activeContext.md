@@ -1,8 +1,8 @@
 # Active Context
 
 ## Current Stage
-**Phase 3 Complete — Step 3.5 Implemented (Unreleased on top of `v0.11.0`)**:
-- **Step 3.5 (Deterministic Articulated Ragdoll Physics & SpringBone Layering)**:
+**Phase 3 Complete (`v0.12.0`)**:
+- **v0.12.0 — Step 3.5 (Deterministic Articulated Ragdoll Physics & SpringBone Layering)**:
   - **Pure-C# Deterministic XPBD Ragdoll Engine (`RagdollModels`, `RagdollSolver`, `ScenePropColliderExtractor`, `GodotRagdollSkeletonAdapter`, `CompiledTrackPlayer`, `SceneryStageController`, `CharacterStageController`)**: Added `CharacterRagdollSpan` (`ragdoll_spans` on `CharacterTrack`) with instant synchronous fixed-timestep XPBD articulated humanoid simulation baking directly into `BakedBonePoseCache` (local rotations + world-anchored Hips positions, partial `blendWeight` recovery blend-out, and MMD `ApplyBoneInheritanceRules` sync), inherited bone velocities, directional knockback impulses (`Torso`/`FullBody`/`Head`/`Hips`), active-ragdoll `muscle_stiffness`, anatomical pelvis/ribcage trusses and knee/elbow/spine joint limits, self-collision, floor/prop/scenery triangle-mesh collisions, and SpringBone hair/cloth layered automatically on top of baked ragdoll poses.
   - **Timeline & Inspector Ragdoll Authoring (`TimelineSequencerPanel`, `SequencerInspectorPanel`, `TimelineCommands`, `SceneProject`, `MainWorkspace`)**: Added reversible `Add/Update/RemoveCharacterRagdollSpanCommand` Undo/Redo, Timeline **`+ Ragdoll`** toolbar action & draggable/resizable `Ragdoll` sub-row (showing recovery blend-out tail and `Hold Until End` badges), `F2`/`Delete`/context-menu controls, and a full **Ragdoll Span Inspector** with live bake status, collision/solver controls, **Re-Bake Ragdoll Cache**, and 1-click impulse presets (**Drop Limp**, **Shove Back**, **Launch Up**).
 - **v0.11.0 (MMD Rigging/Physics Fixes, Timed Part/Physics Cues & Workspace UX)**:
@@ -73,4 +73,4 @@ Full solution builds with 0 warnings/0 errors across `Debug` & `Release`, 109/10
   - Backlog / Low-priority: GitHub Pages project site; UI improvements & additional themes (beyond Dark Studio); non-English translation catalogs; Animation inheritance (e.g. `hand-holding-walk` inheriting `walk`); Executable signing (Phase 4); Object deformation (couches/beds via deterministic contact-zone blendshapes/shaders + character weight).
 
 ## Immediate Next Steps (Phase 4)
-1. **Phase 4 Planning & Prioritization**: Confirm first Phase 4 milestone with the user — **3D Scene & Animation Export (`glTF`/`USD`/`FBX`)**, **Offline Photorealistic Render Bridge (headless Blender Cycles)**, **Liquid Simulation Support**, **Community Marketplace**, or **Executable Signing/Notarization** (plus optional `v0.12.0` release bump for Phase 3 completion / Step 3.5).
+1. **Phase 4 Planning & Prioritization**: Confirm first Phase 4 milestone with the user — **3D Scene & Animation Export (`glTF`/`USD`/`FBX`)**, **Offline Photorealistic Render Bridge (headless Blender Cycles)**, **Liquid Simulation Support**, **Community Marketplace**, or **Executable Signing/Notarization**.
