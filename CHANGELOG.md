@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-07
+
 ### Added
 - **Persistent Imported Characters Library & `Done` Import Action** (`UserCharacterLibrary`, `CharacterImportDialog`, `AssetBrowserPanel`, `MainWorkspace`): Imported custom character models (`.glb`, `.gltf`, `.vrm`, `.pmx`, `.pmd`) are now persisted across sessions in `user://imported_characters.json` and displayed directly in the Asset Browser **Characters** tab with live 3D turntable preview, 1-click **Apply**, **`+` Spawn**, and **`x` Remove** (keeps file on disk). Added a **`Done`** button to `CharacterImportDialog` to save a character into the workspace library without spawning a track or replacing the active character.
 - **Native System File Explorer Dialogs** (`MainWorkspace`, `CharacterImportDialog`, `SequencerInspectorPanel`): Enabled `UseNativeDialog = true` (when not headless) across character import, scenery import, audio clip, and Rhubarb lip-sync file browsers so all project/asset browsing consistently opens the OS native file picker.
