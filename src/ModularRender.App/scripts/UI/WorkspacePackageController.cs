@@ -49,6 +49,7 @@ public sealed class WorkspacePackageController
     }
 
     public string? CurrentProjectPath { get; private set; }
+    public bool UseNativeFileDialogs { get; set; } = true;
 
     public event Action<SceneProject, string, ProjectLoadResult>? ProjectLoaded;
     public event Action<SceneProject, string>? ProjectSaved;
@@ -301,7 +302,7 @@ public sealed class WorkspacePackageController
             FileMode = mode,
             Access = FileDialog.AccessEnum.Filesystem,
             Filters = filters,
-            UseNativeDialog = !_isHeadless,
+            UseNativeDialog = !_isHeadless && UseNativeFileDialogs,
             Size = new Vector2I(760, 480)
         };
 

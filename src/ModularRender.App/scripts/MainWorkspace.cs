@@ -18,6 +18,7 @@ using ModularRender.Core.Packaging;
 using ModularRender.Core.Packs;
 using ModularRender.Core.Physics;
 using ModularRender.Core.SceneGraph;
+using ModularRender.Core.Settings;
 using ModularRender.Core.Timeline;
 using CoreAnimationLibrary = ModularRender.Core.Packs.AnimationLibrary;
 
@@ -69,7 +70,10 @@ public partial class MainWorkspace : Control
     private WorkspaceDockHost? _dockHost;
     private RecentProjectsStore? _recentProjects;
     private UserCharacterLibrary? _userCharacterLibrary;
+    private AppSettingsStore? _appSettingsStore;
+    private SubViewport? _sceneViewport;
     private ProjectLauncherOverlay? _launcherOverlay;
+    private AppSettingsOverlay? _settingsOverlay;
     private MenuButton? _viewMenuButton;
     private WorkspacePackageController? _packageController;
     private DeterministicSceneRenderer? _sceneRenderer;
@@ -120,7 +124,12 @@ public partial class MainWorkspace : Control
 
     public override void _Ready()
     {
-        Loc.Initialize();
+        _appSettingsStore = new AppSettingsStore(
+            ResolveUserDataFilePath("app_settings.json"),
+            ResolveUserDataFilePath("override.cfg"));
+        var appSettings = _appSettingsStore.Load();
+
+        Loc.Initialize(appSettings.LocaleCode);
         WorkspaceThemeManager.ApplyTo(this);
 
         _appVersion = ProjectSettings.GetSetting("application/config/version", "0.12.1").AsString();
@@ -133,7 +142,9 @@ public partial class MainWorkspace : Control
         if (!_isHeadless && !parsedCli.IsRenderCommand)
             GetTree().AutoAcceptQuit = false;
 
-        InitializeWorkspace(_appVersion, showStartupLauncher: !parsedCli.IsRenderCommand && !_isHeadless);
+        InitializeWorkspace(
+            _appVersion,
+            showStartupLauncher: !parsedCli.IsRenderCommand && !_isHeadless && appSettings.ShowLauncherOnStartup);
 
         if (parsedCli.IsRenderCommand)
         {
@@ -146,7 +157,8 @@ public partial class MainWorkspace : Control
     {
         if (what == (int)NotificationWMCloseRequest)
         {
-            if (_isHeadless || !_hasActiveUserSession || !_isProjectDirty)
+            var confirmOnExit = _appSettingsStore?.Current.ConfirmUnsavedOnExit ?? true;
+            if (_isHeadless || !_hasActiveUserSession || !_isProjectDirty || !confirmOnExit)
             {
                 GetTree().Quit(0);
                 return;
@@ -183,6 +195,17 @@ public partial class MainWorkspace : Control
     {
         if (@event is not InputEventKey { Pressed: true, Echo: false } keyEvent)
             return;
+
+        if (_settingsOverlay is { Visible: true })
+        {
+            if (keyEvent.Keycode == Key.Escape)
+            {
+                _settingsOverlay.HideSettings();
+                GetViewport().SetInputAsHandled();
+            }
+
+            return;
+        }
 
         if (_viewportTransform is { IsActive: true } && _viewportTransform.HandleKeyInput(keyEvent))
         {
@@ -237,6 +260,13 @@ public partial class MainWorkspace : Control
             if (keyEvent.Keycode == Key.E)
             {
                 _exportDialog?.OpenWithTimeline(_compiledTimeline);
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+
+            if (keyEvent.Keycode == Key.Comma)
+            {
+                _settingsOverlay?.ShowSettings();
                 GetViewport().SetInputAsHandled();
                 return;
             }
@@ -321,6 +351,7 @@ public partial class MainWorkspace : Control
         var viewportPanel = GetNode<PanelContainer>("RootVBox/MainVSplit/TopHSplit/ViewportPanel");
         var viewportContainer = GetNode<SubViewportContainer>("RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer");
         var sceneViewport = GetNode<SubViewport>("RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport");
+        _sceneViewport = sceneViewport;
         var worldEnvironment = GetNode<WorldEnvironment>("RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport/WorldEnvironment");
         var camera = GetNode<Camera3D>("RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport/Camera3D");
         var keyLight = GetNode<DirectionalLight3D>("RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport/DirectionalLight3D");
@@ -717,6 +748,15 @@ public partial class MainWorkspace : Control
                 defaultFlyoutExtent: 330f);
 
             _dockHost.RegisterPanel(
+                panelId: "timeline_properties",
+                title: Loc.T("dock.panel_properties_title", "Timeline Properties"),
+                shortTabLabel: Loc.T("dock.panel_properties_tab", "Properties"),
+                content: _sequencerPanel.InspectorPanel,
+                defaultZone: DockZone.Right,
+                defaultState: DockPanelState.Pinned,
+                defaultFlyoutExtent: 340f);
+
+            _dockHost.RegisterPanel(
                 panelId: "timeline_sequencer",
                 title: Loc.T("dock.panel_timeline_title", "Timeline Sequencer"),
                 shortTabLabel: Loc.T("dock.panel_timeline_tab", "Timeline"),
@@ -782,8 +822,22 @@ public partial class MainWorkspace : Control
                     _launcherOverlay.HideLauncher();
             });
         };
+        _launcherOverlay.SettingsRequested += () => _settingsOverlay?.ShowSettings();
         _launcherOverlay.DismissRequested += () => _launcherOverlay.HideLauncher();
         AddChild(_launcherOverlay);
+
+        // 9. Software-wide Settings overlay (mounted above launcher & workspace)
+        if (_appSettingsStore is not null)
+        {
+            _settingsOverlay = new AppSettingsOverlay(_appSettingsStore, appVersion);
+            _settingsOverlay.SettingsChanged += ApplyAppSettings;
+            _settingsOverlay.RestartRequested += OnSettingsRestartRequested;
+            AddChild(_settingsOverlay);
+
+            ApplyAppSettings(_appSettingsStore.Current);
+            if (_appSettingsStore.Current.ShowTransitionGhostsByDefault && _ghostsCheck is not null)
+                _ghostsCheck.ButtonPressed = true;
+        }
 
         if (showStartupLauncher)
         {
@@ -829,6 +883,7 @@ public partial class MainWorkspace : Control
         filePopup.AddSeparator();
         filePopup.AddItem(Loc.T("menu.file.export", "Export Video / Image Sequence...  [Ctrl+E]"), 6);
         filePopup.AddSeparator();
+        filePopup.AddItem(Loc.T("menu.file.settings", "Settings...  [Ctrl+,]"), 11);
         filePopup.AddItem(Loc.T("menu.file.reset_demo", "Reset Demo Scene"), 5);
         filePopup.IdPressed += id =>
         {
@@ -872,6 +927,9 @@ public partial class MainWorkspace : Control
                     break;
                 case 10:
                     _characterImportDialog?.OpenDialog();
+                    break;
+                case 11:
+                    _settingsOverlay?.ShowSettings();
                     break;
             }
         };
@@ -923,6 +981,14 @@ public partial class MainWorkspace : Control
         viewPopup.IdPressed += OnViewMenuIdPressed;
         row.AddChild(_viewMenuButton);
         RefreshViewMenuItems();
+
+        var settingsBtn = new Button
+        {
+            Text = Loc.T("menu.settings.title", "Settings"),
+            TooltipText = Loc.T("menu.settings.tooltip", "Configure software-wide graphics backend (Vulkan / OpenGL), viewport, and export settings (Ctrl+,)")
+        };
+        settingsBtn.Pressed += () => _settingsOverlay?.ShowSettings();
+        row.AddChild(settingsBtn);
 
         row.AddChild(new VSeparator());
 
@@ -1569,12 +1635,16 @@ public partial class MainWorkspace : Control
                 Title = "Import Scenery (.glb / .gltf from Blender or Scenery Pack)",
                 FileMode = FileDialog.FileModeEnum.OpenFile,
                 Access = FileDialog.AccessEnum.Filesystem,
-                UseNativeDialog = !string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase),
+                UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
                 Filters = ["*.glb, *.gltf ; glTF 2.0 3D Scenery (Blender / Standard)"],
                 Size = new Vector2I(760, 500)
             };
             _sceneryFileDialog.FileSelected += ImportSceneryFromFile;
             AddChild(_sceneryFileDialog);
+        }
+        else
+        {
+            _sceneryFileDialog.UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true);
         }
 
         _sceneryFileDialog.PopupCentered();
@@ -1983,9 +2053,11 @@ public partial class MainWorkspace : Control
         }
     }
 
-    private static SceneProject CreateEmptySceneProject()
+    private SceneProject CreateEmptySceneProject()
     {
-        var project = new SceneProject("untitled_scene", "Untitled Scene", frameRate: 30);
+        var defaultFps = _appSettingsStore?.Current.DefaultProjectFps ?? 30;
+        var defaultLookbook = _appSettingsStore?.Current.DefaultLookbookPreset ?? LookbookPresetId.SoftStudioPbr;
+        var project = new SceneProject("untitled_scene", "Untitled Scene", frameRate: defaultFps);
 
         var actorGraph = new SceneFlowGraph("graph_actor_1");
         actorGraph.AddNode(new SceneFlowNode
@@ -2010,8 +2082,86 @@ public partial class MainWorkspace : Control
             },
             actorGraph);
 
-        project.SetDefaultLookbookPreset(LookbookPresetId.SoftStudioPbr);
+        project.SetDefaultLookbookPreset(defaultLookbook);
         return project;
+    }
+
+    private void ApplyAppSettings(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        if (_sceneViewport is not null)
+        {
+            _sceneViewport.Msaa3D = settings.ViewportMsaa switch
+            {
+                ViewportMsaaLevel.Off => Godot.Viewport.Msaa.Disabled,
+                ViewportMsaaLevel.Msaa4x => Godot.Viewport.Msaa.Msaa4X,
+                ViewportMsaaLevel.Msaa8x => Godot.Viewport.Msaa.Msaa8X,
+                _ => Godot.Viewport.Msaa.Msaa2X
+            };
+        }
+
+        if (!_isHeadless)
+        {
+            try
+            {
+                DisplayServer.WindowSetVsyncMode(
+                    settings.VSyncEnabled
+                        ? DisplayServer.VSyncMode.Enabled
+                        : DisplayServer.VSyncMode.Disabled);
+                Engine.MaxFps = settings.ViewportMaxFps;
+            }
+            catch (Exception)
+            {
+                // Ignore display server errors in restricted environments.
+            }
+        }
+
+        if (_sequencerPanel is not null)
+            _sequencerPanel.InvertScrollAxes = settings.InvertTimelineScroll;
+
+        if (_propStage is not null)
+            _propStage.ShowAnchorGizmos = settings.ShowPropAnchorGizmos;
+
+        if (_sceneRenderer is not null)
+            _sceneRenderer.UncapFpsDuringExport = settings.UncapFpsDuringExport;
+
+        if (_packageController is not null)
+            _packageController.UseNativeFileDialogs = settings.UseNativeFileDialogs;
+
+        _exportDialog?.ApplyAppSettings(settings);
+        Loc.SetLocale(settings.LocaleCode);
+    }
+
+    private void OnSettingsRestartRequested()
+    {
+        void Relaunch()
+        {
+            try
+            {
+                var exePath = OS.GetExecutablePath();
+                string[] args = OS.HasFeature("standalone")
+                    ? []
+                    : ["--path", ProjectSettings.GlobalizePath("res://")];
+                OS.CreateProcess(exePath, args);
+                GetTree().Quit(0);
+            }
+            catch (Exception ex)
+            {
+                SetStatus($"Could not relaunch automatically ({ex.Message}). Please close and reopen Modular Render.", isError: true);
+            }
+        }
+
+        var confirmOnExit = _appSettingsStore?.Current.ConfirmUnsavedOnExit ?? true;
+        if (!_isHeadless && _hasActiveUserSession && _isProjectDirty && confirmOnExit)
+        {
+            _settingsOverlay?.HideSettings();
+            ConfirmDiscardUnsavedChanges(Relaunch);
+        }
+        else
+        {
+            Relaunch();
+        }
     }
 
     private SceneProject LoadStarterDemoProject()

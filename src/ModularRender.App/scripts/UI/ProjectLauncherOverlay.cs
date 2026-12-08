@@ -205,13 +205,22 @@ public sealed partial class ProjectLauncherOverlay : Control
         _recentListBox.AddThemeConstantOverride("separation", 6);
         recentScroll.AddChild(_recentListBox);
 
-        // 3. Footer (Return to Current Scene when reopened from File menu)
+        // 3. Footer (Settings on the left, Return to Current Scene on the right when reopened from File menu)
         var footerRow = new HBoxContainer
         {
-            Alignment = BoxContainer.AlignmentMode.End,
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         rootVBox.AddChild(footerRow);
+
+        var settingsBtn = new Button
+        {
+            Text = Loc.T("launcher.settings_button", "Settings..."),
+            TooltipText = Loc.T("launcher.settings_tooltip", "Configure Vulkan/OpenGL backend, viewport, and export preferences (Ctrl+,)")
+        };
+        settingsBtn.Pressed += () => SettingsRequested?.Invoke();
+        footerRow.AddChild(settingsBtn);
+
+        footerRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
         _returnWorkspaceButton = new Button
         {
@@ -228,6 +237,7 @@ public sealed partial class ProjectLauncherOverlay : Control
     public event Action? StarterDemoRequested;
     public event Action? OpenProjectDialogRequested;
     public event Action<string>? OpenRecentProjectRequested;
+    public event Action? SettingsRequested;
     public event Action? DismissRequested;
 
     public void ShowLauncher(bool canReturnToWorkspace)

@@ -1,0 +1,240 @@
+using System;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using ModularRender.Core.Timeline;
+
+namespace ModularRender.Core.Settings;
+
+/// <summary>
+/// Graphics rendering backend selected for Godot 4 startup (<c>user://override.cfg</c>).
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum GraphicsBackendMode
+{
+    /// <summary>
+    /// Godot Forward+ Vulkan renderer (default / recommended).
+    /// </summary>
+    Vulkan = 0,
+
+    /// <summary>
+    /// Godot Compatibility OpenGL renderer for older GPUs, VMs, or Vulkan driver workarounds.
+    /// </summary>
+    OpenGL = 1
+}
+
+/// <summary>
+/// 3D Multisample Anti-Aliasing quality for the interactive 3D viewport and deterministic export viewport.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ViewportMsaaLevel
+{
+    Off = 0,
+    Msaa2x = 1,
+    Msaa4x = 2,
+    Msaa8x = 3
+}
+
+/// <summary>
+/// Software-wide user preferences persisted across projects in <c>user://app_settings.json</c>.
+/// </summary>
+public sealed record AppSettings
+{
+    public const int CurrentSchemaVersion = 1;
+
+    public int SchemaVersion { get; init; } = CurrentSchemaVersion;
+
+    // --- Graphics & Viewport ---
+    public GraphicsBackendMode GraphicsBackend { get; init; } = GraphicsBackendMode.Vulkan;
+    public ViewportMsaaLevel ViewportMsaa { get; init; } = ViewportMsaaLevel.Msaa2x;
+    public bool VSyncEnabled { get; init; } = true;
+
+    /// <summary>
+    /// Interactive viewport frame-rate cap (<c>0</c> = Unlimited).
+    /// </summary>
+    public int ViewportMaxFps { get; init; } = 0;
+
+    public LookbookPresetId DefaultLookbookPreset { get; init; } = LookbookPresetId.SoftStudioPbr;
+
+    // --- Workspace & Controls ---
+    public bool ShowLauncherOnStartup { get; init; } = true;
+    public bool UseNativeFileDialogs { get; init; } = true;
+
+    /// <summary>
+    /// When <c>false</c> (default), mouse wheel scrolls vertically and Shift+wheel scrolls horizontally.
+    /// When <c>true</c>, normal wheel scrolls horizontally and Shift+wheel scrolls vertically.
+    /// </summary>
+    public bool InvertTimelineScroll { get; init; } = false;
+
+    public bool ConfirmUnsavedOnExit { get; init; } = true;
+    public bool ShowTransitionGhostsByDefault { get; init; } = false;
+    public bool ShowPropAnchorGizmos { get; init; } = true;
+    public string LocaleCode { get; init; } = "en";
+
+    // --- Export & Tools ---
+    public string? FfmpegExecutablePath { get; init; }
+    public int DefaultProjectFps { get; init; } = 30;
+    public string? DefaultExportDirectory { get; init; }
+
+    /// <summary>
+    /// Temporarily disables VSync and removes the FPS cap during deterministic video/image-sequence
+    /// export so the GPU renders frames as quickly as possible without waiting on display refresh.
+    /// </summary>
+    public bool UncapFpsDuringExport { get; init; } = true;
+
+    public static AppSettings Defaults => new();
+
+    public AppSettings Normalize()
+    {
+        var normalizedFpsCap = ViewportMaxFps <= 0 ? 0 : Math.Clamp(ViewportMaxFps, 15, 360);
+        var normalizedProjectFps = Math.Clamp(DefaultProjectFps, 1, 120);
+        var normalizedLocale = string.IsNullOrWhiteSpace(LocaleCode) ? "en" : LocaleCode.Trim();
+        var normalizedFfmpeg = string.IsNullOrWhiteSpace(FfmpegExecutablePath) ? null : FfmpegExecutablePath.Trim();
+        var normalizedExportDir = string.IsNullOrWhiteSpace(DefaultExportDirectory) ? null : DefaultExportDirectory.Trim();
+
+        var backend = Enum.IsDefined(GraphicsBackend) ? GraphicsBackend : GraphicsBackendMode.Vulkan;
+        var msaa = Enum.IsDefined(ViewportMsaa) ? ViewportMsaa : ViewportMsaaLevel.Msaa2x;
+        var lookbook = Enum.IsDefined(DefaultLookbookPreset) ? DefaultLookbookPreset : LookbookPresetId.SoftStudioPbr;
+
+        return this with
+        {
+            SchemaVersion = CurrentSchemaVersion,
+            GraphicsBackend = backend,
+            ViewportMsaa = msaa,
+            ViewportMaxFps = normalizedFpsCap,
+            DefaultLookbookPreset = lookbook,
+            LocaleCode = normalizedLocale,
+            FfmpegExecutablePath = normalizedFfmpeg,
+            DefaultProjectFps = normalizedProjectFps,
+            DefaultExportDirectory = normalizedExportDir
+        };
+    }
+
+    public static string ToGodotRenderingMethod(GraphicsBackendMode mode) => mode switch
+    {
+        GraphicsBackendMode.OpenGL => "gl_compatibility",
+        _ => "forward_plus"
+    };
+
+    public static GraphicsBackendMode? FromGodotRenderingMethod(string? renderingMethod)
+    {
+        if (string.IsNullOrWhiteSpace(renderingMethod))
+            return null;
+
+        return renderingMethod.Trim().ToLowerInvariant() switch
+        {
+            "forward_plus" or "mobile" => GraphicsBackendMode.Vulkan,
+            "gl_compatibility" => GraphicsBackendMode.OpenGL,
+            _ => null
+        };
+    }
+
+    /// <summary>
+    /// Builds the Godot 4 <c>override.cfg</c> content applied before <c>RenderingServer</c> initialization.
+    /// </summary>
+    public static string BuildGodotOverrideCfg(GraphicsBackendMode mode)
+    {
+        var method = ToGodotRenderingMethod(mode);
+        var sb = new StringBuilder();
+        sb.AppendLine("; Generated by Modular Render Settings.");
+        sb.AppendLine("; Loaded by Godot before initializing the graphics backend.");
+        sb.AppendLine();
+        sb.AppendLine("[rendering]");
+        sb.AppendLine($"renderer/rendering_method=\"{method}\"");
+        return sb.ToString();
+    }
+}
+
+/// <summary>
+/// Persists <see cref="AppSettings"/> to JSON and synchronizes Godot's startup <c>override.cfg</c>.
+/// </summary>
+public sealed class AppSettingsStore
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true
+    };
+
+    private readonly string _settingsFilePath;
+    private readonly string? _godotOverrideCfgPath;
+
+    public AppSettingsStore(string settingsFilePath, string? godotOverrideCfgPath = null)
+    {
+        if (string.IsNullOrWhiteSpace(settingsFilePath))
+            throw new ArgumentException("Settings file path is required.", nameof(settingsFilePath));
+
+        _settingsFilePath = settingsFilePath;
+        _godotOverrideCfgPath = godotOverrideCfgPath;
+        Current = AppSettings.Defaults;
+    }
+
+    public string SettingsFilePath => _settingsFilePath;
+    public string? GodotOverrideCfgPath => _godotOverrideCfgPath;
+    public AppSettings Current { get; private set; }
+
+    public AppSettings Load()
+    {
+        if (!File.Exists(_settingsFilePath))
+        {
+            Current = AppSettings.Defaults;
+            return Current;
+        }
+
+        try
+        {
+            var json = File.ReadAllText(_settingsFilePath);
+            var deserialized = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
+            Current = (deserialized ?? AppSettings.Defaults).Normalize();
+        }
+        catch (Exception)
+        {
+            Current = AppSettings.Defaults;
+        }
+
+        return Current;
+    }
+
+    public AppSettings Save(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        Current = settings.Normalize();
+
+        TryWriteFile(_settingsFilePath, JsonSerializer.Serialize(Current, JsonOptions));
+
+        if (!string.IsNullOrWhiteSpace(_godotOverrideCfgPath))
+            TryWriteFile(_godotOverrideCfgPath, AppSettings.BuildGodotOverrideCfg(Current.GraphicsBackend));
+
+        return Current;
+    }
+
+    public AppSettings ResetToDefaults() => Save(AppSettings.Defaults);
+
+    public string ToJson() => JsonSerializer.Serialize(Current, JsonOptions);
+
+    public static AppSettings FromJson(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return AppSettings.Defaults;
+
+        var parsed = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
+        return (parsed ?? AppSettings.Defaults).Normalize();
+    }
+
+    private static void TryWriteFile(string path, string contents)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
+
+            File.WriteAllText(path, contents);
+        }
+        catch (Exception)
+        {
+            // Ignore read-only user:// environments (e.g., sandboxed headless test runs).
+        }
+    }
+}

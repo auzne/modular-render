@@ -308,7 +308,8 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _captureViewportCamera = captureViewportCamera ?? throw new ArgumentNullException(nameof(captureViewportCamera));
         _getPlayheadTime = getPlayheadTime ?? throw new ArgumentNullException(nameof(getPlayheadTime));
 
-        CustomMinimumSize = new Vector2(285, 0);
+        CustomMinimumSize = new Vector2(220, 0);
+        SizeFlagsHorizontal = SizeFlags.ExpandFill;
         SizeFlagsVertical = SizeFlags.ExpandFill;
 
         var scroll = new ScrollContainer

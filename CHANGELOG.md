@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Software-Wide Settings Overlay (`AppSettings`, `AppSettingsStore`, `AppSettingsOverlay`, `MainWorkspace`, `ProjectLauncherOverlay`, `project.godot`)**:
+  - Added a dedicated modal **Settings** window (styled consistently with the Project Launcher) accessible from the top toolbar, `File -> Settings... [Ctrl+,]`, and the Project Launcher footer, persisted in `user://app_settings.json`.
+  - **Graphics & Viewport**: **Graphics Backend** switcher between **Vulkan (Forward+ — Default / Recommended)** and **OpenGL (Compatibility)** persisted via Godot's `user://override.cfg` (`application/config/project_settings_override`) with live active renderer readout, restart banner, and 1-click **Restart Now** relaunch; plus live **3D Anti-Aliasing (MSAA)** (`Off`/`2x`/`4x`/`8x`), **Display VSync**, **Viewport Max FPS**, and **Default Lookbook Preset**.
+  - **Workspace & Controls**: **Show Project Launcher on Startup**, **Confirm Unsaved Changes on Exit**, **Timeline Mouse Wheel** axis preference, **Use Native OS File Dialogs**, **Show 3D Prop Anchor Gizmos**, **Transition Ghosts by Default**, and **Interface Language** selector.
+  - **Export & Tools**: **Uncap Render Speed during Export** (temporarily disables VSync & `Engine.MaxFps` inside `DeterministicSceneRenderer.RenderAsync` so GPU export isn't throttled to 60 Hz, restoring settings afterward), **Default New Project FPS**, **Custom FFmpeg Executable Path** (with live auto-detection status), and **Default Export Folder**.
+
+### Changed
+- **Detached `Timeline Properties` Dock Window (`TimelineSequencerPanel`, `SequencerInspectorPanel`, `MainWorkspace`)**: Moved `SequencerInspectorPanel` out of the cramped internal split inside `TimelineSequencerPanel` into its own full-height dockable window (**Timeline Properties** / `Properties`, pinned on the Right dock by default), giving the Timeline Sequencer full horizontal width and making selected track/clip/cue/ragdoll properties clearly visible and freely repositionable.
+
 ## [0.12.1] - 2026-12-07
 
 ### Added

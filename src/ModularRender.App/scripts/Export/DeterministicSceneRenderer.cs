@@ -70,6 +70,13 @@ public sealed class DeterministicSceneRenderer
         _selectionHighlight = selectionHighlight;
     }
 
+    /// <summary>
+    /// When true (default), temporarily disables VSync and removes <see cref="Engine.MaxFps"/>
+    /// during interactive deterministic exports so the GPU can render faster than display refresh,
+    /// restoring the previous display settings when rendering completes or is cancelled.
+    /// </summary>
+    public bool UncapFpsDuringExport { get; set; } = true;
+
     public async Task<RenderJobResult> RenderAsync(
         CompiledTimeline timeline,
         RenderExportSettings settings,
@@ -99,6 +106,9 @@ public sealed class DeterministicSceneRenderer
         var priorGhostsEnabled = _transitionGhosts?.Enabled ?? false;
         var priorPropGizmos = _propStage?.ShowAnchorGizmos ?? false;
         var priorSelectionHighlight = _selectionHighlight?.Enabled ?? false;
+        var liftedRenderCap = false;
+        var priorMaxFps = 0;
+        var priorVsyncMode = DisplayServer.VSyncMode.Enabled;
 
         SubViewport? captureViewport = null;
         Camera3D? captureCamera = null;
@@ -108,6 +118,14 @@ public sealed class DeterministicSceneRenderer
 
         try
         {
+            if (!isHeadlessDisplay && UncapFpsDuringExport)
+            {
+                priorMaxFps = Engine.MaxFps;
+                priorVsyncMode = DisplayServer.WindowGetVsyncMode();
+                Engine.MaxFps = 0;
+                DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+                liftedRenderCap = true;
+            }
             if (_transitionGhosts is not null)
             {
                 _transitionGhosts.Enabled = false;
@@ -309,6 +327,12 @@ public sealed class DeterministicSceneRenderer
                 _propStage.ShowAnchorGizmos = priorPropGizmos;
             if (_selectionHighlight is not null)
                 _selectionHighlight.Enabled = priorSelectionHighlight;
+
+            if (liftedRenderCap)
+            {
+                Engine.MaxFps = priorMaxFps;
+                DisplayServer.WindowSetVsyncMode(priorVsyncMode);
+            }
         }
     }
 

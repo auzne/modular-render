@@ -212,22 +212,14 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         };
         toolbar.AddChild(_zoomSlider);
 
-        // 2. Sequencer Tracks + Right Inspector Split
-        var mainSplit = new HSplitContainer
-        {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            SplitOffsets = [1040]
-        };
-        outerVBox.AddChild(mainSplit);
-
+        // 2. Sequencer Tracks (full width — Properties live in their own docked Timeline Properties panel)
         _verticalScroll = new ScrollContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
         };
-        mainSplit.AddChild(_verticalScroll);
+        outerVBox.AddChild(_verticalScroll);
 
         var tracksHBox = new HBoxContainer
         {
@@ -343,8 +335,21 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         {
             ApplySelection(default);
         };
-        mainSplit.AddChild(_inspector);
     }
+
+    public SequencerInspectorPanel InspectorPanel => _inspector;
+
+    public bool InvertScrollAxes
+    {
+        get => _invertScrollAxes;
+        set
+        {
+            _invertScrollAxes = value;
+            _canvas.InvertScrollAxes = value;
+        }
+    }
+
+    private bool _invertScrollAxes;
 
     public event Action<float>? ScrubRequested;
     public event Action<string, string>? ActiveGraphChanged;
@@ -547,7 +552,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         {
             var sign = mb.ButtonIndex == MouseButton.WheelDown ? 1 : -1;
             var factor = mb.Factor > 0f ? mb.Factor : 1f;
-            if (mb.ShiftPressed)
+            var scrollHorizontal = _invertScrollAxes ? !mb.ShiftPressed : mb.ShiftPressed;
+            if (scrollHorizontal)
             {
                 var step = (int)MathF.Round(72f * factor);
                 ApplyTimelineScrollDelta(sign * Math.Max(1, step), vertical: false);
@@ -2325,6 +2331,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         public event Action<SequencerRowDescriptor?, float>? ContextMenuRequested;
         public event Action<int, bool>? ScrollWheelRequested;
 
+        public bool InvertScrollAxes { get; set; }
+
         public void BindData(
             SceneProject project,
             CompiledTimeline compiled,
@@ -2410,7 +2418,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 {
                     var sign = wheel.ButtonIndex == MouseButton.WheelDown ? 1 : -1;
                     var factor = wheel.Factor > 0f ? wheel.Factor : 1f;
-                    if (wheel.ShiftPressed)
+                    var scrollHorizontal = InvertScrollAxes ? !wheel.ShiftPressed : wheel.ShiftPressed;
+                    if (scrollHorizontal)
                     {
                         var step = (int)MathF.Round(72f * factor);
                         ScrollWheelRequested?.Invoke(sign * Math.Max(1, step), false);

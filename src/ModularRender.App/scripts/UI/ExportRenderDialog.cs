@@ -5,6 +5,7 @@ using System.Threading;
 using Godot;
 using ModularRender.App.Export;
 using ModularRender.Core.Export;
+using ModularRender.Core.Settings;
 using ModularRender.Core.Timeline;
 
 namespace ModularRender.App.UI;
@@ -51,6 +52,10 @@ public sealed partial class ExportRenderDialog : Window
     private CancellationTokenSource? _renderCts;
     private FileDialog? _browseDialog;
     private string? _settingsPersistencePath;
+    private string? _configuredFfmpegPath;
+    private string? _defaultExportDirectory;
+    private bool _useNativeFileDialogs = true;
+    private bool _hasSavedOutputPath;
     private bool _hasSavedFpsPreference;
     private bool _suppressResEvents;
     private bool _suppressFpsEvents;
@@ -270,6 +275,26 @@ public sealed partial class ExportRenderDialog : Window
         TryLoadPersistedSettings();
     }
 
+    public void ApplyAppSettings(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        _configuredFfmpegPath = settings.FfmpegExecutablePath;
+        _defaultExportDirectory = settings.DefaultExportDirectory;
+        _useNativeFileDialogs = settings.UseNativeFileDialogs;
+
+        if (!_hasSavedOutputPath &&
+            !string.IsNullOrWhiteSpace(_defaultExportDirectory) &&
+            Directory.Exists(_defaultExportDirectory))
+        {
+            var currentName = Path.GetFileName(_outputPathEdit.Text.Trim());
+            if (string.IsNullOrWhiteSpace(currentName))
+                currentName = "modular_render_export.mp4";
+            _outputPathEdit.Text = Path.Combine(_defaultExportDirectory, currentName);
+        }
+
+        UpdateExtensionAndFfmpegBanner();
+    }
+
     public void OpenWithTimeline(CompiledTimeline? timeline)
     {
         if (timeline is not null)
@@ -346,7 +371,7 @@ public sealed partial class ExportRenderDialog : Window
         _crfSpin.Editable = isVideo;
 
         var palette = WorkspaceThemeManager.CurrentPalette;
-        var ffmpeg = FfmpegCliVideoEncoder.DiscoverFfmpegPath();
+        var ffmpeg = FfmpegCliVideoEncoder.DiscoverFfmpegPath(_configuredFfmpegPath);
         if (!isVideo)
         {
             _ffmpegStatusLabel.Text = Loc.T("export.banner_image_seq", "Native Godot 4 image sequence export (no external encoder required).");
@@ -388,17 +413,20 @@ public sealed partial class ExportRenderDialog : Window
             FileMode = FileDialog.FileModeEnum.SaveFile,
             Access = FileDialog.AccessEnum.Filesystem,
             Filters = filters,
-            UseNativeDialog = !_isHeadless,
+            UseNativeDialog = !_isHeadless && _useNativeFileDialogs,
             Size = new Vector2I(720, 440)
         };
 
         var curDir = Path.GetDirectoryName(_outputPathEdit.Text);
         if (!string.IsNullOrWhiteSpace(curDir) && Directory.Exists(curDir))
             dialog.CurrentDir = curDir;
+        else if (!string.IsNullOrWhiteSpace(_defaultExportDirectory) && Directory.Exists(_defaultExportDirectory))
+            dialog.CurrentDir = _defaultExportDirectory;
 
         dialog.FileSelected += selected =>
         {
             _outputPathEdit.Text = selected;
+            _hasSavedOutputPath = true;
             TrySavePersistedSettings();
             dialog.QueueFree();
             _browseDialog = null;
@@ -442,7 +470,8 @@ public sealed partial class ExportRenderDialog : Window
             StartTimeSeconds = (float)_startSpin.Value,
             EndTimeSeconds = (float)_endSpin.Value,
             LookbookOverride = lookbookOverride,
-            VideoCodec = codec
+            VideoCodec = codec,
+            FfmpegExecutablePath = _configuredFfmpegPath
         };
 
         TrySavePersistedSettings();
@@ -550,7 +579,10 @@ public sealed partial class ExportRenderDialog : Window
                     _lookbookOverrideOption.Selected = lookbookIdx;
 
                 if (!string.IsNullOrWhiteSpace(saved.OutputPath))
+                {
                     _outputPathEdit.Text = saved.OutputPath;
+                    _hasSavedOutputPath = true;
+                }
             }
             finally
             {
