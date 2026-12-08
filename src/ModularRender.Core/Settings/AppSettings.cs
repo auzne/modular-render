@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ModularRender.Core.Export;
 using ModularRender.Core.Timeline;
 
 namespace ModularRender.Core.Settings;
@@ -83,6 +84,23 @@ public sealed record AppSettings
     /// </summary>
     public bool UncapFpsDuringExport { get; init; } = true;
 
+    /// <summary>
+    /// Preferred video encoder backend (<see cref="VideoEncoderBackend.Auto"/> uses a verified GPU
+    /// encoder when available and falls back to CPU software encoding).
+    /// </summary>
+    public VideoEncoderBackend PreferredVideoEncoder { get; init; } = VideoEncoderBackend.Auto;
+
+    /// <summary>
+    /// Enables bounded background <c>Channel&lt;T&gt;</c> frame encoding / parallel image saving so the
+    /// GPU render loop does not stall waiting on FFmpeg stdin writes or PNG/EXR disk compression.
+    /// </summary>
+    public bool AsyncExportPipeline { get; init; } = true;
+
+    /// <summary>
+    /// Maximum buffered frames held in RAM by the async export queue (<c>2..16</c>).
+    /// </summary>
+    public int AsyncExportQueueCapacity { get; init; } = 6;
+
     public static AppSettings Defaults => new();
 
     public AppSettings Normalize()
@@ -96,6 +114,8 @@ public sealed record AppSettings
         var backend = Enum.IsDefined(GraphicsBackend) ? GraphicsBackend : GraphicsBackendMode.Vulkan;
         var msaa = Enum.IsDefined(ViewportMsaa) ? ViewportMsaa : ViewportMsaaLevel.Msaa2x;
         var lookbook = Enum.IsDefined(DefaultLookbookPreset) ? DefaultLookbookPreset : LookbookPresetId.SoftStudioPbr;
+        var videoEncoder = Enum.IsDefined(PreferredVideoEncoder) ? PreferredVideoEncoder : VideoEncoderBackend.Auto;
+        var queueCapacity = Math.Clamp(AsyncExportQueueCapacity, 2, 16);
 
         return this with
         {
@@ -107,7 +127,9 @@ public sealed record AppSettings
             LocaleCode = normalizedLocale,
             FfmpegExecutablePath = normalizedFfmpeg,
             DefaultProjectFps = normalizedProjectFps,
-            DefaultExportDirectory = normalizedExportDir
+            DefaultExportDirectory = normalizedExportDir,
+            PreferredVideoEncoder = videoEncoder,
+            AsyncExportQueueCapacity = queueCapacity
         };
     }
 

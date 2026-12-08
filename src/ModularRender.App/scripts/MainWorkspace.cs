@@ -2037,7 +2037,9 @@ public partial class MainWorkspace : Control
             return;
         }
 
-        GD.Print($"CLI render complete: {result.FramesRendered} frame(s) -> {result.OutputPath}");
+        var avgFps = result.ElapsedSeconds > 0.001 ? result.FramesRendered / result.ElapsedSeconds : 0.0;
+        var codecTag = !string.IsNullOrWhiteSpace(result.ActiveVideoCodec) ? $", {result.ActiveVideoCodec}" : string.Empty;
+        GD.Print($"CLI render complete: {result.FramesRendered} frame(s) in {result.ElapsedSeconds:0.00}s ({avgFps:0.0} fps{codecTag}) -> {result.OutputPath}");
         GetTree().Quit(0);
     }
 

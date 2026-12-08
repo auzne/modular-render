@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,7 +16,10 @@ namespace ModularRender.App.Export;
 public readonly record struct RenderProgressUpdate(
     int CompletedFrames,
     int TotalFrames,
-    float TimestampSeconds);
+    float TimestampSeconds,
+    int EncodedFrames = 0,
+    float FramesPerSecond = 0f,
+    string? ActiveEncoder = null);
 
 /// <summary>
 /// Summary returned after completing a deterministic image-sequence or video render.
@@ -27,6 +31,8 @@ public sealed record RenderJobResult
     public required int FramesRendered { get; init; }
     public required string OutputPath { get; init; }
     public required bool UsedHeadlessDummyFallback { get; init; }
+    public double ElapsedSeconds { get; init; }
+    public string? ActiveVideoCodec { get; init; }
     public string? ErrorMessage { get; init; }
 }
 
@@ -113,8 +119,12 @@ public sealed class DeterministicSceneRenderer
         SubViewport? captureViewport = null;
         Camera3D? captureCamera = null;
         FfmpegCliVideoEncoder? videoEncoder = null;
+        AsyncFrameExportQueue<byte[]>? videoQueue = null;
+        AsyncFrameExportQueue<(Image Image, string FramePath, bool IsExr)>? imageQueue = null;
         var usedDummyFallback = false;
         var framesRendered = 0;
+        string? resolvedCodec = null;
+        var stopwatch = Stopwatch.StartNew();
 
         try
         {
@@ -126,6 +136,7 @@ public sealed class DeterministicSceneRenderer
                 DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
                 liftedRenderCap = true;
             }
+
             if (_transitionGhosts is not null)
             {
                 _transitionGhosts.Enabled = false;
@@ -140,8 +151,59 @@ public sealed class DeterministicSceneRenderer
 
             if (settings.IsVideo)
             {
+                HardwareEncoderCapabilities? hwCaps = null;
+                var ffmpegPath = FfmpegCliVideoEncoder.DiscoverFfmpegPath(settings.FfmpegExecutablePath);
+                if (!string.IsNullOrWhiteSpace(ffmpegPath) &&
+                    settings.EncoderBackend != VideoEncoderBackend.CpuSoftware &&
+                    !FfmpegHardwareEncoders.IsHardwareCodec(settings.VideoCodec))
+                {
+                    hwCaps = await FfmpegHardwareEncoders.ProbeCapabilitiesAsync(ffmpegPath, cancellationToken);
+                }
+
+                var videoSettings = settings.ToVideoExportSettings(hwCaps);
                 videoEncoder = new FfmpegCliVideoEncoder(settings.FfmpegExecutablePath);
-                await videoEncoder.BeginAsync(settings.ToVideoExportSettings(), cancellationToken);
+                await videoEncoder.BeginAsync(videoSettings, cancellationToken);
+                resolvedCodec = videoEncoder.ResolvedVideoCodec ?? videoSettings.VideoCodec;
+
+                if (settings.UseAsyncPipeline)
+                {
+                    var activeEncoder = videoEncoder;
+                    videoQueue = new AsyncFrameExportQueue<byte[]>(
+                        capacity: settings.AsyncQueueCapacity,
+                        workerCount: 1, // Strict frame order required for FFmpeg rawvideo stdin pipe.
+                        consumer: (rawBytes, ct) => activeEncoder.WriteRgbaFrameAsync(rawBytes, ct),
+                        cancellationToken: cancellationToken);
+                }
+            }
+            else if (settings.IsImageSequence)
+            {
+                var firstFramePath = settings.ResolveSequenceFramePath(1);
+                var dir = Path.GetDirectoryName(firstFramePath);
+                if (!string.IsNullOrEmpty(dir))
+                    Directory.CreateDirectory(dir);
+
+                if (settings.UseAsyncPipeline)
+                {
+                    var imageWorkers = Math.Clamp(System.Environment.ProcessorCount / 2, 2, 6);
+                    imageQueue = new AsyncFrameExportQueue<(Image Image, string FramePath, bool IsExr)>(
+                        capacity: settings.AsyncQueueCapacity,
+                        workerCount: imageWorkers,
+                        consumer: (item, _) =>
+                        {
+                            try
+                            {
+                                SaveSequenceImage(item.Image, item.FramePath, item.IsExr);
+                            }
+                            finally
+                            {
+                                item.Image.Dispose();
+                            }
+
+                            return ValueTask.CompletedTask;
+                        },
+                        onDiscard: item => item.Image.Dispose(),
+                        cancellationToken: cancellationToken);
+                }
             }
 
             // Resolve the live World3D via FindWorld3D() because SceneViewport uses own_world_3d = true
@@ -238,26 +300,18 @@ public sealed class DeterministicSceneRenderer
                 if (settings.IsImageSequence)
                 {
                     var framePath = settings.ResolveSequenceFramePath(step.FrameNumberOneBased);
-                    var dir = Path.GetDirectoryName(framePath);
-                    if (!string.IsNullOrEmpty(dir))
-                        Directory.CreateDirectory(dir);
-
-                    Error saveErr;
-                    if (isExr)
+                    if (imageQueue is not null)
                     {
-                        if (capturedImage.GetFormat() is not (Image.Format.Rgbah or Image.Format.Rgbaf or Image.Format.Rh or Image.Format.Rf))
-                            capturedImage.Convert(Image.Format.Rgbah);
-                        saveErr = capturedImage.SaveExr(framePath);
+                        // Ownership of capturedImage transfers to the async image worker queue.
+                        await imageQueue.EnqueueAsync((capturedImage, framePath, isExr), cancellationToken);
+                        capturedImage = null;
                     }
                     else
                     {
-                        if (capturedImage.GetFormat() != Image.Format.Rgba8)
-                            capturedImage.Convert(Image.Format.Rgba8);
-                        saveErr = capturedImage.SavePng(framePath);
+                        SaveSequenceImage(capturedImage, framePath, isExr);
+                        capturedImage.Dispose();
+                        capturedImage = null;
                     }
-
-                    if (saveErr != Error.Ok)
-                        throw new IOException($"Godot failed to save frame '{framePath}' (Error: {saveErr}).");
                 }
                 else if (videoEncoder is not null)
                 {
@@ -265,28 +319,57 @@ public sealed class DeterministicSceneRenderer
                         capturedImage.Convert(Image.Format.Rgba8);
 
                     var rawBytes = capturedImage.GetData();
-                    await videoEncoder.WriteRgbaFrameAsync(rawBytes, cancellationToken);
+                    capturedImage.Dispose();
+                    capturedImage = null;
+
+                    if (videoQueue is not null)
+                        await videoQueue.EnqueueAsync(rawBytes, cancellationToken);
+                    else
+                        await videoEncoder.WriteRgbaFrameAsync(rawBytes, cancellationToken);
+                }
+                else
+                {
+                    capturedImage.Dispose();
+                    capturedImage = null;
                 }
 
-                capturedImage.Dispose();
                 framesRendered++;
-                onProgress?.Invoke(new RenderProgressUpdate(framesRendered, schedule.Count, step.TimeSeconds));
+                var encodedCount = videoQueue?.CompletedCount ?? imageQueue?.CompletedCount ?? framesRendered;
+                var elapsedSec = Math.Max(0.001, stopwatch.Elapsed.TotalSeconds);
+                var liveFps = (float)(framesRendered / elapsedSec);
+                onProgress?.Invoke(new RenderProgressUpdate(
+                    framesRendered,
+                    schedule.Count,
+                    step.TimeSeconds,
+                    encodedCount,
+                    liveFps,
+                    resolvedCodec));
             }
+
+            if (imageQueue is not null)
+                await imageQueue.WaitForCompletionAsync();
+
+            if (videoQueue is not null)
+                await videoQueue.WaitForCompletionAsync();
 
             if (videoEncoder is not null)
                 await videoEncoder.FinishAsync(cancellationToken);
 
+            stopwatch.Stop();
             return new RenderJobResult
             {
                 Succeeded = true,
                 Cancelled = false,
                 FramesRendered = framesRendered,
                 OutputPath = settings.OutputPath,
-                UsedHeadlessDummyFallback = usedDummyFallback
+                UsedHeadlessDummyFallback = usedDummyFallback,
+                ElapsedSeconds = stopwatch.Elapsed.TotalSeconds,
+                ActiveVideoCodec = resolvedCodec
             };
         }
         catch (OperationCanceledException)
         {
+            stopwatch.Stop();
             return new RenderJobResult
             {
                 Succeeded = false,
@@ -294,11 +377,14 @@ public sealed class DeterministicSceneRenderer
                 FramesRendered = framesRendered,
                 OutputPath = settings.OutputPath,
                 UsedHeadlessDummyFallback = usedDummyFallback,
+                ElapsedSeconds = stopwatch.Elapsed.TotalSeconds,
+                ActiveVideoCodec = resolvedCodec,
                 ErrorMessage = "Render cancelled by user."
             };
         }
         catch (Exception ex)
         {
+            stopwatch.Stop();
             return new RenderJobResult
             {
                 Succeeded = false,
@@ -306,11 +392,20 @@ public sealed class DeterministicSceneRenderer
                 FramesRendered = framesRendered,
                 OutputPath = settings.OutputPath,
                 UsedHeadlessDummyFallback = usedDummyFallback,
+                ElapsedSeconds = stopwatch.Elapsed.TotalSeconds,
+                ActiveVideoCodec = resolvedCodec,
                 ErrorMessage = ex.Message
             };
         }
         finally
         {
+            // Always stop & drain async workers before tearing down FFmpeg so no worker writes to a disposed encoder.
+            if (imageQueue is not null)
+                await imageQueue.DisposeAsync();
+
+            if (videoQueue is not null)
+                await videoQueue.DisposeAsync();
+
             if (videoEncoder is not null)
                 await videoEncoder.DisposeAsync();
 
@@ -334,6 +429,26 @@ public sealed class DeterministicSceneRenderer
                 DisplayServer.WindowSetVsyncMode(priorVsyncMode);
             }
         }
+    }
+
+    private static void SaveSequenceImage(Image image, string framePath, bool isExr)
+    {
+        Error saveErr;
+        if (isExr)
+        {
+            if (image.GetFormat() is not (Image.Format.Rgbah or Image.Format.Rgbaf or Image.Format.Rh or Image.Format.Rf))
+                image.Convert(Image.Format.Rgbah);
+            saveErr = image.SaveExr(framePath);
+        }
+        else
+        {
+            if (image.GetFormat() != Image.Format.Rgba8)
+                image.Convert(Image.Format.Rgba8);
+            saveErr = image.SavePng(framePath);
+        }
+
+        if (saveErr != Error.Ok)
+            throw new IOException($"Godot failed to save frame '{framePath}' (Error: {saveErr}).");
     }
 
     private static Image SynthesizeDeterministicFallbackFrame(

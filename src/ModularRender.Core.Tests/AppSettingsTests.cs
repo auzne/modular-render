@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using ModularRender.Core.Export;
 using ModularRender.Core.Settings;
 using ModularRender.Core.Timeline;
 using Xunit;
@@ -30,6 +31,9 @@ public sealed class AppSettingsTests
         Assert.Equal(30, defaults.DefaultProjectFps);
         Assert.Null(defaults.DefaultExportDirectory);
         Assert.True(defaults.UncapFpsDuringExport);
+        Assert.Equal(VideoEncoderBackend.Auto, defaults.PreferredVideoEncoder);
+        Assert.True(defaults.AsyncExportPipeline);
+        Assert.Equal(6, defaults.AsyncExportQueueCapacity);
     }
 
     [Fact]

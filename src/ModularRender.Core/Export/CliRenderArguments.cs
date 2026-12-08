@@ -41,8 +41,10 @@ public static class CliRenderArguments
         string? outputPath = null;
         string? formatRaw = null;
         string? codec = null;
+        string? encoderRaw = null;
         string? ffmpegPath = null;
         string? lookbookRaw = null;
+        var useAsyncPipeline = true;
         int fps = 30;
         int width = 1280;
         int height = 720;
@@ -141,6 +143,15 @@ public static class CliRenderArguments
                         codec = codecVal;
                     break;
 
+                case "--encoder":
+                    if (TryReadValue(out var encVal))
+                        encoderRaw = encVal;
+                    break;
+
+                case "--sync-export":
+                    useAsyncPipeline = false;
+                    break;
+
                 case "--crf":
                     if (TryReadValue(out var crfStr) &&
                         !int.TryParse(crfStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out crf))
@@ -211,6 +222,13 @@ public static class CliRenderArguments
                 errors.Add($"Unsupported --lookbook preset '{lookbookRaw}'.");
         }
 
+        var encoderBackend = VideoEncoderBackend.Auto;
+        if (!string.IsNullOrWhiteSpace(encoderRaw))
+        {
+            if (!TryParseEncoderBackend(encoderRaw, out encoderBackend))
+                errors.Add($"Unsupported --encoder '{encoderRaw}' (expected auto, cpu, nvenc, vaapi, amf, qsv, or videotoolbox).");
+        }
+
         var settings = new RenderExportSettings
         {
             OutputPath = outputPath ?? string.Empty,
@@ -223,7 +241,9 @@ public static class CliRenderArguments
             LookbookOverride = lookbookOverride,
             VideoCodec = codec,
             Crf = crf,
-            FfmpegExecutablePath = ffmpegPath
+            FfmpegExecutablePath = ffmpegPath,
+            EncoderBackend = encoderBackend,
+            UseAsyncPipeline = useAsyncPipeline
         };
 
         errors.AddRange(settings.Validate());
@@ -303,6 +323,46 @@ public static class CliRenderArguments
                 return true;
             default:
                 preset = LookbookPresetId.SoftStudioPbr;
+                return false;
+        }
+    }
+
+    private static bool TryParseEncoderBackend(string raw, out VideoEncoderBackend backend)
+    {
+        switch (raw.Trim().ToLowerInvariant().Replace("-", "_", StringComparison.Ordinal))
+        {
+            case "auto":
+            case "gpu":
+                backend = VideoEncoderBackend.Auto;
+                return true;
+            case "cpu":
+            case "software":
+            case "sw":
+                backend = VideoEncoderBackend.CpuSoftware;
+                return true;
+            case "nvenc":
+            case "nvidia":
+                backend = VideoEncoderBackend.Nvenc;
+                return true;
+            case "vaapi":
+                backend = VideoEncoderBackend.Vaapi;
+                return true;
+            case "amf":
+            case "amd":
+                backend = VideoEncoderBackend.Amf;
+                return true;
+            case "qsv":
+            case "intel":
+            case "quicksync":
+                backend = VideoEncoderBackend.Qsv;
+                return true;
+            case "videotoolbox":
+            case "apple":
+            case "vt":
+                backend = VideoEncoderBackend.VideoToolbox;
+                return true;
+            default:
+                backend = VideoEncoderBackend.Auto;
                 return false;
         }
     }

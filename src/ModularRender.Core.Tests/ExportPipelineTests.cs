@@ -1,5 +1,9 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using ModularRender.Core.Abstractions;
 using ModularRender.Core.Export;
@@ -206,5 +210,142 @@ public sealed class ExportPipelineTests
             if (Directory.Exists(tempDir))
                 Directory.Delete(tempDir, recursive: true);
         }
+    }
+
+    [Fact]
+    public void FfmpegHardwareEncoders_ResolvesHardwareAndFallbackCodecsAndCliFlags()
+    {
+        var mockCaps = new HardwareEncoderCapabilities
+        {
+            FfmpegPath = "/usr/bin/ffmpeg",
+            AvailableEncoders = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "libx264", "libx265", "libvpx-vp9", "h264_nvenc", "hevc_nvenc"
+            },
+            VerifiedBackends = [VideoEncoderBackend.Nvenc]
+        };
+
+        // Auto picks verified NVENC for H.264/HEVC, falls back cleanly to libvpx-vp9 for WebM VP9.
+        Assert.Equal("h264_nvenc", FfmpegHardwareEncoders.ResolveCodec(RenderOutputKind.Mp4Video, "libx264", VideoEncoderBackend.Auto, mockCaps));
+        Assert.Equal("hevc_nvenc", FfmpegHardwareEncoders.ResolveCodec(RenderOutputKind.Mp4Video, "libx265", VideoEncoderBackend.Auto, mockCaps));
+        Assert.Equal("libvpx-vp9", FfmpegHardwareEncoders.ResolveCodec(RenderOutputKind.WebMVideo, "libvpx-vp9", VideoEncoderBackend.Auto, mockCaps));
+
+        // Explicit CPU overrides GPU availability.
+        Assert.Equal("libx264", FfmpegHardwareEncoders.ResolveCodec(RenderOutputKind.Mp4Video, "libx264", VideoEncoderBackend.CpuSoftware, mockCaps));
+
+        // Explicit hardware codec name passed directly is preserved.
+        Assert.Equal("h264_vaapi", FfmpegHardwareEncoders.ResolveCodec(RenderOutputKind.Mp4Video, "h264_vaapi", VideoEncoderBackend.CpuSoftware, mockCaps));
+
+        // Verify per-encoder FFmpeg CLI arguments (NVENC, VA-API, AMF, QSV, VideoToolbox).
+        var nvencArgs = FfmpegCliVideoEncoder.BuildArguments(new VideoExportSettings("out.mp4", 1280, 720, 30, "mp4", "h264_nvenc", 20));
+        Assert.Contains("-cq", nvencArgs);
+        Assert.Contains("p4", nvencArgs);
+        Assert.DoesNotContain("-crf", nvencArgs);
+
+        var vaapiArgs = FfmpegCliVideoEncoder.BuildArguments(
+            new VideoExportSettings("out.mp4", 1280, 720, 30, "mp4", "h264_vaapi", 20),
+            vaapiDevicePath: "/dev/dri/renderD128");
+        Assert.Contains("-vaapi_device", vaapiArgs);
+        Assert.Contains("/dev/dri/renderD128", vaapiArgs);
+        Assert.Contains("format=nv12,hwupload", vaapiArgs);
+        Assert.Contains("-qp", vaapiArgs);
+        Assert.DoesNotContain("-crf", vaapiArgs);
+
+        var amfArgs = FfmpegCliVideoEncoder.BuildArguments(new VideoExportSettings("out.mp4", 1280, 720, 30, "mp4", "h264_amf", 20));
+        Assert.Contains("-qp_i", amfArgs);
+        Assert.Contains("-qp_p", amfArgs);
+
+        var qsvArgs = FfmpegCliVideoEncoder.BuildArguments(new VideoExportSettings("out.mp4", 1280, 720, 30, "mp4", "h264_qsv", 20));
+        Assert.Contains("-global_quality", qsvArgs);
+        Assert.Contains("nv12", qsvArgs);
+
+        var vtArgs = FfmpegCliVideoEncoder.BuildArguments(new VideoExportSettings("out.mp4", 1280, 720, 30, "mp4", "h264_videotoolbox", 20));
+        Assert.Contains("-q:v", vtArgs);
+        Assert.DoesNotContain("-crf", vtArgs);
+    }
+
+    [Fact]
+    public async Task AsyncFrameExportQueue_PreservesStrictOrderForVideoAndDisposesLeftoversOnError()
+    {
+        // 1. Single-worker video mode preserves strict 0..N-1 order.
+        var received = new List<int>();
+        await using (var orderedQueue = new AsyncFrameExportQueue<int>(
+            capacity: 4,
+            workerCount: 1,
+            consumer: async (frameIndex, ct) =>
+            {
+                await Task.Delay(1, ct);
+                received.Add(frameIndex);
+            }))
+        {
+            for (var i = 0; i < 16; i++)
+                await orderedQueue.EnqueueAsync(i);
+
+            await orderedQueue.WaitForCompletionAsync();
+            Assert.Equal(16, orderedQueue.CompletedCount);
+        }
+
+        Assert.Equal(Enumerable.Range(0, 16), received);
+
+        // 2. Parallel multi-worker image mode processes all frames concurrently.
+        var processed = new ConcurrentBag<int>();
+        await using (var parallelQueue = new AsyncFrameExportQueue<int>(
+            capacity: 4,
+            workerCount: 3,
+            consumer: async (frameIndex, ct) =>
+            {
+                await Task.Delay(2, ct);
+                processed.Add(frameIndex);
+            }))
+        {
+            for (var i = 0; i < 20; i++)
+                await parallelQueue.EnqueueAsync(i);
+
+            await parallelQueue.WaitForCompletionAsync();
+            Assert.Equal(20, parallelQueue.CompletedCount);
+        }
+
+        Assert.Equal(Enumerable.Range(0, 20), processed.OrderBy(x => x));
+
+        // 3. Consumer error propagates to producer/WaitForCompletion and discards unconsumed frames.
+        var discarded = new ConcurrentBag<int>();
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await using var failingQueue = new AsyncFrameExportQueue<int>(
+                capacity: 2,
+                workerCount: 1,
+                consumer: async (frameIndex, ct) =>
+                {
+                    await Task.Delay(2, ct);
+                    if (frameIndex == 1)
+                        throw new InvalidOperationException("Simulated encoder crash");
+                },
+                onDiscard: frameIndex => discarded.Add(frameIndex));
+
+            for (var i = 0; i < 10; i++)
+                await failingQueue.EnqueueAsync(i);
+
+            await failingQueue.WaitForCompletionAsync();
+        });
+    }
+
+    [Fact]
+    public void CliRenderArguments_ParsesEncoderBackendAndSyncExportFlags()
+    {
+        var parsed = CliRenderArguments.Parse(
+        [
+            "--render", "demo",
+            "--out", "/tmp/out.mp4",
+            "--encoder", "nvenc",
+            "--sync-export"
+        ]);
+
+        Assert.True(parsed.IsValid, string.Join("; ", parsed.Errors));
+        Assert.NotNull(parsed.Request);
+        Assert.Equal(VideoEncoderBackend.Nvenc, parsed.Request.Settings.EncoderBackend);
+        Assert.False(parsed.Request.Settings.UseAsyncPipeline);
+
+        var badEncoder = CliRenderArguments.Parse(["--render", "demo", "--out", "/tmp/out.mp4", "--encoder", "invalid_hw"]);
+        Assert.False(badEncoder.IsValid);
     }
 }

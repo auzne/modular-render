@@ -27,6 +27,7 @@ public sealed partial class ExportRenderDialog : Window
     private readonly bool _isHeadless;
 
     private readonly OptionButton _formatOption;
+    private readonly OptionButton _encoderOption;
     private readonly OptionButton _resolutionPresetOption;
     private readonly SpinBox _widthSpin;
     private readonly SpinBox _heightSpin;
@@ -55,8 +56,13 @@ public sealed partial class ExportRenderDialog : Window
     private string? _configuredFfmpegPath;
     private string? _defaultExportDirectory;
     private bool _useNativeFileDialogs = true;
+    private bool _useAsyncPipeline = true;
+    private int _asyncQueueCapacity = 6;
+    private bool _hasSavedEncoderPreference;
     private bool _hasSavedOutputPath;
     private bool _hasSavedFpsPreference;
+    private HardwareEncoderCapabilities? _cachedHwCaps;
+    private string? _probingFfmpegPath;
     private bool _suppressResEvents;
     private bool _suppressFpsEvents;
     private bool _suppressSaveSettings;
@@ -78,7 +84,7 @@ public sealed partial class ExportRenderDialog : Window
         _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
 
         Title = Loc.T("export.title", "Export Video / Image Sequence");
-        Size = new Vector2I(540, 480);
+        Size = new Vector2I(560, 520);
         Exclusive = false;
         Visible = false;
         CloseRequested += OnCloseRequested;
@@ -107,6 +113,22 @@ public sealed partial class ExportRenderDialog : Window
             TrySavePersistedSettings();
         };
         root.AddChild(MakeRow(Loc.T("export.format_label", "Format"), _formatOption));
+
+        _encoderOption = new OptionButton();
+        _encoderOption.AddItem(Loc.T("export.encoder_auto", "Auto (GPU if available)"), (int)VideoEncoderBackend.Auto);
+        _encoderOption.AddItem(Loc.T("export.encoder_cpu", "CPU Software (x264 / x265 / VP9)"), (int)VideoEncoderBackend.CpuSoftware);
+        _encoderOption.AddItem(Loc.T("export.encoder_nvenc", "NVIDIA NVENC (GPU)"), (int)VideoEncoderBackend.Nvenc);
+        _encoderOption.AddItem(Loc.T("export.encoder_vaapi", "VA-API (Linux AMD / Intel GPU)"), (int)VideoEncoderBackend.Vaapi);
+        _encoderOption.AddItem(Loc.T("export.encoder_amf", "AMD AMF (Windows GPU)"), (int)VideoEncoderBackend.Amf);
+        _encoderOption.AddItem(Loc.T("export.encoder_qsv", "Intel Quick Sync (GPU)"), (int)VideoEncoderBackend.Qsv);
+        _encoderOption.AddItem(Loc.T("export.encoder_videotoolbox", "Apple VideoToolbox (macOS GPU)"), (int)VideoEncoderBackend.VideoToolbox);
+        _encoderOption.ItemSelected += _ =>
+        {
+            _hasSavedEncoderPreference = true;
+            UpdateExtensionAndFfmpegBanner();
+            TrySavePersistedSettings();
+        };
+        root.AddChild(MakeRow(Loc.T("export.encoder_label", "Encoder"), _encoderOption));
 
         _resolutionPresetOption = new OptionButton();
         _resolutionPresetOption.AddItem(Loc.T("export.res_720p", "1280 x 720 (HD / 720p)"), 0);
@@ -281,6 +303,19 @@ public sealed partial class ExportRenderDialog : Window
         _configuredFfmpegPath = settings.FfmpegExecutablePath;
         _defaultExportDirectory = settings.DefaultExportDirectory;
         _useNativeFileDialogs = settings.UseNativeFileDialogs;
+        _useAsyncPipeline = settings.AsyncExportPipeline;
+        _asyncQueueCapacity = settings.AsyncExportQueueCapacity;
+
+        if (!_hasSavedEncoderPreference)
+        {
+            var idx = _encoderOption.GetItemIndex((int)settings.PreferredVideoEncoder);
+            if (idx >= 0)
+            {
+                _suppressSaveSettings = true;
+                _encoderOption.Selected = idx;
+                _suppressSaveSettings = false;
+            }
+        }
 
         if (!_hasSavedOutputPath &&
             !string.IsNullOrWhiteSpace(_defaultExportDirectory) &&
@@ -316,6 +351,7 @@ public sealed partial class ExportRenderDialog : Window
         _progressBar.Value = 0;
         _progressLabel.Text = Loc.T("export.ready", "Ready to export.");
         UpdateExtensionAndFfmpegBanner();
+        TriggerAsyncHardwareProbe();
         PopupCentered();
     }
 
@@ -353,7 +389,7 @@ public sealed partial class ExportRenderDialog : Window
 
     private void UpdateExtensionAndFfmpegBanner()
     {
-        var (kind, _) = GetSelectedFormat();
+        var (kind, baseCodec) = GetSelectedFormat();
         var desiredExt = kind switch
         {
             RenderOutputKind.WebMVideo => ".webm",
@@ -369,17 +405,35 @@ public sealed partial class ExportRenderDialog : Window
 
         var isVideo = kind is RenderOutputKind.Mp4Video or RenderOutputKind.WebMVideo or RenderOutputKind.MkvVideo;
         _crfSpin.Editable = isVideo;
+        _encoderOption.Disabled = !isVideo || _renderCts is not null;
 
         var palette = WorkspaceThemeManager.CurrentPalette;
         var ffmpeg = FfmpegCliVideoEncoder.DiscoverFfmpegPath(_configuredFfmpegPath);
         if (!isVideo)
         {
-            _ffmpegStatusLabel.Text = Loc.T("export.banner_image_seq", "Native Godot 4 image sequence export (no external encoder required).");
+            var modeTag = _useAsyncPipeline ? "async multi-threaded save" : "synchronous save";
+            _ffmpegStatusLabel.Text = Loc.FormatFallback(
+                "export.banner_image_seq_async",
+                "Native Godot 4 image sequence export ({0}, no external encoder required).",
+                modeTag);
             _ffmpegStatusLabel.Modulate = palette.SeveritySuccess;
         }
         else if (ffmpeg is not null)
         {
-            _ffmpegStatusLabel.Text = Loc.FormatFallback("export.banner_ffmpeg_found", "FFmpeg detected: {0} (direct stdin raw-frame piping).", ffmpeg);
+            if (FfmpegHardwareEncoders.TryGetCachedCapabilities(ffmpeg, out var cached))
+                _cachedHwCaps = cached;
+
+            var selectedBackend = GetSelectedEncoderBackend();
+            var activeCaps = _cachedHwCaps is not null &&
+                             string.Equals(_cachedHwCaps.FfmpegPath, ffmpeg, StringComparison.OrdinalIgnoreCase)
+                ? _cachedHwCaps
+                : null;
+            var resolvedCodec = FfmpegHardwareEncoders.ResolveCodec(kind, baseCodec, selectedBackend, activeCaps);
+            var gpuInfo = activeCaps is not null
+                ? $"GPU: {activeCaps.FormatSummary()}"
+                : "GPU: probing...";
+            var pipeInfo = _useAsyncPipeline ? "async queue" : "sync";
+            _ffmpegStatusLabel.Text = $"FFmpeg ready [{resolvedCodec} · {pipeInfo} · {gpuInfo}] — {ffmpeg}";
             _ffmpegStatusLabel.Modulate = palette.SeveritySuccess;
         }
         else
@@ -471,7 +525,10 @@ public sealed partial class ExportRenderDialog : Window
             EndTimeSeconds = (float)_endSpin.Value,
             LookbookOverride = lookbookOverride,
             VideoCodec = codec,
-            FfmpegExecutablePath = _configuredFfmpegPath
+            FfmpegExecutablePath = _configuredFfmpegPath,
+            EncoderBackend = GetSelectedEncoderBackend(),
+            UseAsyncPipeline = _useAsyncPipeline,
+            AsyncQueueCapacity = _asyncQueueCapacity
         };
 
         TrySavePersistedSettings();
@@ -492,19 +549,32 @@ public sealed partial class ExportRenderDialog : Window
                     _progressBar.Value = progress.TotalFrames > 0
                         ? (progress.CompletedFrames * 100.0) / progress.TotalFrames
                         : 100.0;
-                    _progressLabel.Text = Loc.FormatFallback(
-                        "export.progress",
-                        "Rendering frame {0}/{1} (t = {2}s)...",
-                        progress.CompletedFrames,
-                        progress.TotalFrames,
-                        progress.TimestampSeconds.ToString("0.00"));
+                    var fpsTag = progress.FramesPerSecond > 0.5f
+                        ? $" · {progress.FramesPerSecond:0.0} fps"
+                        : string.Empty;
+                    var codecTag = !string.IsNullOrWhiteSpace(progress.ActiveEncoder)
+                        ? $" · {progress.ActiveEncoder}"
+                        : string.Empty;
+                    var encodedTag = _useAsyncPipeline && progress.EncodedFrames < progress.CompletedFrames
+                        ? $" (encoded {progress.EncodedFrames}/{progress.TotalFrames})"
+                        : string.Empty;
+                    _progressLabel.Text = $"Rendering frame {progress.CompletedFrames}/{progress.TotalFrames}{encodedTag} (t = {progress.TimestampSeconds:0.00}s{fpsTag}{codecTag})...";
                 },
                 _renderCts.Token);
 
             if (result.Succeeded)
             {
                 _progressBar.Value = 100;
-                var msg = Loc.FormatFallback("export.complete", "Export complete: {0} frame(s) -> {1}", result.FramesRendered, result.OutputPath);
+                var avgFps = result.ElapsedSeconds > 0.001
+                    ? result.FramesRendered / result.ElapsedSeconds
+                    : 0.0;
+                var codecSuffix = !string.IsNullOrWhiteSpace(result.ActiveVideoCodec)
+                    ? $", {result.ActiveVideoCodec}"
+                    : string.Empty;
+                var perfSuffix = result.ElapsedSeconds > 0.001
+                    ? $" in {result.ElapsedSeconds:0.00}s ({avgFps:0.0} fps{codecSuffix})"
+                    : string.Empty;
+                var msg = $"Export complete: {result.FramesRendered} frame(s){perfSuffix} -> {result.OutputPath}";
                 _progressLabel.Text = msg;
                 _reportStatus(msg, false);
             }
@@ -559,6 +629,16 @@ public sealed partial class ExportRenderDialog : Window
             {
                 if (saved.FormatIndex >= 0 && saved.FormatIndex < _formatOption.ItemCount)
                     _formatOption.Selected = saved.FormatIndex;
+
+                if (saved.EncoderBackend.HasValue)
+                {
+                    var encIdx = _encoderOption.GetItemIndex(saved.EncoderBackend.Value);
+                    if (encIdx >= 0)
+                    {
+                        _encoderOption.Selected = encIdx;
+                        _hasSavedEncoderPreference = true;
+                    }
+                }
 
                 if (saved.Width >= 64 && saved.Width <= 7680)
                     _widthSpin.Value = saved.Width;
@@ -615,6 +695,7 @@ public sealed partial class ExportRenderDialog : Window
             {
                 Version = 1,
                 FormatIndex = _formatOption.Selected,
+                EncoderBackend = _encoderOption.GetSelectedId(),
                 Width = (int)Math.Round(_widthSpin.Value),
                 Height = (int)Math.Round(_heightSpin.Value),
                 FramesPerSecond = (int)Math.Round(_fpsSpin.Value),
@@ -635,6 +716,7 @@ public sealed partial class ExportRenderDialog : Window
     {
         public int Version { get; set; } = 1;
         public int FormatIndex { get; set; }
+        public int? EncoderBackend { get; set; }
         public int Width { get; set; } = 1280;
         public int Height { get; set; } = 720;
         public int FramesPerSecond { get; set; } = 30;
@@ -649,9 +731,55 @@ public sealed partial class ExportRenderDialog : Window
         _cancelButton.Disabled = !busy;
         _closeButton.Disabled = busy;
         _formatOption.Disabled = busy;
+        _encoderOption.Disabled = busy || GetSelectedFormat().Kind is RenderOutputKind.PngSequence or RenderOutputKind.ExrSequence;
         _resolutionPresetOption.Disabled = busy;
         _fpsPresetOption.Disabled = busy;
         _lookbookOverrideOption.Disabled = busy;
+    }
+
+    private VideoEncoderBackend GetSelectedEncoderBackend()
+    {
+        var id = _encoderOption.GetSelectedId();
+        return Enum.IsDefined(typeof(VideoEncoderBackend), id)
+            ? (VideoEncoderBackend)id
+            : VideoEncoderBackend.Auto;
+    }
+
+    private async void TriggerAsyncHardwareProbe()
+    {
+        var ffmpeg = FfmpegCliVideoEncoder.DiscoverFfmpegPath(_configuredFfmpegPath);
+        if (string.IsNullOrWhiteSpace(ffmpeg))
+            return;
+
+        if (FfmpegHardwareEncoders.TryGetCachedCapabilities(ffmpeg, out var cached))
+        {
+            _cachedHwCaps = cached;
+            UpdateExtensionAndFfmpegBanner();
+            return;
+        }
+
+        if (string.Equals(_probingFfmpegPath, ffmpeg, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        _probingFfmpegPath = ffmpeg;
+        try
+        {
+            var caps = await FfmpegHardwareEncoders.ProbeCapabilitiesAsync(ffmpeg);
+            if (!IsInsideTree())
+                return;
+
+            _cachedHwCaps = caps;
+            UpdateExtensionAndFfmpegBanner();
+        }
+        catch (Exception)
+        {
+            // Ignore probe errors; banner remains valid with CPU fallback.
+        }
+        finally
+        {
+            if (string.Equals(_probingFfmpegPath, ffmpeg, StringComparison.OrdinalIgnoreCase))
+                _probingFfmpegPath = null;
+        }
     }
 
     private (RenderOutputKind Kind, string? Codec) GetSelectedFormat() => _formatOption.Selected switch

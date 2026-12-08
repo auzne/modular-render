@@ -33,6 +33,7 @@ public sealed class FfmpegCliVideoEncoder : IVideoEncoder
 
     public int FramesWritten { get; private set; }
     public string? ResolvedExecutablePath { get; private set; }
+    public string? ResolvedVideoCodec { get; private set; }
 
     /// <summary>
     /// Locates the FFmpeg executable via explicit configuration, <c>MODULAR_RENDER_FFMPEG</c> env var,
@@ -97,9 +98,11 @@ public sealed class FfmpegCliVideoEncoder : IVideoEncoder
     }
 
     /// <summary>
-    /// Builds safe, argument-list-ready FFmpeg CLI arguments for raw RGBA stdin piping.
+    /// Builds safe, argument-list-ready FFmpeg CLI arguments for raw RGBA stdin piping across both
+    /// CPU software codecs (<c>libx264</c>, <c>libx265</c>, <c>libvpx-vp9</c>) and GPU hardware encoders
+    /// (<c>*_nvenc</c>, <c>*_vaapi</c>, <c>*_amf</c>, <c>*_qsv</c>, <c>*_videotoolbox</c>).
     /// </summary>
-    public static IReadOnlyList<string> BuildArguments(VideoExportSettings settings)
+    public static IReadOnlyList<string> BuildArguments(VideoExportSettings settings, string? vaapiDevicePath = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
 
@@ -108,18 +111,42 @@ public sealed class FfmpegCliVideoEncoder : IVideoEncoder
         var videoCodec = string.IsNullOrWhiteSpace(settings.VideoCodec)
             ? (container == "webm" ? "libvpx-vp9" : "libx264")
             : settings.VideoCodec.Trim();
+        var codecLower = videoCodec.ToLowerInvariant();
+        var clampedCrf = Math.Clamp(settings.Crf, 0, 51);
+        var crfStr = clampedCrf.ToString(CultureInfo.InvariantCulture);
+
+        var isNvenc = codecLower.EndsWith("_nvenc", StringComparison.Ordinal);
+        var isVaapi = codecLower.EndsWith("_vaapi", StringComparison.Ordinal);
+        var isAmf = codecLower.EndsWith("_amf", StringComparison.Ordinal);
+        var isQsv = codecLower.EndsWith("_qsv", StringComparison.Ordinal);
+        var isVideoToolbox = codecLower.EndsWith("_videotoolbox", StringComparison.Ordinal);
 
         var args = new List<string>
         {
             "-y",
             "-hide_banner",
-            "-loglevel", "error",
-            "-f", "rawvideo",
-            "-pix_fmt", inputPixFmt,
-            "-s:v", string.Create(CultureInfo.InvariantCulture, $"{settings.Width}x{settings.Height}"),
-            "-r", settings.FramesPerSecond.ToString(CultureInfo.InvariantCulture),
-            "-i", "pipe:0"
+            "-loglevel", "error"
         };
+
+        if (isVaapi)
+        {
+            var device = string.IsNullOrWhiteSpace(vaapiDevicePath)
+                ? (FfmpegHardwareEncoders.DiscoverVaapiDevicePath() ?? "/dev/dri/renderD128")
+                : vaapiDevicePath.Trim();
+            args.Add("-vaapi_device");
+            args.Add(device);
+        }
+
+        args.Add("-f");
+        args.Add("rawvideo");
+        args.Add("-pix_fmt");
+        args.Add(inputPixFmt);
+        args.Add("-s:v");
+        args.Add(string.Create(CultureInfo.InvariantCulture, $"{settings.Width}x{settings.Height}"));
+        args.Add("-r");
+        args.Add(settings.FramesPerSecond.ToString(CultureInfo.InvariantCulture));
+        args.Add("-i");
+        args.Add("pipe:0");
 
         var hasAudio = !string.IsNullOrWhiteSpace(settings.AudioInputPath);
         if (hasAudio)
@@ -128,26 +155,92 @@ public sealed class FfmpegCliVideoEncoder : IVideoEncoder
             args.Add(settings.AudioInputPath!);
         }
 
-        args.Add("-c:v");
-        args.Add(videoCodec);
-        args.Add("-crf");
-        args.Add(Math.Clamp(settings.Crf, 0, 51).ToString(CultureInfo.InvariantCulture));
-
-        if (container == "webm" || videoCodec.Contains("vpx", StringComparison.OrdinalIgnoreCase))
+        if (isVaapi)
         {
-            // Constant-quality CRF mode for libvpx/VP9 requires -b:v 0.
+            args.Add("-vf");
+            args.Add("format=nv12,hwupload");
+            args.Add("-c:v");
+            args.Add(videoCodec);
+            args.Add("-qp");
+            args.Add(crfStr);
+        }
+        else if (isNvenc)
+        {
+            args.Add("-c:v");
+            args.Add(videoCodec);
+            args.Add("-preset");
+            args.Add("p4");
+            args.Add("-rc");
+            args.Add("vbr");
+            args.Add("-cq");
+            args.Add(crfStr);
             args.Add("-b:v");
             args.Add("0");
+            args.Add("-pix_fmt");
+            args.Add("yuv420p");
         }
-        else if (videoCodec.Contains("x264", StringComparison.OrdinalIgnoreCase) ||
-                 videoCodec.Contains("x265", StringComparison.OrdinalIgnoreCase))
+        else if (isAmf)
         {
+            args.Add("-c:v");
+            args.Add(videoCodec);
+            args.Add("-rc");
+            args.Add("cqp");
+            args.Add("-qp_i");
+            args.Add(crfStr);
+            args.Add("-qp_p");
+            args.Add(crfStr);
+            args.Add("-quality");
+            args.Add("balanced");
+            args.Add("-pix_fmt");
+            args.Add("yuv420p");
+        }
+        else if (isQsv)
+        {
+            args.Add("-c:v");
+            args.Add(videoCodec);
+            args.Add("-global_quality");
+            args.Add(crfStr);
             args.Add("-preset");
             args.Add("medium");
+            args.Add("-pix_fmt");
+            args.Add("nv12");
         }
+        else if (isVideoToolbox)
+        {
+            // VideoToolbox -q:v uses 1..100 where higher means higher quality; invert CRF 0..51 cleanly.
+            var vtQuality = Math.Clamp((int)Math.Round(100.0 - (clampedCrf * 1.6)), 20, 100);
+            args.Add("-c:v");
+            args.Add(videoCodec);
+            args.Add("-q:v");
+            args.Add(vtQuality.ToString(CultureInfo.InvariantCulture));
+            args.Add("-pix_fmt");
+            args.Add("yuv420p");
+        }
+        else
+        {
+            args.Add("-c:v");
+            args.Add(videoCodec);
+            args.Add("-crf");
+            args.Add(crfStr);
 
-        args.Add("-pix_fmt");
-        args.Add("yuv420p");
+            if (container == "webm" || codecLower.Contains("vpx", StringComparison.Ordinal))
+            {
+                // Constant-quality CRF mode for libvpx/VP9 requires -b:v 0; -row-mt 1 enables multi-threaded tile encoding.
+                args.Add("-b:v");
+                args.Add("0");
+                args.Add("-row-mt");
+                args.Add("1");
+            }
+            else if (codecLower.Contains("x264", StringComparison.Ordinal) ||
+                     codecLower.Contains("x265", StringComparison.Ordinal))
+            {
+                args.Add("-preset");
+                args.Add("medium");
+            }
+
+            args.Add("-pix_fmt");
+            args.Add("yuv420p");
+        }
 
         if (container == "mp4")
         {
@@ -225,6 +318,9 @@ public sealed class FfmpegCliVideoEncoder : IVideoEncoder
         _process = proc;
         _settings = settings;
         ResolvedExecutablePath = ffmpegPath;
+        ResolvedVideoCodec = string.IsNullOrWhiteSpace(settings.VideoCodec)
+            ? (string.Equals(settings.ContainerFormat, "webm", StringComparison.OrdinalIgnoreCase) ? "libvpx-vp9" : "libx264")
+            : settings.VideoCodec.Trim();
         _expectedFrameBytes = settings.Width * settings.Height * (settings.PixelFormat == VideoPixelFormat.RgbaHalf ? 8 : 4);
         FramesWritten = 0;
         _finished = false;

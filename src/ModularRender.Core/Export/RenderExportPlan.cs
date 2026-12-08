@@ -56,6 +56,9 @@ public sealed record RenderExportSettings
     public string? AudioInputPath { get; init; }
     public string? AudioCodec { get; init; }
     public string? FfmpegExecutablePath { get; init; }
+    public VideoEncoderBackend EncoderBackend { get; init; } = VideoEncoderBackend.Auto;
+    public bool UseAsyncPipeline { get; init; } = true;
+    public int AsyncQueueCapacity { get; init; } = 6;
 
     public bool IsVideo => OutputKind is RenderOutputKind.Mp4Video or RenderOutputKind.WebMVideo or RenderOutputKind.MkvVideo;
     public bool IsImageSequence => OutputKind is RenderOutputKind.PngSequence or RenderOutputKind.ExrSequence;
@@ -67,16 +70,9 @@ public sealed record RenderExportSettings
         _ => "mp4"
     };
 
-    public string ResolveVideoCodec()
+    public string ResolveVideoCodec(HardwareEncoderCapabilities? capabilities = null)
     {
-        if (!string.IsNullOrWhiteSpace(VideoCodec))
-            return VideoCodec.Trim();
-
-        return OutputKind switch
-        {
-            RenderOutputKind.WebMVideo => "libvpx-vp9",
-            _ => "libx264"
-        };
+        return FfmpegHardwareEncoders.ResolveCodec(OutputKind, VideoCodec, EncoderBackend, capabilities);
     }
 
     public string ResolveAudioCodec()
@@ -87,13 +83,13 @@ public sealed record RenderExportSettings
         return OutputKind == RenderOutputKind.WebMVideo ? "libopus" : "aac";
     }
 
-    public VideoExportSettings ToVideoExportSettings() => new(
+    public VideoExportSettings ToVideoExportSettings(HardwareEncoderCapabilities? capabilities = null) => new(
         OutputPath: OutputPath,
         Width: Width,
         Height: Height,
         FramesPerSecond: FramesPerSecond,
         ContainerFormat: ResolveContainerFormat(),
-        VideoCodec: ResolveVideoCodec(),
+        VideoCodec: ResolveVideoCodec(capabilities),
         Crf: Crf,
         PixelFormat: VideoPixelFormat.Rgba8,
         AudioInputPath: AudioInputPath,

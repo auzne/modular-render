@@ -50,11 +50,14 @@ public sealed partial class AppSettingsOverlay : Control
     private readonly List<string> _localeCodes = [];
 
     // Export & Tools
+    private readonly OptionButton _videoEncoderOption;
+    private readonly CheckBox _asyncExportCheck;
     private readonly LineEdit _ffmpegPathEdit;
     private readonly Label _ffmpegDetectLabel;
     private readonly OptionButton _defaultProjectFpsOption;
     private readonly LineEdit _defaultExportDirEdit;
     private readonly CheckBox _uncapExportFpsCheck;
+    private string? _probingFfmpegPath;
 
     // Footer
     private readonly Button _restartNowButton;
@@ -384,6 +387,27 @@ public sealed partial class AppSettingsOverlay : Control
             Loc.T("settings.uncap_export_desc", "Temporarily lifts VSync and Max FPS while rendering video or image sequences so the GPU runs faster than 60 fps, restoring your settings afterward."),
             _uncapExportFpsCheck));
 
+        _asyncExportCheck = new CheckBox { Text = Loc.T("settings.async_export_check", "Encode & save frames asynchronously on background threads (Recommended)") };
+        _asyncExportCheck.Toggled += _ => CommitFromUi();
+        exportBox.AddChild(MakeSettingRow(
+            Loc.T("settings.async_export_label", "Async Export Queue"),
+            Loc.T("settings.async_export_desc", "Buffers rendered frames in a bounded background queue so the GPU can render the next frame while FFmpeg or PNG/EXR compression runs concurrently."),
+            _asyncExportCheck));
+
+        _videoEncoderOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _videoEncoderOption.AddItem(Loc.T("export.encoder_auto", "Auto (GPU if available)"), (int)VideoEncoderBackend.Auto);
+        _videoEncoderOption.AddItem(Loc.T("export.encoder_cpu", "CPU Software (x264 / x265 / VP9)"), (int)VideoEncoderBackend.CpuSoftware);
+        _videoEncoderOption.AddItem(Loc.T("export.encoder_nvenc", "NVIDIA NVENC (GPU)"), (int)VideoEncoderBackend.Nvenc);
+        _videoEncoderOption.AddItem(Loc.T("export.encoder_vaapi", "VA-API (Linux AMD / Intel GPU)"), (int)VideoEncoderBackend.Vaapi);
+        _videoEncoderOption.AddItem(Loc.T("export.encoder_amf", "AMD AMF (Windows GPU)"), (int)VideoEncoderBackend.Amf);
+        _videoEncoderOption.AddItem(Loc.T("export.encoder_qsv", "Intel Quick Sync (GPU)"), (int)VideoEncoderBackend.Qsv);
+        _videoEncoderOption.AddItem(Loc.T("export.encoder_videotoolbox", "Apple VideoToolbox (macOS GPU)"), (int)VideoEncoderBackend.VideoToolbox);
+        _videoEncoderOption.ItemSelected += _ => CommitFromUi();
+        exportBox.AddChild(MakeSettingRow(
+            Loc.T("settings.video_encoder_label", "Preferred Video Encoder"),
+            Loc.T("settings.video_encoder_desc", "Offload H.264 / H.265 / VP9 encoding to your GPU media engine when supported, or force CPU software encoding for archival CRF consistency."),
+            _videoEncoderOption));
+
         _defaultProjectFpsOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _defaultProjectFpsOption.AddItem("24 fps (Cinema)", 24);
         _defaultProjectFpsOption.AddItem("30 fps (Standard)", 30);
@@ -506,6 +530,7 @@ public sealed partial class AppSettingsOverlay : Control
     public void ShowSettings()
     {
         SyncUiFromSettings(_store.Current);
+        TriggerHardwareProbe(_store.Current.FfmpegExecutablePath);
         Visible = true;
         MoveToFront();
     }
@@ -572,6 +597,8 @@ public sealed partial class AppSettingsOverlay : Control
             _localeOption.Selected = localeIdx >= 0 ? localeIdx : 0;
 
             _uncapExportFpsCheck.ButtonPressed = settings.UncapFpsDuringExport;
+            _asyncExportCheck.ButtonPressed = settings.AsyncExportPipeline;
+            SelectOptionById(_videoEncoderOption, (int)settings.PreferredVideoEncoder, fallbackIndex: 0);
             SelectOptionById(_defaultProjectFpsOption, settings.DefaultProjectFps, fallbackIndex: 1);
             _ffmpegPathEdit.Text = settings.FfmpegExecutablePath ?? string.Empty;
             _defaultExportDirEdit.Text = settings.DefaultExportDirectory ?? string.Empty;
@@ -611,12 +638,16 @@ public sealed partial class AppSettingsOverlay : Control
             FfmpegExecutablePath = _ffmpegPathEdit.Text.Trim(),
             DefaultProjectFps = _defaultProjectFpsOption.GetSelectedId(),
             DefaultExportDirectory = _defaultExportDirEdit.Text.Trim(),
-            UncapFpsDuringExport = _uncapExportFpsCheck.ButtonPressed
+            UncapFpsDuringExport = _uncapExportFpsCheck.ButtonPressed,
+            AsyncExportPipeline = _asyncExportCheck.ButtonPressed,
+            PreferredVideoEncoder = (VideoEncoderBackend)_videoEncoderOption.GetSelectedId(),
+            AsyncExportQueueCapacity = _store.Current.AsyncExportQueueCapacity
         };
 
         var saved = _store.Save(updated);
         UpdateRestartBanner(saved.GraphicsBackend);
         UpdateFfmpegStatusLabel(saved.FfmpegExecutablePath);
+        TriggerHardwareProbe(saved.FfmpegExecutablePath);
         SettingsChanged?.Invoke(saved);
     }
 
@@ -651,7 +682,10 @@ public sealed partial class AppSettingsOverlay : Control
         var resolved = FfmpegCliVideoEncoder.DiscoverFfmpegPath(configuredPath);
         if (resolved is not null)
         {
-            _ffmpegDetectLabel.Text = Loc.FormatFallback("settings.ffmpeg_detected", "Active FFmpeg: {0}", resolved);
+            var gpuSuffix = FfmpegHardwareEncoders.TryGetCachedCapabilities(resolved, out var caps) && caps is not null
+                ? $"  |  GPU encoders: {caps.FormatSummary()}"
+                : "  |  GPU encoders: probing...";
+            _ffmpegDetectLabel.Text = $"{Loc.FormatFallback("settings.ffmpeg_detected", "Active FFmpeg: {0}", resolved)}{gpuSuffix}";
             _ffmpegDetectLabel.Modulate = palette.SeveritySuccess;
         }
         else if (!string.IsNullOrWhiteSpace(configuredPath))
@@ -663,6 +697,39 @@ public sealed partial class AppSettingsOverlay : Control
         {
             _ffmpegDetectLabel.Text = Loc.T("settings.ffmpeg_not_found", "FFmpeg not found on PATH. PNG/EXR export still works without FFmpeg.");
             _ffmpegDetectLabel.Modulate = palette.SeverityWarning;
+        }
+    }
+
+    private async void TriggerHardwareProbe(string? configuredPath)
+    {
+        var resolved = FfmpegCliVideoEncoder.DiscoverFfmpegPath(configuredPath);
+        if (string.IsNullOrWhiteSpace(resolved))
+            return;
+
+        if (FfmpegHardwareEncoders.TryGetCachedCapabilities(resolved, out _))
+        {
+            UpdateFfmpegStatusLabel(configuredPath);
+            return;
+        }
+
+        if (string.Equals(_probingFfmpegPath, resolved, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        _probingFfmpegPath = resolved;
+        try
+        {
+            await FfmpegHardwareEncoders.ProbeCapabilitiesAsync(resolved);
+            if (IsInsideTree())
+                UpdateFfmpegStatusLabel(_store.Current.FfmpegExecutablePath);
+        }
+        catch (Exception)
+        {
+            // Ignore probe failures.
+        }
+        finally
+        {
+            if (string.Equals(_probingFfmpegPath, resolved, StringComparison.OrdinalIgnoreCase))
+                _probingFfmpegPath = null;
         }
     }
 
