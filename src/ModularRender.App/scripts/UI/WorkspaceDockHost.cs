@@ -58,6 +58,11 @@ public sealed partial class WorkspaceDockHost : Control
     private const float MaxFlyoutSideWidth = 960f;
     private const float MinFlyoutBottomHeight = 160f;
     private const float MaxFlyoutBottomHeight = 680f;
+    private const float MinDockedSideWidth = 180f;
+    private const float MinDockedBottomHeight = 120f;
+    private const float MinCenterViewportWidth = 240f;
+    private const float MinUpperWorkspaceHeight = 200f;
+    private const float ResizeHandleThickness = 6f;
 
     private static readonly JsonSerializerOptions LayoutJsonOptions = new()
     {
@@ -76,13 +81,12 @@ public sealed partial class WorkspaceDockHost : Control
     private readonly HBoxContainer _bottomRailBox;
 
     private readonly Control _workspaceStage;
-    private readonly VSplitContainer _mainVSplit;
-    private readonly HSplitContainer _upperHSplit;
-    private readonly HSplitContainer _centerRightHSplit;
-    private readonly Control _leftDockHost;
+    private readonly VBoxContainer _mainDockVBox;
+    private readonly HBoxContainer _upperDockHBox;
+    private readonly HBoxContainer _leftDockHost;
     private readonly Control _centerSlot;
-    private readonly Control _rightDockHost;
-    private readonly Control _bottomDockHost;
+    private readonly HBoxContainer _rightDockHost;
+    private readonly VBoxContainer _bottomDockHost;
 
     private readonly Control _flyoutLayer;
     private readonly FlyoutOverlayShell _leftFlyout;
@@ -108,9 +112,6 @@ public sealed partial class WorkspaceDockHost : Control
     private bool _suppressRebuild;
     private bool _suppressPersistence;
     private bool _isDraggingDockPanel;
-    private string _lastLeftPinnedSig = string.Empty;
-    private string _lastRightPinnedSig = string.Empty;
-    private string _lastBottomPinnedSig = string.Empty;
 
     public WorkspaceDockHost(Control centerContent)
     {
@@ -141,63 +142,73 @@ public sealed partial class WorkspaceDockHost : Control
         (_leftRailPanel, _leftRailBox) = CreateVerticalRail();
         mainHBox.AddChild(_leftRailPanel);
 
-        // 2. Central Dock Stage (splits + flyout overlays + drag-and-drop edge guides)
+        // 2. Central Dock Stage (explicit per-panel resizable dock hosts + flyout overlays + drag-and-drop edge guides)
         _workspaceStage = new Control
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
             ClipContents = true
         };
+        _workspaceStage.Resized += ApplyPinnedPanelSizes;
         mainHBox.AddChild(_workspaceStage);
 
-        _mainVSplit = new VSplitContainer
+        _mainDockVBox = new VBoxContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill
         };
-        _mainVSplit.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        _mainVSplit.Dragged += _ => CaptureZoneDockedExtents(DockZone.Bottom);
-        _workspaceStage.AddChild(_mainVSplit);
+        _mainDockVBox.AddThemeConstantOverride("separation", 0);
+        _mainDockVBox.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _workspaceStage.AddChild(_mainDockVBox);
 
-        _upperHSplit = new HSplitContainer
+        _upperDockHBox = new HBoxContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
-            SizeFlagsStretchRatio = 1.95f
+            CustomMinimumSize = new Vector2(0f, MinUpperWorkspaceHeight)
         };
-        _upperHSplit.Dragged += _ => CaptureZoneDockedExtents(DockZone.Left);
-        _mainVSplit.AddChild(_upperHSplit);
+        _upperDockHBox.AddThemeConstantOverride("separation", 0);
+        _mainDockVBox.AddChild(_upperDockHBox);
 
-        _leftDockHost = CreateDockZoneHost(new Vector2(200f, 0f), stretchRatio: 0.45f);
-        _upperHSplit.AddChild(_leftDockHost);
-
-        _centerRightHSplit = new HSplitContainer
+        _leftDockHost = new HBoxContainer
         {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsHorizontal = SizeFlags.Fill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
-            SizeFlagsStretchRatio = 1.55f
+            Visible = false
         };
-        _centerRightHSplit.Dragged += _ => CaptureZoneDockedExtents(DockZone.Right);
-        _upperHSplit.AddChild(_centerRightHSplit);
+        _leftDockHost.AddThemeConstantOverride("separation", 0);
+        _upperDockHBox.AddChild(_leftDockHost);
 
         _centerSlot = new Control
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
-            SizeFlagsStretchRatio = 1.0f,
+            CustomMinimumSize = new Vector2(MinCenterViewportWidth, 0f),
             ClipContents = true
         };
         centerContent.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         centerContent.SizeFlagsVertical = SizeFlags.ExpandFill;
         centerContent.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _centerSlot.AddChild(centerContent);
-        _centerRightHSplit.AddChild(_centerSlot);
+        _upperDockHBox.AddChild(_centerSlot);
 
-        _rightDockHost = CreateDockZoneHost(new Vector2(200f, 0f), stretchRatio: 1.05f);
-        _centerRightHSplit.AddChild(_rightDockHost);
+        _rightDockHost = new HBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.Fill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            Visible = false
+        };
+        _rightDockHost.AddThemeConstantOverride("separation", 0);
+        _upperDockHBox.AddChild(_rightDockHost);
 
-        _bottomDockHost = CreateDockZoneHost(new Vector2(0f, 160f), stretchRatio: 0.95f);
-        _mainVSplit.AddChild(_bottomDockHost);
+        _bottomDockHost = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.Fill,
+            Visible = false
+        };
+        _bottomDockHost.AddThemeConstantOverride("separation", 0);
+        _mainDockVBox.AddChild(_bottomDockHost);
 
         // 3. Persistent Click-to-Open Flyout Layer
         _flyoutLayer = new Control
@@ -499,9 +510,6 @@ public sealed partial class WorkspaceDockHost : Control
             entry.DockedExtent = entry.DefaultFlyoutExtent;
         }
 
-        _lastLeftPinnedSig = string.Empty;
-        _lastRightPinnedSig = string.Empty;
-        _lastBottomPinnedSig = string.Empty;
         RebuildLayout(persist: true);
     }
 
@@ -536,15 +544,10 @@ public sealed partial class WorkspaceDockHost : Control
 
     private void RebuildLayout(bool persist)
     {
-        // Capture live docked sizes before detaching frames so hiding one panel shrinks the zone
-        // back to the remaining panel(s)' actual extents rather than leaving dead stretched space.
-        CaptureZoneDockedExtents(DockZone.Left);
-        CaptureZoneDockedExtents(DockZone.Right);
-        CaptureZoneDockedExtents(DockZone.Bottom);
-
         // 1. Safely detach all panel frames before reconstructing containers so panel controls keep full state.
         foreach (var entry in _entries)
         {
+            entry.PinnedSlot = null;
             if (entry.Frame?.GetParent() is Node parent)
                 parent.RemoveChild(entry.Frame);
         }
@@ -556,14 +559,14 @@ public sealed partial class WorkspaceDockHost : Control
         _rightFlyout.ClearContent();
         _bottomFlyout.ClearContent();
 
-        // 2. Populate pinned split zones (Left & Right both stack horizontally side-by-side; Bottom stacks vertically).
-        var leftPinned = PopulatePinnedZone(DockZone.Left, _leftDockHost, horizontalSplits: true);
-        var rightPinned = PopulatePinnedZone(DockZone.Right, _rightDockHost, horizontalSplits: true);
-        var bottomPinned = PopulatePinnedZone(DockZone.Bottom, _bottomDockHost, horizontalSplits: false);
-
-        // 2b. Recompute outer split ratios & reset SplitOffset whenever a zone's pinned panel set changes
-        // so removing a horizontally/vertically docked window shrinks the zone back cleanly.
-        ReconcileOuterZoneSizes(leftPinned, rightPinned, bottomPinned);
+        // 2. Populate pinned dock zones with independent per-panel slots and inward-edge resize bars:
+        //    - Left:   [Panel A][Handle A][Panel B][Handle B] -> Handle A resizes ONLY A; Handle B resizes ONLY B.
+        //    - Right:  [Handle C][Panel C][Handle D][Panel D] -> Handle C resizes ONLY C; Handle D resizes ONLY D.
+        //    - Bottom: [Handle T][Panel T] / [Handle P][Panel P] -> Handle T resizes ONLY T; Handle P resizes ONLY P.
+        PopulatePinnedZone(DockZone.Left, _leftDockHost);
+        PopulatePinnedZone(DockZone.Right, _rightDockHost);
+        PopulatePinnedZone(DockZone.Bottom, _bottomDockHost);
+        ApplyPinnedPanelSizes();
 
         // 3. Populate persistent open flyout overlays (at most one per edge).
         PopulateFlyoutZone(DockZone.Left, _leftFlyout);
@@ -584,189 +587,186 @@ public sealed partial class WorkspaceDockHost : Control
         LayoutChanged?.Invoke();
     }
 
-    private List<DockEntry> PopulatePinnedZone(DockZone zone, Control zoneHost, bool horizontalSplits)
+    private void PopulatePinnedZone(DockZone zone, BoxContainer zoneHost)
     {
         var pinned = _entries.Where(e => e.Zone == zone && e.State == DockPanelState.Pinned).ToList();
         zoneHost.Visible = pinned.Count > 0;
         if (pinned.Count == 0)
-            return pinned;
-
-        if (pinned.Count == 1)
-        {
-            var singleFrame = pinned[0].Frame!;
-            singleFrame.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            singleFrame.SizeFlagsVertical = SizeFlags.ExpandFill;
-            singleFrame.SizeFlagsStretchRatio = 1.0f;
-            singleFrame.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-            zoneHost.AddChild(singleFrame);
-            return pinned;
-        }
-
-        // Chain SplitContainers so any number of pinned panels in a zone can be resized freely
-        // while preserving each panel's preferred docked extent proportionally.
-        var tailExtent = MathF.Max(140f, pinned[^1].DockedExtent);
-        Control currentTree = pinned[^1].Frame!;
-        currentTree.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        currentTree.SizeFlagsVertical = SizeFlags.ExpandFill;
-        currentTree.SizeFlagsStretchRatio = tailExtent;
-        var accumulatedExtent = tailExtent;
-
-        for (var i = pinned.Count - 2; i >= 0; i--)
-        {
-            SplitContainer split = horizontalSplits
-                ? new HSplitContainer()
-                : new VSplitContainer();
-            split.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            split.SizeFlagsVertical = SizeFlags.ExpandFill;
-            var capturedZone = zone;
-            split.Dragged += _ => CaptureZoneDockedExtents(capturedZone);
-
-            var panelExtent = MathF.Max(140f, pinned[i].DockedExtent);
-            var firstFrame = pinned[i].Frame!;
-            firstFrame.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            firstFrame.SizeFlagsVertical = SizeFlags.ExpandFill;
-            firstFrame.SizeFlagsStretchRatio = panelExtent;
-
-            currentTree.SizeFlagsStretchRatio = accumulatedExtent;
-
-            split.AddChild(firstFrame);
-            split.AddChild(currentTree);
-            currentTree = split;
-            accumulatedExtent += panelExtent;
-        }
-
-        currentTree.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        zoneHost.AddChild(currentTree);
-        return pinned;
-    }
-
-    private void CaptureZoneDockedExtents(DockZone zone)
-    {
-        var host = zone switch
-        {
-            DockZone.Left => _leftDockHost,
-            DockZone.Right => _rightDockHost,
-            _ => _bottomDockHost
-        };
-        if (!host.Visible)
             return;
 
         var isHorizontal = zone is DockZone.Left or DockZone.Right;
-        var minExtent = isHorizontal ? MinFlyoutSideWidth : MinFlyoutBottomHeight;
-        var maxExtent = isHorizontal ? MaxFlyoutSideWidth : MaxFlyoutBottomHeight;
 
-        foreach (var entry in _entries)
+        for (var i = 0; i < pinned.Count; i++)
         {
-            if (entry.Frame is null || !entry.Frame.IsVisibleInTree() || !IsDescendantOrSelf(host, entry.Frame))
-                continue;
+            var entry = pinned[i];
+            var frame = entry.Frame!;
+            frame.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            frame.SizeFlagsVertical = SizeFlags.ExpandFill;
+            frame.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
-            var measured = isHorizontal ? entry.Frame.Size.X : entry.Frame.Size.Y;
-            if (measured >= 60f)
-                entry.DockedExtent = Mathf.Clamp(measured, minExtent, maxExtent);
-        }
-    }
-
-    private void ReconcileOuterZoneSizes(
-        List<DockEntry> leftPinned,
-        List<DockEntry> rightPinned,
-        List<DockEntry> bottomPinned)
-    {
-        var leftSig = BuildPinnedSignature(leftPinned);
-        var rightSig = BuildPinnedSignature(rightPinned);
-        var bottomSig = BuildPinnedSignature(bottomPinned);
-
-        var leftChanged = !string.Equals(leftSig, _lastLeftPinnedSig, StringComparison.Ordinal);
-        var rightChanged = !string.Equals(rightSig, _lastRightPinnedSig, StringComparison.Ordinal);
-        var bottomChanged = !string.Equals(bottomSig, _lastBottomPinnedSig, StringComparison.Ordinal);
-
-        _lastLeftPinnedSig = leftSig;
-        _lastRightPinnedSig = rightSig;
-        _lastBottomPinnedSig = bottomSig;
-
-        if (!leftChanged && !rightChanged && !bottomChanged)
-            return;
-
-        var stageWidth = _workspaceStage.Size.X >= 320f ? _workspaceStage.Size.X : 1540f;
-        var stageHeight = _workspaceStage.Size.Y >= 240f ? _workspaceStage.Size.Y : 820f;
-        const float minCenterWidth = 280f;
-        const float minUpperHeight = 260f;
-        const float splitSep = 12f;
-
-        var leftDesired = SumPinnedExtents(leftPinned, splitSep);
-        var rightDesired = SumPinnedExtents(rightPinned, splitSep);
-        var maxCombinedSide = MathF.Max(220f, stageWidth - minCenterWidth - (leftPinned.Count > 0 ? splitSep : 0f) - (rightPinned.Count > 0 ? splitSep : 0f));
-
-        if (leftDesired + rightDesired > maxCombinedSide && leftDesired + rightDesired > 1e-3f)
-        {
-            var scale = maxCombinedSide / (leftDesired + rightDesired);
-            leftDesired *= scale;
-            rightDesired *= scale;
-        }
-
-        if (leftChanged || rightChanged)
-        {
-            if (leftPinned.Count == 0)
+            var slot = new Control
             {
-                _upperHSplit.SplitOffsets = [0];
-            }
-            else if (leftChanged)
-            {
-                var rightSideTotal = MathF.Max(minCenterWidth, stageWidth - leftDesired);
-                _leftDockHost.SizeFlagsStretchRatio = MathF.Max(180f, leftDesired);
-                _centerRightHSplit.SizeFlagsStretchRatio = rightSideTotal;
-                _upperHSplit.SplitOffsets = [0];
-            }
+                ClipContents = true,
+                SizeFlagsHorizontal = isHorizontal ? SizeFlags.Fill : SizeFlags.ExpandFill,
+                SizeFlagsVertical = isHorizontal ? SizeFlags.ExpandFill : SizeFlags.Fill
+            };
+            slot.AddChild(frame);
+            entry.PinnedSlot = slot;
 
-            if (rightPinned.Count == 0)
-            {
-                _centerRightHSplit.SplitOffsets = [0];
-            }
-            else if (rightChanged || leftChanged)
-            {
-                var availCenterRight = MathF.Max(minCenterWidth + 180f, stageWidth - (leftPinned.Count > 0 ? leftDesired + splitSep : 0f));
-                var clampedRight = MathF.Min(rightDesired, MathF.Max(200f, availCenterRight - minCenterWidth));
-                _rightDockHost.SizeFlagsStretchRatio = MathF.Max(180f, clampedRight);
-                _centerSlot.SizeFlagsStretchRatio = MathF.Max(minCenterWidth, availCenterRight - clampedRight);
-                _centerRightHSplit.SplitOffsets = [0];
-            }
-        }
+            var capturedEntry = entry;
+            var handle = new DockedResizeBar(
+                zone,
+                capturedEntry.Title,
+                getStartExtent: () => GetDisplayedPinnedExtent(capturedEntry),
+                onResizeToExtent: target => ApplySinglePanelDockedResize(capturedEntry, target),
+                onDragFinished: () =>
+                {
+                    if (!_suppressPersistence)
+                        TrySavePersistedLayout();
+                });
 
-        if (bottomChanged)
-        {
-            if (bottomPinned.Count == 0)
+            if (zone == DockZone.Left)
             {
-                _mainVSplit.SplitOffsets = [0];
+                zoneHost.AddChild(slot);
+                zoneHost.AddChild(handle);
             }
             else
             {
-                var bottomDesired = SumPinnedExtents(bottomPinned, splitSep);
-                var maxBottom = MathF.Max(180f, stageHeight - minUpperHeight - splitSep);
-                var clampedBottom = MathF.Min(bottomDesired, maxBottom);
-                _bottomDockHost.SizeFlagsStretchRatio = MathF.Max(160f, clampedBottom);
-                _upperHSplit.SizeFlagsStretchRatio = MathF.Max(minUpperHeight, stageHeight - clampedBottom);
-                _mainVSplit.SplitOffsets = [0];
+                // Right dock (left edge of each panel) and Bottom dock (top edge of each panel)
+                zoneHost.AddChild(handle);
+                zoneHost.AddChild(slot);
             }
         }
     }
 
-    private static string BuildPinnedSignature(List<DockEntry> pinned)
+    private float GetDisplayedPinnedExtent(DockEntry entry)
     {
-        if (pinned.Count == 0)
-            return string.Empty;
+        if (entry.PinnedSlot is Control slot && GodotObject.IsInstanceValid(slot))
+        {
+            var cur = entry.Zone == DockZone.Bottom ? slot.CustomMinimumSize.Y : slot.CustomMinimumSize.X;
+            if (cur >= 60f)
+                return cur;
+        }
 
-        return string.Join("|", pinned.Select(e => e.PanelId));
+        return entry.DockedExtent;
     }
 
-    private static float SumPinnedExtents(List<DockEntry> pinned, float separator)
+    private void ApplySinglePanelDockedResize(DockEntry targetEntry, float requestedExtent)
     {
-        if (pinned.Count == 0)
-            return 0f;
+        if (targetEntry.PinnedSlot is not Control targetSlot || !GodotObject.IsInstanceValid(targetSlot))
+            return;
 
-        var total = 0f;
-        for (var i = 0; i < pinned.Count; i++)
-            total += MathF.Max(160f, pinned[i].DockedExtent);
+        var isBottom = targetEntry.Zone == DockZone.Bottom;
+        var minExtent = isBottom ? MinDockedBottomHeight : MinDockedSideWidth;
+        var maxCap = isBottom ? MaxFlyoutBottomHeight : MaxFlyoutSideWidth;
 
-        return total + ((pinned.Count - 1) * separator);
+        var stageSize = _workspaceStage.Size;
+        var stageAxis = isBottom
+            ? (stageSize.Y >= 240f ? stageSize.Y : 820f)
+            : (stageSize.X >= 320f ? stageSize.X : 1540f);
+        var minRemainingCenter = isBottom ? MinUpperWorkspaceHeight : MinCenterViewportWidth;
+
+        // Compute space currently occupied by all OTHER pinned panels on the same axis (and all resize handles).
+        var otherPanelsSum = 0f;
+        var axisPanelCount = 0;
+        foreach (var other in _entries)
+        {
+            if (other.State != DockPanelState.Pinned || other.PinnedSlot is null || !GodotObject.IsInstanceValid(other.PinnedSlot))
+                continue;
+
+            var otherIsBottom = other.Zone == DockZone.Bottom;
+            if (otherIsBottom != isBottom)
+                continue;
+
+            axisPanelCount++;
+            if (ReferenceEquals(other, targetEntry))
+                continue;
+
+            otherPanelsSum += isBottom
+                ? other.PinnedSlot.CustomMinimumSize.Y
+                : other.PinnedSlot.CustomMinimumSize.X;
+        }
+
+        var handlesTotal = axisPanelCount * ResizeHandleThickness;
+        var maxAllowed = MathF.Max(minExtent, MathF.Min(maxCap, stageAxis - minRemainingCenter - handlesTotal - otherPanelsSum));
+        var clamped = Mathf.Clamp(requestedExtent, minExtent, maxAllowed);
+
+        // Update ONLY this single panel; every sibling panel retains its exact pixel size.
+        targetEntry.DockedExtent = clamped;
+        targetSlot.CustomMinimumSize = isBottom
+            ? new Vector2(0f, clamped)
+            : new Vector2(clamped, 0f);
+    }
+
+    private void ApplyPinnedPanelSizes()
+    {
+        var stageSize = _workspaceStage.Size;
+        var stageWidth = stageSize.X >= 320f ? stageSize.X : 1540f;
+        var stageHeight = stageSize.Y >= 240f ? stageSize.Y : 820f;
+
+        // 1. Horizontal axis (Left + Right pinned panels)
+        var sideEntries = new List<DockEntry>();
+        foreach (var e in _entries)
+        {
+            if (e.State == DockPanelState.Pinned &&
+                e.Zone is DockZone.Left or DockZone.Right &&
+                e.PinnedSlot is not null &&
+                GodotObject.IsInstanceValid(e.PinnedSlot))
+            {
+                sideEntries.Add(e);
+            }
+        }
+
+        if (sideEntries.Count > 0)
+        {
+            var handlesW = sideEntries.Count * ResizeHandleThickness;
+            var maxSideBudget = MathF.Max(sideEntries.Count * 100f, stageWidth - MinCenterViewportWidth - handlesW);
+            var desiredSum = 0f;
+            for (var i = 0; i < sideEntries.Count; i++)
+                desiredSum += MathF.Max(MinDockedSideWidth, sideEntries[i].DockedExtent);
+
+            var scale = desiredSum > maxSideBudget && desiredSum > 1e-3f
+                ? maxSideBudget / desiredSum
+                : 1.0f;
+
+            for (var i = 0; i < sideEntries.Count; i++)
+            {
+                var w = MathF.Max(100f, MathF.Max(MinDockedSideWidth, sideEntries[i].DockedExtent) * scale);
+                sideEntries[i].PinnedSlot!.CustomMinimumSize = new Vector2(w, 0f);
+            }
+        }
+
+        // 2. Vertical axis (Bottom pinned panels)
+        var bottomEntries = new List<DockEntry>();
+        foreach (var e in _entries)
+        {
+            if (e.State == DockPanelState.Pinned &&
+                e.Zone == DockZone.Bottom &&
+                e.PinnedSlot is not null &&
+                GodotObject.IsInstanceValid(e.PinnedSlot))
+            {
+                bottomEntries.Add(e);
+            }
+        }
+
+        if (bottomEntries.Count > 0)
+        {
+            var handlesH = bottomEntries.Count * ResizeHandleThickness;
+            var maxBottomBudget = MathF.Max(bottomEntries.Count * 90f, stageHeight - MinUpperWorkspaceHeight - handlesH);
+            var desiredSum = 0f;
+            for (var i = 0; i < bottomEntries.Count; i++)
+                desiredSum += MathF.Max(MinDockedBottomHeight, bottomEntries[i].DockedExtent);
+
+            var scale = desiredSum > maxBottomBudget && desiredSum > 1e-3f
+                ? maxBottomBudget / desiredSum
+                : 1.0f;
+
+            for (var i = 0; i < bottomEntries.Count; i++)
+            {
+                var h = MathF.Max(90f, MathF.Max(MinDockedBottomHeight, bottomEntries[i].DockedExtent) * scale);
+                bottomEntries[i].PinnedSlot!.CustomMinimumSize = new Vector2(0f, h);
+            }
+        }
     }
 
     private void PopulateFlyoutZone(DockZone zone, FlyoutOverlayShell shell)
@@ -941,8 +941,8 @@ public sealed partial class WorkspaceDockHost : Control
                         : Mathf.Clamp(saved.FlyoutExtent, MinFlyoutSideWidth, MaxFlyoutSideWidth);
                     var rawDocked = saved.DockedExtent ?? entry.FlyoutExtent;
                     entry.DockedExtent = saved.Zone == DockZone.Bottom
-                        ? Mathf.Clamp(rawDocked, MinFlyoutBottomHeight, MaxFlyoutBottomHeight)
-                        : Mathf.Clamp(rawDocked, MinFlyoutSideWidth, MaxFlyoutSideWidth);
+                        ? Mathf.Clamp(rawDocked, MinDockedBottomHeight, MaxFlyoutBottomHeight)
+                        : Mathf.Clamp(rawDocked, MinDockedSideWidth, MaxFlyoutSideWidth);
                 }
 
                 // Ensure at most one flyout per edge even if a hand-edited JSON had duplicates.
@@ -957,9 +957,6 @@ public sealed partial class WorkspaceDockHost : Control
                     }
                 }
 
-                _lastLeftPinnedSig = string.Empty;
-                _lastRightPinnedSig = string.Empty;
-                _lastBottomPinnedSig = string.Empty;
                 RebuildLayout(persist: false);
             }
             finally
@@ -1149,16 +1146,6 @@ public sealed partial class WorkspaceDockHost : Control
             : null;
     }
 
-    private static Control CreateDockZoneHost(Vector2 minSize, float stretchRatio) => new()
-    {
-        CustomMinimumSize = minSize,
-        SizeFlagsHorizontal = SizeFlags.ExpandFill,
-        SizeFlagsVertical = SizeFlags.ExpandFill,
-        SizeFlagsStretchRatio = stretchRatio,
-        ClipContents = true,
-        Visible = false
-    };
-
     private static (PanelContainer Panel, VBoxContainer Box) CreateVerticalRail()
     {
         var palette = WorkspaceThemeManager.CurrentPalette;
@@ -1285,6 +1272,7 @@ public sealed partial class WorkspaceDockHost : Control
         public int BadgeCount { get; set; }
         public Color? BadgeColor { get; set; }
         public DockPanelFrame? Frame { get; set; }
+        public Control? PinnedSlot { get; set; }
 
         public string EffectiveTabLabel => BadgeCount > 0 ? $"{ShortTabLabel} ({BadgeCount})" : ShortTabLabel;
     }
@@ -1965,6 +1953,122 @@ public sealed partial class WorkspaceDockHost : Control
                 (Size.X - textSize.X) * 0.5f,
                 (Size.Y + font.GetAscent(fontSize) - font.GetDescent(fontSize)) * 0.5f);
             DrawString(font, pos, _label, HorizontalAlignment.Left, -1f, fontSize, palette.TextPrimary);
+        }
+    }
+
+    private sealed partial class DockedResizeBar : Control
+    {
+        private readonly DockZone _zone;
+        private readonly Func<float> _getStartExtent;
+        private readonly Action<float> _onResizeToExtent;
+        private readonly Action _onDragFinished;
+        private bool _dragging;
+        private bool _hovered;
+        private float _dragStartGlobalAxis;
+        private float _dragStartExtent;
+
+        public DockedResizeBar(
+            DockZone zone,
+            string panelTitle,
+            Func<float> getStartExtent,
+            Action<float> onResizeToExtent,
+            Action onDragFinished)
+        {
+            _zone = zone;
+            _getStartExtent = getStartExtent;
+            _onResizeToExtent = onResizeToExtent;
+            _onDragFinished = onDragFinished;
+
+            if (zone == DockZone.Bottom)
+            {
+                CustomMinimumSize = new Vector2(0f, ResizeHandleThickness);
+                SizeFlagsHorizontal = SizeFlags.ExpandFill;
+                SizeFlagsVertical = SizeFlags.Fill;
+                MouseDefaultCursorShape = CursorShape.Vsize;
+            }
+            else
+            {
+                CustomMinimumSize = new Vector2(ResizeHandleThickness, 0f);
+                SizeFlagsHorizontal = SizeFlags.Fill;
+                SizeFlagsVertical = SizeFlags.ExpandFill;
+                MouseDefaultCursorShape = CursorShape.Hsize;
+            }
+
+            TooltipText = Loc.FormatFallback("dock.resize_panel_tooltip", "Drag to resize '{0}'", panelTitle);
+
+            MouseEntered += () =>
+            {
+                _hovered = true;
+                QueueRedraw();
+            };
+            MouseExited += () =>
+            {
+                _hovered = false;
+                QueueRedraw();
+            };
+        }
+
+        public override void _GuiInput(InputEvent @event)
+        {
+            if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left } mb)
+            {
+                if (mb.Pressed)
+                {
+                    _dragging = true;
+                    var mouseGlobal = GetGlobalMousePosition();
+                    _dragStartGlobalAxis = _zone == DockZone.Bottom ? mouseGlobal.Y : mouseGlobal.X;
+                    _dragStartExtent = _getStartExtent();
+                }
+                else if (_dragging)
+                {
+                    _dragging = false;
+                    _onDragFinished();
+                }
+
+                QueueRedraw();
+                AcceptEvent();
+            }
+            else if (@event is InputEventMouseMotion && _dragging)
+            {
+                var mouseGlobal = GetGlobalMousePosition();
+                var curAxis = _zone == DockZone.Bottom ? mouseGlobal.Y : mouseGlobal.X;
+                var delta = _zone switch
+                {
+                    DockZone.Left => curAxis - _dragStartGlobalAxis,
+                    DockZone.Right => _dragStartGlobalAxis - curAxis,
+                    _ => _dragStartGlobalAxis - curAxis
+                };
+                _onResizeToExtent(_dragStartExtent + delta);
+                AcceptEvent();
+            }
+        }
+
+        public override void _Draw()
+        {
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            var col = _dragging
+                ? palette.AccentHover
+                : _hovered
+                    ? palette.BorderAccent
+                    : palette.BorderSubtle;
+            DrawRect(new Rect2(Vector2.Zero, Size), col, filled: true);
+
+            // Subtle centered grip dots
+            var dotCol = _dragging || _hovered ? palette.TextPrimary : palette.TextMuted;
+            if (_zone == DockZone.Bottom)
+            {
+                var cx = Size.X * 0.5f;
+                var cy = Size.Y * 0.5f;
+                for (var i = -1; i <= 1; i++)
+                    DrawRect(new Rect2(cx + (i * 6f) - 1f, cy - 1f, 2f, 2f), dotCol, filled: true);
+            }
+            else
+            {
+                var cx = Size.X * 0.5f;
+                var cy = Size.Y * 0.5f;
+                for (var i = -1; i <= 1; i++)
+                    DrawRect(new Rect2(cx - 1f, cy + (i * 6f) - 1f, 2f, 2f), dotCol, filled: true);
+            }
         }
     }
 }

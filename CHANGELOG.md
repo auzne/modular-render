@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Timeline Scroll Axes Inverted** (`TimelineSequencerPanel`): Normal mouse-wheel scrolling now scrolls the timeline vertically while `Shift + Scroll` scrolls horizontally (with strict axis isolation at scroll boundaries).
-- **Consistent Left/Right Horizontal Dock Stacking & Auto-Shrinking Zones** (`WorkspaceDockHost`): Pinned panels in the Left dock now stack horizontally side-by-side matching the Right dock; each panel tracks its docked extent so hiding/retracting a pinned panel shrinks the dock zone back to the remaining panel(s)' size instead of leaving unused stretched space.
+- **Consistent Left/Right Horizontal Dock Stacking, Independent Per-Panel Resize Bars & Auto-Shrinking Zones** (`WorkspaceDockHost`): Pinned panels in the Left dock now stack horizontally side-by-side matching the Right dock; replaced nested `SplitContainer`s with explicit per-panel resize bars (`DockedResizeBar`) so each divider resizes strictly its own window across Left, Right, and Bottom docks (with the 3D Viewport absorbing the delta), and hiding/retracting any pinned panel immediately shrinks the dock zone back by that panel's exact size.
 - **Problems (Diagnostics) Row Selection Highlight** (`DiagnosticsDockPanel`): Clicking or right-clicking any row in the Diagnostics/Problems dock now highlights the active line with a tinted accent background and severity-colored left border (including non-jumpable runtime/timeline entries).
 - **Updated README** (`README.md`): Refreshed project status, key features, keyboard shortcuts (`O` for Transition Ghosts, `G`/`R` viewport transforms), repository layout, and Phase 4 roadmap for `v0.12.0`.
 
