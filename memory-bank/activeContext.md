@@ -1,8 +1,8 @@
 # Active Context
 
 ## Current Stage
-**Phase 3 Complete (`v0.13.0` + Unreleased Standalone Config Directory)**:
-- **Unreleased (Standalone Config Directory, Settings/Encoder Polish & Release Changelog Notes)**:
+**Phase 3 Complete (`v0.13.1`)**:
+- **v0.13.1 (Standalone Config Directory, Settings/Encoder Polish, Export Defaults Sync & Release Changelog Notes)**:
   - Added `AppPaths` and enabled `config/use_custom_user_dir=true` (`custom_user_dir_name="modular-render"`) in `project.godot`, detaching all settings and Godot runtime data from `godot/app_userdata/`: Linux follows XDG (`~/.config/modular-render/` for JSON settings & external `locales/`, `~/.local/share/modular-render/` for Godot `override.cfg`/logs/cache with startup `SyncGodotOverrideCfg()`), while Windows (`%APPDATA%\modular-render\`) and macOS (`~/Library/Application Support/modular-render/`) unify both; added **Open Config Folder** button and tab-switch scroll-to-top reset in `AppSettingsOverlay`, filtered `AppSettingsOverlay`/`ExportRenderDialog` encoder dropdowns to only verified compatible GPUs on the current machine, and updated `.github/workflows/release-alpha.yml` to publish the matching `CHANGELOG.md` section as the GitHub Release body.
 - **v0.13.0 (Detached `Timeline Properties` Dock, Software-Wide Settings & Async GPU Hardware Export)**:
   - **Detached `Timeline Properties` Dock (`TimelineSequencerPanel`, `SequencerInspectorPanel`, `MainWorkspace`)**: Extracted `SequencerInspectorPanel` from inside `TimelineSequencerPanel` into its own first-class docked window (`timeline_properties` / `Properties`, Right dock pinned by default), freeing the Timeline to span full width while giving item properties full vertical height.

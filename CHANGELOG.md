@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-08
+
 ### Changed
 - **Platform-Native Standalone Config Directory (`AppPaths`, `AppSettingsStore`, `AppSettingsOverlay`, `MainWorkspace`, `Loc`, `project.godot`)**:
   - Detached all Modular Render user settings and Godot runtime data from `godot/app_userdata/` by enabling `config/use_custom_user_dir=true` (`custom_user_dir_name="modular-render"`) in `project.godot` and introducing pure-C# `AppPaths`.
