@@ -409,8 +409,8 @@ public sealed partial class AppSettingsOverlay : Control
         _defaultProjectFpsOption.AddItem("60 fps (Smooth)", 60);
         _defaultProjectFpsOption.ItemSelected += _ => CommitFromUi();
         exportBox.AddChild(MakeSettingRow(
-            Loc.T("settings.default_fps_label", "Default New Project FPS"),
-            Loc.T("settings.default_fps_desc", "Timeline frame rate used for newly created empty projects."),
+            Loc.T("settings.default_fps_label", "Default Project & Export FPS"),
+            Loc.T("settings.default_fps_desc", "Default frame rate used for newly created projects and the Export dialog (unless overridden in Export)."),
             _defaultProjectFpsOption));
 
         var ffmpegBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };

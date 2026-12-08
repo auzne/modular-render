@@ -62,6 +62,11 @@ public sealed partial class ExportRenderDialog : Window
     private VideoEncoderBackend _desiredEncoderBackend = VideoEncoderBackend.Auto;
     private bool _hasSavedOutputPath;
     private bool _hasSavedFpsPreference;
+    private int _defaultAppFps = 30;
+    private int? _lastAppliedAppFps;
+    private VideoEncoderBackend? _lastAppliedEncoderBackend;
+    private string? _lastAppliedExportDirectory;
+    private bool _hasAppliedAppSettingsOnce;
     private HardwareEncoderCapabilities? _cachedHwCaps;
     private string? _probingFfmpegPath;
     private bool _suppressResEvents;
@@ -242,8 +247,19 @@ public sealed partial class ExportRenderDialog : Window
             Text = Path.Combine(OS.GetSystemDir(OS.SystemDir.Documents), "modular_render_export.mp4"),
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
         };
-        _outputPathEdit.TextSubmitted += _ => TrySavePersistedSettings();
-        _outputPathEdit.FocusExited += TrySavePersistedSettings;
+        _outputPathEdit.TextSubmitted += _ =>
+        {
+            _hasSavedOutputPath = true;
+            TrySavePersistedSettings();
+        };
+        _outputPathEdit.FocusExited += () =>
+        {
+            if (!_suppressSaveSettings)
+            {
+                _hasSavedOutputPath = true;
+                TrySavePersistedSettings();
+            }
+        };
         var browseBtn = new Button { Text = Loc.T("common.browse", "Browse...") };
         browseBtn.Pressed += OnBrowsePressed;
         pathRow.AddChild(_outputPathEdit);
@@ -302,15 +318,44 @@ public sealed partial class ExportRenderDialog : Window
         _useAsyncPipeline = settings.AsyncExportPipeline;
         _asyncQueueCapacity = settings.AsyncExportQueueCapacity;
 
-        if (!_hasSavedEncoderPreference)
+        var ffmpeg = FfmpegCliVideoEncoder.DiscoverFfmpegPath(_configuredFfmpegPath);
+        if (FfmpegHardwareEncoders.TryGetCachedCapabilities(ffmpeg, out var cachedCaps))
+            _cachedHwCaps = cachedCaps;
+
+        var clearedExportOverride = false;
+
+        var clampedDefaultFps = Math.Clamp(settings.DefaultProjectFps, 1, 120);
+        var defaultFpsChanged = _hasAppliedAppSettingsOnce && _lastAppliedAppFps != clampedDefaultFps;
+        _defaultAppFps = clampedDefaultFps;
+        if (!_hasSavedFpsPreference || defaultFpsChanged)
+        {
+            ApplyFpsToUi(clampedDefaultFps);
+            if (defaultFpsChanged && _hasSavedFpsPreference)
+            {
+                _hasSavedFpsPreference = false;
+                clearedExportOverride = true;
+            }
+        }
+        _lastAppliedAppFps = clampedDefaultFps;
+
+        var encoderDefaultChanged = _hasAppliedAppSettingsOnce && _lastAppliedEncoderBackend != settings.PreferredVideoEncoder;
+        if (!_hasSavedEncoderPreference || encoderDefaultChanged)
         {
             _desiredEncoderBackend = settings.PreferredVideoEncoder;
             _suppressSaveSettings = true;
             AppSettingsOverlay.PopulateCompatibleEncoders(_encoderOption, _cachedHwCaps, _desiredEncoderBackend);
             _suppressSaveSettings = false;
+            if (encoderDefaultChanged && _hasSavedEncoderPreference)
+            {
+                _hasSavedEncoderPreference = false;
+                clearedExportOverride = true;
+            }
         }
+        _lastAppliedEncoderBackend = settings.PreferredVideoEncoder;
 
-        if (!_hasSavedOutputPath &&
+        var exportDirChanged = _hasAppliedAppSettingsOnce &&
+            !string.Equals(_lastAppliedExportDirectory, _defaultExportDirectory, StringComparison.Ordinal);
+        if ((!_hasSavedOutputPath || exportDirChanged) &&
             !string.IsNullOrWhiteSpace(_defaultExportDirectory) &&
             Directory.Exists(_defaultExportDirectory))
         {
@@ -318,25 +363,28 @@ public sealed partial class ExportRenderDialog : Window
             if (string.IsNullOrWhiteSpace(currentName))
                 currentName = "modular_render_export.mp4";
             _outputPathEdit.Text = Path.Combine(_defaultExportDirectory, currentName);
+            if (exportDirChanged && _hasSavedOutputPath)
+            {
+                _hasSavedOutputPath = false;
+                clearedExportOverride = true;
+            }
         }
+        _lastAppliedExportDirectory = _defaultExportDirectory;
+        _hasAppliedAppSettingsOnce = true;
+
+        if (clearedExportOverride)
+            TrySavePersistedSettings();
 
         UpdateExtensionAndFfmpegBanner();
     }
 
     public void OpenWithTimeline(CompiledTimeline? timeline)
     {
+        if (!_hasSavedFpsPreference)
+            ApplyFpsToUi(_defaultAppFps);
+
         if (timeline is not null)
         {
-            if (!_hasSavedFpsPreference)
-            {
-                _suppressSaveSettings = true;
-                _suppressFpsEvents = true;
-                _fpsSpin.Value = timeline.FrameRate;
-                _suppressFpsEvents = false;
-                SyncFpsPresetFromSpinBox(timeline.FrameRate);
-                _suppressSaveSettings = false;
-            }
-
             _startSpin.Value = 0;
             _endSpin.Value = MathF.Max(0.1f, timeline.TotalDuration);
         }
@@ -346,6 +394,22 @@ public sealed partial class ExportRenderDialog : Window
         UpdateExtensionAndFfmpegBanner();
         TriggerAsyncHardwareProbe();
         PopupCentered();
+    }
+
+    private void ApplyFpsToUi(int fps)
+    {
+        _suppressSaveSettings = true;
+        _suppressFpsEvents = true;
+        try
+        {
+            _fpsSpin.Value = Math.Clamp(fps, 1, 120);
+        }
+        finally
+        {
+            _suppressFpsEvents = false;
+            SyncFpsPresetFromSpinBox((int)Math.Round(_fpsSpin.Value));
+            _suppressSaveSettings = false;
+        }
     }
 
     private void SyncResolutionPresetFromSpinBoxes()
@@ -635,9 +699,9 @@ public sealed partial class ExportRenderDialog : Window
                 if (saved.Height >= 64 && saved.Height <= 4320)
                     _heightSpin.Value = saved.Height;
 
-                if (saved.FramesPerSecond >= 1 && saved.FramesPerSecond <= 120)
+                if (saved.FramesPerSecond is >= 1 and <= 120)
                 {
-                    _fpsSpin.Value = saved.FramesPerSecond;
+                    _fpsSpin.Value = saved.FramesPerSecond.Value;
                     _hasSavedFpsPreference = true;
                 }
 
@@ -685,13 +749,13 @@ public sealed partial class ExportRenderDialog : Window
             {
                 Version = 1,
                 FormatIndex = _formatOption.Selected,
-                EncoderBackend = _encoderOption.GetSelectedId(),
+                EncoderBackend = _hasSavedEncoderPreference ? _encoderOption.GetSelectedId() : null,
                 Width = (int)Math.Round(_widthSpin.Value),
                 Height = (int)Math.Round(_heightSpin.Value),
-                FramesPerSecond = (int)Math.Round(_fpsSpin.Value),
+                FramesPerSecond = _hasSavedFpsPreference ? (int)Math.Round(_fpsSpin.Value) : null,
                 Crf = (int)Math.Round(_crfSpin.Value),
                 LookbookOverrideId = _lookbookOverrideOption.GetSelectedId(),
-                OutputPath = _outputPathEdit.Text.Trim()
+                OutputPath = _hasSavedOutputPath ? _outputPathEdit.Text.Trim() : null
             };
 
             File.WriteAllText(_settingsPersistencePath, JsonSerializer.Serialize(payload, SettingsJsonOptions));
@@ -709,10 +773,10 @@ public sealed partial class ExportRenderDialog : Window
         public int? EncoderBackend { get; set; }
         public int Width { get; set; } = 1280;
         public int Height { get; set; } = 720;
-        public int FramesPerSecond { get; set; } = 30;
+        public int? FramesPerSecond { get; set; }
         public int Crf { get; set; } = 18;
         public int LookbookOverrideId { get; set; }
-        public string OutputPath { get; set; } = string.Empty;
+        public string? OutputPath { get; set; }
     }
 
     private void SetBusy(bool busy)

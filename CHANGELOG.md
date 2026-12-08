@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Switching category tabs (or reopening) in the Settings overlay now resets the vertical scroll position to the top.
 - **CHANGELOG Release Notes in GitHub Alpha Releases (`.github/workflows/release-alpha.yml`)**: Automatically extracts the matching `## [X.Y.Z]` section from `CHANGELOG.md` into the published GitHub Release body (with fallback to GitHub auto-generated notes if no section matches).
 
+### Fixed
+- **Export Dialog Inheriting Global FPS, Encoder & Export Folder Defaults (`ExportRenderDialog`, `AppSettingsOverlay`)**: Fixed Export Render ignoring **Default Project & Export FPS**, **Preferred Video Encoder**, and **Default Export Folder** from App Settings (stopped `export_settings.json` from freezing unmodified default values as overrides, applied App Settings defaults on open, and immediately synced changes made in Settings into the Export dialog).
+
 ## [0.13.0] - 2026-12-08
 
 ### Added
