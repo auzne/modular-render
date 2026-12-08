@@ -549,13 +549,13 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             var factor = mb.Factor > 0f ? mb.Factor : 1f;
             if (mb.ShiftPressed)
             {
-                var step = (int)MathF.Round(TrackRowHeight * 1.25f * factor);
-                ApplyTimelineScrollDelta(sign * Math.Max(1, step), vertical: true);
+                var step = (int)MathF.Round(72f * factor);
+                ApplyTimelineScrollDelta(sign * Math.Max(1, step), vertical: false);
             }
             else
             {
-                var step = (int)MathF.Round(72f * factor);
-                ApplyTimelineScrollDelta(sign * Math.Max(1, step), vertical: false);
+                var step = (int)MathF.Round(TrackRowHeight * 1.25f * factor);
+                ApplyTimelineScrollDelta(sign * Math.Max(1, step), vertical: true);
             }
 
             return true;
@@ -2412,16 +2412,16 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     var factor = wheel.Factor > 0f ? wheel.Factor : 1f;
                     if (wheel.ShiftPressed)
                     {
-                        var step = (int)MathF.Round(TrackRowHeight * 1.25f * factor);
-                        ScrollWheelRequested?.Invoke(sign * Math.Max(1, step), true);
-                    }
-                    else
-                    {
                         var step = (int)MathF.Round(72f * factor);
                         ScrollWheelRequested?.Invoke(sign * Math.Max(1, step), false);
                     }
+                    else
+                    {
+                        var step = (int)MathF.Round(TrackRowHeight * 1.25f * factor);
+                        ScrollWheelRequested?.Invoke(sign * Math.Max(1, step), true);
+                    }
 
-                    // Always accept wheel events even at scroll boundaries so horizontal scrolling never spills into vertical scrolling.
+                    // Always accept wheel events even at scroll boundaries so vertical/horizontal scrolling never spills across axes.
                     AcceptEvent();
                     break;
                 }

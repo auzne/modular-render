@@ -35,6 +35,8 @@ public sealed partial class DiagnosticsDockPanel : PanelContainer
     private readonly LineEdit _searchEdit;
     private readonly VBoxContainer _listBox;
     private readonly PopupMenu _contextMenu;
+    private readonly List<(DiagnosticEntry Entry, Button RowButton, Color SeverityColor)> _renderedRows = [];
+    private DiagnosticEntry? _selectedEntry;
     private DiagnosticEntry? _contextEntry;
 
     private bool _showErrors = true;
@@ -328,6 +330,7 @@ public sealed partial class DiagnosticsDockPanel : PanelContainer
             _listBox.RemoveChild(child);
             child.QueueFree();
         }
+        _renderedRows.Clear();
 
         var query = _searchEdit.Text.Trim();
         var filtered = EnumerateAll().Where(entry =>
@@ -379,36 +382,85 @@ public sealed partial class DiagnosticsDockPanel : PanelContainer
             {
                 Text = rowText,
                 Alignment = HorizontalAlignment.Left,
-                Flat = true,
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                Modulate = color,
-                Disabled = !canJump,
                 TooltipText = canJump
                     ? Loc.T("diagnostics.jump_tooltip", "Click to select character/node in workspace")
                     : entry.Message
             };
+            rowBtn.AddThemeColorOverride("font_color", color);
+            rowBtn.AddThemeColorOverride("font_hover_color", color.Lightened(0.12f));
+            rowBtn.AddThemeColorOverride("font_pressed_color", color.Lightened(0.18f));
+            rowBtn.AddThemeColorOverride("font_focus_color", color.Lightened(0.12f));
+
+            var isSelected = _selectedEntry is not null && _selectedEntry == entry;
+            ApplyRowVisualState(rowBtn, color, isSelected);
 
             var capturedEntry = entry;
             rowBtn.GuiInput += @event =>
             {
                 if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
                 {
+                    SelectEntry(capturedEntry);
                     ShowRowContextMenu(capturedEntry);
                     rowBtn.AcceptEvent();
                 }
             };
 
-            if (canJump)
+            rowBtn.Pressed += () =>
             {
-                var capturedTrack = entry.CharacterTrackId;
-                var capturedLayer = entry.LayerId;
-                var capturedNode = entry.NodeId;
-                rowBtn.Pressed += () => DiagnosticActivated?.Invoke(capturedTrack, capturedLayer, capturedNode);
-            }
+                SelectEntry(capturedEntry);
+                if (canJump)
+                    DiagnosticActivated?.Invoke(capturedEntry.CharacterTrackId, capturedEntry.LayerId, capturedEntry.NodeId);
+            };
 
+            _renderedRows.Add((entry, rowBtn, color));
             _listBox.AddChild(rowBtn);
         }
     }
+
+    private void SelectEntry(DiagnosticEntry entry)
+    {
+        _selectedEntry = entry;
+        for (var i = 0; i < _renderedRows.Count; i++)
+        {
+            var (rowEntry, rowBtn, color) = _renderedRows[i];
+            if (GodotObject.IsInstanceValid(rowBtn))
+                ApplyRowVisualState(rowBtn, color, rowEntry == entry);
+        }
+    }
+
+    private static void ApplyRowVisualState(Button rowBtn, Color severityColor, bool isSelected)
+    {
+        var palette = WorkspaceThemeManager.CurrentPalette;
+        var normalBg = isSelected
+            ? new Color(palette.AccentPrimary.R, palette.AccentPrimary.G, palette.AccentPrimary.B, 0.26f)
+            : Colors.Transparent;
+        var hoverBg = isSelected
+            ? new Color(palette.AccentPrimary.R, palette.AccentPrimary.G, palette.AccentPrimary.B, 0.34f)
+            : new Color(palette.SurfaceElevated.R, palette.SurfaceElevated.G, palette.SurfaceElevated.B, 0.65f);
+        var pressedBg = new Color(palette.AccentPrimary.R, palette.AccentPrimary.G, palette.AccentPrimary.B, 0.40f);
+        var leftBorder = isSelected ? severityColor : Colors.Transparent;
+
+        rowBtn.AddThemeStyleboxOverride("normal", CreateRowStyle(normalBg, leftBorder));
+        rowBtn.AddThemeStyleboxOverride("hover", CreateRowStyle(hoverBg, isSelected ? severityColor : palette.BorderSubtle));
+        rowBtn.AddThemeStyleboxOverride("pressed", CreateRowStyle(pressedBg, severityColor));
+        rowBtn.AddThemeStyleboxOverride("focus", CreateRowStyle(normalBg, leftBorder));
+    }
+
+    private static StyleBoxFlat CreateRowStyle(Color bg, Color leftBorder) => new()
+    {
+        BgColor = bg,
+        BorderWidthLeft = 3,
+        BorderColor = leftBorder,
+        CornerRadiusTopLeft = 3,
+        CornerRadiusTopRight = 3,
+        CornerRadiusBottomLeft = 3,
+        CornerRadiusBottomRight = 3,
+        ContentMarginLeft = 8,
+        ContentMarginRight = 8,
+        ContentMarginTop = 3,
+        ContentMarginBottom = 3
+    };
 
     private IEnumerable<DiagnosticEntry> EnumerateAll()
     {
