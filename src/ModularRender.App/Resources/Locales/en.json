@@ -179,6 +179,7 @@
       "browse_export_dir_title": "Select Default Export Folder",
       "reset_defaults": "Reset Defaults",
       "reset_defaults_tooltip": "Restore all software settings to their recommended defaults",
+      "open_config_folder": "Open Config Folder",
       "restart_now": "Restart Now",
       "restart_now_tooltip": "Restart Modular Render immediately using the selected graphics backend"
     },

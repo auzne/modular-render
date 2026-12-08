@@ -159,4 +159,87 @@ public sealed class AppSettingsTests
                 Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void AppPaths_ResolvesPlatformNativeConfigDirectories()
+    {
+        // Linux default (~/.config/modular-render)
+        var linuxDefault = AppPaths.ResolveConfigDirectory(
+            isWindows: false,
+            isMacOS: false,
+            xdgConfigHome: null,
+            appDataDir: "/home/alice/.config",
+            homeDir: "/home/alice",
+            tempDir: "/tmp");
+        Assert.Equal(Path.Combine("/home/alice", ".config", "modular-render"), linuxDefault);
+
+        // Linux with explicit absolute $XDG_CONFIG_HOME
+        var linuxXdg = AppPaths.ResolveConfigDirectory(
+            isWindows: false,
+            isMacOS: false,
+            xdgConfigHome: "/custom/xdg",
+            appDataDir: "/home/alice/.config",
+            homeDir: "/home/alice",
+            tempDir: "/tmp");
+        Assert.Equal(Path.Combine("/custom/xdg", "modular-render"), linuxXdg);
+
+        // Linux ignores relative $XDG_CONFIG_HOME per XDG spec
+        var linuxRelativeXdg = AppPaths.ResolveConfigDirectory(
+            isWindows: false,
+            isMacOS: false,
+            xdgConfigHome: "relative/config",
+            appDataDir: null,
+            homeDir: "/home/alice",
+            tempDir: "/tmp");
+        Assert.Equal(Path.Combine("/home/alice", ".config", "modular-render"), linuxRelativeXdg);
+
+        // Windows (%APPDATA%\modular-render)
+        var winDir = AppPaths.ResolveConfigDirectory(
+            isWindows: true,
+            isMacOS: false,
+            xdgConfigHome: null,
+            appDataDir: @"C:\Users\Alice\AppData\Roaming",
+            homeDir: @"C:\Users\Alice",
+            tempDir: @"C:\Temp");
+        Assert.Equal(Path.Combine(@"C:\Users\Alice\AppData\Roaming", "modular-render"), winDir);
+
+        // macOS (~/Library/Application Support/modular-render)
+        var macDir = AppPaths.ResolveConfigDirectory(
+            isWindows: false,
+            isMacOS: true,
+            xdgConfigHome: null,
+            appDataDir: null,
+            homeDir: "/Users/alice",
+            tempDir: "/tmp");
+        Assert.Equal(Path.Combine("/Users/alice", "Library", "Application Support", "modular-render"), macDir);
+    }
+
+    [Fact]
+    public void Store_SyncGodotOverrideCfg_CreatesAndUpdatesMissingOverrideFile()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"mrender_override_sync_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var settingsPath = Path.Combine(tempDir, "config", "app_settings.json");
+            var overridePath = Path.Combine(tempDir, "runtime", "override.cfg");
+
+            // Simulate user copying app_settings.json with OpenGL set before override.cfg exists.
+            Directory.CreateDirectory(Path.GetDirectoryName(settingsPath)!);
+            File.WriteAllText(settingsPath, """{"GraphicsBackend":"OpenGL"}""");
+
+            var store = new AppSettingsStore(settingsPath, overridePath);
+            store.Load();
+            Assert.False(File.Exists(overridePath));
+
+            store.SyncGodotOverrideCfg();
+            Assert.True(File.Exists(overridePath));
+            Assert.Contains("renderer/rendering_method=\"gl_compatibility\"", File.ReadAllText(overridePath), StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

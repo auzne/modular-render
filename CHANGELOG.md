@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Platform-Native Standalone Config Directory (`AppPaths`, `AppSettingsStore`, `AppSettingsOverlay`, `MainWorkspace`, `Loc`, `project.godot`)**:
+  - Detached all Modular Render user settings and Godot runtime data from `godot/app_userdata/` by enabling `config/use_custom_user_dir=true` (`custom_user_dir_name="modular-render"`) in `project.godot` and introducing pure-C# `AppPaths`.
+  - **Linux (XDG split)**: User settings (`app_settings.json`, `workspace_layout.json`, `export_settings.json`, `recent_projects.json`, `imported_characters.json`) and external `locales/` now live in `$XDG_CONFIG_HOME/modular-render/` (`~/.config/modular-render/`), while Godot engine runtime files (`override.cfg`, `logs/`, shader cache) live in `~/.local/share/modular-render/` (with automatic startup `override.cfg` sync).
+  - **Windows & macOS (unified)**: Settings and engine runtime files live together in `%APPDATA%\modular-render\` and `~/Library/Application Support/modular-render/`.
+  - Added an **Open Config Folder** button in the Settings window footer to open the active config directory directly in the OS file manager.
+
 ## [0.13.0] - 2026-12-08
 
 ### Added

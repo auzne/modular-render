@@ -4,13 +4,15 @@ using System.IO;
 using System.Reflection;
 using Godot;
 using ModularRender.Core.Localization;
+using ModularRender.Core.Settings;
 
 namespace ModularRender.App.UI;
 
 /// <summary>
 /// Application-wide localization entry point backed by embedded JSON locale resources
 /// (<c>Resources/Locales/*.json</c>) plus optional external community override catalogs
-/// discovered from <c>locales/</c> beside the executable or <c>user://locales/</c>.
+/// discovered from <c>locales/</c> beside the executable or the OS user config directory
+/// (<c>~/.config/modular-render/locales/</c> on Linux, <c>%APPDATA%\modular-render\locales\</c> on Windows).
 /// </summary>
 public static class Loc
 {
@@ -58,12 +60,11 @@ public static class Loc
 
             try
             {
-                var userLocalesDir = ProjectSettings.GlobalizePath("user://locales");
-                LoadExternalCatalogsFromDirectory(userLocalesDir);
+                LoadExternalCatalogsFromDirectory(AppPaths.GetUserLocalesDirectory());
             }
             catch (Exception)
             {
-                // Ignore user:// access failures in read-only or headless sandboxes.
+                // Ignore config directory access failures in read-only or headless sandboxes.
             }
         }
 

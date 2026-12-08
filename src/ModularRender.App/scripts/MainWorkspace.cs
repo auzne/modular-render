@@ -124,10 +124,14 @@ public partial class MainWorkspace : Control
 
     public override void _Ready()
     {
+        _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
+
         _appSettingsStore = new AppSettingsStore(
-            ResolveUserDataFilePath("app_settings.json"),
-            ResolveUserDataFilePath("override.cfg"));
+            ResolveConfigFilePath("app_settings.json"),
+            ResolveGodotUserDataFilePath("override.cfg"));
         var appSettings = _appSettingsStore.Load();
+        if (!_isHeadless)
+            _appSettingsStore.SyncGodotOverrideCfg();
 
         Loc.Initialize(appSettings.LocaleCode);
         WorkspaceThemeManager.ApplyTo(this);
@@ -137,7 +141,6 @@ public partial class MainWorkspace : Control
 
         string[] cliArgs = [.. OS.GetCmdlineUserArgs(), .. OS.GetCmdlineArgs()];
         var parsedCli = CliRenderArguments.Parse(cliArgs);
-        _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
 
         if (!_isHeadless && !parsedCli.IsRenderCommand)
             GetTree().AutoAcceptQuit = false;
@@ -468,8 +471,8 @@ public partial class MainWorkspace : Control
             refreshLiveViewport: RefreshLiveViewportPreview);
         _transitionGhosts = new TransitionGhostController(sceneViewport, _rigAdapter, _assetResolver);
 
-        _recentProjects = new RecentProjectsStore(ResolveUserDataFilePath("recent_projects.json"));
-        _userCharacterLibrary = new UserCharacterLibrary(ResolveUserDataFilePath("imported_characters.json"));
+        _recentProjects = new RecentProjectsStore(ResolveConfigFilePath("recent_projects.json"));
+        _userCharacterLibrary = new UserCharacterLibrary(ResolveConfigFilePath("imported_characters.json"));
 
         _sceneRenderer = new DeterministicSceneRenderer(
             this,
@@ -488,7 +491,7 @@ public partial class MainWorkspace : Control
             () => ApplyPlaybackTime(_playbackTime),
             isRendering => _isRenderingExport = isRendering,
             OnExportRenderFinished);
-        _exportDialog.EnableSettingsPersistence(ResolveUserDataFilePath("export_settings.json"));
+        _exportDialog.EnableSettingsPersistence(ResolveConfigFilePath("export_settings.json"));
         AddChild(_exportDialog);
 
         _packageController = new WorkspacePackageController(
@@ -784,7 +787,7 @@ public partial class MainWorkspace : Control
                 defaultFlyoutExtent: 240f);
         });
 
-        _dockHost.EnableLayoutPersistence(ResolveUserDataFilePath("workspace_layout.json"));
+        _dockHost.EnableLayoutPersistence(ResolveConfigFilePath("workspace_layout.json"));
         _commandHistory.HistoryChanged += (_, _) => OnHistoryOrProjectMutated();
 
         // 7. Load initial starter demo SceneProject from assets/examples/starter_demo.mrender
@@ -2043,7 +2046,9 @@ public partial class MainWorkspace : Control
         GetTree().Quit(0);
     }
 
-    private static string ResolveUserDataFilePath(string fileName)
+    private static string ResolveConfigFilePath(string fileName) => AppPaths.GetConfigFilePath(fileName);
+
+    private static string ResolveGodotUserDataFilePath(string fileName)
     {
         try
         {
@@ -2051,7 +2056,7 @@ public partial class MainWorkspace : Control
         }
         catch (Exception)
         {
-            return Path.Combine(Path.GetTempPath(), "modular_render", fileName);
+            return Path.Combine(Path.GetTempPath(), AppPaths.AppDirectoryName, fileName);
         }
     }
 

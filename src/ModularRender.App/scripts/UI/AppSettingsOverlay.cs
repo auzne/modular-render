@@ -496,6 +496,15 @@ public sealed partial class AppSettingsOverlay : Control
         resetBtn.Pressed += OnResetDefaultsPressed;
         footerRow.AddChild(resetBtn);
 
+        var configDir = Path.GetDirectoryName(_store.SettingsFilePath) ?? AppPaths.GetConfigDirectory();
+        var openFolderBtn = new Button
+        {
+            Text = Loc.T("settings.open_config_folder", "Open Config Folder"),
+            TooltipText = configDir
+        };
+        openFolderBtn.Pressed += () => OpenConfigFolder(configDir);
+        footerRow.AddChild(openFolderBtn);
+
         footerRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
         _restartNowButton = new Button
@@ -656,6 +665,22 @@ public sealed partial class AppSettingsOverlay : Control
         var saved = _store.ResetToDefaults();
         SyncUiFromSettings(saved);
         SettingsChanged?.Invoke(saved);
+    }
+
+    private static void OpenConfigFolder(string directoryPath)
+    {
+        if (string.IsNullOrWhiteSpace(directoryPath))
+            return;
+
+        try
+        {
+            Directory.CreateDirectory(directoryPath);
+            OS.ShellOpen(new Uri(Path.GetFullPath(directoryPath)).AbsoluteUri);
+        }
+        catch (Exception)
+        {
+            // Ignore shell open failures on headless/minimal environments.
+        }
     }
 
     private void UpdateRestartBanner(GraphicsBackendMode selectedBackend)

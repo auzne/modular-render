@@ -233,6 +233,32 @@ public sealed class AppSettingsStore
 
     public AppSettings ResetToDefaults() => Save(AppSettings.Defaults);
 
+    /// <summary>
+    /// Ensures Godot's startup <c>override.cfg</c> matches the currently loaded <see cref="AppSettings.GraphicsBackend"/>.
+    /// Useful when settings were copied or edited directly in the OS config directory on a fresh machine.
+    /// </summary>
+    public void SyncGodotOverrideCfg()
+    {
+        if (string.IsNullOrWhiteSpace(_godotOverrideCfgPath))
+            return;
+
+        var desired = AppSettings.BuildGodotOverrideCfg(Current.GraphicsBackend);
+        try
+        {
+            if (File.Exists(_godotOverrideCfgPath) &&
+                string.Equals(File.ReadAllText(_godotOverrideCfgPath), desired, StringComparison.Ordinal))
+            {
+                return;
+            }
+        }
+        catch (Exception)
+        {
+            // Fall through and attempt write.
+        }
+
+        TryWriteFile(_godotOverrideCfgPath, desired);
+    }
+
     public string ToJson() => JsonSerializer.Serialize(Current, JsonOptions);
 
     public static AppSettings FromJson(string json)
