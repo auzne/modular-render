@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text.Json;
 using System.Threading;
 using Godot;
 using ModularRender.App.Export;
@@ -42,10 +43,18 @@ public sealed partial class ExportRenderDialog : Window
     private readonly Button _cancelButton;
     private readonly Button _closeButton;
 
+    private static readonly JsonSerializerOptions SettingsJsonOptions = new()
+    {
+        WriteIndented = true
+    };
+
     private CancellationTokenSource? _renderCts;
     private FileDialog? _browseDialog;
+    private string? _settingsPersistencePath;
+    private bool _hasSavedFpsPreference;
     private bool _suppressResEvents;
     private bool _suppressFpsEvents;
+    private bool _suppressSaveSettings;
 
     public ExportRenderDialog(
         DeterministicSceneRenderer renderer,
@@ -87,7 +96,11 @@ public sealed partial class ExportRenderDialog : Window
         _formatOption.AddItem(Loc.T("export.format_mkv_h264", "MKV Video (H.264 / libx264)"), 3);
         _formatOption.AddItem(Loc.T("export.format_png", "PNG Image Sequence (8-bit)"), 4);
         _formatOption.AddItem(Loc.T("export.format_exr", "EXR Image Sequence (HDR Linear)"), 5);
-        _formatOption.ItemSelected += _ => UpdateExtensionAndFfmpegBanner();
+        _formatOption.ItemSelected += _ =>
+        {
+            UpdateExtensionAndFfmpegBanner();
+            TrySavePersistedSettings();
+        };
         root.AddChild(MakeRow(Loc.T("export.format_label", "Format"), _formatOption));
 
         _resolutionPresetOption = new OptionButton();
@@ -134,9 +147,18 @@ public sealed partial class ExportRenderDialog : Window
                     break;
             }
             _suppressResEvents = false;
+            TrySavePersistedSettings();
         };
-        _widthSpin.ValueChanged += _ => SyncResolutionPresetFromSpinBoxes();
-        _heightSpin.ValueChanged += _ => SyncResolutionPresetFromSpinBoxes();
+        _widthSpin.ValueChanged += _ =>
+        {
+            SyncResolutionPresetFromSpinBoxes();
+            TrySavePersistedSettings();
+        };
+        _heightSpin.ValueChanged += _ =>
+        {
+            SyncResolutionPresetFromSpinBoxes();
+            TrySavePersistedSettings();
+        };
 
         _fpsPresetOption = new OptionButton();
         _fpsPresetOption.AddItem(Loc.T("export.fps_24", "24 fps (Cinema)"), 24);
@@ -162,13 +184,25 @@ public sealed partial class ExportRenderDialog : Window
             _suppressFpsEvents = true;
             _fpsSpin.Value = id;
             _suppressFpsEvents = false;
+            _hasSavedFpsPreference = true;
+            TrySavePersistedSettings();
         };
-        _fpsSpin.ValueChanged += val => SyncFpsPresetFromSpinBox((int)Math.Round(val));
+        _fpsSpin.ValueChanged += val =>
+        {
+            SyncFpsPresetFromSpinBox((int)Math.Round(val));
+            if (!_suppressFpsEvents)
+            {
+                _hasSavedFpsPreference = true;
+                TrySavePersistedSettings();
+            }
+        };
+        _crfSpin.ValueChanged += _ => TrySavePersistedSettings();
 
         _lookbookOverrideOption = new OptionButton();
         _lookbookOverrideOption.AddItem(Loc.T("export.lookbook_default", "Timeline Default"), 0);
         foreach (var preset in LookbookPresetCatalog.AllPresets)
             _lookbookOverrideOption.AddItem($"{preset.DisplayName} [{preset.Tier}]", (int)preset.Id + 1);
+        _lookbookOverrideOption.ItemSelected += _ => TrySavePersistedSettings();
         root.AddChild(MakeRow(Loc.T("export.lookbook_label", "Lookbook"), _lookbookOverrideOption));
 
         var rangeRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -185,6 +219,8 @@ public sealed partial class ExportRenderDialog : Window
             Text = Path.Combine(OS.GetSystemDir(OS.SystemDir.Documents), "modular_render_export.mp4"),
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
         };
+        _outputPathEdit.TextSubmitted += _ => TrySavePersistedSettings();
+        _outputPathEdit.FocusExited += TrySavePersistedSettings;
         var browseBtn = new Button { Text = Loc.T("common.browse", "Browse...") };
         browseBtn.Pressed += OnBrowsePressed;
         pathRow.AddChild(_outputPathEdit);
@@ -224,14 +260,29 @@ public sealed partial class ExportRenderDialog : Window
         root.AddChild(buttonsRow);
     }
 
+    /// <summary>
+    /// Enables JSON persistence of the last selected export options (format, resolution, FPS, CRF,
+    /// Lookbook override, and output path) across sessions.
+    /// </summary>
+    public void EnableSettingsPersistence(string filePath)
+    {
+        _settingsPersistencePath = filePath;
+        TryLoadPersistedSettings();
+    }
+
     public void OpenWithTimeline(CompiledTimeline? timeline)
     {
         if (timeline is not null)
         {
-            _suppressFpsEvents = true;
-            _fpsSpin.Value = timeline.FrameRate;
-            _suppressFpsEvents = false;
-            SyncFpsPresetFromSpinBox(timeline.FrameRate);
+            if (!_hasSavedFpsPreference)
+            {
+                _suppressSaveSettings = true;
+                _suppressFpsEvents = true;
+                _fpsSpin.Value = timeline.FrameRate;
+                _suppressFpsEvents = false;
+                SyncFpsPresetFromSpinBox(timeline.FrameRate);
+                _suppressSaveSettings = false;
+            }
 
             _startSpin.Value = 0;
             _endSpin.Value = MathF.Max(0.1f, timeline.TotalDuration);
@@ -348,6 +399,7 @@ public sealed partial class ExportRenderDialog : Window
         dialog.FileSelected += selected =>
         {
             _outputPathEdit.Text = selected;
+            TrySavePersistedSettings();
             dialog.QueueFree();
             _browseDialog = null;
         };
@@ -392,6 +444,8 @@ public sealed partial class ExportRenderDialog : Window
             LookbookOverride = lookbookOverride,
             VideoCodec = codec
         };
+
+        TrySavePersistedSettings();
 
         _renderCts = new CancellationTokenSource();
         _onRenderActiveChanged?.Invoke(true);
@@ -453,7 +507,108 @@ public sealed partial class ExportRenderDialog : Window
     {
         if (_renderCts is not null)
             _renderCts.Cancel();
+        TrySavePersistedSettings();
         Hide();
+    }
+
+    private void TryLoadPersistedSettings()
+    {
+        if (string.IsNullOrWhiteSpace(_settingsPersistencePath) || !File.Exists(_settingsPersistencePath))
+            return;
+
+        try
+        {
+            var json = File.ReadAllText(_settingsPersistencePath);
+            var saved = JsonSerializer.Deserialize<PersistedExportSettings>(json, SettingsJsonOptions);
+            if (saved is null)
+                return;
+
+            _suppressSaveSettings = true;
+            _suppressResEvents = true;
+            _suppressFpsEvents = true;
+            try
+            {
+                if (saved.FormatIndex >= 0 && saved.FormatIndex < _formatOption.ItemCount)
+                    _formatOption.Selected = saved.FormatIndex;
+
+                if (saved.Width >= 64 && saved.Width <= 7680)
+                    _widthSpin.Value = saved.Width;
+                if (saved.Height >= 64 && saved.Height <= 4320)
+                    _heightSpin.Value = saved.Height;
+
+                if (saved.FramesPerSecond >= 1 && saved.FramesPerSecond <= 120)
+                {
+                    _fpsSpin.Value = saved.FramesPerSecond;
+                    _hasSavedFpsPreference = true;
+                }
+
+                if (saved.Crf >= 0 && saved.Crf <= 51)
+                    _crfSpin.Value = saved.Crf;
+
+                var lookbookIdx = _lookbookOverrideOption.GetItemIndex(saved.LookbookOverrideId);
+                if (lookbookIdx >= 0)
+                    _lookbookOverrideOption.Selected = lookbookIdx;
+
+                if (!string.IsNullOrWhiteSpace(saved.OutputPath))
+                    _outputPathEdit.Text = saved.OutputPath;
+            }
+            finally
+            {
+                _suppressResEvents = false;
+                _suppressFpsEvents = false;
+                SyncResolutionPresetFromSpinBoxes();
+                SyncFpsPresetFromSpinBox((int)Math.Round(_fpsSpin.Value));
+                UpdateExtensionAndFfmpegBanner();
+                _suppressSaveSettings = false;
+            }
+        }
+        catch (Exception)
+        {
+            // Ignore unreadable/corrupt export preferences and keep defaults.
+        }
+    }
+
+    private void TrySavePersistedSettings()
+    {
+        if (_suppressSaveSettings || _isHeadless || string.IsNullOrWhiteSpace(_settingsPersistencePath))
+            return;
+
+        try
+        {
+            var dir = Path.GetDirectoryName(_settingsPersistencePath);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
+
+            var payload = new PersistedExportSettings
+            {
+                Version = 1,
+                FormatIndex = _formatOption.Selected,
+                Width = (int)Math.Round(_widthSpin.Value),
+                Height = (int)Math.Round(_heightSpin.Value),
+                FramesPerSecond = (int)Math.Round(_fpsSpin.Value),
+                Crf = (int)Math.Round(_crfSpin.Value),
+                LookbookOverrideId = _lookbookOverrideOption.GetSelectedId(),
+                OutputPath = _outputPathEdit.Text.Trim()
+            };
+
+            File.WriteAllText(_settingsPersistencePath, JsonSerializer.Serialize(payload, SettingsJsonOptions));
+        }
+        catch (Exception)
+        {
+            // Ignore write errors in read-only sandboxes.
+        }
+    }
+
+    private sealed class PersistedExportSettings
+    {
+        public int Version { get; set; } = 1;
+        public int FormatIndex { get; set; }
+        public int Width { get; set; } = 1280;
+        public int Height { get; set; } = 720;
+        public int FramesPerSecond { get; set; } = 30;
+        public int Crf { get; set; } = 18;
+        public int LookbookOverrideId { get; set; }
+        public string OutputPath { get; set; } = string.Empty;
     }
 
     private void SetBusy(bool busy)

@@ -457,6 +457,7 @@ public partial class MainWorkspace : Control
             () => ApplyPlaybackTime(_playbackTime),
             isRendering => _isRenderingExport = isRendering,
             OnExportRenderFinished);
+        _exportDialog.EnableSettingsPersistence(ResolveUserDataFilePath("export_settings.json"));
         AddChild(_exportDialog);
 
         _packageController = new WorkspacePackageController(

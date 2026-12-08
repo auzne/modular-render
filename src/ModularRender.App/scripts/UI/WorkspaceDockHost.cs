@@ -93,6 +93,16 @@ public sealed partial class WorkspaceDockHost : Control
     private readonly DockDropZoneOverlay _leftDropZone;
     private readonly DockDropZoneOverlay _rightDropZone;
     private readonly DockDropZoneOverlay _bottomDropZone;
+    private readonly PopupMenu _railTabContextMenu;
+    private string? _railContextPanelId;
+
+    private const int RailMenuToggleVisible = 1;
+    private const int RailMenuModePinned = 2;
+    private const int RailMenuModeFlyout = 3;
+    private const int RailMenuDockLeft = 10;
+    private const int RailMenuDockRight = 11;
+    private const int RailMenuDockBottom = 12;
+    private const int RailMenuResetLayout = 20;
 
     private string? _layoutPersistencePath;
     private bool _suppressRebuild;
@@ -228,6 +238,11 @@ public sealed partial class WorkspaceDockHost : Control
         // 6. Bottom Edge Rail
         (_bottomRailPanel, _bottomRailBox) = CreateHorizontalRail();
         rootVBox.AddChild(_bottomRailPanel);
+
+        // 7. Right-click Context Menu for Edge Rail Toggle Buttons
+        _railTabContextMenu = new PopupMenu { Name = "DockRailTabContextMenu" };
+        _railTabContextMenu.IdPressed += OnRailTabContextMenuIdPressed;
+        AddChild(_railTabContextMenu);
     }
 
     public event Action? LayoutChanged;
@@ -781,8 +796,104 @@ public sealed partial class WorkspaceDockHost : Control
                 entry,
                 zone,
                 onClicked: () => TogglePanel(entry.PanelId),
+                onRightClicked: () => ShowRailTabContextMenu(entry.PanelId),
                 onDragStarted: ShowDropGuides);
             railBox.AddChild(tab);
+        }
+    }
+
+    private void ShowRailTabContextMenu(string panelId)
+    {
+        if (!_entriesById.TryGetValue(panelId, out var entry))
+            return;
+
+        _railContextPanelId = panelId;
+        _railTabContextMenu.Clear();
+
+        var isOpen = entry.State != DockPanelState.Retracted;
+        _railTabContextMenu.AddItem(
+            isOpen
+                ? Loc.FormatFallback("dock.context_hide", "Hide '{0}'", entry.Title)
+                : Loc.FormatFallback("dock.context_show", "Show '{0}'", entry.Title),
+            RailMenuToggleVisible);
+
+        _railTabContextMenu.AddSeparator();
+
+        var prefersPinned = entry.State == DockPanelState.Pinned ||
+                            (entry.State == DockPanelState.Retracted && entry.WasPinned);
+        _railTabContextMenu.AddRadioCheckItem(Loc.T("dock.context_mode_pinned", "Pin to Dock"), RailMenuModePinned);
+        _railTabContextMenu.SetItemChecked(_railTabContextMenu.GetItemIndex(RailMenuModePinned), prefersPinned);
+
+        _railTabContextMenu.AddRadioCheckItem(Loc.T("dock.context_mode_flyout", "Float (Overlay Drawer)"), RailMenuModeFlyout);
+        _railTabContextMenu.SetItemChecked(_railTabContextMenu.GetItemIndex(RailMenuModeFlyout), !prefersPinned);
+
+        _railTabContextMenu.AddSeparator();
+
+        _railTabContextMenu.AddRadioCheckItem(Loc.T("dock.dock_left", "Dock Left"), RailMenuDockLeft);
+        _railTabContextMenu.SetItemChecked(_railTabContextMenu.GetItemIndex(RailMenuDockLeft), entry.Zone == DockZone.Left);
+
+        _railTabContextMenu.AddRadioCheckItem(Loc.T("dock.dock_right", "Dock Right"), RailMenuDockRight);
+        _railTabContextMenu.SetItemChecked(_railTabContextMenu.GetItemIndex(RailMenuDockRight), entry.Zone == DockZone.Right);
+
+        _railTabContextMenu.AddRadioCheckItem(Loc.T("dock.dock_bottom", "Dock Bottom"), RailMenuDockBottom);
+        _railTabContextMenu.SetItemChecked(_railTabContextMenu.GetItemIndex(RailMenuDockBottom), entry.Zone == DockZone.Bottom);
+
+        _railTabContextMenu.AddSeparator();
+        _railTabContextMenu.AddItem(Loc.T("dock.reset_layout", "Reset Default Layout"), RailMenuResetLayout);
+
+        WorkspaceContextMenuHelper.ShowAtCursor(_railTabContextMenu, this);
+    }
+
+    private void OnRailTabContextMenuIdPressed(long id)
+    {
+        if (_railContextPanelId is not string panelId || !_entriesById.TryGetValue(panelId, out var entry))
+            return;
+
+        switch ((int)id)
+        {
+            case RailMenuToggleVisible:
+                TogglePanel(panelId);
+                break;
+
+            case RailMenuModePinned:
+                if (entry.State == DockPanelState.Retracted)
+                {
+                    entry.WasPinned = true;
+                    RebuildLayout(persist: true);
+                }
+                else
+                {
+                    SetPanelState(panelId, DockPanelState.Pinned);
+                }
+                break;
+
+            case RailMenuModeFlyout:
+                if (entry.State == DockPanelState.Retracted)
+                {
+                    entry.WasPinned = false;
+                    RebuildLayout(persist: true);
+                }
+                else
+                {
+                    SetPanelState(panelId, DockPanelState.OpenFlyout);
+                }
+                break;
+
+            case RailMenuDockLeft:
+                MovePanel(panelId, DockZone.Left, ensureOpen: entry.State != DockPanelState.Retracted);
+                break;
+
+            case RailMenuDockRight:
+                MovePanel(panelId, DockZone.Right, ensureOpen: entry.State != DockPanelState.Retracted);
+                break;
+
+            case RailMenuDockBottom:
+                MovePanel(panelId, DockZone.Bottom, ensureOpen: entry.State != DockPanelState.Retracted);
+                break;
+
+            case RailMenuResetLayout:
+                ResetDefaultLayout();
+                break;
         }
     }
 
@@ -927,6 +1038,9 @@ public sealed partial class WorkspaceDockHost : Control
 
     private void RetractOpenFlyoutsOutside(Vector2 globalPos)
     {
+        if (_railTabContextMenu.Visible)
+            return;
+
         var hasOpenFlyout = false;
         foreach (var entry in _entries)
         {
@@ -1355,14 +1469,16 @@ public sealed partial class WorkspaceDockHost : Control
         private readonly DockEntry _entry;
         private readonly DockZone _zone;
         private readonly Action _onClicked;
+        private readonly Action _onRightClicked;
         private readonly Action _onDragStarted;
         private bool _hovered;
 
-        public DockRailTab(DockEntry entry, DockZone zone, Action onClicked, Action onDragStarted)
+        public DockRailTab(DockEntry entry, DockZone zone, Action onClicked, Action onRightClicked, Action onDragStarted)
         {
             _entry = entry;
             _zone = zone;
             _onClicked = onClicked;
+            _onRightClicked = onRightClicked;
             _onDragStarted = onDragStarted;
 
             MouseDefaultCursorShape = CursorShape.PointingHand;
@@ -1370,11 +1486,11 @@ public sealed partial class WorkspaceDockHost : Control
 
             var stateHint = entry.State switch
             {
-                DockPanelState.Pinned => Loc.T("dock.tab_hint_pinned", "Pinned — click to retract, or drag to another edge"),
-                DockPanelState.OpenFlyout => Loc.T("dock.tab_hint_flyout", "Open drawer — click to retract, or drag to another edge"),
+                DockPanelState.Pinned => Loc.T("dock.tab_hint_pinned", "Pinned — click to retract, right-click for options, or drag to another edge"),
+                DockPanelState.OpenFlyout => Loc.T("dock.tab_hint_flyout", "Open drawer — click to retract, right-click for options, or drag to another edge"),
                 _ => entry.WasPinned
-                    ? Loc.T("dock.tab_hint_retracted_pinned", "Retracted (pinned) — click to reopen docked, or drag to another edge")
-                    : Loc.T("dock.tab_hint_retracted_flyout", "Retracted — click to open (stays open), or drag to another edge")
+                    ? Loc.T("dock.tab_hint_retracted_pinned", "Retracted (pinned) — click to reopen docked, right-click for options, or drag to another edge")
+                    : Loc.T("dock.tab_hint_retracted_flyout", "Retracted — click to open (stays open), right-click for options, or drag to another edge")
             };
             TooltipText = $"{entry.Title} ({stateHint})";
 
@@ -1410,6 +1526,11 @@ public sealed partial class WorkspaceDockHost : Control
             if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
             {
                 _onClicked();
+                AcceptEvent();
+            }
+            else if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right })
+            {
+                _onRightClicked();
                 AcceptEvent();
             }
         }

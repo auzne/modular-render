@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Persistent Export / Render Dialog Preferences** (`ExportRenderDialog`, `MainWorkspace`): Remembers the last selected export options (format/codec, resolution/dimensions, FPS, CRF quality, Lookbook override, and output path) in `user://export_settings.json` across sessions and dialog reopens.
+- **Dock Rail Toggle Button Context Menu** (`WorkspaceDockHost`): Right-clicking any edge rail tab now opens a context menu to **Show / Hide**, switch between **Pin to Dock** and **Float (Overlay Drawer)**, move the window to **Dock Left / Dock Right / Dock Bottom**, or **Reset Default Layout**.
+
 ### Changed
 - **Timeline Scroll Axes Inverted** (`TimelineSequencerPanel`): Normal mouse-wheel scrolling now scrolls the timeline vertically while `Shift + Scroll` scrolls horizontally (with strict axis isolation at scroll boundaries).
 - **Consistent Left/Right Horizontal Dock Stacking & Auto-Shrinking Zones** (`WorkspaceDockHost`): Pinned panels in the Left dock now stack horizontally side-by-side matching the Right dock; each panel tracks its docked extent so hiding/retracting a pinned panel shrinks the dock zone back to the remaining panel(s)' size instead of leaving unused stretched space.
