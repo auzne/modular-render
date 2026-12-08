@@ -396,35 +396,88 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Checkout repository (for CHANGELOG.md release notes)
+        uses: actions/checkout@v6
+
       - name: Download build artifacts
         uses: actions/download-artifact@v7
         with:
           path: release-assets
           merge-multiple: true
 
+      - name: Extract release notes from CHANGELOG.md
+        id: changelog
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${TAG_NAME#v}"
+          if [ -f CHANGELOG.md ]; then
+            awk -v ver="$VERSION" '
+              BEGIN { in_section = 0 }
+              /^## \[/ {
+                if (in_section) exit
+                if (index($0, "## [" ver "]") == 1) {
+                  in_section = 1
+                  next
+                }
+              }
+              in_section { print }
+            ' CHANGELOG.md | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' | sed '/./,$!d' > release_notes.md
+          else
+            : > release_notes.md
+          fi
+
+          if [ -s release_notes.md ]; then
+            echo "has_notes=true" >> "$GITHUB_OUTPUT"
+            echo "Extracted CHANGELOG.md notes for ${VERSION}:"
+            cat release_notes.md
+          else
+            echo "has_notes=false" >> "$GITHUB_OUTPUT"
+            echo "No matching [${VERSION}] section found in CHANGELOG.md; will fall back to GitHub auto-generated notes."
+          fi
+
       - name: Create GitHub Release (Immutable-Release Safe)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ github.ref_name }}
+          HAS_CHANGELOG_NOTES: ${{ steps.changelog.outputs.has_notes }}
         run: |
           set -euo pipefail
           if IS_DRAFT="$(gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' 2>/dev/null)"; then
             if [ "$IS_DRAFT" = "true" ]; then
               gh release upload "$TAG_NAME" release-assets/*.tar.gz release-assets/*.zip \
                 --repo "$GITHUB_REPOSITORY" --clobber
-              gh release edit "$TAG_NAME" \
-                --repo "$GITHUB_REPOSITORY" \
-                --draft=false \
-                --prerelease
+              if [ "$HAS_CHANGELOG_NOTES" = "true" ]; then
+                gh release edit "$TAG_NAME" \
+                  --repo "$GITHUB_REPOSITORY" \
+                  --notes-file release_notes.md \
+                  --draft=false \
+                  --prerelease
+              else
+                gh release edit "$TAG_NAME" \
+                  --repo "$GITHUB_REPOSITORY" \
+                  --draft=false \
+                  --prerelease
+              fi
             else
               echo "ERROR: Release '$TAG_NAME' is already published and immutable. Create a new tag to publish updated assets." >&2
               exit 1
             fi
           else
             # gh release create natively creates a draft, uploads all assets, then publishes atomically (immutable-release safe)
-            gh release create "$TAG_NAME" release-assets/*.tar.gz release-assets/*.zip \
-              --repo "$GITHUB_REPOSITORY" \
-              --title "$TAG_NAME" \
-              --prerelease \
-              --generate-notes
+            if [ "$HAS_CHANGELOG_NOTES" = "true" ]; then
+              gh release create "$TAG_NAME" release-assets/*.tar.gz release-assets/*.zip \
+                --repo "$GITHUB_REPOSITORY" \
+                --title "$TAG_NAME" \
+                --prerelease \
+                --notes-file release_notes.md
+            else
+              gh release create "$TAG_NAME" release-assets/*.tar.gz release-assets/*.zip \
+                --repo "$GITHUB_REPOSITORY" \
+                --title "$TAG_NAME" \
+                --prerelease \
+                --generate-notes
+            fi
           fi

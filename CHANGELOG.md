@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Linux (XDG split)**: User settings (`app_settings.json`, `workspace_layout.json`, `export_settings.json`, `recent_projects.json`, `imported_characters.json`) and external `locales/` now live in `$XDG_CONFIG_HOME/modular-render/` (`~/.config/modular-render/`), while Godot engine runtime files (`override.cfg`, `logs/`, shader cache) live in `~/.local/share/modular-render/` (with automatic startup `override.cfg` sync).
   - **Windows & macOS (unified)**: Settings and engine runtime files live together in `%APPDATA%\modular-render\` and `~/Library/Application Support/modular-render/`.
   - Added an **Open Config Folder** button in the Settings window footer to open the active config directory directly in the OS file manager.
+- **Compatible-Only GPU Encoder Lists & Settings Tab Scroll Reset (`AppSettingsOverlay`, `ExportRenderDialog`)**:
+  - Filtered the Video Encoder dropdowns in both **Settings** and **Export** to show only **Auto (GPU if available)**, **CPU Software**, and GPU hardware encoders verified as working on the user's current hardware (hiding incompatible vendor encoders like NVIDIA NVENC on AMD GPUs).
+  - Switching category tabs (or reopening) in the Settings overlay now resets the vertical scroll position to the top.
+- **CHANGELOG Release Notes in GitHub Alpha Releases (`.github/workflows/release-alpha.yml`)**: Automatically extracts the matching `## [X.Y.Z]` section from `CHANGELOG.md` into the published GitHub Release body (with fallback to GitHub auto-generated notes if no section matches).
 
 ## [0.13.0] - 2026-12-08
 

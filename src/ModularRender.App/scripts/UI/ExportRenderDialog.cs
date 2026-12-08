@@ -59,6 +59,7 @@ public sealed partial class ExportRenderDialog : Window
     private bool _useAsyncPipeline = true;
     private int _asyncQueueCapacity = 6;
     private bool _hasSavedEncoderPreference;
+    private VideoEncoderBackend _desiredEncoderBackend = VideoEncoderBackend.Auto;
     private bool _hasSavedOutputPath;
     private bool _hasSavedFpsPreference;
     private HardwareEncoderCapabilities? _cachedHwCaps;
@@ -115,15 +116,10 @@ public sealed partial class ExportRenderDialog : Window
         root.AddChild(MakeRow(Loc.T("export.format_label", "Format"), _formatOption));
 
         _encoderOption = new OptionButton();
-        _encoderOption.AddItem(Loc.T("export.encoder_auto", "Auto (GPU if available)"), (int)VideoEncoderBackend.Auto);
-        _encoderOption.AddItem(Loc.T("export.encoder_cpu", "CPU Software (x264 / x265 / VP9)"), (int)VideoEncoderBackend.CpuSoftware);
-        _encoderOption.AddItem(Loc.T("export.encoder_nvenc", "NVIDIA NVENC (GPU)"), (int)VideoEncoderBackend.Nvenc);
-        _encoderOption.AddItem(Loc.T("export.encoder_vaapi", "VA-API (Linux AMD / Intel GPU)"), (int)VideoEncoderBackend.Vaapi);
-        _encoderOption.AddItem(Loc.T("export.encoder_amf", "AMD AMF (Windows GPU)"), (int)VideoEncoderBackend.Amf);
-        _encoderOption.AddItem(Loc.T("export.encoder_qsv", "Intel Quick Sync (GPU)"), (int)VideoEncoderBackend.Qsv);
-        _encoderOption.AddItem(Loc.T("export.encoder_videotoolbox", "Apple VideoToolbox (macOS GPU)"), (int)VideoEncoderBackend.VideoToolbox);
+        AppSettingsOverlay.PopulateCompatibleEncoders(_encoderOption, capabilities: null, _desiredEncoderBackend);
         _encoderOption.ItemSelected += _ =>
         {
+            _desiredEncoderBackend = GetSelectedEncoderBackend();
             _hasSavedEncoderPreference = true;
             UpdateExtensionAndFfmpegBanner();
             TrySavePersistedSettings();
@@ -308,13 +304,10 @@ public sealed partial class ExportRenderDialog : Window
 
         if (!_hasSavedEncoderPreference)
         {
-            var idx = _encoderOption.GetItemIndex((int)settings.PreferredVideoEncoder);
-            if (idx >= 0)
-            {
-                _suppressSaveSettings = true;
-                _encoderOption.Selected = idx;
-                _suppressSaveSettings = false;
-            }
+            _desiredEncoderBackend = settings.PreferredVideoEncoder;
+            _suppressSaveSettings = true;
+            AppSettingsOverlay.PopulateCompatibleEncoders(_encoderOption, _cachedHwCaps, _desiredEncoderBackend);
+            _suppressSaveSettings = false;
         }
 
         if (!_hasSavedOutputPath &&
@@ -630,14 +623,11 @@ public sealed partial class ExportRenderDialog : Window
                 if (saved.FormatIndex >= 0 && saved.FormatIndex < _formatOption.ItemCount)
                     _formatOption.Selected = saved.FormatIndex;
 
-                if (saved.EncoderBackend.HasValue)
+                if (saved.EncoderBackend.HasValue && Enum.IsDefined(typeof(VideoEncoderBackend), saved.EncoderBackend.Value))
                 {
-                    var encIdx = _encoderOption.GetItemIndex(saved.EncoderBackend.Value);
-                    if (encIdx >= 0)
-                    {
-                        _encoderOption.Selected = encIdx;
-                        _hasSavedEncoderPreference = true;
-                    }
+                    _desiredEncoderBackend = (VideoEncoderBackend)saved.EncoderBackend.Value;
+                    _hasSavedEncoderPreference = true;
+                    AppSettingsOverlay.PopulateCompatibleEncoders(_encoderOption, _cachedHwCaps, _desiredEncoderBackend);
                 }
 
                 if (saved.Width >= 64 && saved.Width <= 7680)
@@ -754,6 +744,7 @@ public sealed partial class ExportRenderDialog : Window
         if (FfmpegHardwareEncoders.TryGetCachedCapabilities(ffmpeg, out var cached))
         {
             _cachedHwCaps = cached;
+            RefreshCompatibleEncodersFromCache();
             UpdateExtensionAndFfmpegBanner();
             return;
         }
@@ -769,6 +760,7 @@ public sealed partial class ExportRenderDialog : Window
                 return;
 
             _cachedHwCaps = caps;
+            RefreshCompatibleEncodersFromCache();
             UpdateExtensionAndFfmpegBanner();
         }
         catch (Exception)
@@ -779,6 +771,19 @@ public sealed partial class ExportRenderDialog : Window
         {
             if (string.Equals(_probingFfmpegPath, ffmpeg, StringComparison.OrdinalIgnoreCase))
                 _probingFfmpegPath = null;
+        }
+    }
+
+    private void RefreshCompatibleEncodersFromCache()
+    {
+        _suppressSaveSettings = true;
+        try
+        {
+            AppSettingsOverlay.PopulateCompatibleEncoders(_encoderOption, _cachedHwCaps, _desiredEncoderBackend);
+        }
+        finally
+        {
+            _suppressSaveSettings = false;
         }
     }
 

@@ -25,6 +25,7 @@ public sealed partial class AppSettingsOverlay : Control
     private readonly Button _graphicsTabBtn;
     private readonly Button _workspaceTabBtn;
     private readonly Button _exportTabBtn;
+    private readonly ScrollContainer _rightScroll;
     private readonly Control _graphicsPage;
     private readonly Control _workspacePage;
     private readonly Control _exportPage;
@@ -220,13 +221,13 @@ public sealed partial class AppSettingsOverlay : Control
         settingsPathHint.AddThemeFontSizeOverride("font_size", 11);
         sidebarVBox.AddChild(settingsPathHint);
 
-        var rightScroll = new ScrollContainer
+        _rightScroll = new ScrollContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
         };
-        bodyRow.AddChild(rightScroll);
+        bodyRow.AddChild(_rightScroll);
 
         var pagesHost = new VBoxContainer
         {
@@ -234,7 +235,7 @@ public sealed partial class AppSettingsOverlay : Control
             SizeFlagsVertical = SizeFlags.ExpandFill
         };
         pagesHost.AddThemeConstantOverride("separation", 12);
-        rightScroll.AddChild(pagesHost);
+        _rightScroll.AddChild(pagesHost);
 
         // --- Page 0: Graphics & Viewport ---
         var graphicsBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -395,13 +396,7 @@ public sealed partial class AppSettingsOverlay : Control
             _asyncExportCheck));
 
         _videoEncoderOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _videoEncoderOption.AddItem(Loc.T("export.encoder_auto", "Auto (GPU if available)"), (int)VideoEncoderBackend.Auto);
-        _videoEncoderOption.AddItem(Loc.T("export.encoder_cpu", "CPU Software (x264 / x265 / VP9)"), (int)VideoEncoderBackend.CpuSoftware);
-        _videoEncoderOption.AddItem(Loc.T("export.encoder_nvenc", "NVIDIA NVENC (GPU)"), (int)VideoEncoderBackend.Nvenc);
-        _videoEncoderOption.AddItem(Loc.T("export.encoder_vaapi", "VA-API (Linux AMD / Intel GPU)"), (int)VideoEncoderBackend.Vaapi);
-        _videoEncoderOption.AddItem(Loc.T("export.encoder_amf", "AMD AMF (Windows GPU)"), (int)VideoEncoderBackend.Amf);
-        _videoEncoderOption.AddItem(Loc.T("export.encoder_qsv", "Intel Quick Sync (GPU)"), (int)VideoEncoderBackend.Qsv);
-        _videoEncoderOption.AddItem(Loc.T("export.encoder_videotoolbox", "Apple VideoToolbox (macOS GPU)"), (int)VideoEncoderBackend.VideoToolbox);
+        PopulateCompatibleEncoders(_videoEncoderOption, capabilities: null, _store.Current.PreferredVideoEncoder);
         _videoEncoderOption.ItemSelected += _ => CommitFromUi();
         exportBox.AddChild(MakeSettingRow(
             Loc.T("settings.video_encoder_label", "Preferred Video Encoder"),
@@ -538,6 +533,7 @@ public sealed partial class AppSettingsOverlay : Control
 
     public void ShowSettings()
     {
+        _rightScroll.ScrollVertical = 0;
         SyncUiFromSettings(_store.Current);
         TriggerHardwareProbe(_store.Current.FfmpegExecutablePath);
         Visible = true;
@@ -558,6 +554,8 @@ public sealed partial class AppSettingsOverlay : Control
         _graphicsTabBtn.ButtonPressed = index == 0;
         _workspaceTabBtn.ButtonPressed = index == 1;
         _exportTabBtn.ButtonPressed = index == 2;
+
+        _rightScroll.ScrollVertical = 0;
     }
 
     private void PopulateLocaleOptions()
@@ -607,7 +605,9 @@ public sealed partial class AppSettingsOverlay : Control
 
             _uncapExportFpsCheck.ButtonPressed = settings.UncapFpsDuringExport;
             _asyncExportCheck.ButtonPressed = settings.AsyncExportPipeline;
-            SelectOptionById(_videoEncoderOption, (int)settings.PreferredVideoEncoder, fallbackIndex: 0);
+            var ffmpegForSync = FfmpegCliVideoEncoder.DiscoverFfmpegPath(settings.FfmpegExecutablePath);
+            FfmpegHardwareEncoders.TryGetCachedCapabilities(ffmpegForSync, out var cachedCaps);
+            PopulateCompatibleEncoders(_videoEncoderOption, cachedCaps, settings.PreferredVideoEncoder);
             SelectOptionById(_defaultProjectFpsOption, settings.DefaultProjectFps, fallbackIndex: 1);
             _ffmpegPathEdit.Text = settings.FfmpegExecutablePath ?? string.Empty;
             _defaultExportDirEdit.Text = settings.DefaultExportDirectory ?? string.Empty;
@@ -731,8 +731,9 @@ public sealed partial class AppSettingsOverlay : Control
         if (string.IsNullOrWhiteSpace(resolved))
             return;
 
-        if (FfmpegHardwareEncoders.TryGetCachedCapabilities(resolved, out _))
+        if (FfmpegHardwareEncoders.TryGetCachedCapabilities(resolved, out var cached))
         {
+            RefreshEncoderDropdownAfterProbe(cached);
             UpdateFfmpegStatusLabel(configuredPath);
             return;
         }
@@ -743,9 +744,12 @@ public sealed partial class AppSettingsOverlay : Control
         _probingFfmpegPath = resolved;
         try
         {
-            await FfmpegHardwareEncoders.ProbeCapabilitiesAsync(resolved);
+            var caps = await FfmpegHardwareEncoders.ProbeCapabilitiesAsync(resolved);
             if (IsInsideTree())
+            {
+                RefreshEncoderDropdownAfterProbe(caps);
                 UpdateFfmpegStatusLabel(_store.Current.FfmpegExecutablePath);
+            }
         }
         catch (Exception)
         {
@@ -757,6 +761,54 @@ public sealed partial class AppSettingsOverlay : Control
                 _probingFfmpegPath = null;
         }
     }
+
+    private void RefreshEncoderDropdownAfterProbe(HardwareEncoderCapabilities? capabilities)
+    {
+        _suppressUiEvents = true;
+        try
+        {
+            PopulateCompatibleEncoders(_videoEncoderOption, capabilities, _store.Current.PreferredVideoEncoder);
+        }
+        finally
+        {
+            _suppressUiEvents = false;
+        }
+    }
+
+    internal static void PopulateCompatibleEncoders(
+        OptionButton option,
+        HardwareEncoderCapabilities? capabilities,
+        VideoEncoderBackend desiredSelection)
+    {
+        option.Clear();
+        option.AddItem(Loc.T("export.encoder_auto", "Auto (GPU if available)"), (int)VideoEncoderBackend.Auto);
+        option.AddItem(Loc.T("export.encoder_cpu", "CPU Software (x264 / x265 / VP9)"), (int)VideoEncoderBackend.CpuSoftware);
+
+        if (capabilities is not null)
+        {
+            foreach (var backend in capabilities.VerifiedBackends)
+                option.AddItem(GetEncoderLocalizedLabel(backend), (int)backend);
+        }
+        else if (desiredSelection is not (VideoEncoderBackend.Auto or VideoEncoderBackend.CpuSoftware))
+        {
+            // Keep previously saved GPU choice temporarily until hardware probe completes.
+            option.AddItem(GetEncoderLocalizedLabel(desiredSelection), (int)desiredSelection);
+        }
+
+        SelectOptionById(option, (int)desiredSelection, fallbackIndex: 0);
+    }
+
+    internal static string GetEncoderLocalizedLabel(VideoEncoderBackend backend) => backend switch
+    {
+        VideoEncoderBackend.Auto => Loc.T("export.encoder_auto", "Auto (GPU if available)"),
+        VideoEncoderBackend.CpuSoftware => Loc.T("export.encoder_cpu", "CPU Software (x264 / x265 / VP9)"),
+        VideoEncoderBackend.Nvenc => Loc.T("export.encoder_nvenc", "NVIDIA NVENC (GPU)"),
+        VideoEncoderBackend.Vaapi => Loc.T("export.encoder_vaapi", "VA-API (Linux AMD / Intel GPU)"),
+        VideoEncoderBackend.Amf => Loc.T("export.encoder_amf", "AMD AMF (Windows GPU)"),
+        VideoEncoderBackend.Qsv => Loc.T("export.encoder_qsv", "Intel Quick Sync (GPU)"),
+        VideoEncoderBackend.VideoToolbox => Loc.T("export.encoder_videotoolbox", "Apple VideoToolbox (macOS GPU)"),
+        _ => FfmpegHardwareEncoders.GetDisplayName(backend)
+    };
 
     private void BrowseForFfmpeg()
     {
