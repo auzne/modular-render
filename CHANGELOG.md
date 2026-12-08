@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-08
+
 ### Added
 - **Viewport Click-to-Select & Highlight for All Scene Objects (`ViewportMeshPickHelper`, `ViewportTransformController`, `SelectionHighlightController`, `CharacterStageController`, `PropStageController`, `SceneryStageController`)**:
   - Extended 3D viewport left-click picking to support **Characters** (using live posed skeleton bounds), **Props** (exact ray-mesh hit for both procedural presets and custom `.glb`/`.gltf` props), and **Sceneries** (double-sided Möller–Trumbore ray-triangle picking with foreground priority for characters/props standing on scenery geometry), plus left-clicking empty background to clear the selection highlight.

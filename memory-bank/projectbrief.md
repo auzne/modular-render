@@ -22,7 +22,7 @@ An open-source 3D rendering and scene-creation software featuring built-in modul
   - **Built-in Assets**: **CC0 1.0 (Public Domain)** so users face zero attribution or copyleft friction in their renders/projects.
 
 ## Status
-**Phase 3 Complete (`v0.13.1`)** — Full Node Graph + Timeline Hybrid studio with:
+**Phase 3 Complete (`v0.14.0`)** — Full Node Graph + Timeline Hybrid studio with:
 - Multi-layer `BodyPartMask` compositing & Audio-Driven Auto Lip-Sync (`v0.7.0`),
 - Prop Interaction Anchors, analytical Contact IK & Multi-Character Sync Locks (`v0.8.0`–`v0.8.2`),
 - Expanded CC0 Built-in Library, Asset Browser with live 3D previews, Automated Pose Continuity Scoring & Pack Creator/Validator (`v0.9.0`–`v0.9.2`),
