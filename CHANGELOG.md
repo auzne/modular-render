@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-07
+
 ### Added
 - **Persistent Export / Render Dialog Preferences** (`ExportRenderDialog`, `MainWorkspace`): Remembers the last selected export options (format/codec, resolution/dimensions, FPS, CRF quality, Lookbook override, and output path) in `user://export_settings.json` across sessions and dialog reopens.
 - **Dock Rail Toggle Button Context Menu** (`WorkspaceDockHost`): Right-clicking any edge rail tab now opens a context menu to **Show / Hide**, switch between **Pin to Dock** and **Float (Overlay Drawer)**, move the window to **Dock Left / Dock Right / Dock Bottom**, or **Reset Default Layout**.
