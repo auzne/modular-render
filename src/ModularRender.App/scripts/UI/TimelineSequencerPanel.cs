@@ -32,6 +32,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     private readonly OptionButton _activeCharSelector;
     private readonly List<(string TrackId, string LayerId)> _graphSelectorEntries = [];
     private readonly Button _addCharacterButton;
+    private readonly MenuButton _addAnimationMenu;
     private readonly MenuButton _addCameraShotMenu;
     private readonly CheckButton _cameraTrackToggle;
     private readonly Button _addEnvCueButton;
@@ -49,6 +50,11 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     private readonly SequencerInspectorPanel _inspector;
     private readonly PopupMenu _contextMenu;
     private readonly PopupMenu _addShotSubmenu;
+    private readonly PopupMenu _addAnimSubmenu;
+    private readonly PopupMenu _addAnimLayerSubmenu;
+    private readonly List<string> _menuAnimationIds = [];
+    private string? _contextTargetTrackId;
+    private string? _contextTargetLayerId;
     private readonly Dictionary<int, Action> _contextActions = [];
     private readonly AcceptDialog _renameDialog;
     private readonly LineEdit _renameEdit;
@@ -112,6 +118,20 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _addCharacterButton.Pressed += () => AddCharacterRequested?.Invoke();
         toolbar.AddChild(_addCharacterButton);
 
+        _addAnimationMenu = new MenuButton
+        {
+            Text = Loc.T("timeline.add_animation", "+ Anim"),
+            Flat = false,
+            TooltipText = Loc.T("timeline.add_animation_tooltip", "Place an animation directly onto the active character's timeline (or drag animations from Asset Browser onto any character row)")
+        };
+        _addAnimationMenu.GetPopup().IdPressed += id =>
+        {
+            var idx = (int)id;
+            if (idx >= 0 && idx < _menuAnimationIds.Count)
+                AddAnimationToTimeline(_menuAnimationIds[idx], _activeCharacterTrackId, _activeLayerId, _playbackTime, forceNewLayer: false);
+        };
+        toolbar.AddChild(_addAnimationMenu);
+
         toolbar.AddChild(new VSeparator());
 
         _addCameraShotMenu = new MenuButton
@@ -174,13 +194,21 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         propPopup.AddItem(Loc.T("timeline.prop_stool", "Bar Stool (High Seat)"), (int)ScenePropKind.Stool);
         propPopup.AddItem(Loc.T("timeline.prop_table", "Studio Table (Front Anchor)"), (int)ScenePropKind.Table);
         propPopup.AddItem(Loc.T("timeline.prop_door", "Doorway (Handle Anchor)"), (int)ScenePropKind.Door);
-        propPopup.IdPressed += id => AddSceneProp((ScenePropKind)id);
+        propPopup.AddSeparator();
+        propPopup.AddItem(Loc.T("timeline.prop_import_custom", "Import Custom Prop (.glb / .gltf / .fbx)..."), (int)ScenePropKind.CustomMesh);
+        propPopup.IdPressed += id =>
+        {
+            if ((ScenePropKind)id == ScenePropKind.CustomMesh)
+                ImportPropRequested?.Invoke();
+            else
+                AddSceneProp((ScenePropKind)id);
+        };
         toolbar.AddChild(_addPropMenu);
 
         _importSceneryButton = new Button
         {
             Text = Loc.T("timeline.import_scenery", "+ Scenery"),
-            TooltipText = Loc.T("timeline.import_scenery_tooltip", "Import a 3D scenery/environment (.glb/.gltf, e.g., exported from Blender)")
+            TooltipText = Loc.T("timeline.import_scenery_tooltip", "Import a 3D scenery/environment (.glb/.gltf/.fbx, e.g., exported from Blender or Sketchfab)")
         };
         _importSceneryButton.Pressed += () => ImportSceneryRequested?.Invoke();
         toolbar.AddChild(_importSceneryButton);
@@ -257,6 +285,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _canvas.ScrubRequested += time => ScrubRequested?.Invoke(time);
         _canvas.SelectionRequested += OnCanvasSelectionRequested;
         _canvas.ContextMenuRequested += ShowCanvasContextMenu;
+        _canvas.AnimationDropped += OnAnimationDroppedOnCanvas;
         _canvas.ScrollWheelRequested += (deltaPx, vertical) => ApplyTimelineScrollDelta(deltaPx, vertical);
         _horizontalScroll.GuiInput += @event =>
         {
@@ -291,7 +320,27 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _addShotSubmenu.AddItem(Loc.T("timeline.shot_manual", "Manual Keyframed Shot"), (int)DirectorShotPreset.ManualKeyframes);
         _addShotSubmenu.IdPressed += id => AddCameraShotAtTime((DirectorShotPreset)id, _contextClickTime);
         _contextMenu.AddChild(_addShotSubmenu);
+
+        _addAnimSubmenu = new PopupMenu { Name = "TimelineAddAnimSubmenu" };
+        _addAnimSubmenu.IdPressed += id =>
+        {
+            var idx = (int)id;
+            if (idx >= 0 && idx < _menuAnimationIds.Count)
+                AddAnimationToTimeline(_menuAnimationIds[idx], _contextTargetTrackId, _contextTargetLayerId, _contextClickTime, forceNewLayer: false);
+        };
+        _contextMenu.AddChild(_addAnimSubmenu);
+
+        _addAnimLayerSubmenu = new PopupMenu { Name = "TimelineAddAnimLayerSubmenu" };
+        _addAnimLayerSubmenu.IdPressed += id =>
+        {
+            var idx = (int)id;
+            if (idx >= 0 && idx < _menuAnimationIds.Count)
+                AddAnimationToTimeline(_menuAnimationIds[idx], _contextTargetTrackId, _contextTargetLayerId, _contextClickTime, forceNewLayer: true);
+        };
+        _contextMenu.AddChild(_addAnimLayerSubmenu);
+
         AddChild(_contextMenu);
+        RefreshAnimationLibraryMenus();
 
         _renameDialog = new AcceptDialog
         {
@@ -355,6 +404,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     public event Action<string, string>? ActiveGraphChanged;
     public event Action<string, string, string>? GraphNodeFocusRequested;
     public event Action? AddCharacterRequested;
+    public event Action? ImportPropRequested;
     public event Action? ImportSceneryRequested;
     public event Action<bool>? CameraFollowChanged;
     public event Action<SequencerSelection>? SelectionChanged;
@@ -520,6 +570,249 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             default:
                 return false;
         }
+    }
+
+    public void RefreshAnimationLibraryMenus()
+    {
+        _menuAnimationIds.Clear();
+        var toolbarPopup = _addAnimationMenu.GetPopup();
+        toolbarPopup.Clear();
+        _addAnimSubmenu.Clear();
+        _addAnimLayerSubmenu.Clear();
+
+        var ordered = _library.Animations.Values
+            .OrderBy(a => a.GroupId, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(a => a.EffectiveDisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        for (var i = 0; i < ordered.Length; i++)
+        {
+            var anim = ordered[i];
+            _menuAnimationIds.Add(anim.Id);
+            var partTag = anim.AffectedBodyParts != BodyPartMask.FullBody
+                ? $" ({BodyPartMaskUtility.FormatDisplay(anim.AffectedBodyParts)})"
+                : string.Empty;
+            var label = $"[{anim.GroupId}] {anim.EffectiveDisplayName}{partTag}";
+            toolbarPopup.AddItem(label, i);
+            _addAnimSubmenu.AddItem(label, i);
+            _addAnimLayerSubmenu.AddItem(label, i);
+        }
+
+        _addAnimationMenu.Disabled = ordered.Length == 0;
+    }
+
+    private void OnAnimationDroppedOnCanvas(string animationId, SequencerRowDescriptor? row, float dropTime)
+    {
+        if (_project is null)
+            return;
+
+        string? targetTrackId = null;
+        string? targetLayerId = null;
+        var forceNewLayer = false;
+
+        if (row is not null)
+        {
+            switch (row.Kind)
+            {
+                case SequencerRowKind.Character or SequencerRowKind.CharacterLayer
+                    when row.CompiledCharacter is CompiledCharacterTrack cct && row.CompiledLayer is CompiledCharacterTimelineLayer compiledLayer:
+                    targetTrackId = cct.Track.TrackId;
+                    targetLayerId = compiledLayer.Layer.LayerId;
+
+                    // If dragging a partial-body animation (e.g. Wave Hello, Nod Agree) directly on top of
+                    // an existing non-empty lane interval, automatically layer it at the dropped timestamp.
+                    if (_library.TryGetAnimation(animationId, out var droppedAnim) &&
+                        droppedAnim is not null &&
+                        droppedAnim.AffectedBodyParts != BodyPartMask.FullBody &&
+                        compiledLayer.CompiledGraphTrack.Segments.Count > 0 &&
+                        dropTime >= compiledLayer.StartTime - 0.05f &&
+                        dropTime <= compiledLayer.EndTime + 0.05f)
+                    {
+                        forceNewLayer = true;
+                    }
+                    break;
+
+                case SequencerRowKind.CharacterGroupHeader when row.CompiledCharacter is CompiledCharacterTrack groupCct:
+                    targetTrackId = groupCct.Track.TrackId;
+                    forceNewLayer = true;
+                    break;
+
+                case SequencerRowKind.CharacterCues or SequencerRowKind.CharacterRagdoll
+                    when row.CompiledCharacter is CompiledCharacterTrack subCct:
+                    targetTrackId = subCct.Track.TrackId;
+                    targetLayerId = subCct.Track.EffectiveTimelines.FirstOrDefault()?.LayerId;
+                    break;
+            }
+        }
+
+        AddAnimationToTimeline(animationId, targetTrackId, targetLayerId, dropTime, forceNewLayer);
+    }
+
+    public void AddAnimationToTimeline(
+        string animationId,
+        string? targetTrackId,
+        string? targetLayerId,
+        float targetTimeSeconds,
+        bool forceNewLayer)
+    {
+        if (_project is null)
+            return;
+
+        if (!_library.TryGetAnimation(animationId, out var anim) || anim is null)
+            return;
+
+        var track = (!string.IsNullOrWhiteSpace(targetTrackId) ? _project.TryGetCharacterTrack(targetTrackId) : null)
+            ?? (!string.IsNullOrWhiteSpace(_activeCharacterTrackId) ? _project.TryGetCharacterTrack(_activeCharacterTrackId) : null)
+            ?? _project.CharacterTracks.FirstOrDefault();
+
+        if (track is null)
+            return;
+
+        var snappedTime = MathF.Max(0f, MathF.Round(targetTimeSeconds * 20f) / 20f);
+        if (snappedTime < 0.08f)
+            snappedTime = 0f;
+
+        if (forceNewLayer)
+        {
+            var nextIndex = track.EffectiveTimelines.Count;
+            var layerId = AllocateId($"layer_{track.TrackId}");
+            var graphId = AllocateId($"graph_{track.TrackId}_layer");
+            var nodeId = AllocateId("n_tl");
+
+            var newGraph = new SceneFlowGraph(graphId);
+            newGraph.AddNode(new SceneFlowNode
+            {
+                NodeId = nodeId,
+                AnimationId = anim.Id,
+                Label = anim.EffectiveDisplayName,
+                Position = new GraphPosition(60f, 110f)
+            });
+            newGraph.SetEntryNode(nodeId);
+
+            var newLayer = new CharacterTimelineLayer
+            {
+                LayerId = layerId,
+                Name = $"{anim.EffectiveDisplayName} (L{nextIndex})",
+                GraphId = graphId,
+                StartOffsetSeconds = snappedTime
+            };
+
+            _history.Execute(new AddCharacterTimelineLayerCommand(_project, track.TrackId, newLayer, newGraph), allowMerge: false);
+            SelectActiveGraph(track.TrackId, layerId, selectInInspector: true, inspectLayerInsteadOfCharacter: true);
+            GraphNodeFocusRequested?.Invoke(track.TrackId, layerId, nodeId);
+            return;
+        }
+
+        var layer = (!string.IsNullOrWhiteSpace(targetLayerId) ? _project.TryGetTimelineLayer(track.TrackId, targetLayerId) : null)
+            ?? (!string.IsNullOrWhiteSpace(_activeLayerId) ? _project.TryGetTimelineLayer(track.TrackId, _activeLayerId) : null)
+            ?? track.EffectiveTimelines.FirstOrDefault();
+
+        if (layer is null)
+            return;
+
+        var graph = _project.GetGraphForLayer(track.TrackId, layer.LayerId);
+        var newNodeId = AllocateUniqueNodeId(graph, anim.AnimationId);
+        var commands = new List<IEditCommand>();
+
+        if (graph.Nodes.Count == 0)
+        {
+            var newNode = new SceneFlowNode
+            {
+                NodeId = newNodeId,
+                AnimationId = anim.Id,
+                Label = anim.EffectiveDisplayName,
+                Position = new GraphPosition(60f, 110f)
+            };
+            commands.Add(new AddNodeCommand(graph, newNode));
+            commands.Add(new SetEntryNodeCommand(graph, newNodeId));
+            if (MathF.Abs(layer.StartOffsetSeconds - snappedTime) > 0.005f)
+            {
+                commands.Add(new UpdateCharacterTimelineLayerCommand(
+                    _project,
+                    track.TrackId,
+                    layer with { StartOffsetSeconds = snappedTime }));
+            }
+        }
+        else
+        {
+            var tailNode = FindTailNode(graph);
+            var pos = tailNode is not null
+                ? new GraphPosition(tailNode.Position.X + 290f, tailNode.Position.Y)
+                : new GraphPosition(60f + (graph.Nodes.Count * 290f), 110f);
+
+            var newNode = new SceneFlowNode
+            {
+                NodeId = newNodeId,
+                AnimationId = anim.Id,
+                Label = anim.EffectiveDisplayName,
+                Position = pos
+            };
+            commands.Add(new AddNodeCommand(graph, newNode));
+
+            if (string.IsNullOrWhiteSpace(graph.EntryNodeId))
+            {
+                commands.Add(new SetEntryNodeCommand(graph, newNodeId));
+            }
+            else if (tailNode is not null)
+            {
+                var linkId = AllocateUniqueLinkId(graph);
+                commands.Add(new AddLinkCommand(graph, new SceneFlowLink
+                {
+                    LinkId = linkId,
+                    FromNodeId = tailNode.NodeId,
+                    ToNodeId = newNodeId
+                }));
+            }
+        }
+
+        _history.Execute(new CompositeCommand($"Add '{anim.EffectiveDisplayName}' to '{track.DisplayName}'", commands), allowMerge: false);
+        SelectActiveGraph(track.TrackId, layer.LayerId, selectInInspector: true, inspectLayerInsteadOfCharacter: track.EffectiveTimelines.Count > 1);
+        GraphNodeFocusRequested?.Invoke(track.TrackId, layer.LayerId, newNodeId);
+    }
+
+    private string AllocateUniqueNodeId(SceneFlowGraph graph, string animShortName)
+    {
+        var stem = string.IsNullOrWhiteSpace(animShortName) ? "anim" : animShortName.Replace(' ', '_');
+        var candidate = $"n_{stem}_{_nextGeneratedId++}";
+        while (graph.Nodes.ContainsKey(candidate))
+            candidate = $"n_{stem}_{_nextGeneratedId++}";
+        return candidate;
+    }
+
+    private string AllocateUniqueLinkId(SceneFlowGraph graph)
+    {
+        var candidate = $"l_tl_{_nextGeneratedId++}";
+        while (graph.Links.ContainsKey(candidate))
+            candidate = $"l_tl_{_nextGeneratedId++}";
+        return candidate;
+    }
+
+    private static SceneFlowNode? FindTailNode(SceneFlowGraph graph)
+    {
+        if (graph.Nodes.Count == 0)
+            return null;
+
+        if (!string.IsNullOrWhiteSpace(graph.EntryNodeId) &&
+            graph.Nodes.TryGetValue(graph.EntryNodeId, out var current))
+        {
+            var visited = new HashSet<string>(StringComparer.Ordinal) { current.NodeId };
+            while (true)
+            {
+                var nextLink = graph.Links.Values.FirstOrDefault(l =>
+                    string.Equals(l.FromNodeId, current.NodeId, StringComparison.Ordinal) &&
+                    graph.Nodes.ContainsKey(l.ToNodeId) &&
+                    !visited.Contains(l.ToNodeId));
+                if (nextLink is null)
+                    break;
+
+                current = graph.Nodes[nextLink.ToNodeId];
+                visited.Add(current.NodeId);
+            }
+
+            return current;
+        }
+
+        return graph.Nodes.Values.OrderByDescending(n => n.Position.X).FirstOrDefault();
     }
 
     public void SelectItem(SequencerSelection selection)
@@ -1997,6 +2290,17 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     });
                 }
 
+                _contextTargetTrackId = trackId;
+                _contextTargetLayerId = layer.LayerId;
+                if (_menuAnimationIds.Count > 0)
+                {
+                    _contextMenu.AddSubmenuNodeItem("Add Animation to Track", _addAnimSubmenu);
+                    _contextMenu.AddSubmenuNodeItem(
+                        $"Add Animation on New Layer ({roundedTime.ToString("0.00", CultureInfo.InvariantCulture)}s)",
+                        _addAnimLayerSubmenu);
+                    _contextMenu.AddSeparator();
+                }
+
                 AddContextItem(ref id, Loc.T("context_menu.add_layer", "Add Timeline Layer"), () => AppendTimelineLayer(trackId));
                 AddContextItem(ref id, "Add Part / Physics Cue Here", () => AddCharacterStateCueAtTime(trackId, _contextClickTime));
                 AddContextItem(ref id, "Add Ragdoll Span Here", () => AddCharacterRagdollSpanAtTime(trackId, _contextClickTime));
@@ -2041,6 +2345,15 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             case SequencerRowKind.CharacterGroupHeader when row.CompiledCharacter is CompiledCharacterTrack groupCct:
             {
                 var trackId = groupCct.Track.TrackId;
+                _contextTargetTrackId = trackId;
+                _contextTargetLayerId = null;
+                if (_menuAnimationIds.Count > 0)
+                {
+                    _contextMenu.AddSubmenuNodeItem(
+                        $"Add Animation on New Layer ({roundedTime.ToString("0.00", CultureInfo.InvariantCulture)}s)",
+                        _addAnimLayerSubmenu);
+                    _contextMenu.AddSeparator();
+                }
                 AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameCharacterTrack(trackId));
                 AddContextItem(ref id, Loc.T("context_menu.add_layer", "Add Timeline Layer"), () => AppendTimelineLayer(trackId));
                 AddContextItem(ref id, "Add Part / Physics Cue Here", () => AddCharacterStateCueAtTime(trackId, _contextClickTime));
@@ -2315,6 +2628,10 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         private IReadOnlyList<(string LayerId, float InitialOffset)>? _dragGroupInitialOffsets;
         private bool _dragHasMoved;
         private float _pendingClickScrubTime = -1f;
+        private bool _hasAnimDropPreview;
+        private int _dropPreviewRowIdx = -1;
+        private float _dropPreviewTime;
+        private string _dropPreviewLabel = string.Empty;
 
         public SequencerCanvas(CoreAnimationLibrary library, CommandHistory history)
         {
@@ -2329,6 +2646,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         public event Action<SequencerSelection>? SelectionRequested;
         public event Action<string, string, string>? GraphNodeFocusRequested;
         public event Action<SequencerRowDescriptor?, float>? ContextMenuRequested;
+        public event Action<string, SequencerRowDescriptor?, float>? AnimationDropped;
         public event Action<int, bool>? ScrollWheelRequested;
 
         public bool InvertScrollAxes { get; set; }
@@ -2380,6 +2698,136 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             var width = MathF.Max(680f, (duration * _pixelsPerSecond) + 40f);
             var height = RulerHeight + (_rows.Count * TrackRowHeight);
             CustomMinimumSize = new Vector2(width, height);
+        }
+
+        public override bool _CanDropData(Vector2 atPosition, Variant data)
+        {
+            var animId = AnimationGraphController.TryParseAnimationDragPayload(data);
+            if (string.IsNullOrWhiteSpace(animId) || !_library.TryGetAnimation(animId, out var anim) || anim is null)
+            {
+                ClearDropPreview();
+                return false;
+            }
+
+            var dropTime = MathF.Max(0f, MathF.Round((atPosition.X / _pixelsPerSecond) * 20f) / 20f);
+            var rowIdx = ResolveDropRowIndex(atPosition.Y);
+            var row = rowIdx >= 0 && rowIdx < _rows.Count ? _rows[rowIdx] : null;
+            var label = BuildDropPreviewLabel(anim, row, dropTime);
+
+            if (!_hasAnimDropPreview ||
+                _dropPreviewRowIdx != rowIdx ||
+                MathF.Abs(_dropPreviewTime - dropTime) > 0.01f ||
+                !string.Equals(_dropPreviewLabel, label, StringComparison.Ordinal))
+            {
+                _hasAnimDropPreview = true;
+                _dropPreviewRowIdx = rowIdx;
+                _dropPreviewTime = dropTime;
+                _dropPreviewLabel = label;
+                QueueRedraw();
+            }
+
+            return true;
+        }
+
+        public override void _DropData(Vector2 atPosition, Variant data)
+        {
+            var animId = AnimationGraphController.TryParseAnimationDragPayload(data);
+            var dropTime = MathF.Max(0f, MathF.Round((atPosition.X / _pixelsPerSecond) * 20f) / 20f);
+            var rowIdx = ResolveDropRowIndex(atPosition.Y);
+            var row = rowIdx >= 0 && rowIdx < _rows.Count ? _rows[rowIdx] : null;
+            ClearDropPreview();
+
+            if (!string.IsNullOrWhiteSpace(animId))
+                AnimationDropped?.Invoke(animId, row, dropTime);
+        }
+
+        public override void _Notification(int what)
+        {
+            base._Notification(what);
+            if (what == NotificationDragEnd || what == NotificationMouseExit)
+                ClearDropPreview();
+        }
+
+        private void ClearDropPreview()
+        {
+            if (!_hasAnimDropPreview)
+                return;
+
+            _hasAnimDropPreview = false;
+            _dropPreviewRowIdx = -1;
+            _dropPreviewLabel = string.Empty;
+            QueueRedraw();
+        }
+
+        private int ResolveDropRowIndex(float y)
+        {
+            if (y > RulerHeight)
+            {
+                var idx = (int)MathF.Floor((y - RulerHeight) / TrackRowHeight);
+                if (idx >= 0 && idx < _rows.Count)
+                {
+                    var kind = _rows[idx].Kind;
+                    if (kind is SequencerRowKind.Character or SequencerRowKind.CharacterLayer
+                        or SequencerRowKind.CharacterGroupHeader or SequencerRowKind.CharacterCues or SequencerRowKind.CharacterRagdoll)
+                    {
+                        return idx;
+                    }
+                }
+            }
+
+            // Fallback to active character/layer row or first character row.
+            for (var i = 0; i < _rows.Count; i++)
+            {
+                var r = _rows[i];
+                if (r.Kind == SequencerRowKind.CharacterLayer &&
+                    string.Equals(r.TrackId, _activeCharTrackId, StringComparison.Ordinal) &&
+                    string.Equals(r.CompiledLayer?.Layer.LayerId, _activeLayerId, StringComparison.Ordinal))
+                {
+                    return i;
+                }
+                if (r.Kind == SequencerRowKind.Character &&
+                    string.Equals(r.TrackId, _activeCharTrackId, StringComparison.Ordinal))
+                {
+                    return i;
+                }
+            }
+
+            for (var i = 0; i < _rows.Count; i++)
+            {
+                if (_rows[i].Kind is SequencerRowKind.Character or SequencerRowKind.CharacterLayer)
+                    return i;
+            }
+
+            return -1;
+        }
+
+        private static string BuildDropPreviewLabel(ModularAnimation anim, SequencerRowDescriptor? row, float dropTime)
+        {
+            var timeStr = dropTime.ToString("0.00", CultureInfo.InvariantCulture);
+            if (row is null)
+                return $"+ {anim.EffectiveDisplayName}";
+
+            if (row.Kind == SequencerRowKind.CharacterGroupHeader && row.CompiledCharacter is CompiledCharacterTrack gCct)
+                return $"+ {anim.EffectiveDisplayName} -> New Layer on {gCct.Track.DisplayName} ({timeStr}s)";
+
+            if (row.Kind is SequencerRowKind.Character or SequencerRowKind.CharacterLayer &&
+                row.CompiledCharacter is CompiledCharacterTrack cct &&
+                row.CompiledLayer is CompiledCharacterTimelineLayer layer)
+            {
+                if (layer.CompiledGraphTrack.Segments.Count == 0)
+                    return $"+ {anim.EffectiveDisplayName} on {cct.Track.DisplayName} ({timeStr}s)";
+
+                if (anim.AffectedBodyParts != BodyPartMask.FullBody &&
+                    dropTime >= layer.StartTime - 0.05f &&
+                    dropTime <= layer.EndTime + 0.05f)
+                {
+                    return $"+ {anim.EffectiveDisplayName} -> New Layer ({timeStr}s)";
+                }
+
+                return $"+ Append {anim.EffectiveDisplayName} -> {cct.Track.DisplayName}";
+            }
+
+            return $"+ {anim.EffectiveDisplayName}";
         }
 
         public override void _GuiInput(InputEvent @event)
@@ -3287,6 +3735,35 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             {
                 var endX = _compiled.TotalDuration * _pixelsPerSecond;
                 DrawLine(new Vector2(endX, 0f), new Vector2(endX, size.Y), new Color(0.92f, 0.62f, 0.28f, 0.65f), 1.5f);
+            }
+
+            // Live animation drag-and-drop highlight on target row
+            if (_hasAnimDropPreview)
+            {
+                var dropX = _dropPreviewTime * _pixelsPerSecond;
+                if (_dropPreviewRowIdx >= 0 && _dropPreviewRowIdx < _rows.Count)
+                {
+                    var yTop = RulerHeight + (_dropPreviewRowIdx * TrackRowHeight);
+                    DrawRect(new Rect2(0f, yTop, size.X, TrackRowHeight), new Color(0.22f, 0.82f, 1.0f, 0.16f));
+                    DrawRect(new Rect2(1f, yTop + 1f, size.X - 2f, TrackRowHeight - 2f), new Color(0.32f, 0.88f, 1.0f, 0.85f), filled: false, width: 2f);
+                    DrawLine(new Vector2(dropX, yTop), new Vector2(dropX, yTop + TrackRowHeight), new Color(0.38f, 0.94f, 1.0f, 0.95f), 2.5f);
+
+                    if (font is not null && !string.IsNullOrEmpty(_dropPreviewLabel))
+                    {
+                        var badgeW = MathF.Min(size.X - 12f, MathF.Max(140f, (_dropPreviewLabel.Length * 6.8f) + 16f));
+                        var badgeX = Math.Clamp(dropX + 6f, 4f, MathF.Max(4f, size.X - badgeW - 4f));
+                        DrawRect(new Rect2(badgeX, yTop + 6f, badgeW, TrackRowHeight - 12f), new Color(0.08f, 0.16f, 0.24f, 0.92f));
+                        DrawRect(new Rect2(badgeX, yTop + 6f, badgeW, TrackRowHeight - 12f), new Color(0.38f, 0.94f, 1.0f, 0.92f), filled: false, width: 1f);
+                        DrawString(
+                            font,
+                            new Vector2(badgeX + 6f, yTop + 23f),
+                            _dropPreviewLabel,
+                            HorizontalAlignment.Left,
+                            badgeW - 10f,
+                            11,
+                            new Color(0.92f, 0.98f, 1.0f));
+                    }
+                }
             }
 
             // Playhead vertical line + triangle cap

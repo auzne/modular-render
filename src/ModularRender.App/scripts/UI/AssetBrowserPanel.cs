@@ -41,6 +41,9 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     private readonly IPoseContinuityProvider? _continuityProvider;
     private readonly IClipMetadataProvider? _clipMetadataProvider;
     private readonly UserCharacterLibrary? _userCharacters;
+    private readonly UserPropLibrary? _userProps;
+    private readonly UserPackLibrary? _userPacks;
+    private readonly IReadOnlySet<string>? _builtinPackIds;
 
     private readonly Button _tabAnimsBtn;
     private readonly Button _tabCharsBtn;
@@ -80,7 +83,10 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         AnimationGraphController graphController,
         IPoseContinuityProvider? continuityProvider = null,
         IClipMetadataProvider? clipMetadataProvider = null,
-        UserCharacterLibrary? userCharacters = null)
+        UserCharacterLibrary? userCharacters = null,
+        UserPropLibrary? userProps = null,
+        UserPackLibrary? userPacks = null,
+        IReadOnlySet<string>? builtinPackIds = null)
     {
         _library = library ?? throw new ArgumentNullException(nameof(library));
         _rigAdapter = rigAdapter ?? throw new ArgumentNullException(nameof(rigAdapter));
@@ -90,6 +96,9 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         _continuityProvider = continuityProvider;
         _clipMetadataProvider = clipMetadataProvider;
         _userCharacters = userCharacters;
+        _userProps = userProps;
+        _userPacks = userPacks;
+        _builtinPackIds = builtinPackIds;
         _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
 
         CustomMinimumSize = new Vector2(280, 0);
@@ -214,6 +223,12 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     public event Action<ImportedCharacterRecord>? RemoveImportedCharacterRequested;
     public event Action? ImportCharacterModelRequested;
     public event Action<ScenePropKind>? AddPropRequested;
+    public event Action? ImportPropModelRequested;
+    public event Action? ImportSceneryModelRequested;
+    public event Action<ImportedPropRecord>? SpawnImportedPropRequested;
+    public event Action<ImportedPropRecord>? SpawnImportedSceneryRequested;
+    public event Action<ImportedPropRecord>? RemoveImportedPropRequested;
+    public event Action<ImportedPackRecord>? RemoveImportedPackRequested;
     public event Action? OpenPackCreatorRequested;
     public event Action? ImportPackRequested;
 
@@ -311,6 +326,15 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
     private void PopulateAnimationsList(string query)
     {
+        var importAnimBtn = new Button
+        {
+            Text = "+ Import Animation Pack / Clip (.mrpack / .mranim)...",
+            TooltipText = "Import an animation pack or single animation bundle (remembered across sessions)",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        importAnimBtn.Pressed += () => ImportPackRequested?.Invoke();
+        _listBox.AddChild(importAnimBtn);
+
         ModularAnimation? selectedGraphAnim = null;
         if (_graphController.SelectedNodeId is string selNodeId &&
             _graphController.Graph.Nodes.TryGetValue(selNodeId, out var selNode))
@@ -412,7 +436,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 MouseFilter = MouseFilterEnum.Ignore
             });
 
-            card.TooltipText = $"{anim.Id}\nDrag onto Scene Flow Graph, double-click to spawn, or click to preview in 3D.";
+            card.TooltipText = $"{anim.Id}\nDrag onto Timeline or Scene Flow Graph, double-click to spawn, or click to preview in 3D.";
             _listBox.AddChild(card);
         }
     }
@@ -421,8 +445,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     {
         var importBtn = new Button
         {
-            Text = "+ Import Character Model (.glb / .gltf / .vrm / .pmx / .pmd)...",
-            TooltipText = "Import a custom rigged character from Blender, Mixamo, VRoid, or MMD (via Blender glTF export)",
+            Text = "+ Import Character Model (.glb / .gltf / .vrm / .fbx / .pmx / .pmd)...",
+            TooltipText = "Import a custom rigged character from Blender, Mixamo, VRoid, Sketchfab, or MMD",
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         importBtn.Pressed += () => ImportCharacterModelRequested?.Invoke();
@@ -615,6 +639,126 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
     private void PopulatePropsList(string query)
     {
+        var importRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var importPropBtn = new Button
+        {
+            Text = "+ Import Prop (.glb/.gltf/.fbx)...",
+            TooltipText = "Import a custom 3D prop model (remembered across sessions)",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        importPropBtn.Pressed += () => ImportPropModelRequested?.Invoke();
+        importRow.AddChild(importPropBtn);
+
+        var importSceneryBtn = new Button
+        {
+            Text = "+ Import Scenery...",
+            TooltipText = "Import a 3D scenery/environment model (remembered across sessions)",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        importSceneryBtn.Pressed += () => ImportSceneryModelRequested?.Invoke();
+        importRow.AddChild(importSceneryBtn);
+        _listBox.AddChild(importRow);
+
+        var importedProps = _userProps is not null
+            ? _userProps.Entries
+                .Where(p => string.IsNullOrEmpty(query) ||
+                            p.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                            p.FilePath.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                            p.Role.ToString().Contains(query, StringComparison.OrdinalIgnoreCase))
+                .ToArray()
+            : Array.Empty<ImportedPropRecord>();
+
+        if (importedProps.Length > 0)
+        {
+            _listBox.AddChild(new Label
+            {
+                Text = $"Imported Props & Scenery ({importedProps.Length})",
+                Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+            });
+
+            foreach (var record in importedProps)
+            {
+                var captured = record;
+                var fileExists = File.Exists(record.FilePath);
+                var card = CreateCardShell();
+                card.GuiInput += @event =>
+                {
+                    if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
+                    {
+                        PreviewImportedProp(captured);
+                        card.AcceptEvent();
+                    }
+                };
+
+                var vbox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Pass };
+                card.AddChild(vbox);
+
+                var top = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Pass };
+                vbox.AddChild(top);
+
+                var titleText = fileExists ? record.DisplayName : $"{record.DisplayName} (Missing)";
+                top.AddChild(new Label
+                {
+                    Text = titleText,
+                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                    ClipText = true,
+                    MouseFilter = MouseFilterEnum.Ignore,
+                    Modulate = !fileExists
+                        ? WorkspaceThemeManager.CurrentPalette.SeverityWarning
+                        : string.Equals(_selectedItemId, record.Id, StringComparison.Ordinal)
+                            ? WorkspaceThemeManager.CurrentPalette.AccentHover
+                            : WorkspaceThemeManager.CurrentPalette.TextPrimary
+                });
+
+                var spawnPropBtn = new Button
+                {
+                    Text = "+ Prop",
+                    Disabled = !fileExists,
+                    TooltipText = "Add to the scene as a custom 3D Prop (Undoable)"
+                };
+                spawnPropBtn.Pressed += () => SpawnImportedPropRequested?.Invoke(captured);
+                top.AddChild(spawnPropBtn);
+
+                var spawnSceneryBtn = new Button
+                {
+                    Text = "+ Scene",
+                    Disabled = !fileExists,
+                    TooltipText = "Add to the scene as a 3D Scenery (Undoable)"
+                };
+                spawnSceneryBtn.Pressed += () => SpawnImportedSceneryRequested?.Invoke(captured);
+                top.AddChild(spawnSceneryBtn);
+
+                var removeBtn = new Button
+                {
+                    Text = "x",
+                    TooltipText = "Remove from workspace imported props (keeps file on disk)"
+                };
+                removeBtn.Pressed += () => RemoveImportedPropRequested?.Invoke(captured);
+                top.AddChild(removeBtn);
+
+                var formatPart = string.IsNullOrWhiteSpace(record.FormatLabel)
+                    ? Path.GetExtension(record.FilePath).TrimStart('.').ToUpperInvariant()
+                    : record.FormatLabel;
+                var rolePart = record.Role == ImportedPropRole.Scenery ? "Scenery" : "Prop";
+                vbox.AddChild(new Label
+                {
+                    Text = $"{rolePart} • {formatPart} • {Path.GetFileName(record.FilePath)}",
+                    ClipText = true,
+                    TooltipText = record.FilePath,
+                    Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary,
+                    MouseFilter = MouseFilterEnum.Ignore
+                });
+
+                _listBox.AddChild(card);
+            }
+
+            _listBox.AddChild(new Label
+            {
+                Text = "Built-in Prop Presets",
+                Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+            });
+        }
+
         (ScenePropKind Kind, string Name, string Desc)[] presets =
         [
             (ScenePropKind.Chair, "Studio Chair", "Seat interaction anchor for 'Walk to Chair & Sit' + Contact IK."),
@@ -686,6 +830,13 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         actionsRow.AddChild(importBtn);
         _listBox.AddChild(actionsRow);
 
+        var rememberedByPackId = new Dictionary<string, ImportedPackRecord>(StringComparer.Ordinal);
+        if (_userPacks is not null)
+        {
+            foreach (var entry in _userPacks.Entries)
+                rememberedByPackId.TryAdd(entry.PackId, entry);
+        }
+
         foreach (var pack in _library.Packs.Values.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
         {
             if (!string.IsNullOrEmpty(query) &&
@@ -695,21 +846,52 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 continue;
             }
 
+            var isBuiltin = _builtinPackIds is not null && _builtinPackIds.Contains(pack.PackId);
+            rememberedByPackId.TryGetValue(pack.PackId, out var remembered);
+
             var card = CreateCardShell();
             var vbox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
             card.AddChild(vbox);
 
-            vbox.AddChild(new Label
+            var top = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            vbox.AddChild(top);
+
+            top.AddChild(new Label
             {
                 Text = $"{pack.Name}  v{pack.Version}",
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                ClipText = true,
                 Modulate = WorkspaceThemeManager.CurrentPalette.TextPrimary
             });
+
+            if (!isBuiltin && remembered is not null)
+            {
+                var capturedRecord = remembered;
+                var removeBtn = new Button
+                {
+                    Text = "x",
+                    TooltipText = "Remove from remembered workspace packs and unload (keeps file on disk)"
+                };
+                removeBtn.Pressed += () => RemoveImportedPackRequested?.Invoke(capturedRecord);
+                top.AddChild(removeBtn);
+            }
+
             vbox.AddChild(new Label
             {
                 Text = $"{pack.PackId} | {pack.Animations.Count} anim(s), {pack.Characters.Count} char(s) | {pack.License ?? "Custom"}",
                 Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover,
                 ClipText = true
             });
+            if (remembered is not null)
+            {
+                vbox.AddChild(new Label
+                {
+                    Text = $"Remembered • {Path.GetFileName(remembered.FilePath)}",
+                    TooltipText = remembered.FilePath,
+                    ClipText = true,
+                    Modulate = WorkspaceThemeManager.CurrentPalette.TextMuted
+                });
+            }
             if (!string.IsNullOrWhiteSpace(pack.Description))
             {
                 vbox.AddChild(new Label
@@ -721,6 +903,56 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             }
 
             _listBox.AddChild(card);
+        }
+
+        // Surface any remembered imported packs whose archive file is currently missing on disk.
+        if (_userPacks is not null)
+        {
+            foreach (var record in _userPacks.Entries)
+            {
+                if (_library.Packs.ContainsKey(record.PackId))
+                    continue;
+                if (!string.IsNullOrEmpty(query) &&
+                    !record.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) &&
+                    !record.PackId.Contains(query, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var capturedRecord = record;
+                var card = CreateCardShell();
+                var vbox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+                card.AddChild(vbox);
+
+                var top = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+                vbox.AddChild(top);
+
+                top.AddChild(new Label
+                {
+                    Text = $"{record.DisplayName} (Missing)",
+                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                    ClipText = true,
+                    Modulate = WorkspaceThemeManager.CurrentPalette.SeverityWarning
+                });
+
+                var removeBtn = new Button
+                {
+                    Text = "x",
+                    TooltipText = "Forget missing pack entry"
+                };
+                removeBtn.Pressed += () => RemoveImportedPackRequested?.Invoke(capturedRecord);
+                top.AddChild(removeBtn);
+
+                vbox.AddChild(new Label
+                {
+                    Text = $"{record.PackId} • {record.FilePath}",
+                    ClipText = true,
+                    TooltipText = record.FilePath,
+                    Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+                });
+
+                _listBox.AddChild(card);
+            }
         }
     }
 
@@ -833,6 +1065,39 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             if (_previewTrack is not null)
                 _previewPlayer.ApplyTime(0f);
         }
+    }
+
+    private void PreviewImportedProp(ImportedPropRecord record)
+    {
+        _selectedItemId = record.Id;
+        if (!File.Exists(record.FilePath))
+        {
+            _previewCaption.Text = $"Missing file: {Path.GetFileName(record.FilePath)}";
+            return;
+        }
+
+        var roleTag = record.Role == ImportedPropRole.Scenery ? "Scenery" : "Prop";
+        _previewCaption.Text = $"{roleTag}: {record.DisplayName}";
+        if (_isHeadless)
+            return;
+
+        ClearPreviewRig();
+        ClearPreviewProp();
+
+        var holder = PropStageController.BuildCustomMeshPreviewNode(record.FilePath, out var localBounds);
+        var maxExtent = MathF.Max(localBounds.Size.X, MathF.Max(localBounds.Size.Y, localBounds.Size.Z));
+        var normScale = maxExtent > 1e-4f ? 1.4f / maxExtent : 1f;
+        var center = localBounds.Position + (localBounds.Size * 0.5f);
+        holder.Scale = Vector3.One * normScale;
+        holder.Position = new Vector3(
+            -center.X * normScale,
+            -localBounds.Position.Y * normScale,
+            -center.Z * normScale);
+        _previewStageRoot.AddChild(holder);
+        _previewPropNode = holder;
+
+        var previewHeight = Math.Clamp(localBounds.Size.Y * normScale, 0.35f, 1.8f);
+        SetPreviewFraming(distance: 2.35f, targetY: previewHeight * 0.5f, heightY: (previewHeight * 0.5f) + 0.45f);
     }
 
     private void PreviewProp(ScenePropKind kind, string displayName)

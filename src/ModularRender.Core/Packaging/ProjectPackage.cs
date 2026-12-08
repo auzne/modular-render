@@ -145,6 +145,49 @@ public static class ProjectPackager
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
+    /// <summary>
+    /// Returns <see langword="true"/> when <paramref name="sceneName"/> is blank or still one of the
+    /// default placeholder names (<c>Untitled Scene</c>, <c>Untitled</c>, <c>New Scene</c>).
+    /// </summary>
+    public static bool IsDefaultUntitledSceneName(string? sceneName)
+    {
+        if (string.IsNullOrWhiteSpace(sceneName))
+            return true;
+
+        var trimmed = sceneName.Trim();
+        return string.Equals(trimmed, "Untitled Scene", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(trimmed, "Untitled", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(trimmed, "New Scene", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Resolves the scene name to persist when saving a project: if saving for the first time and
+    /// no custom scene name has been set yet, derives the scene name from the chosen filename.
+    /// </summary>
+    public static string ResolveSceneNameForSave(
+        string? currentName,
+        string targetArchivePath,
+        bool isFirstSave,
+        ProjectBundleMode mode = ProjectBundleMode.ReferenceBuiltinsEmbedCustom)
+    {
+        var fallback = string.IsNullOrWhiteSpace(currentName) ? "Untitled Scene" : currentName.Trim();
+        if (!isFirstSave || !IsDefaultUntitledSceneName(currentName))
+            return fallback;
+
+        var stem = Path.GetFileNameWithoutExtension(targetArchivePath)?.Trim();
+        if (string.IsNullOrWhiteSpace(stem))
+            return fallback;
+
+        if (mode == ProjectBundleMode.SelfContainedBundleAll &&
+            stem.EndsWith("_bundle", StringComparison.OrdinalIgnoreCase) &&
+            stem.Length > "_bundle".Length)
+        {
+            stem = stem[..^"_bundle".Length].Trim();
+        }
+
+        return string.IsNullOrWhiteSpace(stem) ? fallback : stem;
+    }
+
     public static ProjectSaveResult SaveToArchive(
         SceneProject project,
         string outputArchivePath,

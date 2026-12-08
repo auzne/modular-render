@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Viewport Click-to-Select & Highlight for All Scene Objects (`ViewportMeshPickHelper`, `ViewportTransformController`, `SelectionHighlightController`, `CharacterStageController`, `PropStageController`, `SceneryStageController`)**:
+  - Extended 3D viewport left-click picking to support **Characters** (using live posed skeleton bounds), **Props** (exact ray-mesh hit for both procedural presets and custom `.glb`/`.gltf` props), and **Sceneries** (double-sided Möller–Trumbore ray-triangle picking with foreground priority for characters/props standing on scenery geometry), plus left-clicking empty background to clear the selection highlight.
+  - Wired actual world-space bounding boxes from `PropStageController` and `SceneryStageController` into `SelectionHighlightController` so clicking any object immediately wraps it in a properly sized selection ring, corner ticks, halo, and overhead beacon.
+- **Custom `.glb`/`.gltf` Prop Import & Persistent Workspace Asset Libraries (`UserPackLibrary`, `UserPropLibrary`, `PropStageController`, `AssetBrowserPanel`, `WorkspacePackageController`, `TimelineSequencerPanel`, `MainWorkspace`)**:
+  - Added full runtime `GltfDocument` mesh loading and 3D turntable preview support for `ScenePropKind.CustomMesh` props (`File -> Import Custom Prop`, Timeline `+ Prop -> Import Custom Prop`, and Asset Browser **Props** tab).
+  - Added `UserPackLibrary` (`imported_packs.json`) to persist imported `.mrpack`/`.mranim` animation bundles across sessions and automatically reload them on startup into the Asset Browser and Compatibility Map, with 1-click **Remove (`x`)** and missing-file indicators in the **Packs** tab (plus a quick `+ Import Animation Pack / Clip` button in the **Anims** tab).
+  - Added `UserPropLibrary` (`imported_props.json`) to remember imported `.glb`/`.gltf` props and sceneries across sessions in the Asset Browser **Props** tab with live 3D turntable preview, 1-click **`+ Prop`**, **`+ Scene`**, and **`x` Remove** actions.
+- **Blender-Style Modal Scale (`S`) Keybind (`ViewportTransformController`, `SequencerInspectorPanel`)**:
+  - Press **`S`** with any Character, Prop, or Scenery selected to uniformly scale via radial mouse distance from pivot, typed numeric multiplier (e.g. `0.5`, `2`), `Ctrl` snapping, mid-modal `G`/`R`/`S` switching, and single-step Undo/Redo commit (`LMB`/`Enter`) or cancel (`RMB`/`Esc`); widened Inspector scale SpinBox ranges (`0.05x–10x` for characters, `0.001x–100x` with `AllowGreater` for props and sceneries).
+- **Inline Scene Name Editor & First-Save Auto-Naming (`ProjectPackager`, `WorkspacePackageController`, `MainWorkspace`)**:
+  - Added an inline editable **Scene Name** field directly in the top toolbar (plus `File -> Rename Scene...`) backed by `UpdateProjectSettingsCommand` (Undoable, live-synced with the OS window title, Recent Projects, and Files dock).
+  - When saving a project for the first time while its name is still unset/default (`Untitled Scene`), automatically sets the scene name from the chosen `.mrender` filename (stripping `_bundle` on Self-Contained saves).
+- **Native Autodesk FBX (`.fbx`) Runtime Support (`RuntimeSceneDocumentLoader`, `GltfHumanoidRigAdapter`, `PropStageController`, `SceneryStageController`, `CharacterImportDialog`, `PackCreatorDialog`, `AssetBrowserPanel`, `MainWorkspace`)**:
+  - Added zero-dependency runtime `.fbx` loading powered by Godot 4's native `FbxDocument` (`ufbx`) across **Scenery**, **Custom Props**, **Rigged Characters**, and **Animation Clips**, including automatic Sketchfab sibling `textures/` base-path resolution and implicit alpha-cutout post-processing.
+- **Hide Studio Reference Floor by Default on Scenery Import (`SceneScenery`, `MainWorkspace`, `SequencerInspectorPanel`)**:
+  - Importing a 3D scenery now defaults `HideReferenceFloor = true` so the studio floor mesh doesn't z-fight or clip with imported environments while keeping the ground physics/gravity plane active (still toggleable per scenery via the **Hide Studio Reference Floor** checkbox in Properties).
+- **Direct Animation Placement on the Timeline (`TimelineSequencerPanel`, `AssetBrowserPanel`, `MainWorkspace`)**:
+  - Drag and drop animations from the **Asset Browser** or **Compatibility Map** directly onto any Character or Layer row on the Timeline (with live target row highlight, timestamp line, and action badge): places at the dropped timestamp on empty tracks, auto-layers partial-body animations (e.g. `Wave Hello`, `Nod Agree`) when dropped onto an occupied interval, and appends & auto-connects onto existing chains in a single Undoable `CompositeCommand`.
+  - Added a **`+ Anim`** toolbar button and right-click **`Add Animation to Track`** / **`Add Animation on New Layer`** submenus on Character and Layer Timeline rows, kept automatically in sync with imported packs.
+
+### Fixed
+- **Emissive / Hand-Painted Character Textures in Viewport (`GltfHumanoidRigAdapter`)**: Expanded `DetectAuthoredTexturedMaterials` to recognize `EmissionTexture`, `NormalTexture`, `RoughnessTexture`, `MetallicTexture`, `VertexColorUseAsAlbedo`, and `ShaderMaterial` (in addition to `AlbedoTexture`) so hand-painted/emissive glTF characters keep their authored textures in the main viewport instead of being overridden by the untextured Lookbook body material.
+- **Implicit Alpha-Cutout Transparency on Imported glTF Models (`ViewportMeshPickHelper`, `PropStageController`, `SceneryStageController`, `GltfHumanoidRigAdapter`)**: Automatically enables `AlphaScissor` (`0.5` threshold) on opaque glTF materials whose embedded `AlbedoTexture` actually contains transparent alpha pixels (fixing black square cutouts on foliage/leaf cards exported without `alphaMode: "MASK"`).
+
 ## [0.13.1] - 2026-12-08
 
 ### Changed

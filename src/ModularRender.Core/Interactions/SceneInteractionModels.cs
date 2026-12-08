@@ -489,7 +489,7 @@ public sealed record SceneScenery
     public bool Visible { get; init; } = true;
 
     [JsonPropertyName("hide_reference_floor")]
-    public bool HideReferenceFloor { get; init; } = false;
+    public bool HideReferenceFloor { get; init; } = true;
 
     public IReadOnlyList<string> Validate()
     {

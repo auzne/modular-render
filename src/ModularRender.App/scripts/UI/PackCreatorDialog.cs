@@ -793,8 +793,8 @@ public sealed partial class PackCreatorDialog : Window
     {
         OpenFileDialog(
             FileDialog.FileModeEnum.OpenFile,
-            "Select glTF 2.0 Animation Clip (.glb / .gltf)",
-            ["*.glb, *.gltf ; glTF 2.0 Animation File"],
+            "Select Animation Clip (.glb / .gltf / .fbx)",
+            ["*.glb, *.gltf, *.fbx ; 3D Animation File (glTF / FBX)"],
             null,
             selectedPath =>
             {

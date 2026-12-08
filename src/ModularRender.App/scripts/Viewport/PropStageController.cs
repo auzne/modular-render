@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Godot;
 using ModularRender.Core.Interactions;
@@ -37,6 +38,8 @@ public sealed class PropStageController
         };
     }
 
+    public event Action<string>? LoadWarning;
+
     public bool ShowAnchorGizmos
     {
         get => _showAnchorGizmos;
@@ -69,7 +72,9 @@ public sealed class PropStageController
 
         foreach (var prop in project.Props)
         {
-            if (!_props.TryGetValue(prop.PropId, out var runtime) || runtime.Prop.Kind != prop.Kind)
+            if (!_props.TryGetValue(prop.PropId, out var runtime) ||
+                runtime.Prop.Kind != prop.Kind ||
+                !string.Equals(runtime.Prop.CustomAssetPath, prop.CustomAssetPath, StringComparison.Ordinal))
             {
                 if (runtime is not null)
                 {
@@ -86,6 +91,38 @@ public sealed class PropStageController
             runtime.Prop = prop;
             ApplyPropTransformAndVisuals(runtime, prop);
         }
+    }
+
+    public bool TryGetWorldBounds(string propId, out Aabb worldBounds)
+    {
+        worldBounds = default;
+        if (!_props.TryGetValue(propId, out var rp) || !rp.Prop.Visible)
+            return false;
+
+        return ViewportMeshPickHelper.TryComputeWorldBounds(rp.MeshRoot, out worldBounds);
+    }
+
+    public bool TryPickProp(Vector3 rayOrigin, Vector3 rayDir, out string propId, out float hitDistance)
+    {
+        propId = string.Empty;
+        hitDistance = float.MaxValue;
+        var found = false;
+
+        foreach (var rp in _props.Values)
+        {
+            if (!rp.Prop.Visible)
+                continue;
+
+            if (ViewportMeshPickHelper.TryRayPickHierarchy(rp.MeshRoot, rayOrigin, rayDir, out var dist) &&
+                dist < hitDistance)
+            {
+                hitDistance = dist;
+                propId = rp.Prop.PropId;
+                found = true;
+            }
+        }
+
+        return found;
     }
 
     /// <summary>
@@ -141,6 +178,34 @@ public sealed class PropStageController
         return root;
     }
 
+    /// <summary>
+    /// Builds a standalone 3D preview <see cref="Node3D"/> for an imported <c>.glb</c>/<c>.gltf</c>
+    /// prop or scenery file, normalized for the Asset Browser preview turntable.
+    /// </summary>
+    public static Node3D BuildCustomMeshPreviewNode(string assetPath, out Aabb localBounds)
+    {
+        var root = new Node3D { Name = "PreviewCustomAsset" };
+        var loaded = TryLoadGltfMesh(assetPath, onWarning: null);
+        if (loaded is not null)
+        {
+            root.AddChild(loaded);
+        }
+        else
+        {
+            var mat = new StandardMaterial3D
+            {
+                AlbedoColor = new Color(0.84f, 0.36f, 0.36f, 0.78f),
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha
+            };
+            AddBox(root, mat, new Vector3(0.55f, 0.55f, 0.55f), new Vector3(0f, 0.275f, 0f));
+        }
+
+        if (!ViewportMeshPickHelper.TryComputeLocalBounds(root, out localBounds))
+            localBounds = new Aabb(new Vector3(-0.3f, 0f, -0.3f), new Vector3(0.6f, 0.6f, 0.6f));
+
+        return root;
+    }
+
     private RuntimeProp SpawnRuntimeProp(SceneProp prop)
     {
         var root = new Node3D { Name = $"Prop_{prop.PropId}" };
@@ -153,7 +218,7 @@ public sealed class PropStageController
 
         var meshRoot = new Node3D { Name = "PropMeshRoot" };
         root.AddChild(meshRoot);
-        BuildPropGeometry(meshRoot, mat, prop);
+        BuildPropGeometry(meshRoot, mat, prop, msg => LoadWarning?.Invoke(msg));
 
         var gizmoRoot = new Node3D { Name = "AnchorGizmos" };
         root.AddChild(gizmoRoot);
@@ -162,7 +227,7 @@ public sealed class PropStageController
         return new RuntimeProp(root, meshRoot, gizmoRoot, mat, prop);
     }
 
-    private static void BuildPropGeometry(Node3D meshRoot, StandardMaterial3D mat, SceneProp prop)
+    private static void BuildPropGeometry(Node3D meshRoot, StandardMaterial3D mat, SceneProp prop, Action<string>? onWarning = null)
     {
         switch (prop.Kind)
         {
@@ -178,10 +243,28 @@ public sealed class PropStageController
             case ScenePropKind.Door:
                 BuildDoorGeometry(meshRoot, mat);
                 break;
+            case ScenePropKind.CustomMesh when !string.IsNullOrWhiteSpace(prop.CustomAssetPath):
+                var loaded = TryLoadGltfMesh(prop.CustomAssetPath, onWarning);
+                if (loaded is not null)
+                    meshRoot.AddChild(loaded);
+                else
+                    AddBox(meshRoot, mat, new Vector3(0.55f, 0.55f, 0.55f), new Vector3(0f, 0.275f, 0f));
+                break;
             default:
                 AddBox(meshRoot, mat, new Vector3(0.55f, 0.55f, 0.55f), new Vector3(0f, 0.275f, 0f));
                 break;
         }
+    }
+
+    private static Node? TryLoadGltfMesh(string assetPath, Action<string>? onWarning)
+    {
+        if (RuntimeSceneDocumentLoader.TryLoadScene(assetPath, out var generated, out var error))
+            return generated;
+
+        if (!string.IsNullOrWhiteSpace(error))
+            onWarning?.Invoke(error);
+
+        return null;
     }
 
     private void ApplyPropTransformAndVisuals(RuntimeProp runtime, SceneProp prop)

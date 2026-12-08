@@ -259,4 +259,91 @@ public sealed class ProjectFileInventoryTests
                 Directory.Delete(tempRoot, recursive: true);
         }
     }
+
+    [Fact]
+    public void UserPropLibrary_PersistsUpsertsDeduplicatesAndRemovesPropsAndSceneries()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"mr_user_props_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+
+        try
+        {
+            var storePath = Path.Combine(tempRoot, "imported_props.json");
+            var propPath = Path.Combine(tempRoot, "Moon.glb");
+            var sceneryPath = Path.Combine(tempRoot, "StudioRoom.glb");
+
+            var store = new UserPropLibrary(storePath);
+            var rec1 = store.Upsert(propPath, "Moon", ImportedPropRole.Prop, 1.0f);
+            store.Upsert(sceneryPath, "Studio Room", ImportedPropRole.Scenery, 1.0f);
+            var rec1Updated = store.Upsert(propPath, "Stylized Moon", ImportedPropRole.Prop, 0.5f);
+
+            Assert.Equal(rec1.Id, rec1Updated.Id);
+            Assert.Equal(2, store.Entries.Count);
+            Assert.Equal("Stylized Moon", store.Entries[0].DisplayName);
+            Assert.Equal(ImportedPropRole.Prop, store.Entries[0].Role);
+
+            var reloaded = new UserPropLibrary(storePath);
+            Assert.Equal(2, reloaded.Entries.Count);
+            Assert.Equal("Stylized Moon", reloaded.Entries[0].DisplayName);
+            Assert.Equal(0.5f, reloaded.Entries[0].Scale, precision: 4);
+            Assert.Equal("GLB", reloaded.Entries[0].FormatLabel);
+            Assert.Equal(ImportedPropRole.Scenery, reloaded.Entries[1].Role);
+
+            Assert.True(reloaded.Remove(propPath));
+            Assert.Single(reloaded.Entries);
+            Assert.Equal("Studio Room", reloaded.Entries[0].DisplayName);
+
+            var reloadedAfterRemove = new UserPropLibrary(storePath);
+            Assert.Single(reloadedAfterRemove.Entries);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void UserPackLibrary_PersistsUpsertsDeduplicatesByPackIdAndRemovesPacks()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"mr_user_packs_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+
+        try
+        {
+            var storePath = Path.Combine(tempRoot, "imported_packs.json");
+            var pack1Path = Path.Combine(tempRoot, "dance_pack.mrpack");
+            var pack2Path = Path.Combine(tempRoot, "wave_clip.mranim");
+            var pack1NewPath = Path.Combine(tempRoot, "dance_pack_v2.mrpack");
+
+            var store = new UserPackLibrary(storePath);
+            var rec1 = store.Upsert(pack1Path, "custom_dance", "Dance Pack", "1.0.0", animationCount: 5, characterCount: 1);
+            store.Upsert(pack2Path, "custom_wave", "Wave Clip", "1.0.0", animationCount: 1, characterCount: 0);
+            // Re-importing same pack_id from a new path replaces the old entry and preserves Id.
+            var rec1Updated = store.Upsert(pack1NewPath, "custom_dance", "Dance Pack v2", "2.0.0", animationCount: 8, characterCount: 1);
+
+            Assert.Equal(rec1.Id, rec1Updated.Id);
+            Assert.Equal(2, store.Entries.Count);
+            Assert.True(store.ContainsPackId("custom_dance"));
+            Assert.Equal("Dance Pack v2", store.Entries[0].DisplayName);
+            Assert.Equal(8, store.Entries[0].AnimationCount);
+
+            var reloaded = new UserPackLibrary(storePath);
+            Assert.Equal(2, reloaded.Entries.Count);
+            Assert.Equal("2.0.0", reloaded.Entries[0].Version);
+            Assert.Equal(Path.GetFullPath(pack1NewPath), reloaded.Entries[0].FilePath);
+
+            Assert.True(reloaded.Remove("custom_dance"));
+            Assert.Single(reloaded.Entries);
+            Assert.Equal("custom_wave", reloaded.Entries[0].PackId);
+
+            var reloadedAfterRemove = new UserPackLibrary(storePath);
+            Assert.Single(reloadedAfterRemove.Entries);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
 }

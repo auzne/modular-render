@@ -384,4 +384,31 @@ public sealed class ProjectPackagingTests
         Assert.False(compiled.HasErrors, string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
         Assert.True(compiled.TotalDuration > 7.5f);
     }
+
+    [Fact]
+    public void ResolveSceneNameForSave_UsesFilenameOnFirstSaveOnlyWhenUnnamed()
+    {
+        Assert.Equal("Winter Shrine", ProjectPackager.ResolveSceneNameForSave(
+            "Untitled Scene",
+            "/tmp/Winter Shrine.mrender",
+            isFirstSave: true));
+
+        Assert.Equal("Winter Shrine", ProjectPackager.ResolveSceneNameForSave(
+            "Untitled Scene",
+            "/tmp/Winter Shrine_bundle.mrender",
+            isFirstSave: true,
+            ProjectBundleMode.SelfContainedBundleAll));
+
+        // Preserves explicitly set custom scene name even on first save.
+        Assert.Equal("My Custom Title", ProjectPackager.ResolveSceneNameForSave(
+            "My Custom Title",
+            "/tmp/other_filename.mrender",
+            isFirstSave: true));
+
+        // Does not overwrite scene name on subsequent saves even if still named "Untitled Scene".
+        Assert.Equal("Untitled Scene", ProjectPackager.ResolveSceneNameForSave(
+            "Untitled Scene",
+            "/tmp/renamed_file.mrender",
+            isFirstSave: false));
+    }
 }

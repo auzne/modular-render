@@ -55,6 +55,7 @@ public sealed class WorkspacePackageController
     public event Action<SceneProject, string>? ProjectSaved;
     public event Action? SaveAborted;
     public event Action<string>? LibraryPacksUpdated;
+    public event Action<string, AnimationPackManifest>? PackArchiveImported;
     public event Action<string, bool>? StatusReported;
 
     public void ClearCurrentProjectPath()
@@ -206,6 +207,11 @@ public sealed class WorkspacePackageController
         try
         {
             var project = _getCurrentProject();
+            var isFirstSave = string.IsNullOrWhiteSpace(CurrentProjectPath);
+            var resolvedName = ProjectPackager.ResolveSceneNameForSave(project.Name, path, isFirstSave, mode);
+            if (!string.Equals(project.Name, resolvedName, StringComparison.Ordinal))
+                project.SetProjectSettings(resolvedName, project.FrameRate, project.DurationOverrideSeconds);
+
             var result = ProjectPackager.SaveToArchive(
                 project,
                 path,
@@ -273,6 +279,7 @@ public sealed class WorkspacePackageController
 
         var replaced = _library.RegisterOrReplacePack(loadResult.Manifest);
         _assetResolver.RegisterArchivePack(loadResult.Manifest.PackId, archivePath);
+        PackArchiveImported?.Invoke(Path.GetFullPath(archivePath), loadResult.Manifest);
 
         var actionVerb = replaced ? "Updated" : "Imported";
         var warnTag = loadResult.Warnings.Count > 0 ? $" ({loadResult.Warnings.Count} warning(s))" : string.Empty;

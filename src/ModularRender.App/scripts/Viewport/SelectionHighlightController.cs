@@ -28,14 +28,21 @@ public sealed class SelectionHighlightController
     private static readonly Color SceneryAccent = new(0.26f, 0.92f, 0.62f, 0.92f);
     private static readonly Color SceneryHalo = new(0.22f, 0.85f, 0.56f, 0.12f);
 
+    private readonly Func<string, Aabb?>? _getPropWorldBounds;
+    private readonly Func<string, Aabb?>? _getSceneryWorldBounds;
     private SequencerSelection _selection;
     private bool _enabled = true;
     private TimelineEvaluationSample? _lastSample;
     private SceneProject? _lastProject;
 
-    public SelectionHighlightController(Node sceneParent)
+    public SelectionHighlightController(
+        Node sceneParent,
+        Func<string, Aabb?>? getPropWorldBounds = null,
+        Func<string, Aabb?>? getSceneryWorldBounds = null)
     {
         ArgumentNullException.ThrowIfNull(sceneParent);
+        _getPropWorldBounds = getPropWorldBounds;
+        _getSceneryWorldBounds = getSceneryWorldBounds;
 
         _root = new Node3D
         {
@@ -200,21 +207,48 @@ public sealed class SelectionHighlightController
                     return;
                 }
 
+                var pos = new Vector3(prop.Transform.Position.X, prop.Transform.Position.Y, prop.Transform.Position.Z);
                 var scale = float.IsFinite(prop.Transform.Scale) && prop.Transform.Scale > 0f ? prop.Transform.Scale : 1f;
-                var (baseRadius, baseHeight) = prop.Kind switch
+                float radius;
+                float height;
+                if (prop.Kind == ScenePropKind.CustomMesh &&
+                    _getPropWorldBounds?.Invoke(propId) is Aabb propBounds &&
+                    propBounds.Size.LengthSquared() > 1e-5f)
                 {
-                    ScenePropKind.Chair => (0.48f, 0.96f),
-                    ScenePropKind.Stool => (0.40f, 0.78f),
-                    ScenePropKind.Table => (0.82f, 0.85f),
-                    ScenePropKind.Door => (0.72f, 2.20f),
-                    _ => (0.60f, 0.85f)
-                };
+                    var cx = propBounds.Position.X + (propBounds.Size.X * 0.5f);
+                    var cz = propBounds.Position.Z + (propBounds.Size.Z * 0.5f);
+                    var rawRadius = MathF.Sqrt((propBounds.Size.X * propBounds.Size.X) + (propBounds.Size.Z * propBounds.Size.Z)) * 0.52f;
+                    if (rawRadius <= 25f)
+                    {
+                        pos = new Vector3(cx, propBounds.Position.Y, cz);
+                        radius = Math.Clamp(rawRadius, 0.35f, 8.0f);
+                        height = Math.Clamp(propBounds.Size.Y, 0.35f, 8.0f);
+                    }
+                    else
+                    {
+                        radius = 2.0f;
+                        height = 1.6f;
+                    }
+                }
+                else
+                {
+                    var (baseRadius, baseHeight) = prop.Kind switch
+                    {
+                        ScenePropKind.Chair => (0.48f, 0.96f),
+                        ScenePropKind.Stool => (0.40f, 0.78f),
+                        ScenePropKind.Table => (0.82f, 0.85f),
+                        ScenePropKind.Door => (0.72f, 2.20f),
+                        _ => (0.60f, 0.85f)
+                    };
+                    radius = baseRadius * scale;
+                    height = baseHeight * scale;
+                }
 
                 ApplyHighlight(
-                    position: new Vector3(prop.Transform.Position.X, prop.Transform.Position.Y, prop.Transform.Position.Z),
+                    position: pos,
                     yawDegrees: prop.Transform.YawDegrees,
-                    radius: baseRadius * scale,
-                    height: baseHeight * scale,
+                    radius: radius,
+                    height: height,
                     accent: PropAccent,
                     halo: PropHalo);
                 return;
@@ -228,12 +262,36 @@ public sealed class SelectionHighlightController
                     return;
                 }
 
+                var pos = new Vector3(scenery.Transform.Position.X, scenery.Transform.Position.Y, scenery.Transform.Position.Z);
                 var scale = float.IsFinite(scenery.Transform.Scale) && scenery.Transform.Scale > 0f ? scenery.Transform.Scale : 1f;
+                var radius = Math.Clamp(1.35f * scale, 0.65f, 6.0f);
+                var height = 1.6f;
+                if (_getSceneryWorldBounds?.Invoke(sceneryId) is Aabb sceneryBounds &&
+                    sceneryBounds.Size.LengthSquared() > 1e-5f)
+                {
+                    var rawRadius = MathF.Sqrt((sceneryBounds.Size.X * sceneryBounds.Size.X) + (sceneryBounds.Size.Z * sceneryBounds.Size.Z)) * 0.52f;
+                    if (rawRadius <= 25f)
+                    {
+                        pos = new Vector3(
+                            sceneryBounds.Position.X + (sceneryBounds.Size.X * 0.5f),
+                            sceneryBounds.Position.Y,
+                            sceneryBounds.Position.Z + (sceneryBounds.Size.Z * 0.5f));
+                        radius = Math.Clamp(rawRadius, 0.45f, 10.0f);
+                        height = Math.Clamp(sceneryBounds.Size.Y, 0.45f, 8.0f);
+                    }
+                    else
+                    {
+                        // Enormous sky/weather domes stay anchored visibly around the scenery transform pivot.
+                        radius = 2.4f;
+                        height = 1.8f;
+                    }
+                }
+
                 ApplyHighlight(
-                    position: new Vector3(scenery.Transform.Position.X, scenery.Transform.Position.Y, scenery.Transform.Position.Z),
+                    position: pos,
                     yawDegrees: scenery.Transform.YawDegrees,
-                    radius: Math.Clamp(1.35f * scale, 0.65f, 6.0f),
-                    height: 1.6f,
+                    radius: radius,
+                    height: height,
                     accent: SceneryAccent,
                     halo: SceneryHalo);
                 return;

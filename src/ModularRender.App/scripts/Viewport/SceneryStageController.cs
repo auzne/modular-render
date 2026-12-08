@@ -197,6 +197,38 @@ public sealed class SceneryStageController
         return _sceneries.TryGetValue(sceneryId, out var rs) ? rs.FootprintRadius : 1.5f;
     }
 
+    public bool TryGetWorldBounds(string sceneryId, out Aabb worldBounds)
+    {
+        worldBounds = default;
+        if (!_sceneries.TryGetValue(sceneryId, out var rs) || !rs.Scenery.Visible)
+            return false;
+
+        return ViewportMeshPickHelper.TryComputeWorldBounds(rs.RootNode, out worldBounds);
+    }
+
+    public bool TryPickScenery(Vector3 rayOrigin, Vector3 rayDir, out string sceneryId, out float hitDistance)
+    {
+        sceneryId = string.Empty;
+        hitDistance = float.MaxValue;
+        var found = false;
+
+        foreach (var rs in _sceneries.Values)
+        {
+            if (!rs.Scenery.Visible)
+                continue;
+
+            if (ViewportMeshPickHelper.TryRayPickHierarchy(rs.RootNode, rayOrigin, rayDir, out var dist) &&
+                dist < hitDistance)
+            {
+                hitDistance = dist;
+                sceneryId = rs.Scenery.SceneryId;
+                found = true;
+            }
+        }
+
+        return found;
+    }
+
     private string? ResolveAssetPath(SceneScenery scenery)
     {
         if (!string.IsNullOrWhiteSpace(scenery.PackId) &&
@@ -219,34 +251,15 @@ public sealed class SceneryStageController
 
         if (!string.IsNullOrWhiteSpace(resolvedPath) && File.Exists(resolvedPath))
         {
-            try
+            if (RuntimeSceneDocumentLoader.TryLoadScene(resolvedPath, out var generated, out var error) &&
+                generated is not null)
             {
-                var doc = new GltfDocument();
-                var state = new GltfState();
-                var err = doc.AppendFromFile(resolvedPath, state);
-                if (err == Error.Ok)
-                {
-                    var generated = doc.GenerateScene(state);
-                    if (generated is not null)
-                    {
-                        wrapper.AddChild(generated);
-                        radius = EstimateFootprintRadius(generated);
-                    }
-                    else
-                    {
-                        LoadWarning?.Invoke($"Scenery '{scenery.DisplayName}' generated an empty glTF scene.");
-                        AddFallbackMarker(wrapper);
-                    }
-                }
-                else
-                {
-                    LoadWarning?.Invoke($"Failed to load scenery '{scenery.DisplayName}' ({err}): {resolvedPath}");
-                    AddFallbackMarker(wrapper);
-                }
+                wrapper.AddChild(generated);
+                radius = EstimateFootprintRadius(generated);
             }
-            catch (Exception ex)
+            else
             {
-                LoadWarning?.Invoke($"Failed to load scenery '{scenery.DisplayName}': {ex.Message}");
+                LoadWarning?.Invoke($"Failed to load scenery '{scenery.DisplayName}': {error}");
                 AddFallbackMarker(wrapper);
             }
         }

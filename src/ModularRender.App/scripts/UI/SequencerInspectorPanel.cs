@@ -376,7 +376,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _charYawSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charBox.AddChild(MakeRow("Facing Yaw", _charYawSpin));
 
-        _charScaleSpin = new SpinBox { MinValue = 0.25, MaxValue = 3.0, Step = 0.05, Value = 1.0, Suffix = "x" };
+        _charScaleSpin = new SpinBox { MinValue = 0.05, MaxValue = 10.0, Step = 0.05, Value = 1.0, Suffix = "x", AllowGreater = true };
         _charScaleSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charBox.AddChild(MakeRow("Scale", _charScaleSpin));
 
@@ -1330,7 +1330,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _propYawSpin.ValueChanged += _ => ApplyPropFromUi();
         _propBox.AddChild(MakeRow("Facing Yaw", _propYawSpin));
 
-        _propScaleSpin = new SpinBox { MinValue = 0.25, MaxValue = 3.0, Step = 0.05, Value = 1.0, Suffix = "x" };
+        _propScaleSpin = new SpinBox { MinValue = 0.001, MaxValue = 100.0, Step = 0.05, Value = 1.0, Suffix = "x", AllowGreater = true };
         _propScaleSpin.ValueChanged += _ => ApplyPropFromUi();
         _propBox.AddChild(MakeRow("Scale", _propScaleSpin));
 
@@ -1386,7 +1386,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _sceneryYawSpin.ValueChanged += _ => ApplySceneryFromUi();
         _sceneryBox.AddChild(MakeRow("Yaw", _sceneryYawSpin));
 
-        _sceneryScaleSpin = new SpinBox { MinValue = 0.01, MaxValue = 50.0, Step = 0.05, Value = 1.0, Suffix = "x" };
+        _sceneryScaleSpin = new SpinBox { MinValue = 0.001, MaxValue = 100.0, Step = 0.05, Value = 1.0, Suffix = "x", AllowGreater = true };
         _sceneryScaleSpin.ValueChanged += _ => ApplySceneryFromUi();
         _sceneryBox.AddChild(MakeRow("Scale", _sceneryScaleSpin));
 
@@ -1394,7 +1394,12 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _sceneryVisibleCheck.Toggled += _ => ApplySceneryFromUi();
         _sceneryBox.AddChild(_sceneryVisibleCheck);
 
-        _sceneryHideFloorCheck = new CheckBox { Text = "Hide Studio Reference Floor", ButtonPressed = false };
+        _sceneryHideFloorCheck = new CheckBox
+        {
+            Text = "Hide Studio Reference Floor",
+            TooltipText = "Hides the studio reference floor mesh so it doesn't clip through the scenery (ground gravity/physics plane remains active)",
+            ButtonPressed = true
+        };
         _sceneryHideFloorCheck.Toggled += _ => ApplySceneryFromUi();
         _sceneryBox.AddChild(_sceneryHideFloorCheck);
 

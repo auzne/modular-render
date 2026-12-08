@@ -800,6 +800,44 @@ public sealed class CharacterStageController
         return list;
     }
 
+    /// <summary>
+    /// Computes the live world-space bounding box of a visible character actor using its posed
+    /// <see cref="Skeleton3D"/> bone positions (so animated, seated, or ragdolled actors stay accurately pickable).
+    /// </summary>
+    public bool TryGetWorldBounds(string trackId, out Aabb worldBounds)
+    {
+        worldBounds = default;
+        if (!_actors.TryGetValue(trackId, out var actor) || !actor.Rig.RootNode.Visible)
+            return false;
+
+        var skeleton = actor.Rig.Skeleton;
+        if (skeleton is not null && GodotObject.IsInstanceValid(skeleton) && skeleton.IsInsideTree() && skeleton.GetBoneCount() > 0)
+        {
+            var skelGlobal = skeleton.GlobalTransform;
+            var min = new Vector3(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity);
+            var max = new Vector3(float.NegativeInfinity, float.NegativeInfinity, float.NegativeInfinity);
+            var count = skeleton.GetBoneCount();
+            for (var b = 0; b < count; b++)
+            {
+                var p = skelGlobal * skeleton.GetBoneGlobalPose(b).Origin;
+                if (!float.IsFinite(p.X) || !float.IsFinite(p.Y) || !float.IsFinite(p.Z))
+                    continue;
+
+                min = new Vector3(MathF.Min(min.X, p.X), MathF.Min(min.Y, p.Y), MathF.Min(min.Z, p.Z));
+                max = new Vector3(MathF.Max(max.X, p.X), MathF.Max(max.Y, p.Y), MathF.Max(max.Z, p.Z));
+            }
+
+            if (float.IsFinite(min.X) && float.IsFinite(max.X))
+            {
+                var pad = new Vector3(0.20f, 0.16f, 0.20f);
+                worldBounds = new Aabb(min - pad, (max - min) + (pad * 2f));
+                return true;
+            }
+        }
+
+        return ViewportMeshPickHelper.TryComputeWorldBounds(actor.Rig.RootNode, out worldBounds);
+    }
+
     private static void CollectMeshesRecursive(Node node, List<MeshInstance3D> output)
     {
         if (node is MeshInstance3D meshInstance)

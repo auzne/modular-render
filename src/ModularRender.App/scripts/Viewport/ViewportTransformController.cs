@@ -14,6 +14,7 @@ namespace ModularRender.App.Viewport;
 /// <item>Left-click raycast picking of Characters and Props directly in the 3D viewport</item>
 /// <item><c>G</c> (Grab/Move) on XZ plane with <c>X</c>/<c>Y</c>/<c>Z</c> axis locks, <c>Shift+X/Y/Z</c> plane locks, numeric meter input, and <c>Ctrl</c> grid snapping</item>
 /// <item><c>R</c> (Rotate) around world Y (yaw) with numeric degree input and <c>Ctrl</c> 15° snapping</item>
+/// <item><c>S</c> (Scale) uniformly around pivot with radial mouse distance, numeric scale factor input, and <c>Ctrl</c> snapping</item>
 /// <item><c>LMB</c>/<c>Enter</c> to commit as a single Undoable command, <c>RMB</c>/<c>Esc</c> to cancel</item>
 /// </list>
 /// </summary>
@@ -23,7 +24,8 @@ public sealed class ViewportTransformController
     {
         None,
         Move,
-        Rotate
+        Rotate,
+        Scale
     }
 
     public enum AxisConstraint
@@ -44,6 +46,9 @@ public sealed class ViewportTransformController
     private readonly Func<SequencerSelection> _getSelection;
     private readonly Action<SequencerSelection> _selectItem;
     private readonly Action _refreshLiveViewport;
+    private readonly CharacterStageController? _characterStage;
+    private readonly PropStageController? _propStage;
+    private readonly SceneryStageController? _sceneryStage;
 
     private readonly Node3D _guideRoot;
     private readonly MeshInstance3D _axisLineMesh;
@@ -61,6 +66,7 @@ public sealed class ViewportTransformController
     private Vector3 _startWorldHit;
     private Vector2 _pivotScreen;
     private float _startScreenAngle;
+    private float _startScreenDistance;
     private Vector2 _lastMousePos;
     private string _numericBuffer = string.Empty;
 
@@ -73,7 +79,10 @@ public sealed class ViewportTransformController
         Func<TimelineEvaluationSample?> getLastSample,
         Func<SequencerSelection> getSelection,
         Action<SequencerSelection> selectItem,
-        Action refreshLiveViewport)
+        Action refreshLiveViewport,
+        CharacterStageController? characterStage = null,
+        PropStageController? propStage = null,
+        SceneryStageController? sceneryStage = null)
     {
         _viewportContainer = viewportContainer ?? throw new ArgumentNullException(nameof(viewportContainer));
         ArgumentNullException.ThrowIfNull(sceneParent);
@@ -84,6 +93,9 @@ public sealed class ViewportTransformController
         _getSelection = getSelection ?? throw new ArgumentNullException(nameof(getSelection));
         _selectItem = selectItem ?? throw new ArgumentNullException(nameof(selectItem));
         _refreshLiveViewport = refreshLiveViewport ?? throw new ArgumentNullException(nameof(refreshLiveViewport));
+        _characterStage = characterStage;
+        _propStage = propStage;
+        _sceneryStage = sceneryStage;
 
         _guideRoot = new Node3D { Name = "ViewportTransformGuide", Visible = false };
         sceneParent.AddChild(_guideRoot);
@@ -184,13 +196,20 @@ public sealed class ViewportTransformController
                 return false;
             }
 
-            // Left click inside viewport selects characters/props under cursor.
+            // Left click inside viewport selects characters, props, or sceneries under cursor
+            // (and clears highlight when clicking empty background).
             if (mb.ButtonIndex == MouseButton.Left && !mb.AltPressed)
             {
                 _viewportContainer.GrabFocus();
                 if (TryPickObject(mb.Position, out var picked))
                 {
                     _selectItem(picked);
+                    return true;
+                }
+
+                if (_getSelection().Kind != SequencerSelectionKind.None)
+                {
+                    _selectItem(new SequencerSelection(SequencerSelectionKind.None));
                     return true;
                 }
             }
@@ -219,6 +238,9 @@ public sealed class ViewportTransformController
 
         if (keyEvent.Keycode == Key.R)
             return BeginTransform(TransformMode.Rotate);
+
+        if (keyEvent.Keycode == Key.S)
+            return BeginTransform(TransformMode.Scale);
 
         return false;
     }
@@ -254,6 +276,7 @@ public sealed class ViewportTransformController
         _pivotScreen = _camera.UnprojectPosition(_pivotWorld);
         var rel = _lastMousePos - _pivotScreen;
         _startScreenAngle = MathF.Atan2(rel.Y, rel.X);
+        _startScreenDistance = MathF.Max(28f, rel.Length());
         _startWorldHit = ProjectMouseToMoveConstraint(_lastMousePos, _constraint) ?? _pivotWorld;
 
         UpdateGuideVisual();
@@ -345,6 +368,11 @@ public sealed class ViewportTransformController
                 BeginTransform(TransformMode.Rotate);
                 return true;
 
+            case Key.S when _mode != TransformMode.Scale:
+                CancelTransform();
+                BeginTransform(TransformMode.Scale);
+                return true;
+
             case Key.X when _mode == TransformMode.Move:
                 ToggleMoveConstraint(keyEvent.ShiftPressed ? AxisConstraint.PlaneYZ : AxisConstraint.AxisX);
                 return true;
@@ -426,6 +454,14 @@ public sealed class ViewportTransformController
                 var yaw = NormalizeDegrees(_originalTransform.YawDegrees + numVal);
                 _currentTransform = _originalTransform with { YawDegrees = yaw };
             }
+            else if (_mode == TransformMode.Scale)
+            {
+                if (numVal > 0.0001f)
+                {
+                    var scaled = ClampScaleForSelection(_targetSelection, _originalTransform.Scale * numVal);
+                    _currentTransform = _originalTransform with { Scale = MathF.Round(scaled, 4) };
+                }
+            }
 
             ApplyLivePreviewTransform(_targetSelection, _currentTransform);
             _refreshLiveViewport();
@@ -488,6 +524,20 @@ public sealed class ViewportTransformController
             var newYaw = MathF.Round(NormalizeDegrees(_originalTransform.YawDegrees + deltaDeg), 1);
             _currentTransform = _originalTransform with { YawDegrees = newYaw };
         }
+        else if (_mode == TransformMode.Scale)
+        {
+            var currentDist = (mousePos - _pivotScreen).Length();
+            var ratio = Math.Clamp(currentDist / MathF.Max(28f, _startScreenDistance), 0.01f, 100f);
+            var targetScale = _originalTransform.Scale * ratio;
+            if (ctrlSnap)
+            {
+                var step = targetScale < 0.5f ? 0.05f : 0.1f;
+                targetScale = MathF.Round(targetScale / step) * step;
+            }
+
+            var clampedScale = ClampScaleForSelection(_targetSelection, targetScale);
+            _currentTransform = _originalTransform with { Scale = MathF.Round(clampedScale, 3) };
+        }
 
         ApplyLivePreviewTransform(_targetSelection, _currentTransform);
         _refreshLiveViewport();
@@ -549,21 +599,33 @@ public sealed class ViewportTransformController
         var bestDist = float.MaxValue;
         var found = false;
 
-        // 1. Test Characters (bounding cylinder approximated by capsule/sphere stack along standing height)
+        // 1. Test Characters (live skeleton/mesh bounds when available, with standing AABB fallback)
         foreach (var ct in project.CharacterTracks)
         {
             if (!ct.Visible)
                 continue;
 
-            var wt = sample is not null && sample.CharactersByTrackId.TryGetValue(ct.TrackId, out var evalState)
-                ? evalState.WorldTransform
-                : ct.InitialTransform;
+            Vector3 bMin;
+            Vector3 bMax;
+            if (_characterStage is not null && _characterStage.TryGetWorldBounds(ct.TrackId, out var charBounds))
+            {
+                bMin = charBounds.Position;
+                bMax = charBounds.End;
+            }
+            else
+            {
+                var wt = sample is not null && sample.CharactersByTrackId.TryGetValue(ct.TrackId, out var evalState)
+                    ? evalState.WorldTransform
+                    : ct.InitialTransform;
 
-            var scale = float.IsFinite(wt.Scale) && wt.Scale > 0f ? wt.Scale : 1f;
-            var center = new Vector3(wt.Position.X, wt.Position.Y + (0.90f * scale), wt.Position.Z);
-            var halfExtents = new Vector3(0.42f * scale, 0.92f * scale, 0.42f * scale);
+                var scale = float.IsFinite(wt.Scale) && wt.Scale > 0f ? wt.Scale : 1f;
+                var center = new Vector3(wt.Position.X, wt.Position.Y + (0.90f * scale), wt.Position.Z);
+                var halfExtents = new Vector3(0.42f * scale, 0.92f * scale, 0.42f * scale);
+                bMin = center - halfExtents;
+                bMax = center + halfExtents;
+            }
 
-            if (RayIntersectsAabb(rayOrigin, rayDir, center - halfExtents, center + halfExtents, out var tHit) &&
+            if (RayIntersectsAabb(rayOrigin, rayDir, bMin, bMax, out var tHit) &&
                 tHit < bestDist)
             {
                 bestDist = tHit;
@@ -572,29 +634,54 @@ public sealed class ViewportTransformController
             }
         }
 
-        // 2. Test Props
-        foreach (var prop in project.Props)
+        // 2. Test Props (exact ray-mesh hit for both procedural and custom GLB props, with AABB fallback)
+        if (_propStage is not null && _propStage.TryPickProp(rayOrigin, rayDir, out var pickedPropId, out var propDist))
         {
-            if (!prop.Visible)
-                continue;
-
-            var scale = float.IsFinite(prop.Transform.Scale) && prop.Transform.Scale > 0f ? prop.Transform.Scale : 1f;
-            var (halfW, halfH, halfD) = prop.Kind switch
+            if (propDist < bestDist)
             {
-                ScenePropKind.Chair => (0.34f, 0.50f, 0.34f),
-                ScenePropKind.Stool => (0.28f, 0.40f, 0.28f),
-                ScenePropKind.Table => (0.64f, 0.44f, 0.42f),
-                ScenePropKind.Door => (0.58f, 1.12f, 0.24f),
-                _ => (0.40f, 0.40f, 0.40f)
-            };
-
-            var center = new Vector3(prop.Transform.Position.X, prop.Transform.Position.Y + (halfH * scale), prop.Transform.Position.Z);
-            var ext = new Vector3(halfW * scale, halfH * scale, halfD * scale);
-            if (RayIntersectsAabb(rayOrigin, rayDir, center - ext, center + ext, out var tHit) &&
-                tHit < bestDist)
+                bestDist = propDist;
+                selection = new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: pickedPropId);
+                found = true;
+            }
+        }
+        else
+        {
+            foreach (var prop in project.Props)
             {
-                bestDist = tHit;
-                selection = new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: prop.PropId);
+                if (!prop.Visible)
+                    continue;
+
+                var scale = float.IsFinite(prop.Transform.Scale) && prop.Transform.Scale > 0f ? prop.Transform.Scale : 1f;
+                var (halfW, halfH, halfD) = prop.Kind switch
+                {
+                    ScenePropKind.Chair => (0.34f, 0.50f, 0.34f),
+                    ScenePropKind.Stool => (0.28f, 0.40f, 0.28f),
+                    ScenePropKind.Table => (0.64f, 0.44f, 0.42f),
+                    ScenePropKind.Door => (0.58f, 1.12f, 0.24f),
+                    _ => (0.40f, 0.40f, 0.40f)
+                };
+
+                var center = new Vector3(prop.Transform.Position.X, prop.Transform.Position.Y + (halfH * scale), prop.Transform.Position.Z);
+                var ext = new Vector3(halfW * scale, halfH * scale, halfD * scale);
+                if (RayIntersectsAabb(rayOrigin, rayDir, center - ext, center + ext, out var tHit) &&
+                    tHit < bestDist)
+                {
+                    bestDist = tHit;
+                    selection = new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: prop.PropId);
+                    found = true;
+                }
+            }
+        }
+
+        // 3. Test Sceneries (exact double-sided ray-mesh picking; small tie-break bias keeps
+        // characters/props standing on a scenery floor easy to click)
+        if (_sceneryStage is not null &&
+            _sceneryStage.TryPickScenery(rayOrigin, rayDir, out var pickedSceneryId, out var sceneryDist))
+        {
+            var sceneryCompareDist = found ? sceneryDist + 0.08f : sceneryDist;
+            if (sceneryCompareDist < bestDist)
+            {
+                selection = new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: pickedSceneryId);
                 found = true;
             }
         }
@@ -712,6 +799,14 @@ public sealed class ViewportTransformController
             SetAxisColor(new Color(0.32f, 0.94f, 0.42f, 0.85f));
             _guideRoot.Visible = true;
         }
+        else if (_mode == TransformMode.Scale)
+        {
+            _guideRoot.Position = _pivotWorld;
+            _axisLineMesh.Scale = new Vector3(0.18f, 1.4f, 1.4f);
+            _axisLineMesh.Rotation = new Vector3(0f, 0f, Mathf.Pi * 0.5f);
+            SetAxisColor(new Color(0.28f, 0.84f, 1.0f, 0.88f));
+            _guideRoot.Visible = true;
+        }
         else
         {
             _guideRoot.Visible = false;
@@ -750,6 +845,26 @@ public sealed class ViewportTransformController
             _hudLabel.Text =
                 $"Rotate '{_targetName}' [Y]  Yaw: {_currentTransform.YawDegrees:0.0}deg (d{dyaw:+0.0;-0.0;0.0}deg){numTag}   |   Type angle · Ctrl 15deg snap · LMB/Enter confirm · RMB/Esc cancel";
         }
+        else if (_mode == TransformMode.Scale)
+        {
+            var factor = _originalTransform.Scale > 1e-5f
+                ? _currentTransform.Scale / _originalTransform.Scale
+                : 1f;
+            _hudLabel.Text =
+                $"Scale '{_targetName}'  {_currentTransform.Scale:0.000}x (x{factor:0.00}){numTag}   |   Type factor · Ctrl snap · LMB/Enter confirm · RMB/Esc cancel";
+        }
+    }
+
+    private static float ClampScaleForSelection(SequencerSelection sel, float scale)
+    {
+        if (!float.IsFinite(scale))
+            return 1f;
+
+        return sel.Kind switch
+        {
+            SequencerSelectionKind.CharacterTrack or SequencerSelectionKind.CharacterLayer => Math.Clamp(scale, 0.05f, 100.0f),
+            _ => Math.Clamp(scale, 0.001f, 1000.0f)
+        };
     }
 
     private static bool RayIntersectsAabb(Vector3 origin, Vector3 dir, Vector3 min, Vector3 max, out float tNear)

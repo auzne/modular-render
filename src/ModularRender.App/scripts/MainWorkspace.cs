@@ -56,6 +56,7 @@ public partial class MainWorkspace : Control
     private TransitionGhostController? _transitionGhosts;
     private TimelineEvaluationSample? _lastEvaluationSample;
     private FileDialog? _sceneryFileDialog;
+    private FileDialog? _propFileDialog;
     private LookbookViewportController? _lookbookController;
     private AnimationGraphController? _graphController;
     private CompatibilityMapPanel? _compatibilityPanel;
@@ -70,6 +71,8 @@ public partial class MainWorkspace : Control
     private WorkspaceDockHost? _dockHost;
     private RecentProjectsStore? _recentProjects;
     private UserCharacterLibrary? _userCharacterLibrary;
+    private UserPropLibrary? _userPropLibrary;
+    private UserPackLibrary? _userPackLibrary;
     private AppSettingsStore? _appSettingsStore;
     private SubViewport? _sceneViewport;
     private ProjectLauncherOverlay? _launcherOverlay;
@@ -92,6 +95,7 @@ public partial class MainWorkspace : Control
 
     private Button? _undoButton;
     private Button? _redoButton;
+    private LineEdit? _sceneNameEdit;
     private Button? _tierFlipButton;
     private Label? _statusLabel;
     private Button? _playPauseButton;
@@ -449,16 +453,39 @@ public partial class MainWorkspace : Control
             _assetResolver.RegisterDirectoryPack(extraResult.Manifest.PackId, extraPackDir);
             _builtinPackIds.Add(extraResult.Manifest.PackId);
         }
+
+        // Auto-load remembered user-imported animation packs (.mrpack / .mranim) across sessions.
+        _userPackLibrary = new UserPackLibrary(ResolveConfigFilePath("imported_packs.json"));
+        foreach (var rememberedPack in _userPackLibrary.Entries)
+        {
+            if (_builtinPackIds.Contains(rememberedPack.PackId) || !File.Exists(rememberedPack.FilePath))
+                continue;
+
+            var importedPackResult = AnimationPackLoader.LoadFromArchive(rememberedPack.FilePath, verifyReferencedFiles: true);
+            if (!importedPackResult.IsSuccess || importedPackResult.Manifest is null)
+            {
+                GD.PushWarning($"Skipped remembered pack '{rememberedPack.FilePath}': {string.Join("; ", importedPackResult.Errors)}");
+                continue;
+            }
+
+            _animationLibrary.RegisterOrReplacePack(importedPackResult.Manifest);
+            _assetResolver.RegisterArchivePack(importedPackResult.Manifest.PackId, rememberedPack.FilePath);
+        }
+
         _compatibilityGraph = CompatibilityGraph.Build(_animationLibrary);
         _clipMetadataProvider = new GltfClipMetadataProvider(_gltfRigAdapter, _assetResolver);
         _poseContinuityProvider = new GltfPoseContinuityProvider(_gltfRigAdapter, _animationLibrary, _assetResolver);
         _lipSyncDataProvider = new FileLipSyncDataProvider(_assetResolver, loadResult.Manifest.PackId);
         _characterStage = new CharacterStageController(sceneViewport, _rigAdapter, _assetResolver, humanoidPath);
         _propStage = new PropStageController(sceneViewport);
+        _propStage.LoadWarning += msg => SetStatus(msg, isError: true);
         _sceneryStage = new SceneryStageController(sceneViewport, _assetResolver, referenceFloor);
         _sceneryStage.LoadWarning += msg => SetStatus(msg, isError: true);
         _characterStage.WorldColliderProvider = BuildRagdollWorldColliders;
-        _selectionHighlight = new SelectionHighlightController(sceneViewport);
+        _selectionHighlight = new SelectionHighlightController(
+            sceneViewport,
+            getPropWorldBounds: propId => _propStage.TryGetWorldBounds(propId, out var bounds) ? bounds : null,
+            getSceneryWorldBounds: sceneryId => _sceneryStage.TryGetWorldBounds(sceneryId, out var bounds) ? bounds : null);
         _viewportTransform = new ViewportTransformController(
             viewportContainer,
             sceneViewport,
@@ -468,11 +495,15 @@ public partial class MainWorkspace : Control
             getLastSample: () => _lastEvaluationSample,
             getSelection: () => _sequencerPanel?.CurrentSelection ?? default,
             selectItem: sel => _sequencerPanel?.SelectItem(sel),
-            refreshLiveViewport: RefreshLiveViewportPreview);
+            refreshLiveViewport: RefreshLiveViewportPreview,
+            characterStage: _characterStage,
+            propStage: _propStage,
+            sceneryStage: _sceneryStage);
         _transitionGhosts = new TransitionGhostController(sceneViewport, _rigAdapter, _assetResolver);
 
         _recentProjects = new RecentProjectsStore(ResolveConfigFilePath("recent_projects.json"));
         _userCharacterLibrary = new UserCharacterLibrary(ResolveConfigFilePath("imported_characters.json"));
+        _userPropLibrary = new UserPropLibrary(ResolveConfigFilePath("imported_props.json"));
 
         _sceneRenderer = new DeterministicSceneRenderer(
             this,
@@ -503,6 +534,7 @@ public partial class MainWorkspace : Control
             getSelectedAnimation: GetSelectedNodeAnimation);
         _packageController.StatusReported += OnPackageStatusReported;
         _packageController.LibraryPacksUpdated += OnLibraryPacksUpdated;
+        _packageController.PackArchiveImported += RememberImportedPackArchive;
         _packageController.ProjectLoaded += OnProjectLoadedFromArchive;
         _packageController.ProjectSaved += OnProjectSavedToArchive;
         _packageController.SaveAborted += () =>
@@ -571,7 +603,10 @@ public partial class MainWorkspace : Control
             _graphController,
             _poseContinuityProvider,
             _clipMetadataProvider,
-            _userCharacterLibrary);
+            _userCharacterLibrary,
+            _userPropLibrary,
+            _userPackLibrary,
+            _builtinPackIds);
         _assetBrowserPanel.ApplyCharacterToActiveRequested += ApplyCharacterModelToActiveTrack;
         _assetBrowserPanel.SpawnCharacterTrackRequested += asset => SpawnNewCharacterTrack(asset);
         _assetBrowserPanel.ApplyImportedCharacterRequested += record => ApplyImportedCharacterToActiveTrack(ToImportedSpec(record));
@@ -579,6 +614,12 @@ public partial class MainWorkspace : Control
         _assetBrowserPanel.RemoveImportedCharacterRequested += RemoveImportedCharacterFromLibrary;
         _assetBrowserPanel.ImportCharacterModelRequested += () => _characterImportDialog?.OpenDialog();
         _assetBrowserPanel.AddPropRequested += AddScenePropFromBrowser;
+        _assetBrowserPanel.ImportPropModelRequested += PromptImportCustomProp;
+        _assetBrowserPanel.ImportSceneryModelRequested += PromptImportScenery;
+        _assetBrowserPanel.SpawnImportedPropRequested += SpawnImportedPropFromLibrary;
+        _assetBrowserPanel.SpawnImportedSceneryRequested += SpawnImportedSceneryFromLibrary;
+        _assetBrowserPanel.RemoveImportedPropRequested += RemoveImportedPropFromLibrary;
+        _assetBrowserPanel.RemoveImportedPackRequested += RemoveImportedPackFromLibrary;
         _assetBrowserPanel.OpenPackCreatorRequested += () => _packCreatorDialog?.OpenCreator();
         _assetBrowserPanel.ImportPackRequested += () => _packageController?.PromptImportPack();
         _graphController.SelectionChanged += _ => _assetBrowserPanel?.Refresh();
@@ -621,6 +662,7 @@ public partial class MainWorkspace : Control
             _graphController.SelectNode(nodeId);
         };
         _sequencerPanel.AddCharacterRequested += () => SpawnNewCharacterTrack();
+        _sequencerPanel.ImportPropRequested += PromptImportCustomProp;
         _sequencerPanel.ImportSceneryRequested += PromptImportScenery;
         _sequencerPanel.SecondaryMotionStatusProvider = trackId =>
             _characterStage is not null && _characterStage.TryGetSecondaryMotionStatus(trackId, out var status)
@@ -876,13 +918,15 @@ public partial class MainWorkspace : Control
         var filePopup = fileMenu.GetPopup();
         filePopup.AddItem(Loc.T("menu.file.project_launcher", "Project Launcher..."), 7);
         filePopup.AddItem(Loc.T("menu.file.new_empty", "New Empty Project"), 8);
+        filePopup.AddItem(Loc.T("menu.file.rename_scene", "Rename Scene..."), 13);
         filePopup.AddSeparator();
         filePopup.AddItem(Loc.T("menu.file.save", "Save Project (.mrender)  [Ctrl+S]"), 1);
         filePopup.AddItem(Loc.T("menu.file.save_as", "Save As (.mrender)..."), 2);
         filePopup.AddItem(Loc.T("menu.file.save_self_contained", "Save Self-Contained (Bundle All)..."), 3);
         filePopup.AddItem(Loc.T("menu.file.open", "Open Project (.mrender)...  [Ctrl+O]"), 4);
-        filePopup.AddItem(Loc.T("menu.file.import_character", "Import Character Model (.glb / .gltf / .vrm / .pmx / .pmd)..."), 10);
-        filePopup.AddItem(Loc.T("menu.file.import_scenery", "Import Scenery (.glb / .gltf)..."), 9);
+        filePopup.AddItem(Loc.T("menu.file.import_character", "Import Character Model (.glb / .gltf / .vrm / .fbx / .pmx / .pmd)..."), 10);
+        filePopup.AddItem(Loc.T("menu.file.import_prop", "Import Custom Prop (.glb / .gltf / .fbx)..."), 12);
+        filePopup.AddItem(Loc.T("menu.file.import_scenery", "Import Scenery (.glb / .gltf / .fbx)..."), 9);
         filePopup.AddSeparator();
         filePopup.AddItem(Loc.T("menu.file.export", "Export Video / Image Sequence...  [Ctrl+E]"), 6);
         filePopup.AddSeparator();
@@ -934,9 +978,32 @@ public partial class MainWorkspace : Control
                 case 11:
                     _settingsOverlay?.ShowSettings();
                     break;
+                case 12:
+                    PromptImportCustomProp();
+                    break;
+                case 13:
+                    FocusSceneNameEditor();
+                    break;
             }
         };
         row.AddChild(fileMenu);
+
+        _sceneNameEdit = new LineEdit
+        {
+            Text = _project.Name,
+            PlaceholderText = Loc.T("toolbar.scene_name_placeholder", "Scene Name"),
+            TooltipText = Loc.T("toolbar.scene_name_tooltip", "Scene name (click to rename, Enter to apply)"),
+            CustomMinimumSize = new Vector2(150, 0),
+            SelectAllOnFocus = true,
+            CaretBlink = true
+        };
+        _sceneNameEdit.TextSubmitted += _ =>
+        {
+            CommitSceneNameFromToolbar();
+            _sceneNameEdit.ReleaseFocus();
+        };
+        _sceneNameEdit.FocusExited += CommitSceneNameFromToolbar;
+        row.AddChild(_sceneNameEdit);
 
         var packsMenu = new MenuButton { Text = Loc.T("menu.packs.title", "Packs"), Flat = false };
         var packsPopup = packsMenu.GetPopup();
@@ -1308,6 +1375,12 @@ public partial class MainWorkspace : Control
 
     private void UpdateWindowTitle()
     {
+        if (_sceneNameEdit is not null && !_sceneNameEdit.HasFocus() &&
+            !string.Equals(_sceneNameEdit.Text, _project.Name, StringComparison.Ordinal))
+        {
+            _sceneNameEdit.Text = _project.Name;
+        }
+
         if (_isHeadless)
             return;
 
@@ -1317,6 +1390,37 @@ public partial class MainWorkspace : Control
                 ? Loc.FormatFallback("unsaved.window_title_dirty", "Modular Render v{0} — {1} *", _appVersion, _project.Name)
                 : Loc.FormatFallback("unsaved.window_title", "Modular Render v{0} — {1}", _appVersion, _project.Name);
         }
+    }
+
+    private void FocusSceneNameEditor()
+    {
+        if (_sceneNameEdit is null)
+            return;
+
+        _sceneNameEdit.GrabFocus();
+        _sceneNameEdit.SelectAll();
+    }
+
+    private void CommitSceneNameFromToolbar()
+    {
+        if (_sceneNameEdit is null || _isRebuildingProjectState)
+            return;
+
+        var trimmed = (_sceneNameEdit.Text ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            _sceneNameEdit.Text = _project.Name;
+            return;
+        }
+
+        if (string.Equals(trimmed, _project.Name, StringComparison.Ordinal))
+            return;
+
+        _commandHistory.Execute(
+            new UpdateProjectSettingsCommand(_project, trimmed, _project.FrameRate, _project.DurationOverrideSeconds),
+            allowMerge: false);
+        UpdateWindowTitle();
+        SetStatus($"Renamed scene to '{trimmed}'.", isError: false);
     }
 
     private void OnProjectLoadedFromArchive(SceneProject loadedProject, string archivePath, ProjectLoadResult loadResult)
@@ -1344,6 +1448,7 @@ public partial class MainWorkspace : Control
         _graphController?.UpdateCompatibilityGraph(_compatibilityGraph);
         _compatibilityPanel?.UpdateCompatibilityGraph(_compatibilityGraph);
         _assetBrowserPanel?.Refresh();
+        _sequencerPanel?.RefreshAnimationLibraryMenus();
         RebuildAndSyncAll(emitStartupLogs: false);
     }
 
@@ -1373,6 +1478,7 @@ public partial class MainWorkspace : Control
         RebuildAndSyncAll(emitStartupLogs: false);
         UpdateUndoRedoButtons();
         RefreshDirtyState();
+        UpdateWindowTitle();
     }
 
     private void RebuildAndSyncAll(bool emitStartupLogs)
@@ -1627,6 +1733,137 @@ public partial class MainWorkspace : Control
             kind,
             new SceneTransform(new SceneVec3(offsetX, 0f, 1.5f), yawDegrees: 180f, scale: 1.0f));
         _commandHistory.Execute(new AddScenePropCommand(_project, prop), allowMerge: false);
+        _sequencerPanel?.SelectItem(new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: propId));
+    }
+
+    private void PromptImportCustomProp()
+    {
+        if (_propFileDialog is null)
+        {
+            _propFileDialog = new FileDialog
+            {
+                Title = "Import Custom Prop (.glb / .gltf / .fbx)",
+                FileMode = FileDialog.FileModeEnum.OpenFile,
+                Access = FileDialog.AccessEnum.Filesystem,
+                UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
+                Filters = ["*.glb, *.gltf, *.fbx ; 3D Props (glTF 2.0 / FBX)"],
+                Size = new Vector2I(760, 500)
+            };
+            _propFileDialog.FileSelected += ImportCustomPropFromFile;
+            AddChild(_propFileDialog);
+        }
+        else
+        {
+            _propFileDialog.UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true);
+        }
+
+        _propFileDialog.PopupCentered();
+    }
+
+    private void ImportCustomPropFromFile(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        {
+            SetStatus($"Prop file not found: {filePath}", isError: true);
+            return;
+        }
+
+        var fullPath = Path.GetFullPath(filePath);
+        var displayName = Path.GetFileNameWithoutExtension(fullPath);
+        if (string.IsNullOrWhiteSpace(displayName))
+            displayName = $"Prop {_project.Props.Count + 1}";
+
+        _userPropLibrary?.Upsert(fullPath, displayName, ImportedPropRole.Prop);
+        SpawnCustomMeshProp(fullPath, displayName, scale: 1.0f);
+        _assetBrowserPanel?.Refresh();
+    }
+
+    private void SpawnImportedPropFromLibrary(ImportedPropRecord record)
+    {
+        if (!File.Exists(record.FilePath))
+        {
+            SetStatus($"Prop file not found: {record.FilePath}", isError: true);
+            return;
+        }
+
+        SpawnCustomMeshProp(record.FilePath, record.DisplayName, record.Scale);
+    }
+
+    private void SpawnCustomMeshProp(string filePath, string displayName, float scale)
+    {
+        var idx = _project.Props.Count + 1;
+        var propId = $"prop_{idx}";
+        while (_project.TryGetProp(propId) is not null)
+            propId = $"prop_{++idx}";
+
+        var offsetX = (_project.Props.Count % 2 == 0 ? 1f : -1f) * (0.9f + (_project.Props.Count / 2) * 0.8f);
+        var prop = SceneProp.CreatePreset(
+            propId,
+            ScenePropKind.CustomMesh,
+            new SceneTransform(new SceneVec3(offsetX, 0f, 1.2f), yawDegrees: 0f, scale: Math.Clamp(scale, 0.05f, 100f)),
+            displayName) with
+        {
+            CustomAssetPath = Path.GetFullPath(filePath)
+        };
+
+        _commandHistory.Execute(new AddScenePropCommand(_project, prop), allowMerge: false);
+        _sequencerPanel?.SelectItem(new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: propId));
+        SetStatus($"Imported custom prop '{displayName}' ({Path.GetFileName(filePath)}).", isError: false);
+    }
+
+    private void SpawnImportedSceneryFromLibrary(ImportedPropRecord record)
+    {
+        if (!File.Exists(record.FilePath))
+        {
+            SetStatus($"Scenery file not found: {record.FilePath}", isError: true);
+            return;
+        }
+
+        ImportSceneryFromFile(record.FilePath);
+    }
+
+    private void RemoveImportedPropFromLibrary(ImportedPropRecord record)
+    {
+        if (_userPropLibrary is not null && _userPropLibrary.Remove(record.FilePath))
+        {
+            _assetBrowserPanel?.Refresh();
+            SetStatus($"Removed '{record.DisplayName}' from workspace imported props.", isError: false);
+        }
+    }
+
+    private void RememberImportedPackArchive(string archivePath, AnimationPackManifest manifest)
+    {
+        if (_userPackLibrary is null || _builtinPackIds.Contains(manifest.PackId))
+            return;
+
+        _userPackLibrary.Upsert(
+            archivePath,
+            manifest.PackId,
+            manifest.Name,
+            manifest.Version,
+            manifest.Animations.Count,
+            manifest.Characters.Count);
+        _assetBrowserPanel?.Refresh();
+    }
+
+    private void RemoveImportedPackFromLibrary(ImportedPackRecord record)
+    {
+        if (_userPackLibrary is null)
+            return;
+
+        var removedStore = _userPackLibrary.Remove(record.PackId) || _userPackLibrary.Remove(record.FilePath);
+        var unloaded = false;
+        if (!_builtinPackIds.Contains(record.PackId))
+        {
+            unloaded = _animationLibrary.UnregisterPack(record.PackId);
+            _assetResolver.UnregisterPack(record.PackId);
+        }
+
+        if (removedStore || unloaded)
+        {
+            RebuildCompatibilityGraphAndRefresh();
+            SetStatus($"Removed remembered pack '{record.DisplayName}' from workspace library.", isError: false);
+        }
     }
 
     private void PromptImportScenery()
@@ -1635,11 +1872,11 @@ public partial class MainWorkspace : Control
         {
             _sceneryFileDialog = new FileDialog
             {
-                Title = "Import Scenery (.glb / .gltf from Blender or Scenery Pack)",
+                Title = "Import Scenery (.glb / .gltf / .fbx)",
                 FileMode = FileDialog.FileModeEnum.OpenFile,
                 Access = FileDialog.AccessEnum.Filesystem,
                 UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
-                Filters = ["*.glb, *.gltf ; glTF 2.0 3D Scenery (Blender / Standard)"],
+                Filters = ["*.glb, *.gltf, *.fbx ; 3D Scenery (glTF 2.0 / FBX)"],
                 Size = new Vector2I(760, 500)
             };
             _sceneryFileDialog.FileSelected += ImportSceneryFromFile;
@@ -1670,18 +1907,22 @@ public partial class MainWorkspace : Control
         if (string.IsNullOrWhiteSpace(displayName))
             displayName = $"Scenery {idx}";
 
+        var fullPath = Path.GetFullPath(filePath);
+        _userPropLibrary?.Upsert(fullPath, displayName, ImportedPropRole.Scenery);
+
         var scenery = new SceneScenery
         {
             SceneryId = sceneryId,
             DisplayName = displayName,
-            AssetPath = Path.GetFullPath(filePath),
+            AssetPath = fullPath,
             Transform = SceneTransform.Identity,
             Visible = true,
-            HideReferenceFloor = false
+            HideReferenceFloor = true
         };
 
         _commandHistory.Execute(new AddSceneSceneryCommand(_project, scenery), allowMerge: false);
         _sequencerPanel?.SelectItem(new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: sceneryId));
+        _assetBrowserPanel?.Refresh();
         SetStatus($"Imported scenery '{displayName}' ({Path.GetFileName(filePath)}).", isError: false);
     }
 

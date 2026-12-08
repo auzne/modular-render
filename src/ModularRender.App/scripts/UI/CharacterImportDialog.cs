@@ -198,15 +198,16 @@ public sealed partial class CharacterImportDialog : Window
         {
             _fileDialog = new FileDialog
             {
-                Title = "Select Rigged Character Model (.glb / .gltf / .vrm / .pmx / .pmd)",
+                Title = "Select Rigged Character Model (.glb / .gltf / .vrm / .fbx / .pmx / .pmd)",
                 FileMode = FileDialog.FileModeEnum.OpenFile,
                 Access = FileDialog.AccessEnum.Filesystem,
                 UseNativeDialog = !string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase),
                 Filters =
                 [
-                    "*.glb, *.gltf, *.vrm, *.pmx, *.pmd ; All Rigged Characters (glTF / VRM / MMD)",
+                    "*.glb, *.gltf, *.vrm, *.fbx, *.pmx, *.pmd ; All Rigged Characters (glTF / VRM / FBX / MMD)",
                     "*.pmx, *.pmd ; MMD Character Models (.pmx / .pmd)",
                     "*.vrm ; VRM Avatars (.vrm)",
+                    "*.fbx ; Autodesk FBX Characters (.fbx)",
                     "*.glb, *.gltf ; glTF 2.0 Characters (.glb / .gltf)"
                 ],
                 Size = new Vector2I(780, 520)

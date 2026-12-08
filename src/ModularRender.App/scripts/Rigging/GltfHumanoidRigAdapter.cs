@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Godot;
+using ModularRender.App.Viewport;
 using ModularRender.Core.Abstractions;
 using ModularRender.Core.Physics;
 using ModularRender.Core.Rigging;
@@ -20,9 +21,9 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
 {
     private readonly Dictionary<string, RawClipBundle> _rawClipCache = new(StringComparer.Ordinal);
 
-    public string FormatName => "glTF 2.0 / VRM (SkeletonProfileHumanoid)";
+    public string FormatName => "glTF 2.0 / VRM / FBX (SkeletonProfileHumanoid)";
 
-    public IReadOnlyList<string> SupportedExtensions { get; } = [".glb", ".gltf", ".vrm"];
+    public IReadOnlyList<string> SupportedExtensions { get; } = [".glb", ".gltf", ".vrm", ".fbx"];
 
     public bool CanLoad(string filePath)
     {
@@ -699,8 +700,20 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
             var surfaceCount = mesh.GetSurfaceCount();
             for (var s = 0; s < surfaceCount; s++)
             {
-                if (meshInst.GetActiveMaterial(s) is BaseMaterial3D baseMat && baseMat.AlbedoTexture is not null)
+                var mat = meshInst.GetActiveMaterial(s);
+                if (mat is ShaderMaterial)
                     return true;
+
+                if (mat is BaseMaterial3D baseMat &&
+                    (baseMat.AlbedoTexture is not null ||
+                     baseMat.EmissionTexture is not null ||
+                     baseMat.NormalTexture is not null ||
+                     baseMat.RoughnessTexture is not null ||
+                     baseMat.MetallicTexture is not null ||
+                     baseMat.VertexColorUseAsAlbedo))
+                {
+                    return true;
+                }
             }
         }
 
@@ -718,20 +731,7 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
         if (!CanLoad(filePath))
             throw new NotSupportedException($"Unsupported character rig format for '{filePath}'.");
 
-        if (!File.Exists(filePath))
-            throw new FileNotFoundException($"glTF asset not found: '{filePath}'.", filePath);
-
-        var gltfDoc = new GltfDocument();
-        var gltfState = new GltfState();
-        var err = gltfDoc.AppendFromFile(filePath, gltfState);
-        if (err != Error.Ok)
-            throw new InvalidDataException($"Godot GltfDocument failed to load '{filePath}' (Error: {err}).");
-
-        var scene = gltfDoc.GenerateScene(gltfState);
-        if (scene is null)
-            throw new InvalidDataException($"Godot GltfDocument generated a null scene for '{filePath}'.");
-
-        return scene;
+        return RuntimeSceneDocumentLoader.LoadScene(filePath);
     }
 
     private static Node3D WrapInNode3D(Node node)
