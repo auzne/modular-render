@@ -1,8 +1,8 @@
 # Active Context
 
 ## Current Stage
-**Phase 3 Complete (`v0.12.1` + Unreleased Workspace Settings & Detached Properties Dock)**:
-- **Unreleased (Detached `Timeline Properties` Dock & Software-Wide Settings Window)**:
+**Phase 3 Complete (`v0.13.0`)**:
+- **v0.13.0 (Detached `Timeline Properties` Dock, Software-Wide Settings & Async GPU Hardware Export)**:
   - **Detached `Timeline Properties` Dock (`TimelineSequencerPanel`, `SequencerInspectorPanel`, `MainWorkspace`)**: Extracted `SequencerInspectorPanel` from inside `TimelineSequencerPanel` into its own first-class docked window (`timeline_properties` / `Properties`, Right dock pinned by default), freeing the Timeline to span full width while giving item properties full vertical height.
   - **Software-Wide Settings Overlay & Async GPU Hardware Export Pipeline (`AppSettings`, `AppSettingsStore`, `AppSettingsOverlay`, `AsyncFrameExportQueue`, `FfmpegHardwareEncoders`, `FfmpegCliVideoEncoder`, `DeterministicSceneRenderer`, `ExportRenderDialog`, `CliRenderArguments`, `ProjectLauncherOverlay`, `WorkspacePackageController`, `project.godot`)**: Added a launcher-style Settings modal (`Ctrl+,`, top bar, File menu, Launcher footer) backed by `user://app_settings.json` and `user://override.cfg` supporting **Vulkan (`forward_plus`) / OpenGL (`gl_compatibility`)** backend switching with 1-click **Restart Now**, live **MSAA / VSync / Max FPS**, **Default Lookbook Preset / Project FPS**, **Startup Launcher / Unsaved Exit Guard / Native Dialogs / Timeline Scroll Inversion / Prop Gizmos / Default Ghosts / Language**, **Custom FFmpeg Path / Default Export Folder**, **Uncap Render Speed during Export**, **Async Bounded `Channel<T>` Export Pipeline** (ordered FFmpeg piping + parallel `PNG`/`EXR` saving), and cached 1-frame probed **GPU Hardware Video Encoders** (**NVENC**, **VA-API**, **AMF**, **QSV**, **VideoToolbox**) with live FPS + codec progress reporting and CLI `--encoder`/`--sync-export` support.
 - **v0.12.1 (Workspace Dock, Timeline, Diagnostics & Export UX Polish)**:

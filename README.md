@@ -2,7 +2,7 @@
 
 An open-source, cross-platform 3D rendering and scene-creation studio featuring built-in modular animations and character models. Build full 3D scenes without scripting using a **Node Graph + Timeline Hybrid** workflow.
 
-> **Current Status:** **v0.12.1 Alpha (Phase 3 Complete — VRM 0.x/1.0 & Native MMD `.pmx`/`.pmd` Rigging, Deterministic SpringBone Hair/Cloth & XPBD Articulated Ragdoll Physics, Timed Part/Physics Cues, Multi-Layer Compositing, Audio Lip-Sync, Prop Anchors & Contact IK, Scenery Import, Asset Browser & Project Files Dock, and Experimental macOS Universal Builds)** — see [CHANGELOG.md](CHANGELOG.md) and [memory-bank/roadmap.md](memory-bank/roadmap.md).
+> **Current Status:** **v0.13.0 Alpha (Phase 3 Complete — VRM 0.x/1.0 & Native MMD `.pmx`/`.pmd` Rigging, Deterministic SpringBone Hair/Cloth & XPBD Articulated Ragdoll Physics, Timed Part/Physics Cues, Multi-Layer Compositing, Audio Lip-Sync, Prop Anchors & Contact IK, Scenery Import, Async GPU-Accelerated Video Export, Software-Wide Settings, Asset Browser & Project Files Dock, and Experimental macOS Universal Builds)** — see [CHANGELOG.md](CHANGELOG.md) and [memory-bank/roadmap.md](memory-bank/roadmap.md).
 
 ## Key Features (Available in Alpha)
 - **No-Code Modular Animation Graph**: Chain modular animations visually in a Godot `GraphEdit` with automatic `enter`/`exit` transitions, multi-point `neutral_points` switching, crossfade blending, creator-defined typed animation parameters (`float`/`bool`/`enum`), atomic clipboard (`Ctrl/Cmd+C/V/X/D`), and project-wide Undo/Redo.
