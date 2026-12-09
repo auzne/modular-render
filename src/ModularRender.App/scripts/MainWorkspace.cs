@@ -591,28 +591,12 @@ public partial class MainWorkspace : Control
 
                 if (dirs.Length == 1)
                 {
-                    ImportCompatibleFilesFromDirectory(dirs[0], DirectoryImportScope.All, showResultsDialog: true);
+                    ImportCompatibleFilesFromDirectory(dirs[0], DirectoryImportScope.All);
                 }
                 else if (dirs.Length > 1)
                 {
-                    var combinedEntries = new List<FolderImportResultEntry>();
-                    foreach (var dir in dirs)
-                    {
-                        var report = ImportCompatibleFilesFromDirectory(dir, DirectoryImportScope.All, showResultsDialog: false);
-                        if (report is null)
-                            continue;
-                        var folderLabel = Path.GetFileName(dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-                        foreach (var entry in report.Entries)
-                        {
-                            combinedEntries.Add(entry with { RelativePath = $"{folderLabel}/{entry.RelativePath}" });
-                        }
-                    }
-
-                    ShowFolderImportResultsDialog(new FolderImportReport(
-                        RootDirectory: Path.GetDirectoryName(Path.GetFullPath(dirs[0])) ?? dirs[0],
-                        ScopeLabel: $"All Compatible Assets ({dirs.Length} folders)",
-                        SupportedExtensionsHint: GetSupportedExtensionsHint(DirectoryImportScope.All),
-                        Entries: combinedEntries));
+                    var combinedBatch = PrepareMultiFolderImportBatch(dirs, DirectoryImportScope.All);
+                    PresentFolderImportBatch(combinedBatch);
                 }
 
                 if (mmdMotions.Length > 0)
@@ -3103,10 +3087,33 @@ public partial class MainWorkspace : Control
         _folderImportDialog.PopupCentered();
     }
 
-    private FolderImportReport? ImportCompatibleFilesFromDirectory(
-        string directoryPath,
-        DirectoryImportScope scope,
-        bool showResultsDialog = true)
+    private sealed record PreparedPackImport(string FullPath, AnimationPackManifest Manifest);
+    private sealed record PreparedMotionImport(string FullPath, string DisplayName, bool IsPose, float DurationSeconds, string FormatLabel);
+    private sealed record PreparedCharacterImport(string FullPath, string DisplayName, string? FormatLabel);
+    private sealed record PreparedPropImport(string FullPath, string DisplayName);
+
+    private sealed class PreparedFolderImportBatch
+    {
+        public required string DisplayFolderName { get; init; }
+        public required FolderImportReport Report { get; init; }
+        public List<PreparedPackImport> Packs { get; } = [];
+        public List<PreparedMotionImport> Motions { get; } = [];
+        public List<PreparedCharacterImport> Characters { get; } = [];
+        public List<PreparedPropImport> Props { get; } = [];
+        public int SkippedCount { get; set; }
+        public int ReadyCount => Packs.Count + Motions.Count + Characters.Count + Props.Count;
+    }
+
+    private void ImportCompatibleFilesFromDirectory(string directoryPath, DirectoryImportScope scope)
+    {
+        var batch = PrepareFolderImportBatch(directoryPath, scope);
+        if (batch is null)
+            return;
+
+        PresentFolderImportBatch(batch);
+    }
+
+    private PreparedFolderImportBatch? PrepareFolderImportBatch(string directoryPath, DirectoryImportScope scope)
     {
         if (string.IsNullOrWhiteSpace(directoryPath) || !Directory.Exists(directoryPath))
         {
@@ -3130,22 +3137,17 @@ public partial class MainWorkspace : Control
             folderName = fullRoot;
 
         var discovered = AssetDirectoryScanner.ScanDirectory(fullRoot, allowedKinds);
-        if (discovered.Count == 0)
-        {
-            SetStatus($"No compatible assets found under '{folderName}'.", isError: false);
-            var emptyReport = new FolderImportReport(fullRoot, scopeLabel, extensionsHint, []);
-            if (showResultsDialog)
-                ShowFolderImportResultsDialog(emptyReport);
-            return emptyReport;
-        }
-
-        var importedChars = 0;
-        var importedProps = 0;
-        var importedPacks = 0;
-        var importedMotions = 0;
-        var skipped = 0;
         var resultEntries = new List<FolderImportResultEntry>(discovered.Count);
+        var batch = new PreparedFolderImportBatch
+        {
+            DisplayFolderName = folderName,
+            Report = new FolderImportReport(fullRoot, scopeLabel, extensionsHint, resultEntries)
+        };
 
+        if (discovered.Count == 0)
+            return batch;
+
+        // Pure dry-run scan: parse and classify everything without modifying any library until Save.
         foreach (var file in discovered)
         {
             var extUpper = file.Extension.TrimStart('.').ToUpperInvariant();
@@ -3158,7 +3160,7 @@ public partial class MainWorkspace : Control
                         var packRes = AnimationPackLoader.LoadFromArchive(file.FullPath, verifyReferencedFiles: true);
                         if (!packRes.IsSuccess || packRes.Manifest is null)
                         {
-                            skipped++;
+                            batch.SkippedCount++;
                             var errReason = packRes.Errors.Count > 0 ? packRes.Errors[0] : "Invalid animation pack archive";
                             resultEntries.Add(new FolderImportResultEntry(
                                 DisplayName: file.SuggestedDisplayName,
@@ -3173,7 +3175,7 @@ public partial class MainWorkspace : Control
 
                         if (_builtinPackIds.Contains(packRes.Manifest.PackId))
                         {
-                            skipped++;
+                            batch.SkippedCount++;
                             resultEntries.Add(new FolderImportResultEntry(
                                 DisplayName: packRes.Manifest.Name,
                                 RelativePath: file.RelativePath,
@@ -3185,49 +3187,49 @@ public partial class MainWorkspace : Control
                             break;
                         }
 
-                        _animationLibrary.RegisterOrReplacePack(packRes.Manifest);
-                        _assetResolver.RegisterArchivePack(packRes.Manifest.PackId, file.FullPath);
-                        _userPackLibrary?.Upsert(
-                            file.FullPath,
-                            packRes.Manifest.PackId,
-                            packRes.Manifest.Name,
-                            packRes.Manifest.Version,
-                            packRes.Manifest.Animations.Count,
-                            packRes.Manifest.Characters.Count);
-                        importedPacks++;
+                        batch.Packs.Add(new PreparedPackImport(file.FullPath, packRes.Manifest));
                         resultEntries.Add(new FolderImportResultEntry(
                             DisplayName: packRes.Manifest.Name,
                             RelativePath: file.RelativePath,
                             FullPath: file.FullPath,
                             Category: FolderImportResultCategory.AnimationPack,
                             TypeLabel: $"Pack ({extUpper})",
-                            Status: FolderImportResultStatus.Imported,
+                            Status: FolderImportResultStatus.Ready,
                             Detail: $"{packRes.Manifest.Animations.Count} clip(s), v{packRes.Manifest.Version}"));
                         break;
                     }
 
                     case ScannedAssetKind.MmdPoseOrMotion:
                     {
-                        var isPose = string.Equals(file.Extension, ".vpd", StringComparison.OrdinalIgnoreCase);
-                        var typeLabel = isPose ? "MMD Pose (.vpd)" : "MMD Motion (.vmd)";
-                        if (TryImportMmdMotionFile(file.FullPath, file.SuggestedDisplayName, out var importedRecord, out var motionErr))
+                        var isPoseExt = string.Equals(file.Extension, ".vpd", StringComparison.OrdinalIgnoreCase);
+                        var typeLabel = isPoseExt ? "MMD Pose (.vpd)" : "MMD Motion (.vmd)";
+                        try
                         {
-                            importedMotions++;
-                            var detail = importedRecord is not null && !importedRecord.IsPose
-                                ? $"{importedRecord.DurationSeconds:0.00}s motion"
-                                : "Static pose";
+                            var doc = MmdMotionParser.ParseFile(file.FullPath);
+                            var displayName = string.IsNullOrWhiteSpace(file.SuggestedDisplayName)
+                                ? doc.Name
+                                : file.SuggestedDisplayName.Trim();
+                            var formatLabel = doc.Format == MmdMotionFormat.Vpd ? "VPD" : "VMD";
+                            var detail = !doc.IsPose ? $"{doc.DurationSeconds:0.00}s motion" : "Static pose";
+
+                            batch.Motions.Add(new PreparedMotionImport(
+                                file.FullPath,
+                                displayName,
+                                doc.IsPose,
+                                doc.DurationSeconds,
+                                formatLabel));
                             resultEntries.Add(new FolderImportResultEntry(
-                                DisplayName: importedRecord?.DisplayName ?? file.SuggestedDisplayName,
+                                DisplayName: displayName,
                                 RelativePath: file.RelativePath,
                                 FullPath: file.FullPath,
                                 Category: FolderImportResultCategory.MmdPoseOrMotion,
                                 TypeLabel: typeLabel,
-                                Status: FolderImportResultStatus.Imported,
+                                Status: FolderImportResultStatus.Ready,
                                 Detail: detail));
                         }
-                        else
+                        catch (Exception ex)
                         {
-                            skipped++;
+                            batch.SkippedCount++;
                             resultEntries.Add(new FolderImportResultEntry(
                                 DisplayName: file.SuggestedDisplayName,
                                 RelativePath: file.RelativePath,
@@ -3235,7 +3237,7 @@ public partial class MainWorkspace : Control
                                 Category: FolderImportResultCategory.Skipped,
                                 TypeLabel: typeLabel,
                                 Status: FolderImportResultStatus.Error,
-                                Detail: motionErr ?? "Failed to parse MMD pose/motion"));
+                                Detail: ex.Message));
                         }
                         break;
                     }
@@ -3246,20 +3248,17 @@ public partial class MainWorkspace : Control
                         var formatLabel = !string.IsNullOrWhiteSpace(mapping.VrmVersionLabel)
                             ? mapping.VrmVersionLabel
                             : mapping.FormatName;
-                        _userCharacterLibrary?.Upsert(
+                        batch.Characters.Add(new PreparedCharacterImport(
                             file.FullPath,
                             file.SuggestedDisplayName,
-                            scale: 1.0f,
-                            bodyTypes: ["humanoid"],
-                            formatLabel: formatLabel);
-                        importedChars++;
+                            formatLabel));
                         resultEntries.Add(new FolderImportResultEntry(
                             DisplayName: file.SuggestedDisplayName,
                             RelativePath: file.RelativePath,
                             FullPath: file.FullPath,
                             Category: FolderImportResultCategory.Character,
                             TypeLabel: $"Character ({formatLabel ?? extUpper})",
-                            Status: FolderImportResultStatus.Imported,
+                            Status: FolderImportResultStatus.Ready,
                             Detail: $"{mapping.MappedBones.Count} humanoid bones"));
                         break;
                     }
@@ -3268,16 +3267,15 @@ public partial class MainWorkspace : Control
                     {
                         if (scope == DirectoryImportScope.PropsAndScenery)
                         {
-                            _userPropLibrary?.Upsert(file.FullPath, file.SuggestedDisplayName, ImportedPropRole.Prop);
-                            importedProps++;
+                            batch.Props.Add(new PreparedPropImport(file.FullPath, file.SuggestedDisplayName));
                             resultEntries.Add(new FolderImportResultEntry(
                                 DisplayName: file.SuggestedDisplayName,
                                 RelativePath: file.RelativePath,
                                 FullPath: file.FullPath,
                                 Category: FolderImportResultCategory.PropOrScenery,
                                 TypeLabel: $"Prop / Scenery ({extUpper})",
-                                Status: FolderImportResultStatus.Imported,
-                                Detail: "Added to Props & Scenery"));
+                                Status: FolderImportResultStatus.Ready,
+                                Detail: "Props & Scenery"));
                             break;
                         }
 
@@ -3305,26 +3303,23 @@ public partial class MainWorkspace : Control
                         {
                             if (treatAsCharacter)
                             {
-                                _userCharacterLibrary?.Upsert(
+                                batch.Characters.Add(new PreparedCharacterImport(
                                     file.FullPath,
                                     file.SuggestedDisplayName,
-                                    scale: 1.0f,
-                                    bodyTypes: ["humanoid"],
-                                    formatLabel: charFormat);
-                                importedChars++;
+                                    charFormat));
                                 resultEntries.Add(new FolderImportResultEntry(
                                     DisplayName: file.SuggestedDisplayName,
                                     RelativePath: file.RelativePath,
                                     FullPath: file.FullPath,
                                     Category: FolderImportResultCategory.Character,
                                     TypeLabel: $"Character ({charFormat ?? extUpper})",
-                                    Status: FolderImportResultStatus.Imported,
+                                    Status: FolderImportResultStatus.Ready,
                                     Detail: $"{mappedBonesCount} humanoid bones"));
                             }
                             else
                             {
                                 // Skip unrigged static props when explicitly importing into the Characters tab.
-                                skipped++;
+                                batch.SkippedCount++;
                                 resultEntries.Add(new FolderImportResultEntry(
                                     DisplayName: file.SuggestedDisplayName,
                                     RelativePath: file.RelativePath,
@@ -3337,15 +3332,14 @@ public partial class MainWorkspace : Control
                         }
                         else
                         {
-                            _userPropLibrary?.Upsert(file.FullPath, file.SuggestedDisplayName, ImportedPropRole.Prop);
-                            importedProps++;
+                            batch.Props.Add(new PreparedPropImport(file.FullPath, file.SuggestedDisplayName));
                             resultEntries.Add(new FolderImportResultEntry(
                                 DisplayName: file.SuggestedDisplayName,
                                 RelativePath: file.RelativePath,
                                 FullPath: file.FullPath,
                                 Category: FolderImportResultCategory.PropOrScenery,
                                 TypeLabel: $"Prop / Scenery ({extUpper})",
-                                Status: FolderImportResultStatus.Imported,
+                                Status: FolderImportResultStatus.Ready,
                                 Detail: "Static mesh -> Props & Scenery"));
                         }
                         break;
@@ -3354,7 +3348,7 @@ public partial class MainWorkspace : Control
             }
             catch (Exception ex)
             {
-                skipped++;
+                batch.SkippedCount++;
                 resultEntries.Add(new FolderImportResultEntry(
                     DisplayName: file.SuggestedDisplayName,
                     RelativePath: file.RelativePath,
@@ -3366,42 +3360,49 @@ public partial class MainWorkspace : Control
             }
         }
 
-        if (importedMotions > 0)
-            SyncUserMotionsPackIntoLibrary();
-
-        if (importedPacks > 0 || importedMotions > 0)
-            RebuildCompatibilityGraphAndRefresh();
-        else
-            _assetBrowserPanel?.Refresh();
-
-        var summaryParts = new List<string>();
-        if (importedChars > 0) summaryParts.Add($"{importedChars} character(s)");
-        if (importedProps > 0) summaryParts.Add($"{importedProps} prop(s)");
-        if (importedPacks > 0) summaryParts.Add($"{importedPacks} pack(s)");
-        if (importedMotions > 0) summaryParts.Add($"{importedMotions} MMD pose/motion(s)");
-
-        if (summaryParts.Count == 0)
-        {
-            SetStatus($"No assets imported from '{folderName}' ({skipped} skipped).", isError: skipped > 0);
-        }
-        else
-        {
-            var skipSuffix = skipped > 0 ? $" ({skipped} skipped)" : string.Empty;
-            var summaryMsg = $"Imported {string.Join(", ", summaryParts)} from '{folderName}'{skipSuffix}.";
-            SetStatus(summaryMsg, isError: false);
-            _notificationsPanel?.Push(NotificationLevel.Info, "Import Folder", summaryMsg, revealPath: fullRoot);
-        }
-
-        var report = new FolderImportReport(fullRoot, scopeLabel, extensionsHint, resultEntries);
-        if (showResultsDialog)
-            ShowFolderImportResultsDialog(report);
-        return report;
+        return batch;
     }
 
-    private void ShowFolderImportResultsDialog(FolderImportReport report)
+    private PreparedFolderImportBatch PrepareMultiFolderImportBatch(string[] directories, DirectoryImportScope scope)
+    {
+        var combinedEntries = new List<FolderImportResultEntry>();
+        var rootDir = Path.GetDirectoryName(Path.GetFullPath(directories[0])) ?? directories[0];
+        var combined = new PreparedFolderImportBatch
+        {
+            DisplayFolderName = $"{directories.Length} folders",
+            Report = new FolderImportReport(
+                RootDirectory: rootDir,
+                ScopeLabel: $"{GetDirectoryImportScopeLabel(scope)} ({directories.Length} folders)",
+                SupportedExtensionsHint: GetSupportedExtensionsHint(scope),
+                Entries: combinedEntries)
+        };
+
+        foreach (var dir in directories)
+        {
+            var single = PrepareFolderImportBatch(dir, scope);
+            if (single is null)
+                continue;
+
+            combined.Packs.AddRange(single.Packs);
+            combined.Motions.AddRange(single.Motions);
+            combined.Characters.AddRange(single.Characters);
+            combined.Props.AddRange(single.Props);
+            combined.SkippedCount += single.SkippedCount;
+
+            foreach (var entry in single.Report.Entries)
+                combinedEntries.Add(entry with { RelativePath = $"{single.DisplayFolderName}/{entry.RelativePath}" });
+        }
+
+        return combined;
+    }
+
+    private void PresentFolderImportBatch(PreparedFolderImportBatch batch)
     {
         if (_isHeadless)
+        {
+            CommitFolderImportBatch(batch);
             return;
+        }
 
         if (_folderImportResultsDialog is null)
         {
@@ -3409,7 +3410,78 @@ public partial class MainWorkspace : Control
             AddChild(_folderImportResultsDialog);
         }
 
-        _folderImportResultsDialog.ShowReport(report);
+        _folderImportResultsDialog.ShowReport(
+            batch.Report,
+            onSave: () => CommitFolderImportBatch(batch),
+            onCancel: () => SetStatus($"Cancelled folder import for '{batch.DisplayFolderName}'.", isError: false));
+    }
+
+    private void CommitFolderImportBatch(PreparedFolderImportBatch batch)
+    {
+        if (batch.ReadyCount == 0)
+        {
+            var skippedSuffix = batch.SkippedCount > 0 ? $" ({batch.SkippedCount} skipped)" : string.Empty;
+            SetStatus($"No compatible assets imported from '{batch.DisplayFolderName}'{skippedSuffix}.", isError: batch.SkippedCount > 0);
+            return;
+        }
+
+        foreach (var pack in batch.Packs)
+        {
+            _animationLibrary.RegisterOrReplacePack(pack.Manifest);
+            _assetResolver.RegisterArchivePack(pack.Manifest.PackId, pack.FullPath);
+            _userPackLibrary?.Upsert(
+                pack.FullPath,
+                pack.Manifest.PackId,
+                pack.Manifest.Name,
+                pack.Manifest.Version,
+                pack.Manifest.Animations.Count,
+                pack.Manifest.Characters.Count);
+        }
+
+        foreach (var motion in batch.Motions)
+        {
+            _gltfRigAdapter.InvalidateClipCache(motion.FullPath);
+            _userMotionLibrary?.Upsert(
+                motion.FullPath,
+                motion.DisplayName,
+                motion.IsPose,
+                motion.DurationSeconds,
+                motion.FormatLabel);
+        }
+
+        foreach (var ch in batch.Characters)
+        {
+            _userCharacterLibrary?.Upsert(
+                ch.FullPath,
+                ch.DisplayName,
+                scale: 1.0f,
+                bodyTypes: ["humanoid"],
+                formatLabel: ch.FormatLabel);
+        }
+
+        foreach (var prop in batch.Props)
+        {
+            _userPropLibrary?.Upsert(prop.FullPath, prop.DisplayName, ImportedPropRole.Prop);
+        }
+
+        if (batch.Motions.Count > 0)
+            SyncUserMotionsPackIntoLibrary();
+
+        if (batch.Packs.Count > 0 || batch.Motions.Count > 0)
+            RebuildCompatibilityGraphAndRefresh();
+        else
+            _assetBrowserPanel?.Refresh();
+
+        var summaryParts = new List<string>();
+        if (batch.Characters.Count > 0) summaryParts.Add($"{batch.Characters.Count} character(s)");
+        if (batch.Props.Count > 0) summaryParts.Add($"{batch.Props.Count} prop(s)");
+        if (batch.Packs.Count > 0) summaryParts.Add($"{batch.Packs.Count} pack(s)");
+        if (batch.Motions.Count > 0) summaryParts.Add($"{batch.Motions.Count} MMD pose/motion(s)");
+
+        var skipSuffix = batch.SkippedCount > 0 ? $" ({batch.SkippedCount} skipped)" : string.Empty;
+        var summaryMsg = $"Imported {string.Join(", ", summaryParts)} from '{batch.DisplayFolderName}'{skipSuffix}.";
+        SetStatus(summaryMsg, isError: false);
+        _notificationsPanel?.Push(NotificationLevel.Info, "Import Folder", summaryMsg, revealPath: batch.Report.RootDirectory);
     }
 
     private static string GetDirectoryImportScopeLabel(DirectoryImportScope scope) => scope switch

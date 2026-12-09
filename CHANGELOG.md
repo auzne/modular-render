@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **Folder Import Results Dialog (`FolderImportResultsDialog`, `MainWorkspace`)**: Importing a folder (from `File -> Import Folder`, Asset Browser `+ Folder...`, or folder drag-and-drop) now opens a results dialog listing every discovered asset with its derived display name, detected type/format, relative path, and import/skip/error status, complete with live search, category filter buttons (`All`, `Characters`, `Props`, `Packs`, `MMD`, `Skipped / Errors`), double-click/right-click reveal in file explorer, **Open Folder**, and **Copy List**.
+- **Dry-Run Folder Import Preview Dialog (`FolderImportResultsDialog`, `MainWorkspace`)**: Importing a folder (from `File -> Import Folder`, Asset Browser `+ Folder...`, or folder drag-and-drop) now runs a non-destructive dry-run scan first and opens a preview dialog listing every discovered asset with its derived display name, detected type/format, and ready/skip/error status — with the Path column hidden by default (toggleable via **Show Path** or right-click menu), live search, category filter buttons (`All`, `Characters`, `Props`, `Packs`, `MMD`, `Skipped / Errors`), **Open Folder**, **Copy List**, and explicit **Save** / **Cancel** buttons so nothing is added to libraries until confirmed.
 - **Timeline `Ctrl/Cmd + Scroll` Horizontal Zoom (`TimelineSequencerPanel`)**: Holding `Ctrl` (or `Cmd` on macOS) while scrolling the mouse wheel over the Timeline now zooms horizontally (`30–360 px/s`) anchored to the timestamp under the mouse cursor.
 
 ### Changed
