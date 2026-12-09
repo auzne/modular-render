@@ -2,7 +2,8 @@
 
 ## Current Stage
 **Phase 3 Complete (`v0.15.0` + `[Unreleased]` Timeline Zoom & CI/CD Refactor)**:
-- **`[Unreleased]` (Timeline `Ctrl+Scroll` Zoom, CI -> CD Workflow Refactor & `bump_version.py` Fix)**:
+- **`[Unreleased]` (Folder Import Results Dialog, Timeline `Ctrl+Scroll` Zoom, CI -> CD Workflow Refactor & `bump_version.py` Fix)**:
+  - **Folder Import Results Dialog (`FolderImportResultsDialog`, `MainWorkspace`)**: Recursive folder imports now display a results dialog showing every discovered file's display name, classified type/format, relative path, and import/skip/error details, with live search, category filter buttons, file explorer reveal, **Open Folder**, and **Copy List**.
   - **Timeline `Ctrl/Cmd + Scroll` Horizontal Zoom (`TimelineSequencerPanel`)**: Added cursor-anchored horizontal timeline zoom (`30–360 px/s`) via `Ctrl/Cmd + Mouse Wheel`.
   - **CI -> CD Workflow Pipeline (`.github/workflows/ci.yml`, `.github/workflows/cd.yml`, `docs/export-and-packaging.md`)**: Renamed `release-alpha.yml` to `cd.yml`, chained CD after `CI` via `workflow_run` (resolving `v*` tags on `HEAD`), added NuGet caching + CI Release build artifact upload (`ci-build-<os>`), reused compiled Release binaries and Linux Godot binary cache in CD, and removed duplicate unit test runs from CD.
   - **Changelog Spacing Fix (`tools/bump_version.py`, `CHANGELOG.md`)**: Preserved the blank line between the version heading and `### Added` when bumping versions.
