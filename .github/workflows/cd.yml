@@ -7,13 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Optional version label for manual artifact packaging (e.g. v0.15.0)"
+        description: "SemVer release tag (e.g. v0.15.0); CD only runs when valid SemVer (or dispatched from a SemVer tag)"
         required: false
-        default: "alpha-dev"
+        type: string
       ci_run_id:
-        description: "Optional CI workflow run ID to reuse compiled Release build artifacts from"
-        required: false
-        default: ""
+        description: "CI workflow run ID to reuse compiled Release build artifacts from"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -54,29 +54,57 @@ jobs:
           HEAD_SHA="$(git rev-parse HEAD)"
           echo "head_sha=${HEAD_SHA}" >> "$GITHUB_OUTPUT"
 
+          SEMVER_REGEX='^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+
+          skip_cd() {
+            echo "$1"
+            echo "should_package=false" >> "$GITHUB_OUTPUT"
+            echo "is_tag=false" >> "$GITHUB_OUTPUT"
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            echo "ci_run_id=" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+
           if [ "${{ github.event_name }}" = "workflow_run" ]; then
             CI_RUN_ID="${{ github.event.workflow_run.id }}"
-            TAG="$(git tag --points-at HEAD --list 'v*' --sort=-v:refname | head -n 1 || true)"
-            if [ -n "$TAG" ]; then
-              echo "Detected release tag '${TAG}' on CI commit ${HEAD_SHA} (reusing CI run ${CI_RUN_ID})."
-              echo "should_package=true" >> "$GITHUB_OUTPUT"
-              echo "is_tag=true" >> "$GITHUB_OUTPUT"
-              echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-              echo "ci_run_id=${CI_RUN_ID}" >> "$GITHUB_OUTPUT"
-            else
-              echo "No v* tag points at ${HEAD_SHA}; skipping CD packaging."
-              echo "should_package=false" >> "$GITHUB_OUTPUT"
-              echo "is_tag=false" >> "$GITHUB_OUTPUT"
-              echo "tag=" >> "$GITHUB_OUTPUT"
-              echo "ci_run_id=" >> "$GITHUB_OUTPUT"
+            RAW_TAG="$(git tag --points-at HEAD --list 'v*' --sort=-v:refname | head -n 1 || true)"
+            if [ -z "$RAW_TAG" ] || [[ ! "$RAW_TAG" =~ $SEMVER_REGEX ]]; then
+              skip_cd "No valid SemVer v* tag points at ${HEAD_SHA}; skipping CD packaging."
             fi
-          else
-            TAG="${{ github.event.inputs.release_tag }}"
-            CI_RUN_ID="${{ github.event.inputs.ci_run_id }}"
-            echo "Manual workflow_dispatch packaging with label '${TAG}'."
+
+            TAG="v${RAW_TAG#v}"
+            echo "Detected SemVer release tag '${TAG}' on CI commit ${HEAD_SHA} (reusing CI run ${CI_RUN_ID})."
             echo "should_package=true" >> "$GITHUB_OUTPUT"
-            echo "is_tag=false" >> "$GITHUB_OUTPUT"
-            echo "tag=${TAG:-alpha-dev}" >> "$GITHUB_OUTPUT"
+            echo "is_tag=true" >> "$GITHUB_OUTPUT"
+            echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+            echo "ci_run_id=${CI_RUN_ID}" >> "$GITHUB_OUTPUT"
+          else
+            CI_RUN_ID="${{ github.event.inputs.ci_run_id }}"
+            if [[ ! "$CI_RUN_ID" =~ ^[0-9]+$ ]]; then
+              echo "ERROR: ci_run_id must be a numeric CI workflow run ID (got '${CI_RUN_ID}')." >&2
+              exit 1
+            fi
+
+            RAW_TAG="${{ github.event.inputs.release_tag }}"
+            if [ -z "$RAW_TAG" ] && [ "${{ github.ref_type }}" = "tag" ]; then
+              RAW_TAG="${{ github.ref_name }}"
+            fi
+
+            if [ -z "$RAW_TAG" ] || [[ ! "$RAW_TAG" =~ $SEMVER_REGEX ]]; then
+              skip_cd "release_tag '${RAW_TAG}' is not a valid SemVer (expected e.g. v0.15.0 or 0.15.0); skipping CD."
+            fi
+
+            TAG="v${RAW_TAG#v}"
+            IS_TAG="false"
+            if ( [ "${{ github.ref_type }}" = "tag" ] && [ "${{ github.ref_name }}" = "$TAG" ] ) || \
+               [ -n "$(git tag --points-at HEAD --list "$TAG")" ]; then
+              IS_TAG="true"
+            fi
+
+            echo "Manual workflow_dispatch for SemVer '${TAG}' (ci_run_id=${CI_RUN_ID}, publish_release=${IS_TAG})."
+            echo "should_package=true" >> "$GITHUB_OUTPUT"
+            echo "is_tag=${IS_TAG}" >> "$GITHUB_OUTPUT"
+            echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
             echo "ci_run_id=${CI_RUN_ID}" >> "$GITHUB_OUTPUT"
           fi
 
