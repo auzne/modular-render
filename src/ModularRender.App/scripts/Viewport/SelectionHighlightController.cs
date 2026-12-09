@@ -159,10 +159,22 @@ public sealed class SelectionHighlightController
             return;
         }
 
-        switch (_selection.Kind)
+        var effectiveSel = _selection;
+        if (effectiveSel.Kind == SequencerSelectionKind.TransformCue && effectiveSel.TrackId is string cueOwnerId)
+        {
+            effectiveSel = effectiveSel.TargetKind switch
+            {
+                SceneTransformCueTargetKind.Character => new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: cueOwnerId),
+                SceneTransformCueTargetKind.Prop => new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: cueOwnerId),
+                SceneTransformCueTargetKind.Scenery => new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: cueOwnerId),
+                _ => default
+            };
+        }
+
+        switch (effectiveSel.Kind)
         {
             case SequencerSelectionKind.CharacterTrack or SequencerSelectionKind.CharacterLayer
-                when _selection.TrackId is string charTrackId:
+                when effectiveSel.TrackId is string charTrackId:
             {
                 SceneTransform wt;
                 var visible = true;
@@ -199,7 +211,7 @@ public sealed class SelectionHighlightController
                 return;
             }
 
-            case SequencerSelectionKind.SceneProp when _selection.ItemId is string propId:
+            case SequencerSelectionKind.SceneProp when effectiveSel.ItemId is string propId:
             {
                 if (project.TryGetProp(propId) is not SceneProp prop || !prop.Visible)
                 {
@@ -207,8 +219,11 @@ public sealed class SelectionHighlightController
                     return;
                 }
 
-                var pos = new Vector3(prop.Transform.Position.X, prop.Transform.Position.Y, prop.Transform.Position.Z);
-                var scale = float.IsFinite(prop.Transform.Scale) && prop.Transform.Scale > 0f ? prop.Transform.Scale : 1f;
+                var evalPropTransform = sample is not null && sample.PropTransformsById.TryGetValue(propId, out var pt)
+                    ? pt
+                    : prop.Transform;
+                var pos = new Vector3(evalPropTransform.Position.X, evalPropTransform.Position.Y, evalPropTransform.Position.Z);
+                var scale = float.IsFinite(evalPropTransform.Scale) && evalPropTransform.Scale > 0f ? evalPropTransform.Scale : 1f;
                 float radius;
                 float height;
                 if (prop.Kind == ScenePropKind.CustomMesh &&
@@ -246,7 +261,7 @@ public sealed class SelectionHighlightController
 
                 ApplyHighlight(
                     position: pos,
-                    yawDegrees: prop.Transform.YawDegrees,
+                    yawDegrees: evalPropTransform.YawDegrees,
                     radius: radius,
                     height: height,
                     accent: PropAccent,
@@ -254,7 +269,7 @@ public sealed class SelectionHighlightController
                 return;
             }
 
-            case SequencerSelectionKind.SceneScenery when _selection.ItemId is string sceneryId:
+            case SequencerSelectionKind.SceneScenery when effectiveSel.ItemId is string sceneryId:
             {
                 if (project.TryGetScenery(sceneryId) is not SceneScenery scenery || !scenery.Visible)
                 {

@@ -1125,3 +1125,173 @@ public sealed class UpdateSceneSceneryCommand : IEditCommand
         return false;
     }
 }
+
+public sealed class UpsertTransformCueCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly SceneTransformCueTargetKind _targetKind;
+    private readonly string _targetId;
+    private float _timeSeconds;
+    private SceneVec3? _position;
+    private float? _yawDegrees;
+    private float? _scale;
+    private string? _explicitLabel;
+    private IReadOnlyList<SceneTransformCue>? _previousCues;
+    private SceneTransformCue? _resultingCue;
+
+    public UpsertTransformCueCommand(
+        SceneProject project,
+        SceneTransformCueTargetKind targetKind,
+        string targetId,
+        float timeSeconds,
+        SceneVec3? position = null,
+        float? yawDegrees = null,
+        float? scale = null,
+        string? explicitLabel = null)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetId);
+        _targetKind = targetKind;
+        _targetId = targetId;
+        _timeSeconds = MathF.Round(MathF.Max(0f, timeSeconds), 2);
+        _position = position;
+        _yawDegrees = yawDegrees;
+        _scale = scale;
+        _explicitLabel = explicitLabel;
+    }
+
+    public SceneTransformCue? ResultingCue => _resultingCue;
+
+    public string Description => $"Key transform ({_resultingCue?.TypeBadge ?? "Transform"}) @ {_timeSeconds:0.00}s";
+
+    public void Execute()
+    {
+        var current = _project.GetTransformCues(_targetKind, _targetId);
+        _previousCues ??= current;
+        var (updatedList, cue) = TransformCueEvaluator.UpsertMergedCue(
+            _previousCues,
+            _timeSeconds,
+            _position,
+            _yawDegrees,
+            _scale,
+            explicitLabel: _explicitLabel);
+        _resultingCue = cue;
+        _project.SetTransformCues(_targetKind, _targetId, updatedList);
+    }
+
+    public void Undo()
+    {
+        if (_previousCues is not null)
+            _project.SetTransformCues(_targetKind, _targetId, _previousCues);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpsertTransformCueCommand other &&
+            ReferenceEquals(_project, other._project) &&
+            _targetKind == other._targetKind &&
+            string.Equals(_targetId, other._targetId, StringComparison.Ordinal) &&
+            MathF.Abs(_timeSeconds - other._timeSeconds) <= SceneTransformCue.MergeWindowSeconds + 1e-5f)
+        {
+            _position = other._position ?? _position;
+            _yawDegrees = other._yawDegrees ?? _yawDegrees;
+            _scale = other._scale ?? _scale;
+            _explicitLabel = other._explicitLabel ?? _explicitLabel;
+            return true;
+        }
+
+        return false;
+    }
+}
+
+public sealed class UpdateTransformCueCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly SceneTransformCueTargetKind _targetKind;
+    private readonly string _targetId;
+    private SceneTransformCue _updatedCue;
+    private IReadOnlyList<SceneTransformCue>? _previousCues;
+
+    public UpdateTransformCueCommand(
+        SceneProject project,
+        SceneTransformCueTargetKind targetKind,
+        string targetId,
+        SceneTransformCue updatedCue)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetId);
+        _targetKind = targetKind;
+        _targetId = targetId;
+        _updatedCue = updatedCue ?? throw new ArgumentNullException(nameof(updatedCue));
+    }
+
+    public string Description => $"Update transform cue '{_updatedCue.EffectiveLabel}'";
+
+    public void Execute()
+    {
+        var current = _project.GetTransformCues(_targetKind, _targetId);
+        _previousCues ??= current;
+        var next = TransformCueEvaluator.UpdateCue(_previousCues, _updatedCue);
+        _project.SetTransformCues(_targetKind, _targetId, next);
+    }
+
+    public void Undo()
+    {
+        if (_previousCues is not null)
+            _project.SetTransformCues(_targetKind, _targetId, _previousCues);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdateTransformCueCommand other &&
+            ReferenceEquals(_project, other._project) &&
+            _targetKind == other._targetKind &&
+            string.Equals(_targetId, other._targetId, StringComparison.Ordinal) &&
+            string.Equals(_updatedCue.CueId, other._updatedCue.CueId, StringComparison.Ordinal))
+        {
+            _updatedCue = other._updatedCue;
+            return true;
+        }
+
+        return false;
+    }
+}
+
+public sealed class RemoveTransformCueCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly SceneTransformCueTargetKind _targetKind;
+    private readonly string _targetId;
+    private readonly string _cueId;
+    private IReadOnlyList<SceneTransformCue>? _previousCues;
+
+    public RemoveTransformCueCommand(
+        SceneProject project,
+        SceneTransformCueTargetKind targetKind,
+        string targetId,
+        string cueId)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cueId);
+        _targetKind = targetKind;
+        _targetId = targetId;
+        _cueId = cueId;
+    }
+
+    public string Description => $"Remove transform cue '{_cueId}'";
+
+    public void Execute()
+    {
+        var current = _project.GetTransformCues(_targetKind, _targetId);
+        _previousCues ??= current;
+        var next = TransformCueEvaluator.RemoveCue(_previousCues, _cueId);
+        _project.SetTransformCues(_targetKind, _targetId, next);
+    }
+
+    public void Undo()
+    {
+        if (_previousCues is not null)
+            _project.SetTransformCues(_targetKind, _targetId, _previousCues);
+    }
+}

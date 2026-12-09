@@ -21,7 +21,7 @@ modular-render/
 ├── memory-bank/                    # Persistent project context
 ├── src/
 │   ├── ModularRender.Core/         # Pure C# (.NET 10): animation schema, graph solver, physics (SpringBone/Ragdoll), rigging parsers (VRM/MMD), IK/steering, lip-sync, packaging, export, localization
-│   ├── ModularRender.Core.Tests/   # xUnit tests (128 tests covering transitions, layering, IK, pose continuity, VRM/MMD/.vpd/.vmd, SpringBone, Ragdoll, directory scanning, packaging, export, localization)
+│   ├── ModularRender.Core.Tests/   # xUnit tests (129 tests covering transitions, layering, IK, pose continuity, VRM/MMD/.vpd/.vmd, TransformCues, SpringBone, Ragdoll, directory scanning, packaging, export, localization)
 │   ├── ModularRender.App/          # Godot 4 (.NET) project: viewport, retractable dock UI, launcher, Asset Browser, Files dock, Node Graph, Timeline, JSON locales
 │   └── native/                     # C++ GDExtension modules (future native encoders / liquid solvers / offline render bridges)
 ├── assets/

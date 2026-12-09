@@ -1091,6 +1091,71 @@ public sealed class SceneProject
         return project;
     }
 
+    public IReadOnlyList<SceneTransformCue> GetTransformCues(SceneTransformCueTargetKind targetKind, string targetId)
+    {
+        return targetKind switch
+        {
+            SceneTransformCueTargetKind.Character => TryGetCharacterTrack(targetId)?.TransformCues ?? [],
+            SceneTransformCueTargetKind.Prop => TryGetProp(targetId)?.TransformCues ?? [],
+            SceneTransformCueTargetKind.Scenery => TryGetScenery(targetId)?.TransformCues ?? [],
+            _ => []
+        };
+    }
+
+    public SceneTransformCue? TryGetTransformCue(SceneTransformCueTargetKind targetKind, string targetId, string cueId)
+    {
+        var cues = GetTransformCues(targetKind, targetId);
+        for (var i = 0; i < cues.Count; i++)
+        {
+            if (string.Equals(cues[i].CueId, cueId, StringComparison.Ordinal))
+                return cues[i];
+        }
+
+        return null;
+    }
+
+    public IReadOnlyList<SceneTransformCue> SetTransformCues(
+        SceneTransformCueTargetKind targetKind,
+        string targetId,
+        IReadOnlyList<SceneTransformCue> newCues)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetId);
+        var ordered = TransformCueEvaluator.OrderCues(newCues);
+
+        switch (targetKind)
+        {
+            case SceneTransformCueTargetKind.Character:
+            {
+                var track = TryGetCharacterTrack(targetId)
+                    ?? throw new KeyNotFoundException($"CharacterTrack '{targetId}' does not exist in project '{ProjectId}'.");
+                var prev = track.TransformCues ?? [];
+                UpdateCharacterTrack(track with { TransformCues = ordered });
+                return prev;
+            }
+
+            case SceneTransformCueTargetKind.Prop:
+            {
+                var prop = TryGetProp(targetId)
+                    ?? throw new KeyNotFoundException($"SceneProp '{targetId}' does not exist in project '{ProjectId}'.");
+                var prev = prop.TransformCues ?? [];
+                UpdateProp(prop with { TransformCues = ordered });
+                return prev;
+            }
+
+            case SceneTransformCueTargetKind.Scenery:
+            {
+                var scenery = TryGetScenery(targetId)
+                    ?? throw new KeyNotFoundException($"SceneScenery '{targetId}' does not exist in project '{ProjectId}'.");
+                var prev = scenery.TransformCues ?? [];
+                UpdateScenery(scenery with { TransformCues = ordered });
+                return prev;
+            }
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(targetKind));
+        }
+    }
+
     public string ToJson() => JsonSerializer.Serialize(ToSnapshot(), JsonOptions);
 
     public static SceneProject FromJson(string json)

@@ -32,23 +32,42 @@ public static class PropSteeringSolver
         SceneTransform initialTransform,
         bool enableRootMotion,
         IReadOnlyDictionary<string, SceneProp>? propsById,
-        bool scaleRootMotionWithCharacterScale = false)
+        bool scaleRootMotionWithCharacterScale = true,
+        IReadOnlyList<SceneTransformCue>? transformCues = null,
+        float sceneTimeSeconds = 0f,
+        float layerStartOffsetSeconds = 0f,
+        bool loopLayer = false)
     {
         ArgumentNullException.ThrowIfNull(rootLayerTrack);
 
         var scale = float.IsFinite(initialTransform.Scale) && initialTransform.Scale > 0f
             ? initialTransform.Scale
             : 1f;
-        var motionScale = scaleRootMotionWithCharacterScale ? scale : 1f;
+        var hasCues = transformCues is { Count: > 0 };
 
         // Fast path when no props exist or no segments target a prop anchor.
         if (propsById is null || propsById.Count == 0 || !HasAnyPropTarget(rootLayerTrack))
         {
+            if (hasCues)
+            {
+                var cued = EvaluateFreeRootMotionWithCues(
+                    rootLayerTrack,
+                    sceneTimeSeconds,
+                    layerStartOffsetSeconds,
+                    loopLayer,
+                    initialTransform,
+                    enableRootMotion,
+                    scaleRootMotionWithCharacterScale,
+                    transformCues!);
+                return new SteeredRootResult(cued, []);
+            }
+
+            var motionScaleFast = scaleRootMotionWithCharacterScale ? scale : 1f;
             var forwardMeters = enableRootMotion
                 ? (completedLoops * CompiledCharacterTrack.IntegrateRootDisplacement(rootLayerTrack, rootLayerTrack.TotalDuration)) +
                   CompiledCharacterTrack.IntegrateRootDisplacement(rootLayerTrack, localTime)
                 : 0f;
-            var pos = initialTransform.Position + (initialTransform.GetForwardVector() * (forwardMeters * motionScale));
+            var pos = initialTransform.Position + (initialTransform.GetForwardVector() * (forwardMeters * motionScaleFast));
             return new SteeredRootResult(
                 new SceneTransform(pos, initialTransform.YawDegrees, scale),
                 []);
@@ -58,14 +77,38 @@ public static class PropSteeringSolver
         var plans = BuildInteractionPlans(segments, propsById);
         if (plans.Count == 0)
         {
+            if (hasCues)
+            {
+                var cued = EvaluateFreeRootMotionWithCues(
+                    rootLayerTrack,
+                    sceneTimeSeconds,
+                    layerStartOffsetSeconds,
+                    loopLayer,
+                    initialTransform,
+                    enableRootMotion,
+                    scaleRootMotionWithCharacterScale,
+                    transformCues!);
+                return new SteeredRootResult(cued, []);
+            }
+
+            var motionScaleNoPlan = scaleRootMotionWithCharacterScale ? scale : 1f;
             var forwardMeters = enableRootMotion
                 ? (completedLoops * CompiledCharacterTrack.IntegrateRootDisplacement(rootLayerTrack, rootLayerTrack.TotalDuration)) +
                   CompiledCharacterTrack.IntegrateRootDisplacement(rootLayerTrack, localTime)
                 : 0f;
-            var pos = initialTransform.Position + (initialTransform.GetForwardVector() * (forwardMeters * motionScale));
+            var pos = initialTransform.Position + (initialTransform.GetForwardVector() * (forwardMeters * motionScaleNoPlan));
             return new SteeredRootResult(
                 new SceneTransform(pos, initialTransform.YawDegrees, scale),
                 []);
+        }
+
+        var motionScale = scaleRootMotionWithCharacterScale ? scale : 1f;
+        // When prop steering plans are active, still respect any active scale cues immediately.
+        if (hasCues)
+        {
+            var staticAtTime = TransformCueEvaluator.EvaluateStaticTransform(initialTransform, transformCues, sceneTimeSeconds);
+            scale = staticAtTime.Scale;
+            motionScale = scaleRootMotionWithCharacterScale ? scale : 1f;
         }
 
         // Walk chronologically through segments & plans up to localTime, maintaining exact deterministic (pos, yaw).
@@ -255,7 +298,141 @@ public static class PropSteeringSolver
             curPos += fwd * (tailMeters * motionScale);
         }
 
+        if (hasCues)
+        {
+            var orderedCues = TransformCueEvaluator.OrderCues(transformCues);
+            var trailingStartScene = layerStartOffsetSeconds + cursorTime;
+            var prevT = trailingStartScene;
+            var hasPostPlanCue = false;
+            for (var i = 0; i < orderedCues.Count; i++)
+            {
+                var cue = orderedCues[i];
+                if (cue.StartTime > sceneTimeSeconds + 1e-5f)
+                    break;
+                if (cue.StartTime < trailingStartScene - 1e-5f)
+                    continue;
+
+                if (!hasPostPlanCue)
+                {
+                    // Rewind trailing free motion back to cursorTime so we integrate cleanly across cue splits.
+                    if (enableRootMotion && localTime > cursorTime)
+                    {
+                        var tailMeters = IntegrateSegmentRange(segments, cursorTime, localTime);
+                        var fwd = new SceneTransform(curPos, curYaw, scale).GetForwardVector();
+                        curPos -= fwd * (tailMeters * motionScale);
+                    }
+                    hasPostPlanCue = true;
+                }
+
+                if (enableRootMotion && cue.StartTime > prevT)
+                {
+                    var d = EvaluateCumulativeDisplacement(rootLayerTrack, cue.StartTime, layerStartOffsetSeconds, loopLayer)
+                          - EvaluateCumulativeDisplacement(rootLayerTrack, prevT, layerStartOffsetSeconds, loopLayer);
+                    var fwd = new SceneTransform(curPos, curYaw, scale).GetForwardVector();
+                    curPos += fwd * (MathF.Max(0f, d) * (scaleRootMotionWithCharacterScale ? scale : 1f));
+                }
+
+                if (cue.Position is SceneVec3 p) curPos = p;
+                if (cue.YawDegrees is float y && float.IsFinite(y)) curYaw = y;
+                if (cue.Scale is float s && float.IsFinite(s) && s > 0f) scale = s;
+                prevT = cue.StartTime;
+            }
+
+            if (hasPostPlanCue && enableRootMotion && sceneTimeSeconds > prevT)
+            {
+                var d = EvaluateCumulativeDisplacement(rootLayerTrack, sceneTimeSeconds, layerStartOffsetSeconds, loopLayer)
+                      - EvaluateCumulativeDisplacement(rootLayerTrack, prevT, layerStartOffsetSeconds, loopLayer);
+                var fwd = new SceneTransform(curPos, curYaw, scale).GetForwardVector();
+                curPos += fwd * (MathF.Max(0f, d) * (scaleRootMotionWithCharacterScale ? scale : 1f));
+            }
+        }
+
         return new SteeredRootResult(new SceneTransform(curPos, curYaw, scale), []);
+    }
+
+    private static SceneTransform EvaluateFreeRootMotionWithCues(
+        CompiledTrack rootLayerTrack,
+        float sceneTimeSeconds,
+        float layerStartOffsetSeconds,
+        bool loopLayer,
+        SceneTransform initialTransform,
+        bool enableRootMotion,
+        bool scaleRootMotionWithCharacterScale,
+        IReadOnlyList<SceneTransformCue> transformCues)
+    {
+        var curPos = initialTransform.Position;
+        var curYaw = initialTransform.YawDegrees;
+        var curScale = float.IsFinite(initialTransform.Scale) && initialTransform.Scale > 0f
+            ? initialTransform.Scale
+            : 1f;
+
+        var ordered = TransformCueEvaluator.OrderCues(transformCues);
+        var prevSceneT = 0f;
+        var prevDisp = 0f;
+
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var cue = ordered[i];
+            if (cue.StartTime > sceneTimeSeconds + 1e-5f)
+                break;
+
+            var cueTime = MathF.Max(prevSceneT, cue.StartTime);
+            if (enableRootMotion && cueTime > prevSceneT)
+            {
+                var dispAtCue = EvaluateCumulativeDisplacement(rootLayerTrack, cueTime, layerStartOffsetSeconds, loopLayer);
+                var deltaDisp = MathF.Max(0f, dispAtCue - prevDisp);
+                if (deltaDisp > 0f)
+                {
+                    var fwd = new SceneTransform(curPos, curYaw, curScale).GetForwardVector();
+                    curPos += fwd * (deltaDisp * (scaleRootMotionWithCharacterScale ? curScale : 1f));
+                }
+
+                prevDisp = dispAtCue;
+            }
+
+            if (cue.Position is SceneVec3 p)
+                curPos = p;
+            if (cue.YawDegrees is float y && float.IsFinite(y))
+                curYaw = y;
+            if (cue.Scale is float s && float.IsFinite(s) && s > 0f)
+                curScale = s;
+
+            prevSceneT = cueTime;
+        }
+
+        if (enableRootMotion && sceneTimeSeconds > prevSceneT)
+        {
+            var dispAtEnd = EvaluateCumulativeDisplacement(rootLayerTrack, sceneTimeSeconds, layerStartOffsetSeconds, loopLayer);
+            var deltaDisp = MathF.Max(0f, dispAtEnd - prevDisp);
+            if (deltaDisp > 0f)
+            {
+                var fwd = new SceneTransform(curPos, curYaw, curScale).GetForwardVector();
+                curPos += fwd * (deltaDisp * (scaleRootMotionWithCharacterScale ? curScale : 1f));
+            }
+        }
+
+        return new SceneTransform(curPos, curYaw, curScale);
+    }
+
+    private static float EvaluateCumulativeDisplacement(
+        CompiledTrack track,
+        float sceneTimeSeconds,
+        float layerStartOffsetSeconds,
+        bool loopLayer)
+    {
+        var elapsed = sceneTimeSeconds - layerStartOffsetSeconds;
+        if (elapsed <= 0f || track.TotalDuration <= 0f)
+            return 0f;
+
+        if (loopLayer && elapsed > track.TotalDuration)
+        {
+            var loops = (int)MathF.Floor(elapsed / track.TotalDuration);
+            var rem = elapsed - (loops * track.TotalDuration);
+            return (loops * CompiledCharacterTrack.IntegrateRootDisplacement(track, track.TotalDuration)) +
+                   CompiledCharacterTrack.IntegrateRootDisplacement(track, rem);
+        }
+
+        return CompiledCharacterTrack.IntegrateRootDisplacement(track, Math.Clamp(elapsed, 0f, track.TotalDuration));
     }
 
     private static IReadOnlyList<ContactIkTarget> BuildAnchorContactIkTargets(

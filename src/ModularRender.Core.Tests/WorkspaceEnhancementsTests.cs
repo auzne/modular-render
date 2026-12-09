@@ -5,6 +5,7 @@ using System.Linq;
 using System.Numerics;
 using System.Text;
 using ModularRender.Core.Animations;
+using ModularRender.Core.Commands;
 using ModularRender.Core.Compiler;
 using ModularRender.Core.Graph;
 using ModularRender.Core.Interactions;
@@ -20,7 +21,7 @@ namespace ModularRender.Core.Tests;
 public sealed class WorkspaceEnhancementsTests
 {
     [Fact]
-    public void ScaleRootMotionToggle_DefaultsOff_PreservingWorldWalkDistanceWhenScaledDown()
+    public void ScaleRootMotionToggle_DefaultsOn_AndCanDisableToPreserveWorldWalkDistance()
     {
         var lib = new AnimationLibrary();
         lib.RegisterPack(new AnimationPackManifest
@@ -66,24 +67,24 @@ public sealed class WorkspaceEnhancementsTests
 
         var compat = CompatibilityGraph.Build(lib);
 
-        // Default (ScaleRootMotionWithCharacterScale == false): travels full 2.0 m/s * 1.5 s = 3.0 m even at 0.25x scale.
+        // Default (ScaleRootMotionWithCharacterScale == true): scales 2.0 m/s * 1.5 s by 0.25x -> 0.75 m.
         var compiledDefault = TimelineCompiler.Compile(project, lib, compat);
         var sampleDefault = compiledDefault.Evaluate(1.5f);
         var zDefault = sampleDefault.CharactersByTrackId["char_small"].WorldTransform.Position.Z;
-        Assert.Equal(3.0f, zDefault, precision: 3);
+        Assert.Equal(0.75f, zDefault, precision: 3);
 
-        // Toggle ON (ScaleRootMotionWithCharacterScale == true): scales distance by 0.25x -> 0.75 m.
+        // Toggle OFF (ScaleRootMotionWithCharacterScale == false): travels full authored 3.0 m regardless of scale.
         var track = project.TryGetCharacterTrack("char_small")!;
-        project.UpdateCharacterTrack(track with { ScaleRootMotionWithCharacterScale = true });
-        var compiledScaled = TimelineCompiler.Compile(project, lib, compat);
-        var sampleScaled = compiledScaled.Evaluate(1.5f);
-        var zScaled = sampleScaled.CharactersByTrackId["char_small"].WorldTransform.Position.Z;
-        Assert.Equal(0.75f, zScaled, precision: 3);
+        project.UpdateCharacterTrack(track with { ScaleRootMotionWithCharacterScale = false });
+        var compiledUnscaled = TimelineCompiler.Compile(project, lib, compat);
+        var sampleUnscaled = compiledUnscaled.Evaluate(1.5f);
+        var zUnscaled = sampleUnscaled.CharactersByTrackId["char_small"].WorldTransform.Position.Z;
+        Assert.Equal(3.0f, zUnscaled, precision: 3);
 
         // Verify JSON persistence round-trip.
         var json = project.ToJson();
         var reloaded = SceneProject.FromJson(json);
-        Assert.True(reloaded.TryGetCharacterTrack("char_small")!.ScaleRootMotionWithCharacterScale);
+        Assert.False(reloaded.TryGetCharacterTrack("char_small")!.ScaleRootMotionWithCharacterScale);
     }
 
     [Fact]
@@ -323,6 +324,126 @@ public sealed class WorkspaceEnhancementsTests
             if (Directory.Exists(tempDir))
                 Directory.Delete(tempDir, recursive: true);
         }
+    }
+
+    [Fact]
+    public void TransformCues_MergeAtSameTimestamp_AndPreserveRootMotionContinuity()
+    {
+        var lib = new AnimationLibrary();
+        lib.RegisterPack(new AnimationPackManifest
+        {
+            SchemaVersion = 1,
+            PackId = "test_pack",
+            Name = "Test Pack",
+            Version = "1.0.0",
+            Animations =
+            [
+                new ModularAnimation
+                {
+                    SchemaVersion = 1,
+                    PackId = "test_pack",
+                    GroupId = "locomotion",
+                    AnimationId = "walk",
+                    Loop = true,
+                    MotionMode = MotionMode.RootMotion,
+                    RootVelocityMetersPerSecond = 2.0f,
+                    Main = new AnimationClipRef("walk.glb", "Walk", 1.0f)
+                }
+            ]
+        });
+
+        var graph = new SceneFlowGraph("g1");
+        graph.AddNode(new SceneFlowNode
+        {
+            NodeId = "n1",
+            AnimationId = "test_pack/locomotion:walk",
+            Parameters = new NodeParameters { LoopCount = 3 }
+        });
+        graph.SetEntryNode("n1");
+
+        var project = new SceneProject("p_tc", "Transform Cues Test");
+        project.AddCharacterTrack(new CharacterTrack
+        {
+            TrackId = "char_1",
+            DisplayName = "Walker",
+            GraphId = "g1",
+            EnableRootMotion = true,
+            InitialTransform = new SceneTransform(SceneVec3.Zero, yawDegrees: 0f, scale: 1.0f)
+        }, graph);
+        project.AddProp(SceneProp.CreatePreset("prop_1", ScenePropKind.Chair, SceneTransform.Identity));
+        project.AddScenery(new SceneScenery
+        {
+            SceneryId = "sc_1",
+            DisplayName = "Stage",
+            AssetPath = "stage.glb",
+            Transform = SceneTransform.Identity
+        });
+
+        var history = new CommandHistory();
+
+        // 1. Rotate-only cue at t=1.0s turns character +90 deg mid-walk without resetting accumulated position.
+        history.Execute(new UpsertTransformCueCommand(
+            project, SceneTransformCueTargetKind.Character, "char_1", 1.0f, yawDegrees: 90f), allowMerge: false);
+        Assert.Single(project.GetTransformCues(SceneTransformCueTargetKind.Character, "char_1"));
+        Assert.Equal("Rot", project.GetTransformCues(SceneTransformCueTargetKind.Character, "char_1")[0].TypeBadge);
+
+        var compat = CompatibilityGraph.Build(lib);
+        var compiled = TimelineCompiler.Compile(project, lib, compat);
+
+        var at1 = compiled.Evaluate(1.0f).CharactersByTrackId["char_1"].WorldTransform;
+        Assert.Equal(0f, at1.Position.X, precision: 3);
+        Assert.Equal(2.0f, at1.Position.Z, precision: 3);
+        Assert.Equal(90f, at1.YawDegrees, precision: 3);
+
+        // From t=1..2s character walks 2m along +X (yaw 90 deg) from (0,0,2) -> (2,0,2).
+        var at2 = compiled.Evaluate(2.0f).CharactersByTrackId["char_1"].WorldTransform;
+        Assert.Equal(2.0f, at2.Position.X, precision: 3);
+        Assert.Equal(2.0f, at2.Position.Z, precision: 3);
+        Assert.Equal(90f, at2.YawDegrees, precision: 3);
+
+        // 2. Adding Move and Scale at the same point (within merge window) merges into ONE M+R+S cue!
+        history.Execute(new UpsertTransformCueCommand(
+            project, SceneTransformCueTargetKind.Character, "char_1", 1.02f, position: new SceneVec3(5f, 0f, 5f)), allowMerge: false);
+        history.Execute(new UpsertTransformCueCommand(
+            project, SceneTransformCueTargetKind.Character, "char_1", 1.0f, scale: 0.5f), allowMerge: false);
+
+        var charCues = project.GetTransformCues(SceneTransformCueTargetKind.Character, "char_1");
+        Assert.Single(charCues);
+        Assert.Equal("M+R+S", charCues[0].TypeBadge);
+        Assert.Equal(new SceneVec3(5f, 0f, 5f), charCues[0].Position);
+        Assert.Equal(90f, charCues[0].YawDegrees);
+        Assert.Equal(0.5f, charCues[0].Scale);
+
+        // Undo reverts scale cleanly back to M+R.
+        Assert.True(history.Undo());
+        Assert.Equal("M+R", project.GetTransformCues(SceneTransformCueTargetKind.Character, "char_1")[0].TypeBadge);
+        Assert.True(history.Redo());
+        Assert.Equal("M+R+S", project.GetTransformCues(SceneTransformCueTargetKind.Character, "char_1")[0].TypeBadge);
+
+        // 3. Prop and Scenery cues evaluate instantaneously and survive JSON round-trip.
+        history.Execute(new UpsertTransformCueCommand(
+            project, SceneTransformCueTargetKind.Prop, "prop_1", 1.5f, position: new SceneVec3(3f, 0f, -1f), yawDegrees: 180f), allowMerge: false);
+        history.Execute(new UpsertTransformCueCommand(
+            project, SceneTransformCueTargetKind.Scenery, "sc_1", 2.0f, scale: 2.0f), allowMerge: false);
+
+        var reloaded = SceneProject.FromJson(project.ToJson());
+        var compiledReloaded = TimelineCompiler.Compile(reloaded, lib, compat);
+
+        var beforeProp = compiledReloaded.Evaluate(1.0f);
+        Assert.Equal(SceneVec3.Zero, beforeProp.PropTransformsById["prop_1"].Position);
+        var afterProp = compiledReloaded.Evaluate(1.5f);
+        Assert.Equal(new SceneVec3(3f, 0f, -1f), afterProp.PropTransformsById["prop_1"].Position);
+        Assert.Equal(180f, afterProp.PropTransformsById["prop_1"].YawDegrees, precision: 3);
+
+        var afterScenery = compiledReloaded.Evaluate(2.0f);
+        Assert.Equal(2.0f, afterScenery.SceneryTransformsById["sc_1"].Scale, precision: 3);
+
+        // 4. Update & Remove commands work cleanly with Undo/Redo.
+        var cueId = charCues[0].CueId;
+        history.Execute(new RemoveTransformCueCommand(project, SceneTransformCueTargetKind.Character, "char_1", cueId), allowMerge: false);
+        Assert.Empty(project.GetTransformCues(SceneTransformCueTargetKind.Character, "char_1"));
+        Assert.True(history.Undo());
+        Assert.Single(project.GetTransformCues(SceneTransformCueTargetKind.Character, "char_1"));
     }
 
     private static void WriteVmdBoneFrame(

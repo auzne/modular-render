@@ -93,6 +93,21 @@ public sealed class PropStageController
         }
     }
 
+    /// <summary>
+    /// Applies evaluated per-timestamp transforms (from <see cref="SceneTransformCue"/>s) to all runtime props.
+    /// </summary>
+    public void ApplyEvaluatedTransforms(TimelineEvaluationSample sample)
+    {
+        ArgumentNullException.ThrowIfNull(sample);
+        foreach (var (propId, rp) in _props)
+        {
+            var t = sample.PropTransformsById.TryGetValue(propId, out var evalT) ? evalT : rp.Prop.Transform;
+            var scale = float.IsFinite(t.Scale) && t.Scale > 0f ? t.Scale : 1f;
+            var basis = Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(t.YawDegrees), 0f)).Scaled(Vector3.One * scale);
+            rp.RootNode.Transform = new Transform3D(basis, new Vector3(t.Position.X, t.Position.Y, t.Position.Z));
+        }
+    }
+
     public bool TryGetWorldBounds(string propId, out Aabb worldBounds)
     {
         worldBounds = default;

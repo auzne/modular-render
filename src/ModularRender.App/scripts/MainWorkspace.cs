@@ -533,7 +533,8 @@ public partial class MainWorkspace : Control
             propStage: _propStage,
             sceneryStage: _sceneryStage,
             isPlaybackRunning: () => _isPlaying,
-            reportStatus: SetStatus);
+            reportStatus: SetStatus,
+            getPlayheadTime: () => _playbackTime);
         _transitionGhosts = new TransitionGhostController(sceneViewport, _rigAdapter, _assetResolver);
 
         _recentProjects = new RecentProjectsStore(ResolveConfigFilePath("recent_projects.json"));
@@ -549,7 +550,8 @@ public partial class MainWorkspace : Control
             _lookbookController,
             _transitionGhosts,
             _propStage,
-            _selectionHighlight);
+            _selectionHighlight,
+            _sceneryStage);
         _exportDialog = new ExportRenderDialog(
             _sceneRenderer,
             () => _compiledTimeline,
@@ -744,6 +746,7 @@ public partial class MainWorkspace : Control
             _characterStage is not null && _characterStage.TryGetSecondaryMotionStatus(trackId, out var status)
                 ? status
                 : null;
+        _sequencerPanel.InspectorPanel.EvaluationSampleProvider = () => _lastEvaluationSample;
         _sequencerPanel.RebakeSecondaryMotionRequested += trackId =>
         {
             _characterStage?.ForceRebakeSecondaryMotion(trackId);
@@ -2166,6 +2169,8 @@ public partial class MainWorkspace : Control
 
         // Pass 1: Evaluate character tracks and pose all 3D skeletons to extract exact world Head/Chest bone anchors.
         var initialSample = _compiledTimeline.Evaluate(timeSeconds);
+        _propStage?.ApplyEvaluatedTransforms(initialSample);
+        _sceneryStage?.ApplyEvaluatedTransforms(initialSample);
         var liveBoneAnchors = _characterStage.ApplyCharacterStates(initialSample);
 
         // Pass 2: Evaluate full scene with live Head/Chest bone anchors so Director Assist cameras track animated poses!
@@ -2207,6 +2212,8 @@ public partial class MainWorkspace : Control
             _timeLabel.Text = $"{sample.TimeSeconds:0.00}s / {_compiledTimeline.TotalDuration:0.00}s";
 
         _sequencerPanel?.SetPlayheadTime(sample.TimeSeconds, sample.FrameIndex);
+        if (!_isPlaying)
+            _sequencerPanel?.InspectorPanel.RefreshForPlayheadTime();
         UpdateActiveReadout(sample);
     }
 

@@ -156,6 +156,12 @@ public sealed record SceneProp
     [JsonPropertyName("anchors")]
     public IReadOnlyList<PropAnchor> Anchors { get; init; } = [];
 
+    /// <summary>
+    /// Optional instantaneous world-transform cues (Move / Rotate / Scale) applied at explicit timestamps along the timeline.
+    /// </summary>
+    [JsonPropertyName("transform_cues")]
+    public IReadOnlyList<SceneTransformCue> TransformCues { get; init; } = [];
+
     public PropAnchor? TryGetAnchor(string? anchorId)
     {
         if (Anchors.Count == 0)
@@ -490,6 +496,12 @@ public sealed record SceneScenery
 
     [JsonPropertyName("hide_reference_floor")]
     public bool HideReferenceFloor { get; init; } = true;
+
+    /// <summary>
+    /// Optional instantaneous world-transform cues (Move / Rotate / Scale) applied at explicit timestamps along the timeline.
+    /// </summary>
+    [JsonPropertyName("transform_cues")]
+    public IReadOnlyList<SceneTransformCue> TransformCues { get; init; } = [];
 
     public IReadOnlyList<string> Validate()
     {

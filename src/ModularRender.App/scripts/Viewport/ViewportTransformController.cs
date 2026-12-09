@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using Godot;
 using ModularRender.App.UI;
@@ -50,6 +51,7 @@ public sealed class ViewportTransformController
     private readonly PropStageController? _propStage;
     private readonly SceneryStageController? _sceneryStage;
     private readonly Func<bool>? _isPlaybackRunning;
+    private readonly Func<float>? _getPlayheadTime;
     private readonly Action<string, bool>? _reportStatus;
 
     private readonly Node3D _guideRoot;
@@ -64,6 +66,11 @@ public sealed class ViewportTransformController
     private string _targetName = string.Empty;
     private SceneTransform _originalTransform;
     private SceneTransform _currentTransform;
+    private bool _isKeyingTransformCue;
+    private float _keyCueTimeSeconds;
+    private SceneTransformCueTargetKind _cueTargetKind;
+    private string _cueTargetId = string.Empty;
+    private IReadOnlyList<SceneTransformCue> _originalCues = [];
     private Vector3 _pivotWorld;
     private Vector3 _startWorldHit;
     private Vector2 _pivotScreen;
@@ -86,7 +93,8 @@ public sealed class ViewportTransformController
         PropStageController? propStage = null,
         SceneryStageController? sceneryStage = null,
         Func<bool>? isPlaybackRunning = null,
-        Action<string, bool>? reportStatus = null)
+        Action<string, bool>? reportStatus = null,
+        Func<float>? getPlayheadTime = null)
     {
         _viewportContainer = viewportContainer ?? throw new ArgumentNullException(nameof(viewportContainer));
         ArgumentNullException.ThrowIfNull(sceneParent);
@@ -102,6 +110,7 @@ public sealed class ViewportTransformController
         _sceneryStage = sceneryStage;
         _isPlaybackRunning = isPlaybackRunning;
         _reportStatus = reportStatus;
+        _getPlayheadTime = getPlayheadTime;
 
         _guideRoot = new Node3D { Name = "ViewportTransformGuide", Visible = false };
         sceneParent.AddChild(_guideRoot);
@@ -262,8 +271,15 @@ public sealed class ViewportTransformController
             return false;
         }
 
-        if (!TryReadTargetTransform(_getSelection(), out var sel, out var name, out var currentT, out var pivotWorld))
+        if (!TryReadTargetTransform(_getSelection(), out var sel, out var name, out var currentT, out var pivotWorld, out var cueKind, out var cueTargetId))
             return false;
+
+        var playhead = _getPlayheadTime?.Invoke() ?? 0f;
+        _isKeyingTransformCue = playhead > 0.005f;
+        _keyCueTimeSeconds = MathF.Round(MathF.Max(0f, playhead), 2);
+        _cueTargetKind = cueKind;
+        _cueTargetId = cueTargetId;
+        _originalCues = _getProject().GetTransformCues(cueKind, cueTargetId);
 
         _mode = mode;
         _constraint = AxisConstraint.PlaneXZ;
@@ -305,11 +321,22 @@ public sealed class ViewportTransformController
         var finalTransform = _currentTransform;
         var origTransform = _originalTransform;
         var sel = _targetSelection;
+        var finishedMode = _mode;
+        var wasCueMode = _isKeyingTransformCue;
+        var cueTime = _keyCueTimeSeconds;
+        var cueKind = _cueTargetKind;
+        var cueTargetId = _cueTargetId;
+        var origCues = _originalCues;
 
         EndModalState();
 
+        var project = _getProject();
+
         // Restore original momentarily, then execute a single reversible Undo/Redo command.
-        ApplyLivePreviewTransform(sel, origTransform);
+        if (wasCueMode)
+            project.SetTransformCues(cueKind, cueTargetId, origCues);
+        else
+            ApplyLivePreviewTransform(sel, origTransform, isCueMode: false, finishedMode, cueTime, cueKind, cueTargetId, origCues);
 
         if (finalTransform == origTransform)
         {
@@ -317,7 +344,25 @@ public sealed class ViewportTransformController
             return;
         }
 
-        var project = _getProject();
+        if (wasCueMode)
+        {
+            var posChannel = finishedMode == TransformMode.Move ? finalTransform.Position : (SceneVec3?)null;
+            var yawChannel = finishedMode == TransformMode.Rotate ? finalTransform.YawDegrees : (float?)null;
+            var scaleChannel = finishedMode == TransformMode.Scale ? finalTransform.Scale : (float?)null;
+            var cmd = new UpsertTransformCueCommand(
+                project,
+                cueKind,
+                cueTargetId,
+                cueTime,
+                position: posChannel,
+                yawDegrees: yawChannel,
+                scale: scaleChannel);
+            _history.Execute(cmd, allowMerge: false);
+            var badge = cmd.ResultingCue?.TypeBadge ?? finishedMode.ToString();
+            _reportStatus?.Invoke($"Keyed Transform Cue ({badge}) @ {cueTime:0.00}s.", false);
+            return;
+        }
+
         switch (sel.Kind)
         {
             case SequencerSelectionKind.CharacterTrack or SequencerSelectionKind.CharacterLayer
@@ -344,9 +389,18 @@ public sealed class ViewportTransformController
 
         var orig = _originalTransform;
         var sel = _targetSelection;
+        var mode = _mode;
+        var wasCueMode = _isKeyingTransformCue;
+        var cueTime = _keyCueTimeSeconds;
+        var cueKind = _cueTargetKind;
+        var cueTargetId = _cueTargetId;
+        var origCues = _originalCues;
         EndModalState();
 
-        ApplyLivePreviewTransform(sel, orig);
+        if (wasCueMode)
+            _getProject().SetTransformCues(cueKind, cueTargetId, origCues);
+        else
+            ApplyLivePreviewTransform(sel, orig, isCueMode: false, mode, cueTime, cueKind, cueTargetId, origCues);
         _refreshLiveViewport();
     }
 
@@ -475,7 +529,7 @@ public sealed class ViewportTransformController
                 }
             }
 
-            ApplyLivePreviewTransform(_targetSelection, _currentTransform);
+            ApplyLivePreviewTransform(_targetSelection, _currentTransform, _isKeyingTransformCue, _mode, _keyCueTimeSeconds, _cueTargetKind, _cueTargetId, _originalCues);
             _refreshLiveViewport();
         }
 
@@ -551,7 +605,7 @@ public sealed class ViewportTransformController
             _currentTransform = _originalTransform with { Scale = MathF.Round(clampedScale, 3) };
         }
 
-        ApplyLivePreviewTransform(_targetSelection, _currentTransform);
+        ApplyLivePreviewTransform(_targetSelection, _currentTransform, _isKeyingTransformCue, _mode, _keyCueTimeSeconds, _cueTargetKind, _cueTargetId, _originalCues);
         _refreshLiveViewport();
         UpdateHudText();
     }
@@ -706,10 +760,23 @@ public sealed class ViewportTransformController
         out SequencerSelection resolvedSelection,
         out string targetName,
         out SceneTransform transform,
-        out Vector3 pivotWorld)
+        out Vector3 pivotWorld,
+        out SceneTransformCueTargetKind cueKind,
+        out string cueTargetId)
     {
         var project = _getProject();
         var sample = _getLastSample();
+
+        if (selection.Kind == SequencerSelectionKind.TransformCue && selection.TrackId is string cueOwnerId)
+        {
+            selection = selection.TargetKind switch
+            {
+                SceneTransformCueTargetKind.Character => new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: cueOwnerId),
+                SceneTransformCueTargetKind.Prop => new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: cueOwnerId),
+                SceneTransformCueTargetKind.Scenery => new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: cueOwnerId),
+                _ => default
+            };
+        }
 
         switch (selection.Kind)
         {
@@ -718,11 +785,12 @@ public sealed class ViewportTransformController
             {
                 resolvedSelection = selection;
                 targetName = ct.DisplayName;
-                transform = ct.InitialTransform;
-                var evalPos = sample is not null && sample.CharactersByTrackId.TryGetValue(tid, out var st)
-                    ? st.WorldTransform.Position
-                    : ct.InitialTransform.Position;
-                pivotWorld = new Vector3(evalPos.X, evalPos.Y, evalPos.Z);
+                transform = sample is not null && sample.CharactersByTrackId.TryGetValue(tid, out var st)
+                    ? st.WorldTransform
+                    : ct.InitialTransform;
+                pivotWorld = new Vector3(transform.Position.X, transform.Position.Y, transform.Position.Z);
+                cueKind = SceneTransformCueTargetKind.Character;
+                cueTargetId = tid;
                 return true;
             }
 
@@ -731,8 +799,12 @@ public sealed class ViewportTransformController
             {
                 resolvedSelection = selection;
                 targetName = prop.DisplayName;
-                transform = prop.Transform;
-                pivotWorld = new Vector3(prop.Transform.Position.X, prop.Transform.Position.Y, prop.Transform.Position.Z);
+                transform = sample is not null && sample.PropTransformsById.TryGetValue(pid, out var pt)
+                    ? pt
+                    : prop.Transform;
+                pivotWorld = new Vector3(transform.Position.X, transform.Position.Y, transform.Position.Z);
+                cueKind = SceneTransformCueTargetKind.Prop;
+                cueTargetId = pid;
                 return true;
             }
 
@@ -741,8 +813,12 @@ public sealed class ViewportTransformController
             {
                 resolvedSelection = selection;
                 targetName = sc.DisplayName;
-                transform = sc.Transform;
-                pivotWorld = new Vector3(sc.Transform.Position.X, sc.Transform.Position.Y, sc.Transform.Position.Z);
+                transform = sample is not null && sample.SceneryTransformsById.TryGetValue(scid, out var sct)
+                    ? sct
+                    : sc.Transform;
+                pivotWorld = new Vector3(transform.Position.X, transform.Position.Y, transform.Position.Z);
+                cueKind = SceneTransformCueTargetKind.Scenery;
+                cueTargetId = scid;
                 return true;
             }
 
@@ -751,13 +827,38 @@ public sealed class ViewportTransformController
                 targetName = string.Empty;
                 transform = SceneTransform.Identity;
                 pivotWorld = Vector3.Zero;
+                cueKind = SceneTransformCueTargetKind.Character;
+                cueTargetId = string.Empty;
                 return false;
         }
     }
 
-    private void ApplyLivePreviewTransform(SequencerSelection sel, SceneTransform transform)
+    private void ApplyLivePreviewTransform(
+        SequencerSelection sel,
+        SceneTransform transform,
+        bool isCueMode,
+        TransformMode activeMode,
+        float cueTimeSeconds,
+        SceneTransformCueTargetKind cueKind,
+        string cueTargetId,
+        IReadOnlyList<SceneTransformCue> originalCues)
     {
         var project = _getProject();
+        if (isCueMode)
+        {
+            var posChannel = activeMode == TransformMode.Move ? transform.Position : (SceneVec3?)null;
+            var yawChannel = activeMode == TransformMode.Rotate ? transform.YawDegrees : (float?)null;
+            var scaleChannel = activeMode == TransformMode.Scale ? transform.Scale : (float?)null;
+            var (previewList, _) = TransformCueEvaluator.UpsertMergedCue(
+                originalCues,
+                cueTimeSeconds,
+                posChannel,
+                yawChannel,
+                scaleChannel);
+            project.SetTransformCues(cueKind, cueTargetId, previewList);
+            return;
+        }
+
         switch (sel.Kind)
         {
             case SequencerSelectionKind.CharacterTrack or SequencerSelectionKind.CharacterLayer
@@ -837,6 +938,7 @@ public sealed class ViewportTransformController
     private void UpdateHudText()
     {
         var numTag = string.IsNullOrEmpty(_numericBuffer) ? string.Empty : $"  [Typed: {_numericBuffer}]";
+        var cueTag = _isKeyingTransformCue ? $" [Cue @ {_keyCueTimeSeconds:0.00}s]" : string.Empty;
         if (_mode == TransformMode.Move)
         {
             var dx = _currentTransform.Position.X - _originalTransform.Position.X;
@@ -852,13 +954,13 @@ public sealed class ViewportTransformController
                 _ => "XZ"
             };
             _hudLabel.Text =
-                $"Move '{_targetName}' [{axisTag}]  dX:{dx:+0.00;-0.00;0.00}m  dY:{dy:+0.00;-0.00;0.00}m  dZ:{dz:+0.00;-0.00;0.00}m{numTag}   |   X/Y/Z axis · Ctrl snap · LMB/Enter confirm · RMB/Esc cancel";
+                $"Move '{_targetName}'{cueTag} [{axisTag}]  dX:{dx:+0.00;-0.00;0.00}m  dY:{dy:+0.00;-0.00;0.00}m  dZ:{dz:+0.00;-0.00;0.00}m{numTag}   |   X/Y/Z axis · Ctrl snap · LMB/Enter confirm · RMB/Esc cancel";
         }
         else if (_mode == TransformMode.Rotate)
         {
             var dyaw = _currentTransform.YawDegrees - _originalTransform.YawDegrees;
             _hudLabel.Text =
-                $"Rotate '{_targetName}' [Y]  Yaw: {_currentTransform.YawDegrees:0.0}deg (d{dyaw:+0.0;-0.0;0.0}deg){numTag}   |   Type angle · Ctrl 15deg snap · LMB/Enter confirm · RMB/Esc cancel";
+                $"Rotate '{_targetName}'{cueTag} [Y]  Yaw: {_currentTransform.YawDegrees:0.0}deg (d{dyaw:+0.0;-0.0;0.0}deg){numTag}   |   Type angle · Ctrl 15deg snap · LMB/Enter confirm · RMB/Esc cancel";
         }
         else if (_mode == TransformMode.Scale)
         {
@@ -866,7 +968,7 @@ public sealed class ViewportTransformController
                 ? _currentTransform.Scale / _originalTransform.Scale
                 : 1f;
             _hudLabel.Text =
-                $"Scale '{_targetName}'  {_currentTransform.Scale:0.000}x (x{factor:0.00}){numTag}   |   Type factor · Ctrl snap · LMB/Enter confirm · RMB/Esc cancel";
+                $"Scale '{_targetName}'{cueTag}  {_currentTransform.Scale:0.000}x (x{factor:0.00}){numTag}   |   Type factor · Ctrl snap · LMB/Enter confirm · RMB/Esc cancel";
         }
     }
 

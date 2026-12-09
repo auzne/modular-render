@@ -389,6 +389,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _inspector.AddTimelineLayerRequested += AppendTimelineLayer;
         _inspector.AddCharacterStateCueRequested += trackId => AddCharacterStateCueAtTime(trackId, _playbackTime);
         _inspector.AddCharacterRagdollSpanRequested += trackId => AddCharacterRagdollSpanAtTime(trackId, _playbackTime);
+        _inspector.AddTransformCueRequested += (targetKind, targetId) => AddTransformCueAtTime(targetKind, targetId, _playbackTime);
+        _inspector.JumpToTimeRequested += t => ScrubRequested?.Invoke(t);
         _inspector.RebakeSecondaryMotionRequested += trackId => RebakeSecondaryMotionRequested?.Invoke(trackId);
         _inspector.RebakeRagdollRequested += trackId => RebakeRagdollRequested?.Invoke(trackId);
         _inspector.SelectionDeleted += () =>
@@ -540,6 +542,19 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 ApplySelection(new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: ragTrackId));
                 return true;
 
+            case SequencerSelectionKind.TransformCue when _selection.TrackId is string tOwnerId && _selection.ItemId is string tCueId:
+                if (_project.TryGetTransformCue(_selection.TargetKind, tOwnerId, tCueId) is null)
+                    return false;
+                _history.Execute(new RemoveTransformCueCommand(_project, _selection.TargetKind, tOwnerId, tCueId), allowMerge: false);
+                ApplySelection(_selection.TargetKind switch
+                {
+                    SceneTransformCueTargetKind.Character => new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: tOwnerId),
+                    SceneTransformCueTargetKind.Prop => new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: tOwnerId),
+                    SceneTransformCueTargetKind.Scenery => new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: tOwnerId),
+                    _ => default
+                });
+                return true;
+
             case SequencerSelectionKind.AudioTrack when _selection.TrackId is string audTrackId:
                 if (!_project.AudioTracks.Any(t => string.Equals(t.TrackId, audTrackId, StringComparison.Ordinal)))
                     return false;
@@ -578,6 +593,9 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
             case SequencerSelectionKind.CharacterRagdollSpan when _selection.TrackId is string ragCharId && _selection.ItemId is string ragSpanId:
                 return PromptRenameCharacterRagdollSpan(ragCharId, ragSpanId);
+
+            case SequencerSelectionKind.TransformCue when _selection.TrackId is string tOwnerId && _selection.ItemId is string tCueId:
+                return PromptRenameTransformCue(_selection.TargetKind, tOwnerId, tCueId);
 
             case SequencerSelectionKind.SceneProp when _selection.ItemId is string propId:
                 return PromptRenameProp(propId);
@@ -1661,6 +1679,17 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     ct.TrackId,
                     CompiledCharacter: compiledChar));
             }
+
+            // Compact Transform sub-row (only shown when this character has 1+ instantaneous transform cues)
+            if (ct.TransformCues.Count > 0)
+            {
+                AddTransformCuesSubRow(
+                    rows,
+                    palette,
+                    SceneTransformCueTargetKind.Character,
+                    ct.TrackId,
+                    ct.TransformCues.Count);
+            }
         }
 
         // Multi-Character Sync Locks Row (shown when any sync group exists)
@@ -1733,6 +1762,16 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
             _headersColumn.AddChild(propCell);
             rows.Add(new SequencerRowDescriptor(SequencerRowKind.SceneProp, prop.PropId, SceneProp: prop));
+
+            if (prop.TransformCues.Count > 0)
+            {
+                AddTransformCuesSubRow(
+                    rows,
+                    palette,
+                    SceneTransformCueTargetKind.Prop,
+                    prop.PropId,
+                    prop.TransformCues.Count);
+            }
         }
 
         // Imported Sceneries Rows
@@ -1789,6 +1828,16 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
             _headersColumn.AddChild(scCell);
             rows.Add(new SequencerRowDescriptor(SequencerRowKind.SceneScenery, scenery.SceneryId, SceneScenery: scenery));
+
+            if (scenery.TransformCues.Count > 0)
+            {
+                AddTransformCuesSubRow(
+                    rows,
+                    palette,
+                    SceneTransformCueTargetKind.Scenery,
+                    scenery.SceneryId,
+                    scenery.TransformCues.Count);
+            }
         }
 
         // Camera Track Row
@@ -2445,6 +2494,27 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 break;
             }
 
+            case SequencerRowKind.TransformCues:
+            {
+                var ownerId = row.TrackId;
+                var kind = row.TransformTargetKind;
+                var cues = _project.GetTransformCues(kind, ownerId);
+                var hitCue = cues.LastOrDefault(c => MathF.Abs((_contextClickTime - c.StartTime) * _pixelsPerSecond) <= 44f);
+                if (hitCue is not null)
+                {
+                    AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameTransformCue(kind, ownerId, hitCue.CueId));
+                    AddContextItem(ref id, "Jump Playhead to Cue", () => ScrubRequested?.Invoke(hitCue.StartTime));
+                    AddContextItem(ref id, "Delete Transform Cue  [Del]", () =>
+                    {
+                        _history.Execute(new RemoveTransformCueCommand(_project, kind, ownerId, hitCue.CueId), allowMerge: false);
+                    });
+                    _contextMenu.AddSeparator();
+                }
+
+                AddContextItem(ref id, "Add Transform Cue Here", () => AddTransformCueAtTime(kind, ownerId, _contextClickTime));
+                break;
+            }
+
             case SequencerRowKind.Camera:
             {
                 var hitShot = _project.CameraTrack.Shots.LastOrDefault(s => _contextClickTime >= s.StartTime && _contextClickTime <= s.EndTime);
@@ -2612,6 +2682,106 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         return panel;
     }
 
+    private void AddTransformCuesSubRow(
+        List<SequencerRowDescriptor> rows,
+        WorkspaceThemePalette palette,
+        SceneTransformCueTargetKind targetKind,
+        string ownerId,
+        int cueCount)
+    {
+        var isSelected = _selection.Kind == SequencerSelectionKind.TransformCue &&
+                         _selection.TargetKind == targetKind &&
+                         string.Equals(_selection.TrackId, ownerId, StringComparison.Ordinal);
+        var cell = CreateHeaderCell(TrackRowHeight, isSelected ? palette.ButtonPressed : new Color(0.14f, 0.20f, 0.26f));
+        var box = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        cell.AddChild(box);
+
+        box.AddChild(new Label
+        {
+            Text = $"  ↳ Transform ({cueCount})",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            ClipText = true,
+            Modulate = new Color(0.56f, 0.88f, 0.98f)
+        });
+
+        var addBtn = new Button
+        {
+            Text = "+",
+            TooltipText = "Add or merge instantaneous Move/Rotate/Scale cue at playhead",
+            CustomMinimumSize = new Vector2(22, 0)
+        };
+        addBtn.Pressed += () => AddTransformCueAtTime(targetKind, ownerId, _playbackTime);
+        box.AddChild(addBtn);
+
+        _headersColumn.AddChild(cell);
+        rows.Add(new SequencerRowDescriptor(
+            SequencerRowKind.TransformCues,
+            ownerId,
+            TransformTargetKind: targetKind));
+    }
+
+    private void AddTransformCueAtTime(SceneTransformCueTargetKind targetKind, string ownerId, float timeSeconds)
+    {
+        if (_project is null || _isPlaybackLocked)
+            return;
+
+        var evalSample = _inspector.EvaluationSampleProvider?.Invoke();
+        var liveTransform = targetKind switch
+        {
+            SceneTransformCueTargetKind.Character => evalSample is not null && evalSample.CharactersByTrackId.TryGetValue(ownerId, out var c)
+                ? c.WorldTransform
+                : (_project.TryGetCharacterTrack(ownerId)?.InitialTransform ?? SceneTransform.Identity),
+            SceneTransformCueTargetKind.Prop => evalSample is not null && evalSample.PropTransformsById.TryGetValue(ownerId, out var p)
+                ? p
+                : (_project.TryGetProp(ownerId)?.Transform ?? SceneTransform.Identity),
+            SceneTransformCueTargetKind.Scenery => evalSample is not null && evalSample.SceneryTransformsById.TryGetValue(ownerId, out var s)
+                ? s
+                : (_project.TryGetScenery(ownerId)?.Transform ?? SceneTransform.Identity),
+            _ => SceneTransform.Identity
+        };
+
+        var cmd = new UpsertTransformCueCommand(
+            _project,
+            targetKind,
+            ownerId,
+            MathF.Round(MathF.Max(0f, timeSeconds), 2),
+            position: liveTransform.Position,
+            yawDegrees: liveTransform.YawDegrees,
+            scale: liveTransform.Scale);
+        _history.Execute(cmd, allowMerge: false);
+        if (cmd.ResultingCue is SceneTransformCue created)
+        {
+            ApplySelection(new SequencerSelection(
+                SequencerSelectionKind.TransformCue,
+                TrackId: ownerId,
+                ItemId: created.CueId,
+                TargetKind: targetKind));
+        }
+    }
+
+    private bool PromptRenameTransformCue(SceneTransformCueTargetKind targetKind, string ownerId, string cueId)
+    {
+        if (_project?.TryGetTransformCue(targetKind, ownerId, cueId) is not SceneTransformCue cue)
+            return false;
+
+        OpenRenameDialog(
+            "Rename Transform Cue",
+            cue.Label ?? cue.TypeBadge,
+            newName =>
+            {
+                if (_project?.TryGetTransformCue(targetKind, ownerId, cueId) is SceneTransformCue cur)
+                {
+                    var trimmed = newName.Trim();
+                    _history.Execute(new UpdateTransformCueCommand(
+                        _project,
+                        targetKind,
+                        ownerId,
+                        cur with { Label = string.IsNullOrWhiteSpace(trimmed) ? null : trimmed }), allowMerge: false);
+                }
+            });
+        return true;
+    }
+
     private enum SequencerRowKind
     {
         Character,
@@ -2619,6 +2789,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         CharacterLayer,
         CharacterCues,
         CharacterRagdoll,
+        TransformCues,
         SyncGroup,
         SceneProp,
         SceneScenery,
@@ -2634,7 +2805,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         CompiledCharacterTimelineLayer? CompiledLayer = null,
         AudioTrack? AudioTrack = null,
         SceneProp? SceneProp = null,
-        SceneScenery? SceneScenery = null);
+        SceneScenery? SceneScenery = null,
+        SceneTransformCueTargetKind TransformTargetKind = SceneTransformCueTargetKind.Character);
 
     /// <summary>
     /// Custom-drawn time-proportional multi-track lane canvas with interactive ruler scrubbing,
@@ -3012,6 +3184,10 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     HandleCharacterRagdollLaneClick(ragCct, pos.X, clickedTime);
                     break;
 
+                case SequencerRowKind.TransformCues:
+                    HandleTransformCuesLaneClick(row.TransformTargetKind, row.TrackId, pos.X, clickedTime);
+                    break;
+
                 case SequencerRowKind.SyncGroup:
                     HandleSyncLaneClick(pos.X, clickedTime);
                     break;
@@ -3163,6 +3339,46 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         {
             var labelLen = Math.Max(4, cue.EffectiveLabel.Length);
             return Math.Clamp(22f + (labelLen * 6.8f), 48f, 150f);
+        }
+
+        private void HandleTransformCuesLaneClick(SceneTransformCueTargetKind targetKind, string ownerId, float mouseX, float clickedTime)
+        {
+            if (_project is null)
+                return;
+
+            var cues = _project.GetTransformCues(targetKind, ownerId);
+            foreach (var cue in cues.Reverse())
+            {
+                var cx = cue.StartTime * _pixelsPerSecond;
+                var pillWidth = EstimateTransformCuePillWidth(cue);
+                if (mouseX >= cx - 8f && mouseX <= cx + pillWidth + 6f)
+                {
+                    SelectionRequested?.Invoke(new SequencerSelection(
+                        SequencerSelectionKind.TransformCue,
+                        TrackId: ownerId,
+                        ItemId: cue.CueId,
+                        TargetKind: targetKind));
+                    _dragHasMoved = false;
+                    _pendingClickScrubTime = cue.StartTime;
+                    _dragOp = new DragOperation(DragMode.MoveTransformCue, ownerId, cue.CueId, mouseX, cue.StartTime, 0f, targetKind);
+                    return;
+                }
+            }
+
+            SelectionRequested?.Invoke(targetKind switch
+            {
+                SceneTransformCueTargetKind.Character => new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: ownerId),
+                SceneTransformCueTargetKind.Prop => new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: ownerId),
+                SceneTransformCueTargetKind.Scenery => new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: ownerId),
+                _ => default
+            });
+            ScrubRequested?.Invoke(clickedTime);
+        }
+
+        private static float EstimateTransformCuePillWidth(SceneTransformCue cue)
+        {
+            var labelLen = Math.Max(3, cue.EffectiveLabel.Length);
+            return Math.Clamp(22f + (labelLen * 6.8f), 44f, 145f);
         }
 
         private void HandleCharacterRagdollLaneClick(CompiledCharacterTrack cct, float mouseX, float clickedTime)
@@ -3412,6 +3628,19 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     break;
                 }
 
+                case DragMode.MoveTransformCue:
+                {
+                    var cue = _project.TryGetTransformCue(_dragOp.TransformTargetKind, _dragOp.TrackId, _dragOp.ItemId);
+                    if (cue is not null)
+                    {
+                        var newStart = MathF.Round(MathF.Max(0f, _dragOp.InitialStart + deltaSeconds), 2);
+                        if (MathF.Abs(newStart - cue.StartTime) > 0.005f)
+                            _history.Execute(new UpdateTransformCueCommand(_project, _dragOp.TransformTargetKind, _dragOp.TrackId, cue with { StartTime = newStart }));
+                    }
+
+                    break;
+                }
+
                 case DragMode.ResizeSyncGroup:
                 {
                     var sync = _project.TryGetSyncGroup(_dragOp.ItemId);
@@ -3610,6 +3839,23 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     break;
                 }
 
+                case SequencerRowKind.TransformCues:
+                {
+                    var cues = _project.GetTransformCues(row.TransformTargetKind, row.TrackId);
+                    foreach (var cue in cues.Reverse())
+                    {
+                        var cx = cue.StartTime * _pixelsPerSecond;
+                        var pillW = EstimateTransformCuePillWidth(cue);
+                        if (mouseX >= cx - 8f && mouseX <= cx + pillW + 6f)
+                        {
+                            MouseDefaultCursorShape = CursorShape.Move;
+                            return;
+                        }
+                    }
+
+                    break;
+                }
+
                 case SequencerRowKind.SyncGroup:
                 {
                     var hitSync = _project.SyncGroups.LastOrDefault(s => hoverTime >= s.StartTime && hoverTime <= s.EndTime);
@@ -3733,14 +3979,17 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 {
                     case SequencerRowKind.Character when row.CompiledCharacter is CompiledCharacterTrack cct && row.CompiledLayer is CompiledCharacterTimelineLayer singleLayer:
                         DrawCharacterLayerLane(font, cct, singleLayer, yTop);
+                        DrawTransformCueAlignmentTicks(cct.Track.TransformCues, yTop);
                         break;
 
                     case SequencerRowKind.CharacterGroupHeader when row.CompiledCharacter is CompiledCharacterTrack groupCct:
                         DrawCharacterGroupSummaryLane(font, groupCct, yTop);
+                        DrawTransformCueAlignmentTicks(groupCct.Track.TransformCues, yTop);
                         break;
 
                     case SequencerRowKind.CharacterLayer when row.CompiledCharacter is CompiledCharacterTrack layerCct && row.CompiledLayer is CompiledCharacterTimelineLayer compiledLayer:
                         DrawCharacterLayerLane(font, layerCct, compiledLayer, yTop);
+                        DrawTransformCueAlignmentTicks(layerCct.Track.TransformCues, yTop);
                         break;
 
                     case SequencerRowKind.CharacterCues when row.CompiledCharacter is CompiledCharacterTrack cuesCct:
@@ -3751,16 +4000,22 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                         DrawCharacterRagdollLane(font, ragCct, yTop, size.X);
                         break;
 
+                    case SequencerRowKind.TransformCues:
+                        DrawTransformCuesLane(font, row.TransformTargetKind, row.TrackId, yTop, size.X);
+                        break;
+
                     case SequencerRowKind.SyncGroup:
                         DrawSyncGroupLane(font, _project.SyncGroups, yTop);
                         break;
 
                     case SequencerRowKind.SceneProp when row.SceneProp is SceneProp prop:
                         DrawPropSummaryLane(font, prop, yTop, size.X);
+                        DrawTransformCueAlignmentTicks(prop.TransformCues, yTop);
                         break;
 
                     case SequencerRowKind.SceneScenery when row.SceneScenery is SceneScenery scenery:
                         DrawScenerySummaryLane(font, scenery, yTop, size.X);
+                        DrawTransformCueAlignmentTicks(scenery.TransformCues, yTop);
                         break;
 
                     case SequencerRowKind.Camera:
@@ -4074,6 +4329,84 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             }
         }
 
+        private void DrawTransformCueAlignmentTicks(IReadOnlyList<SceneTransformCue>? cues, float yTop)
+        {
+            if (cues is null || cues.Count == 0)
+                return;
+
+            var tickColor = new Color(0.45f, 0.86f, 0.98f, 0.42f);
+            for (var i = 0; i < cues.Count; i++)
+            {
+                var x = cues[i].StartTime * _pixelsPerSecond;
+                DrawLine(new Vector2(x, yTop + 1f), new Vector2(x, yTop + TrackRowHeight - 1f), tickColor, 1.25f);
+                DrawColoredPolygon(
+                    [
+                        new Vector2(x, yTop + TrackRowHeight - 5f),
+                        new Vector2(x + 3.5f, yTop + TrackRowHeight - 1f),
+                        new Vector2(x - 3.5f, yTop + TrackRowHeight - 1f)
+                    ],
+                    new Color(0.56f, 0.90f, 1.0f, 0.72f));
+            }
+        }
+
+        private void DrawTransformCuesLane(Font? font, SceneTransformCueTargetKind targetKind, string ownerId, float yTop, float totalWidth)
+        {
+            if (_project is null)
+                return;
+
+            DrawRect(new Rect2(0, yTop + 6f, totalWidth, TrackRowHeight - 12f), new Color(0.13f, 0.21f, 0.28f, 0.42f));
+
+            var midY = yTop + (TrackRowHeight * 0.5f);
+            var cues = _project.GetTransformCues(targetKind, ownerId);
+            foreach (var cue in cues)
+            {
+                var cx = cue.StartTime * _pixelsPerSecond;
+                var pillW = EstimateTransformCuePillWidth(cue);
+                var isSelected = _selection.Kind == SequencerSelectionKind.TransformCue &&
+                                 _selection.TargetKind == targetKind &&
+                                 string.Equals(_selection.TrackId, ownerId, StringComparison.Ordinal) &&
+                                 string.Equals(_selection.ItemId, cue.CueId, StringComparison.Ordinal);
+
+                var channelCount = (cue.HasMove ? 1 : 0) + (cue.HasRotate ? 1 : 0) + (cue.HasScale ? 1 : 0);
+                var fill = channelCount > 1
+                    ? new Color(0.22f, 0.48f, 0.66f, 0.92f)
+                    : cue.HasMove
+                        ? new Color(0.20f, 0.44f, 0.68f, 0.92f)
+                        : cue.HasRotate
+                            ? new Color(0.24f, 0.52f, 0.36f, 0.92f)
+                            : new Color(0.62f, 0.42f, 0.20f, 0.92f);
+
+                var rect = new Rect2(cx, yTop + 5f, pillW, TrackRowHeight - 10f);
+                DrawRect(rect, fill);
+                DrawRect(
+                    rect,
+                    isSelected ? new Color(1.0f, 0.92f, 0.42f) : fill.Lightened(0.38f),
+                    filled: false,
+                    width: isSelected ? 2f : 1f);
+
+                DrawColoredPolygon(
+                    [
+                        new Vector2(cx, midY - 5f),
+                        new Vector2(cx + 5f, midY),
+                        new Vector2(cx, midY + 5f),
+                        new Vector2(cx - 5f, midY)
+                    ],
+                    isSelected ? new Color(1.0f, 0.92f, 0.42f) : new Color(0.64f, 0.94f, 1.0f));
+
+                if (font is not null)
+                {
+                    DrawString(
+                        font,
+                        new Vector2(cx + 8f, yTop + 23f),
+                        cue.EffectiveLabel,
+                        HorizontalAlignment.Left,
+                        pillW - 12f,
+                        11,
+                        new Color(0.95f, 0.98f, 1.0f));
+                }
+            }
+        }
+
         private void DrawCharacterCuesLane(Font? font, CompiledCharacterTrack cct, float yTop, float totalWidth)
         {
             DrawRect(new Rect2(0, yTop + 6f, totalWidth, TrackRowHeight - 12f), new Color(0.14f, 0.22f, 0.24f, 0.40f));
@@ -4303,6 +4636,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             MoveCharacterStateCue,
             MoveCharacterRagdollSpan,
             ResizeCharacterRagdollSpan,
+            MoveTransformCue,
             MoveAudioClip,
             ResizeAudioClip
         }
@@ -4313,6 +4647,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             string ItemId,
             float StartMouseX,
             float InitialStart,
-            float InitialDuration);
+            float InitialDuration,
+            SceneTransformCueTargetKind TransformTargetKind = SceneTransformCueTargetKind.Character);
     }
 }

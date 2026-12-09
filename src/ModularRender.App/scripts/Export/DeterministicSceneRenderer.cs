@@ -52,6 +52,7 @@ public sealed class DeterministicSceneRenderer
     private readonly LookbookViewportController _lookbookController;
     private readonly TransitionGhostController? _transitionGhosts;
     private readonly PropStageController? _propStage;
+    private readonly SceneryStageController? _sceneryStage;
     private readonly SelectionHighlightController? _selectionHighlight;
 
     public DeterministicSceneRenderer(
@@ -63,7 +64,8 @@ public sealed class DeterministicSceneRenderer
         LookbookViewportController lookbookController,
         TransitionGhostController? transitionGhosts = null,
         PropStageController? propStage = null,
-        SelectionHighlightController? selectionHighlight = null)
+        SelectionHighlightController? selectionHighlight = null,
+        SceneryStageController? sceneryStage = null)
     {
         _hostNode = hostNode ?? throw new ArgumentNullException(nameof(hostNode));
         _sourceSceneViewport = sourceSceneViewport ?? throw new ArgumentNullException(nameof(sourceSceneViewport));
@@ -73,6 +75,7 @@ public sealed class DeterministicSceneRenderer
         _lookbookController = lookbookController ?? throw new ArgumentNullException(nameof(lookbookController));
         _transitionGhosts = transitionGhosts;
         _propStage = propStage;
+        _sceneryStage = sceneryStage;
         _selectionHighlight = selectionHighlight;
     }
 
@@ -251,6 +254,8 @@ public sealed class DeterministicSceneRenderer
 
                 // Two-pass deterministic scene evaluation (poses skeletons -> extracts Head/Chest anchors -> frames camera).
                 var pass1 = timeline.Evaluate(step.TimeSeconds);
+                _propStage?.ApplyEvaluatedTransforms(pass1);
+                _sceneryStage?.ApplyEvaluatedTransforms(pass1);
                 var liveAnchors = _characterStage.ApplyCharacterStates(pass1);
                 var sample = timeline.Evaluate(step.TimeSeconds, liveAnchors);
 

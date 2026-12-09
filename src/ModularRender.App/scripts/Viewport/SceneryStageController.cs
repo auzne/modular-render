@@ -96,6 +96,21 @@ public sealed class SceneryStageController
     }
 
     /// <summary>
+    /// Applies evaluated per-timestamp transforms (from <see cref="SceneTransformCue"/>s) to all runtime sceneries.
+    /// </summary>
+    public void ApplyEvaluatedTransforms(TimelineEvaluationSample sample)
+    {
+        ArgumentNullException.ThrowIfNull(sample);
+        foreach (var (sceneryId, rs) in _sceneries)
+        {
+            var t = sample.SceneryTransformsById.TryGetValue(sceneryId, out var evalT) ? evalT : rs.Scenery.Transform;
+            var scale = float.IsFinite(t.Scale) && t.Scale > 0f ? t.Scale : 1f;
+            var basis = Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(t.YawDegrees), 0f)).Scaled(Vector3.One * scale);
+            rs.RootNode.Transform = new Transform3D(basis, new Vector3(t.Position.X, t.Position.Y, t.Position.Z));
+        }
+    }
+
+    /// <summary>
     /// Extracts cached world-space static triangles from all visible imported sceneries
     /// for deterministic Step 3.5 ragdoll collision baking.
     /// </summary>

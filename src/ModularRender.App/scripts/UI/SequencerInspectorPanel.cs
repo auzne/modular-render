@@ -21,6 +21,7 @@ public enum SequencerSelectionKind
     CharacterLayer,
     CharacterStateCue,
     CharacterRagdollSpan,
+    TransformCue,
     SceneProp,
     SceneScenery,
     SyncGroup,
@@ -34,7 +35,8 @@ public enum SequencerSelectionKind
 public readonly record struct SequencerSelection(
     SequencerSelectionKind Kind,
     string? TrackId = null,
-    string? ItemId = null);
+    string? ItemId = null,
+    SceneTransformCueTargetKind TargetKind = SceneTransformCueTargetKind.Character);
 
 /// <summary>
 /// Context-sensitive inspector inside the Timeline Sequencer dock for editing the selected
@@ -110,6 +112,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     private readonly SpinBox _charPosZSpin;
     private readonly SpinBox _charYawSpin;
     private readonly SpinBox _charScaleSpin;
+    private readonly HBoxContainer _charTransformCueHintRow;
+    private readonly Label _charTransformCueHintLabel;
+    private readonly Button _charAddTransformCueBtn;
     private readonly CheckBox _charLoopCheck;
     private readonly CheckBox _charRootMotionCheck;
     private readonly CheckBox _charScaleRootMotionCheck;
@@ -264,6 +269,8 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     // Scene Prop section
     private readonly VBoxContainer _propBox;
     private readonly LineEdit _propNameEdit;
+    private readonly HBoxContainer _propTransformCueHintRow;
+    private readonly Label _propTransformCueHintLabel;
     private readonly SpinBox _propPosXSpin;
     private readonly SpinBox _propPosYSpin;
     private readonly SpinBox _propPosZSpin;
@@ -272,12 +279,15 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     private readonly Control _propSeatHeightRow;
     private readonly SpinBox _propSeatHeightSpin;
     private readonly CheckBox _propVisibleCheck;
+    private readonly Button _propAddTransformCueBtn;
     private readonly Button _removePropBtn;
 
     // Scene Scenery section
     private readonly VBoxContainer _sceneryBox;
     private readonly LineEdit _sceneryNameEdit;
     private readonly Label _sceneryPathLabel;
+    private readonly HBoxContainer _sceneryTransformCueHintRow;
+    private readonly Label _sceneryTransformCueHintLabel;
     private readonly SpinBox _sceneryPosXSpin;
     private readonly SpinBox _sceneryPosYSpin;
     private readonly SpinBox _sceneryPosZSpin;
@@ -285,7 +295,24 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     private readonly SpinBox _sceneryScaleSpin;
     private readonly CheckBox _sceneryVisibleCheck;
     private readonly CheckBox _sceneryHideFloorCheck;
+    private readonly Button _sceneryAddTransformCueBtn;
     private readonly Button _removeSceneryBtn;
+
+    // Instantaneous Transform Cue section (Characters, Props, Sceneries)
+    private readonly VBoxContainer _transformCueBox;
+    private readonly Label _transformCueOwnerLabel;
+    private readonly LineEdit _transformCueLabelEdit;
+    private readonly SpinBox _transformCueTimeSpin;
+    private readonly CheckBox _transformCueMoveCheck;
+    private readonly SpinBox _transformCuePosXSpin;
+    private readonly SpinBox _transformCuePosYSpin;
+    private readonly SpinBox _transformCuePosZSpin;
+    private readonly CheckBox _transformCueRotateCheck;
+    private readonly SpinBox _transformCueYawSpin;
+    private readonly CheckBox _transformCueScaleCheck;
+    private readonly SpinBox _transformCueScaleSpin;
+    private readonly Button _transformCueJumpBtn;
+    private readonly Button _removeTransformCueBtn;
 
     // Multi-Character Sync Group section
     private readonly VBoxContainer _syncBox;
@@ -368,25 +395,40 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _charOffsetSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charBox.AddChild(MakeRow("Start Offset", _charOffsetSpin));
 
-        _charPosXSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m" };
-        _charPosXSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        (_charTransformCueHintRow, _charTransformCueHintLabel) = CreateTransformCueHintRow();
+        _charBox.AddChild(_charTransformCueHintRow);
+
+        _charPosXSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _charPosXSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: true, editYaw: false, editScale: false);
         _charBox.AddChild(MakeRow("Pos X", _charPosXSpin));
 
-        _charPosYSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.05, Suffix = "m" };
-        _charPosYSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charPosYSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.05, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _charPosYSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: true, editYaw: false, editScale: false);
         _charBox.AddChild(MakeRow("Pos Y", _charPosYSpin));
 
-        _charPosZSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m" };
-        _charPosZSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charPosZSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _charPosZSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: true, editYaw: false, editScale: false);
         _charBox.AddChild(MakeRow("Pos Z", _charPosZSpin));
 
         _charYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
-        _charYawSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charYawSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: false, editYaw: true, editScale: false);
         _charBox.AddChild(MakeRow("Facing Yaw", _charYawSpin));
 
         _charScaleSpin = new SpinBox { MinValue = 0.05, MaxValue = 10.0, Step = 0.05, Value = 1.0, Suffix = "x", AllowGreater = true };
-        _charScaleSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charScaleSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: false, editYaw: false, editScale: true);
         _charBox.AddChild(MakeRow("Scale", _charScaleSpin));
+
+        _charAddTransformCueBtn = new Button
+        {
+            Text = "+ Key Transform Cue @ Playhead",
+            TooltipText = "Add or merge an instantaneous Move/Rotate/Scale cue at the current playhead time"
+        };
+        _charAddTransformCueBtn.Pressed += () =>
+        {
+            if (_project is not null && _selection.TrackId is string tid)
+                AddTransformCueRequested?.Invoke(SceneTransformCueTargetKind.Character, tid);
+        };
+        _charBox.AddChild(_charAddTransformCueBtn);
 
         var charFlagsRow1 = new HBoxContainer();
         _charLoopCheck = new CheckBox { Text = "Loop", SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -400,7 +442,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _charScaleRootMotionCheck = new CheckBox
         {
             Text = "Scale Root-Motion Distance with Character",
-            TooltipText = "Off (default): walk/run animations cover their full authored world distance regardless of character scale. On: travel distance scales proportionally with character scale.",
+            TooltipText = "On (default): walk/run travel distance scales proportionally with character scale. Off: animations cover their full authored world distance regardless of character scale.",
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         _charScaleRootMotionCheck.Toggled += _ => ApplyCharacterFromUi();
@@ -1331,25 +1373,40 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _propNameEdit.FocusExited += ApplyPropFromUi;
         _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.prop_name", "Name"), _propNameEdit));
 
-        _propPosXSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m" };
-        _propPosXSpin.ValueChanged += _ => ApplyPropFromUi();
+        (_propTransformCueHintRow, _propTransformCueHintLabel) = CreateTransformCueHintRow();
+        _propBox.AddChild(_propTransformCueHintRow);
+
+        _propPosXSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _propPosXSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: true, editYaw: false, editScale: false);
         _propBox.AddChild(MakeRow("Pos X", _propPosXSpin));
 
-        _propPosYSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.05, Suffix = "m" };
-        _propPosYSpin.ValueChanged += _ => ApplyPropFromUi();
+        _propPosYSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.05, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _propPosYSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: true, editYaw: false, editScale: false);
         _propBox.AddChild(MakeRow("Pos Y", _propPosYSpin));
 
-        _propPosZSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m" };
-        _propPosZSpin.ValueChanged += _ => ApplyPropFromUi();
+        _propPosZSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _propPosZSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: true, editYaw: false, editScale: false);
         _propBox.AddChild(MakeRow("Pos Z", _propPosZSpin));
 
         _propYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
-        _propYawSpin.ValueChanged += _ => ApplyPropFromUi();
+        _propYawSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: false, editYaw: true, editScale: false);
         _propBox.AddChild(MakeRow("Facing Yaw", _propYawSpin));
 
         _propScaleSpin = new SpinBox { MinValue = 0.001, MaxValue = 100.0, Step = 0.05, Value = 1.0, Suffix = "x", AllowGreater = true };
-        _propScaleSpin.ValueChanged += _ => ApplyPropFromUi();
+        _propScaleSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: false, editYaw: false, editScale: true);
         _propBox.AddChild(MakeRow("Scale", _propScaleSpin));
+
+        _propAddTransformCueBtn = new Button
+        {
+            Text = "+ Key Transform Cue @ Playhead",
+            TooltipText = "Add or merge an instantaneous Move/Rotate/Scale cue for this prop at the current playhead time"
+        };
+        _propAddTransformCueBtn.Pressed += () =>
+        {
+            if (_project is not null && _selection.ItemId is string pid)
+                AddTransformCueRequested?.Invoke(SceneTransformCueTargetKind.Prop, pid);
+        };
+        _propBox.AddChild(_propAddTransformCueBtn);
 
         _propSeatHeightSpin = new SpinBox { MinValue = 0.22, MaxValue = 1.15, Step = 0.02, Value = 0.46, Suffix = "m" };
         _propSeatHeightSpin.ValueChanged += _ => ApplyPropFromUi();
@@ -1387,25 +1444,40 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         };
         _sceneryBox.AddChild(MakeRow("File", _sceneryPathLabel));
 
-        _sceneryPosXSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Suffix = "m" };
-        _sceneryPosXSpin.ValueChanged += _ => ApplySceneryFromUi();
+        (_sceneryTransformCueHintRow, _sceneryTransformCueHintLabel) = CreateTransformCueHintRow();
+        _sceneryBox.AddChild(_sceneryTransformCueHintRow);
+
+        _sceneryPosXSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _sceneryPosXSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: true, editYaw: false, editScale: false);
         _sceneryBox.AddChild(MakeRow("Pos X", _sceneryPosXSpin));
 
-        _sceneryPosYSpin = new SpinBox { MinValue = -50.0, MaxValue = 50.0, Step = 0.05, Suffix = "m" };
-        _sceneryPosYSpin.ValueChanged += _ => ApplySceneryFromUi();
+        _sceneryPosYSpin = new SpinBox { MinValue = -50.0, MaxValue = 50.0, Step = 0.05, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _sceneryPosYSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: true, editYaw: false, editScale: false);
         _sceneryBox.AddChild(MakeRow("Pos Y", _sceneryPosYSpin));
 
-        _sceneryPosZSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Suffix = "m" };
-        _sceneryPosZSpin.ValueChanged += _ => ApplySceneryFromUi();
+        _sceneryPosZSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _sceneryPosZSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: true, editYaw: false, editScale: false);
         _sceneryBox.AddChild(MakeRow("Pos Z", _sceneryPosZSpin));
 
         _sceneryYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
-        _sceneryYawSpin.ValueChanged += _ => ApplySceneryFromUi();
+        _sceneryYawSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: false, editYaw: true, editScale: false);
         _sceneryBox.AddChild(MakeRow("Yaw", _sceneryYawSpin));
 
         _sceneryScaleSpin = new SpinBox { MinValue = 0.001, MaxValue = 100.0, Step = 0.05, Value = 1.0, Suffix = "x", AllowGreater = true };
-        _sceneryScaleSpin.ValueChanged += _ => ApplySceneryFromUi();
+        _sceneryScaleSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: false, editYaw: false, editScale: true);
         _sceneryBox.AddChild(MakeRow("Scale", _sceneryScaleSpin));
+
+        _sceneryAddTransformCueBtn = new Button
+        {
+            Text = "+ Key Transform Cue @ Playhead",
+            TooltipText = "Add or merge an instantaneous Move/Rotate/Scale cue for this scenery at the current playhead time"
+        };
+        _sceneryAddTransformCueBtn.Pressed += () =>
+        {
+            if (_project is not null && _selection.ItemId is string scId)
+                AddTransformCueRequested?.Invoke(SceneTransformCueTargetKind.Scenery, scId);
+        };
+        _sceneryBox.AddChild(_sceneryAddTransformCueBtn);
 
         _sceneryVisibleCheck = new CheckBox { Text = "Visible", ButtonPressed = true };
         _sceneryVisibleCheck.Toggled += _ => ApplySceneryFromUi();
@@ -1490,16 +1562,129 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             }
         };
         _syncBox.AddChild(_removeSyncBtn);
+
+        // --- Instantaneous Transform Cue UI ---
+        _transformCueBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        root.AddChild(_transformCueBox);
+
+        _transformCueOwnerLabel = new Label
+        {
+            Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary,
+            ClipText = true
+        };
+        _transformCueBox.AddChild(_transformCueOwnerLabel);
+
+        _transformCueLabelEdit = new LineEdit { PlaceholderText = "Auto (e.g. Move / M+R / M+R+S)" };
+        _transformCueLabelEdit.TextSubmitted += _ => ApplyTransformCueFromUi();
+        _transformCueLabelEdit.FocusExited += ApplyTransformCueFromUi;
+        _transformCueBox.AddChild(MakeRow("Label", _transformCueLabelEdit));
+
+        _transformCueTimeSpin = new SpinBox { MinValue = 0.0, MaxValue = 600.0, Step = 0.05, Suffix = "s", AllowGreater = true };
+        _transformCueTimeSpin.ValueChanged += _ => ApplyTransformCueFromUi();
+        _transformCueBox.AddChild(MakeRow("Time", _transformCueTimeSpin));
+
+        _transformCueBox.AddChild(new HSeparator());
+
+        _transformCueMoveCheck = new CheckBox { Text = "Move (Position)" };
+        _transformCueMoveCheck.Toggled += enabled =>
+        {
+            SetTransformCueChannelEditability();
+            ApplyTransformCueFromUi();
+        };
+        _transformCueBox.AddChild(_transformCueMoveCheck);
+
+        _transformCuePosXSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _transformCuePosXSpin.ValueChanged += _ => ApplyTransformCueFromUi();
+        _transformCueBox.AddChild(MakeRow("Pos X", _transformCuePosXSpin));
+
+        _transformCuePosYSpin = new SpinBox { MinValue = -50.0, MaxValue = 50.0, Step = 0.05, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _transformCuePosYSpin.ValueChanged += _ => ApplyTransformCueFromUi();
+        _transformCueBox.AddChild(MakeRow("Pos Y", _transformCuePosYSpin));
+
+        _transformCuePosZSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _transformCuePosZSpin.ValueChanged += _ => ApplyTransformCueFromUi();
+        _transformCueBox.AddChild(MakeRow("Pos Z", _transformCuePosZSpin));
+
+        _transformCueBox.AddChild(new HSeparator());
+
+        _transformCueRotateCheck = new CheckBox { Text = "Rotate (Facing Yaw)" };
+        _transformCueRotateCheck.Toggled += _ =>
+        {
+            SetTransformCueChannelEditability();
+            ApplyTransformCueFromUi();
+        };
+        _transformCueBox.AddChild(_transformCueRotateCheck);
+
+        _transformCueYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _transformCueYawSpin.ValueChanged += _ => ApplyTransformCueFromUi();
+        _transformCueBox.AddChild(MakeRow("Yaw", _transformCueYawSpin));
+
+        _transformCueBox.AddChild(new HSeparator());
+
+        _transformCueScaleCheck = new CheckBox { Text = "Scale" };
+        _transformCueScaleCheck.Toggled += _ =>
+        {
+            SetTransformCueChannelEditability();
+            ApplyTransformCueFromUi();
+        };
+        _transformCueBox.AddChild(_transformCueScaleCheck);
+
+        _transformCueScaleSpin = new SpinBox { MinValue = 0.001, MaxValue = 100.0, Step = 0.05, Value = 1.0, Suffix = "x", AllowGreater = true };
+        _transformCueScaleSpin.ValueChanged += _ => ApplyTransformCueFromUi();
+        _transformCueBox.AddChild(MakeRow("Scale", _transformCueScaleSpin));
+
+        _transformCueBox.AddChild(new HSeparator());
+
+        _transformCueJumpBtn = new Button { Text = "Jump Playhead to Cue" };
+        _transformCueJumpBtn.Pressed += () =>
+        {
+            if (_project is not null && _selection.TrackId is string ownerId && _selection.ItemId is string cueId &&
+                _project.TryGetTransformCue(_selection.TargetKind, ownerId, cueId) is SceneTransformCue cue)
+            {
+                JumpToTimeRequested?.Invoke(cue.StartTime);
+            }
+        };
+        _transformCueBox.AddChild(_transformCueJumpBtn);
+
+        _removeTransformCueBtn = new Button { Text = "Delete Transform Cue" };
+        _removeTransformCueBtn.Pressed += () =>
+        {
+            if (_project is not null && _selection.TrackId is string ownerId && _selection.ItemId is string cueId)
+            {
+                _history.Execute(new RemoveTransformCueCommand(_project, _selection.TargetKind, ownerId, cueId), allowMerge: false);
+                SelectionDeleted?.Invoke();
+            }
+        };
+        _transformCueBox.AddChild(_removeTransformCueBtn);
     }
 
     public event Action? SelectionDeleted;
     public event Action<string>? AddTimelineLayerRequested;
     public event Action<string>? AddCharacterStateCueRequested;
     public event Action<string>? AddCharacterRagdollSpanRequested;
+    public event Action<SceneTransformCueTargetKind, string>? AddTransformCueRequested;
+    public event Action<float>? JumpToTimeRequested;
     public event Action<string>? RebakeSecondaryMotionRequested;
     public event Action<string>? RebakeRagdollRequested;
 
     public Func<string, SecondaryMotionActorStatus?>? SecondaryMotionStatusProvider { get; set; }
+    public Func<TimelineEvaluationSample?>? EvaluationSampleProvider { get; set; }
+
+    public void RefreshForPlayheadTime()
+    {
+        if (_project is null || _playbackLock.IsLocked)
+            return;
+
+        if (_selection.Kind is not (SequencerSelectionKind.CharacterTrack or SequencerSelectionKind.SceneProp or SequencerSelectionKind.SceneScenery))
+            return;
+
+        // Avoid interrupting active typing inside a SpinBox/LineEdit.
+        var focus = GetViewport()?.GuiGetFocusOwner();
+        if (focus is not null && IsAncestorOf(focus) && focus is LineEdit)
+            return;
+
+        Refresh();
+    }
 
     public void Bind(SceneProject? project, SequencerSelection selection)
     {
@@ -1516,6 +1701,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             _charBox.Visible = false;
             _charCueBox.Visible = false;
             _ragdollBox.Visible = false;
+            _transformCueBox.Visible = false;
             _layerBox.Visible = false;
             _propBox.Visible = false;
             _sceneryBox.Visible = false;
@@ -1545,6 +1731,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
                     break;
                 case SequencerSelectionKind.CharacterRagdollSpan:
                     RefreshRagdollSpanInspector();
+                    break;
+                case SequencerSelectionKind.TransformCue:
+                    RefreshTransformCueInspector();
                     break;
                 case SequencerSelectionKind.SceneProp:
                     RefreshPropInspector();
@@ -1614,14 +1803,21 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _headerLabel.Text = $"Character: {track.DisplayName}";
         _charBox.Visible = true;
 
+        var playhead = _getPlayheadTime();
+        var liveTransform = EvaluationSampleProvider?.Invoke() is TimelineEvaluationSample sample &&
+                            sample.CharactersByTrackId.TryGetValue(track.TrackId, out var evalChar)
+            ? evalChar.WorldTransform
+            : TransformCueEvaluator.EvaluateStaticTransform(track.InitialTransform, track.TransformCues, playhead);
+        UpdateTransformCueHintRow(_charTransformCueHintRow, _charTransformCueHintLabel, playhead);
+
         _charNameEdit.Text = track.DisplayName;
         _charBodyTypesEdit.Text = BodyTypeCompatibility.FormatCsv(track.BodyTypes);
         _charOffsetSpin.Value = track.StartOffsetSeconds;
-        _charPosXSpin.Value = track.InitialTransform.Position.X;
-        _charPosYSpin.Value = track.InitialTransform.Position.Y;
-        _charPosZSpin.Value = track.InitialTransform.Position.Z;
-        _charYawSpin.Value = track.InitialTransform.YawDegrees;
-        _charScaleSpin.Value = track.InitialTransform.Scale;
+        _charPosXSpin.Value = liveTransform.Position.X;
+        _charPosYSpin.Value = liveTransform.Position.Y;
+        _charPosZSpin.Value = liveTransform.Position.Z;
+        _charYawSpin.Value = liveTransform.YawDegrees;
+        _charScaleSpin.Value = liveTransform.Scale;
         _charLoopCheck.ButtonPressed = track.LoopTrack;
         _charRootMotionCheck.ButtonPressed = track.EnableRootMotion;
         _charScaleRootMotionCheck.ButtonPressed = track.ScaleRootMotionWithCharacterScale;
@@ -1883,12 +2079,19 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _headerLabel.Text = Loc.FormatFallback("sequencer_inspector.prop_header", "Prop: {0}", prop.DisplayName);
         _propBox.Visible = true;
 
+        var playhead = _getPlayheadTime();
+        var liveTransform = EvaluationSampleProvider?.Invoke() is TimelineEvaluationSample sample &&
+                            sample.PropTransformsById.TryGetValue(prop.PropId, out var evalProp)
+            ? evalProp
+            : TransformCueEvaluator.EvaluateStaticTransform(prop.Transform, prop.TransformCues, playhead);
+        UpdateTransformCueHintRow(_propTransformCueHintRow, _propTransformCueHintLabel, playhead);
+
         _propNameEdit.Text = prop.DisplayName;
-        _propPosXSpin.Value = prop.Transform.Position.X;
-        _propPosYSpin.Value = prop.Transform.Position.Y;
-        _propPosZSpin.Value = prop.Transform.Position.Z;
-        _propYawSpin.Value = prop.Transform.YawDegrees;
-        _propScaleSpin.Value = prop.Transform.Scale;
+        _propPosXSpin.Value = liveTransform.Position.X;
+        _propPosYSpin.Value = liveTransform.Position.Y;
+        _propPosZSpin.Value = liveTransform.Position.Z;
+        _propYawSpin.Value = liveTransform.YawDegrees;
+        _propScaleSpin.Value = liveTransform.Scale;
         _propVisibleCheck.ButtonPressed = prop.Visible;
 
         var primaryAnchor = prop.Anchors.FirstOrDefault();
@@ -1966,10 +2169,12 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         var updated = existing with
         {
             DisplayName = string.IsNullOrWhiteSpace(_propNameEdit.Text) ? existing.DisplayName : _propNameEdit.Text.Trim(),
-            Transform = new SceneTransform(
-                new SceneVec3((float)_propPosXSpin.Value, (float)_propPosYSpin.Value, (float)_propPosZSpin.Value),
-                yawDegrees: (float)_propYawSpin.Value,
-                scale: (float)_propScaleSpin.Value),
+            Transform = _getPlayheadTime() <= 0.005f
+                ? new SceneTransform(
+                    new SceneVec3((float)_propPosXSpin.Value, (float)_propPosYSpin.Value, (float)_propPosZSpin.Value),
+                    yawDegrees: (float)_propYawSpin.Value,
+                    scale: (float)_propScaleSpin.Value)
+                : existing.Transform,
             Visible = _propVisibleCheck.ButtonPressed,
             Anchors = anchors
         };
@@ -1990,14 +2195,21 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _headerLabel.Text = $"Scenery: {scenery.DisplayName}";
         _sceneryBox.Visible = true;
 
+        var playhead = _getPlayheadTime();
+        var liveTransform = EvaluationSampleProvider?.Invoke() is TimelineEvaluationSample sample &&
+                            sample.SceneryTransformsById.TryGetValue(scenery.SceneryId, out var evalScenery)
+            ? evalScenery
+            : TransformCueEvaluator.EvaluateStaticTransform(scenery.Transform, scenery.TransformCues, playhead);
+        UpdateTransformCueHintRow(_sceneryTransformCueHintRow, _sceneryTransformCueHintLabel, playhead);
+
         _sceneryNameEdit.Text = scenery.DisplayName;
         _sceneryPathLabel.Text = System.IO.Path.GetFileName(scenery.AssetPath);
         _sceneryPathLabel.TooltipText = scenery.AssetPath;
-        _sceneryPosXSpin.Value = scenery.Transform.Position.X;
-        _sceneryPosYSpin.Value = scenery.Transform.Position.Y;
-        _sceneryPosZSpin.Value = scenery.Transform.Position.Z;
-        _sceneryYawSpin.Value = scenery.Transform.YawDegrees;
-        _sceneryScaleSpin.Value = scenery.Transform.Scale;
+        _sceneryPosXSpin.Value = liveTransform.Position.X;
+        _sceneryPosYSpin.Value = liveTransform.Position.Y;
+        _sceneryPosZSpin.Value = liveTransform.Position.Z;
+        _sceneryYawSpin.Value = liveTransform.YawDegrees;
+        _sceneryScaleSpin.Value = liveTransform.Scale;
         _sceneryVisibleCheck.ButtonPressed = scenery.Visible;
         _sceneryHideFloorCheck.ButtonPressed = scenery.HideReferenceFloor;
     }
@@ -2014,10 +2226,12 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         var updated = existing with
         {
             DisplayName = string.IsNullOrWhiteSpace(_sceneryNameEdit.Text) ? existing.DisplayName : _sceneryNameEdit.Text.Trim(),
-            Transform = new SceneTransform(
-                new SceneVec3((float)_sceneryPosXSpin.Value, (float)_sceneryPosYSpin.Value, (float)_sceneryPosZSpin.Value),
-                yawDegrees: (float)_sceneryYawSpin.Value,
-                scale: (float)_sceneryScaleSpin.Value),
+            Transform = _getPlayheadTime() <= 0.005f
+                ? new SceneTransform(
+                    new SceneVec3((float)_sceneryPosXSpin.Value, (float)_sceneryPosYSpin.Value, (float)_sceneryPosZSpin.Value),
+                    yawDegrees: (float)_sceneryYawSpin.Value,
+                    scale: (float)_sceneryScaleSpin.Value)
+                : existing.Transform,
             Visible = _sceneryVisibleCheck.ButtonPressed,
             HideReferenceFloor = _sceneryHideFloorCheck.ButtonPressed
         };
@@ -2103,10 +2317,12 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             DisplayName = name,
             BodyTypes = bodyTypesChanged ? bodyTypes : existing.BodyTypes,
             StartOffsetSeconds = (float)_charOffsetSpin.Value,
-            InitialTransform = new SceneTransform(
-                position: new SceneVec3((float)_charPosXSpin.Value, (float)_charPosYSpin.Value, (float)_charPosZSpin.Value),
-                yawDegrees: (float)_charYawSpin.Value,
-                scale: (float)_charScaleSpin.Value),
+            InitialTransform = _getPlayheadTime() <= 0.005f
+                ? new SceneTransform(
+                    position: new SceneVec3((float)_charPosXSpin.Value, (float)_charPosYSpin.Value, (float)_charPosZSpin.Value),
+                    yawDegrees: (float)_charYawSpin.Value,
+                    scale: (float)_charScaleSpin.Value)
+                : existing.InitialTransform,
             LoopTrack = _charLoopCheck.ButtonPressed,
             EnableRootMotion = _charRootMotionCheck.ButtonPressed,
             ScaleRootMotionWithCharacterScale = _charScaleRootMotionCheck.ButtonPressed,
@@ -3201,6 +3417,205 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         if (updated != existing)
             _history.Execute(new UpdateCharacterRagdollSpanCommand(_project, tid, updated), allowMerge: false);
+    }
+
+    private (HBoxContainer Row, Label Label) CreateTransformCueHintRow()
+    {
+        var row = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        var label = new Label
+        {
+            Text = "Keying Transform Cue",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            ClipText = true,
+            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+        };
+        var jumpZeroBtn = new Button
+        {
+            Text = "Go to 0.00s",
+            TooltipText = "Jump playhead to 0.00s to edit the Initial Transform"
+        };
+        jumpZeroBtn.Pressed += () => JumpToTimeRequested?.Invoke(0f);
+        row.AddChild(label);
+        row.AddChild(jumpZeroBtn);
+        return (row, label);
+    }
+
+    private static void UpdateTransformCueHintRow(HBoxContainer row, Label label, float playheadTime)
+    {
+        var isCueMode = playheadTime > 0.005f;
+        row.Visible = isCueMode;
+        if (isCueMode)
+            label.Text = $"Keying Transform Cue @ {playheadTime:0.00}s";
+    }
+
+    private void ApplyCharacterTransformChannel(bool editPos, bool editYaw, bool editScale)
+    {
+        if (_suppressEvents || _project is null || _selection.TrackId is not string tid)
+            return;
+
+        var playhead = _getPlayheadTime();
+        if (playhead <= 0.005f)
+        {
+            ApplyCharacterFromUi();
+            return;
+        }
+
+        _history.Execute(new UpsertTransformCueCommand(
+            _project,
+            SceneTransformCueTargetKind.Character,
+            tid,
+            playhead,
+            position: editPos ? new SceneVec3((float)_charPosXSpin.Value, (float)_charPosYSpin.Value, (float)_charPosZSpin.Value) : null,
+            yawDegrees: editYaw ? (float)_charYawSpin.Value : null,
+            scale: editScale ? (float)_charScaleSpin.Value : null));
+    }
+
+    private void ApplyPropTransformChannel(bool editPos, bool editYaw, bool editScale)
+    {
+        if (_suppressEvents || _project is null || _selection.ItemId is not string pid)
+            return;
+
+        var playhead = _getPlayheadTime();
+        if (playhead <= 0.005f)
+        {
+            ApplyPropFromUi();
+            return;
+        }
+
+        _history.Execute(new UpsertTransformCueCommand(
+            _project,
+            SceneTransformCueTargetKind.Prop,
+            pid,
+            playhead,
+            position: editPos ? new SceneVec3((float)_propPosXSpin.Value, (float)_propPosYSpin.Value, (float)_propPosZSpin.Value) : null,
+            yawDegrees: editYaw ? (float)_propYawSpin.Value : null,
+            scale: editScale ? (float)_propScaleSpin.Value : null));
+    }
+
+    private void ApplySceneryTransformChannel(bool editPos, bool editYaw, bool editScale)
+    {
+        if (_suppressEvents || _project is null || _selection.ItemId is not string scId)
+            return;
+
+        var playhead = _getPlayheadTime();
+        if (playhead <= 0.005f)
+        {
+            ApplySceneryFromUi();
+            return;
+        }
+
+        _history.Execute(new UpsertTransformCueCommand(
+            _project,
+            SceneTransformCueTargetKind.Scenery,
+            scId,
+            playhead,
+            position: editPos ? new SceneVec3((float)_sceneryPosXSpin.Value, (float)_sceneryPosYSpin.Value, (float)_sceneryPosZSpin.Value) : null,
+            yawDegrees: editYaw ? (float)_sceneryYawSpin.Value : null,
+            scale: editScale ? (float)_sceneryScaleSpin.Value : null));
+    }
+
+    private void RefreshTransformCueInspector()
+    {
+        if (_project is null ||
+            _selection.TrackId is not string ownerId ||
+            _selection.ItemId is not string cueId ||
+            _project.TryGetTransformCue(_selection.TargetKind, ownerId, cueId) is not SceneTransformCue cue)
+        {
+            _emptyLabel.Visible = true;
+            return;
+        }
+
+        var ownerName = _selection.TargetKind switch
+        {
+            SceneTransformCueTargetKind.Character => _project.TryGetCharacterTrack(ownerId)?.DisplayName ?? ownerId,
+            SceneTransformCueTargetKind.Prop => _project.TryGetProp(ownerId)?.DisplayName ?? ownerId,
+            SceneTransformCueTargetKind.Scenery => _project.TryGetScenery(ownerId)?.DisplayName ?? ownerId,
+            _ => ownerId
+        };
+
+        var fallbackTransform = ResolveBaseTransformForOwner(_selection.TargetKind, ownerId);
+
+        _headerLabel.Text = $"Transform Cue: {cue.EffectiveLabel}";
+        _transformCueBox.Visible = true;
+        _transformCueOwnerLabel.Text = $"{_selection.TargetKind}: {ownerName}  •  Channels: {cue.TypeBadge}";
+
+        _transformCueLabelEdit.Text = cue.Label ?? string.Empty;
+        _transformCueTimeSpin.Value = cue.StartTime;
+
+        _transformCueMoveCheck.ButtonPressed = cue.HasMove;
+        var pos = cue.Position ?? fallbackTransform.Position;
+        _transformCuePosXSpin.Value = pos.X;
+        _transformCuePosYSpin.Value = pos.Y;
+        _transformCuePosZSpin.Value = pos.Z;
+
+        _transformCueRotateCheck.ButtonPressed = cue.HasRotate;
+        _transformCueYawSpin.Value = cue.YawDegrees ?? fallbackTransform.YawDegrees;
+
+        _transformCueScaleCheck.ButtonPressed = cue.HasScale;
+        _transformCueScaleSpin.Value = cue.Scale ?? fallbackTransform.Scale;
+
+        SetTransformCueChannelEditability();
+    }
+
+    private SceneTransform ResolveBaseTransformForOwner(SceneTransformCueTargetKind targetKind, string ownerId)
+    {
+        if (_project is null)
+            return SceneTransform.Identity;
+
+        var sample = EvaluationSampleProvider?.Invoke();
+        return targetKind switch
+        {
+            SceneTransformCueTargetKind.Character => sample is not null && sample.CharactersByTrackId.TryGetValue(ownerId, out var c)
+                ? c.WorldTransform
+                : (_project.TryGetCharacterTrack(ownerId)?.InitialTransform ?? SceneTransform.Identity),
+            SceneTransformCueTargetKind.Prop => sample is not null && sample.PropTransformsById.TryGetValue(ownerId, out var p)
+                ? p
+                : (_project.TryGetProp(ownerId)?.Transform ?? SceneTransform.Identity),
+            SceneTransformCueTargetKind.Scenery => sample is not null && sample.SceneryTransformsById.TryGetValue(ownerId, out var s)
+                ? s
+                : (_project.TryGetScenery(ownerId)?.Transform ?? SceneTransform.Identity),
+            _ => SceneTransform.Identity
+        };
+    }
+
+    private void SetTransformCueChannelEditability()
+    {
+        var moveOn = _transformCueMoveCheck.ButtonPressed;
+        _transformCuePosXSpin.Editable = moveOn;
+        _transformCuePosYSpin.Editable = moveOn;
+        _transformCuePosZSpin.Editable = moveOn;
+        _transformCueYawSpin.Editable = _transformCueRotateCheck.ButtonPressed;
+        _transformCueScaleSpin.Editable = _transformCueScaleCheck.ButtonPressed;
+    }
+
+    private void ApplyTransformCueFromUi()
+    {
+        if (_suppressEvents || _project is null ||
+            _selection.TrackId is not string ownerId ||
+            _selection.ItemId is not string cueId ||
+            _project.TryGetTransformCue(_selection.TargetKind, ownerId, cueId) is not SceneTransformCue existing)
+        {
+            return;
+        }
+
+        var trimmedLabel = (_transformCueLabelEdit.Text ?? string.Empty).Trim();
+        var updated = existing with
+        {
+            Label = string.IsNullOrWhiteSpace(trimmedLabel) ? null : trimmedLabel,
+            StartTime = MathF.Round(MathF.Max(0f, (float)_transformCueTimeSpin.Value), 2),
+            Position = _transformCueMoveCheck.ButtonPressed
+                ? new SceneVec3((float)_transformCuePosXSpin.Value, (float)_transformCuePosYSpin.Value, (float)_transformCuePosZSpin.Value)
+                : null,
+            YawDegrees = _transformCueRotateCheck.ButtonPressed
+                ? (float)_transformCueYawSpin.Value
+                : null,
+            Scale = _transformCueScaleCheck.ButtonPressed
+                ? (float)_transformCueScaleSpin.Value
+                : null
+        };
+
+        if (updated != existing)
+            _history.Execute(new UpdateTransformCueCommand(_project, _selection.TargetKind, ownerId, updated));
     }
 
     private static HBoxContainer MakeRow(string labelText, Control editor)

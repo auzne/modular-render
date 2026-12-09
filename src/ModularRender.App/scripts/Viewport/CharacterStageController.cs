@@ -701,7 +701,9 @@ public sealed class CharacterStageController
           .Append(actor.Track.InitialTransform.Position.Z.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
           .Append(actor.Track.InitialTransform.YawDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
           .Append(actor.Track.InitialTransform.Scale.ToString("F3", CultureInfo.InvariantCulture)).Append('|')
-          .Append(actor.Track.EnableRootMotion ? '1' : '0').Append('|');
+          .Append(actor.Track.EnableRootMotion ? '1' : '0').Append('|')
+          .Append(actor.Track.ScaleRootMotionWithCharacterScale ? '1' : '0').Append('|')
+          .Append(TransformCueEvaluator.ComputeFingerprint(actor.Track.TransformCues)).Append('|');
 
         AppendLayersFingerprint(sb, compiledChar);
         return sb.ToString();
@@ -725,7 +727,9 @@ public sealed class CharacterStageController
           .Append(actor.Track.InitialTransform.Position.Z.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
           .Append(actor.Track.InitialTransform.YawDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
           .Append(actor.Track.InitialTransform.Scale.ToString("F3", CultureInfo.InvariantCulture)).Append('|')
-          .Append(actor.Track.EnableRootMotion ? '1' : '0').Append('|');
+          .Append(actor.Track.EnableRootMotion ? '1' : '0').Append('|')
+          .Append(actor.Track.ScaleRootMotionWithCharacterScale ? '1' : '0').Append('|')
+          .Append(TransformCueEvaluator.ComputeFingerprint(actor.Track.TransformCues)).Append('|');
 
         AppendLayersFingerprint(sb, compiledChar);
         return sb.ToString();

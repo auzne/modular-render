@@ -277,7 +277,11 @@ public sealed record CompiledCharacterTrack
                 Track.InitialTransform,
                 Track.EnableRootMotion,
                 propsById,
-                Track.ScaleRootMotionWithCharacterScale);
+                Track.ScaleRootMotionWithCharacterScale,
+                Track.TransformCues,
+                sceneTimeSeconds,
+                rootLayer.Layer.StartOffsetSeconds,
+                rootLayer.Layer.LoopLayer);
 
             worldTransform = steered.WorldTransform;
             contactIkTargets = steered.ContactIkTargets;
@@ -286,7 +290,10 @@ public sealed record CompiledCharacterTrack
         }
         else
         {
-            worldTransform = new SceneTransform(Track.InitialTransform.Position, Track.InitialTransform.YawDegrees, scale);
+            worldTransform = TransformCueEvaluator.EvaluateStaticTransform(
+                new SceneTransform(Track.InitialTransform.Position, Track.InitialTransform.YawDegrees, scale),
+                Track.TransformCues,
+                sceneTimeSeconds);
         }
 
         return new EvaluatedCharacterState
@@ -552,6 +559,8 @@ public sealed record TimelineEvaluationSample
     public required EvaluatedEnvironmentState Environment { get; init; }
     public required IReadOnlyList<EvaluatedAudioClipSample> ActiveAudioClips { get; init; }
     public IReadOnlyList<ActiveSyncPairSample> ActiveSyncPairs { get; init; } = [];
+    public IReadOnlyDictionary<string, SceneTransform> PropTransformsById { get; init; } = new Dictionary<string, SceneTransform>(StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, SceneTransform> SceneryTransformsById { get; init; } = new Dictionary<string, SceneTransform>(StringComparer.Ordinal);
 }
 
 /// <summary>
@@ -568,6 +577,7 @@ public sealed record CompiledTimeline
     public required IReadOnlyList<AudioTrack> AudioTracks { get; init; }
     public required IReadOnlyList<CompileDiagnostic> Diagnostics { get; init; }
     public IReadOnlyList<SceneProp> Props { get; init; } = [];
+    public IReadOnlyList<SceneScenery> Sceneries { get; init; } = [];
     public IReadOnlyList<MultiCharacterSyncGroup> SyncGroups { get; init; } = [];
     public ILipSyncDataProvider? DefaultLipSyncProvider { get; init; }
 
@@ -591,11 +601,24 @@ public sealed record CompiledTimeline
         var lipSyncByChar = EvaluateLipSyncByCharacter(activeAudio, provider);
 
         Dictionary<string, SceneProp>? propsById = null;
+        var propTransformsById = new Dictionary<string, SceneTransform>(Props.Count, StringComparer.Ordinal);
         if (Props.Count > 0)
         {
             propsById = new Dictionary<string, SceneProp>(Props.Count, StringComparer.Ordinal);
             for (var p = 0; p < Props.Count; p++)
-                propsById[Props[p].PropId] = Props[p];
+            {
+                var prop = Props[p];
+                var evalT = TransformCueEvaluator.EvaluateStaticTransform(prop.Transform, prop.TransformCues, clampedTime);
+                propTransformsById[prop.PropId] = evalT;
+                propsById[prop.PropId] = prop.TransformCues is { Count: > 0 } ? prop with { Transform = evalT } : prop;
+            }
+        }
+
+        var sceneryTransformsById = new Dictionary<string, SceneTransform>(Sceneries.Count, StringComparer.Ordinal);
+        for (var s = 0; s < Sceneries.Count; s++)
+        {
+            var sc = Sceneries[s];
+            sceneryTransformsById[sc.SceneryId] = TransformCueEvaluator.EvaluateStaticTransform(sc.Transform, sc.TransformCues, clampedTime);
         }
 
         var charList = new List<EvaluatedCharacterState>(CharacterTracks.Count);
@@ -631,7 +654,9 @@ public sealed record CompiledTimeline
             Camera = camera,
             Environment = environment,
             ActiveAudioClips = activeAudio,
-            ActiveSyncPairs = activeSyncPairs
+            ActiveSyncPairs = activeSyncPairs,
+            PropTransformsById = propTransformsById,
+            SceneryTransformsById = sceneryTransformsById
         };
     }
 
@@ -1352,6 +1377,33 @@ public static class TimelineCompiler
             }
         }
 
+        foreach (var ct in project.CharacterTracks)
+        {
+            if (ct.TransformCues is { Count: > 0 })
+            {
+                foreach (var tc in ct.TransformCues)
+                    maxEndTime = MathF.Max(maxEndTime, tc.StartTime + 0.25f);
+            }
+        }
+
+        foreach (var prop in project.Props)
+        {
+            if (prop.TransformCues is { Count: > 0 })
+            {
+                foreach (var tc in prop.TransformCues)
+                    maxEndTime = MathF.Max(maxEndTime, tc.StartTime + 0.25f);
+            }
+        }
+
+        foreach (var sc in project.Sceneries)
+        {
+            if (sc.TransformCues is { Count: > 0 })
+            {
+                foreach (var tc in sc.TransformCues)
+                    maxEndTime = MathF.Max(maxEndTime, tc.StartTime + 0.25f);
+            }
+        }
+
         var totalDuration = project.DurationOverrideSeconds ?? maxEndTime;
 
         return new CompiledTimeline
@@ -1365,6 +1417,7 @@ public static class TimelineCompiler
             AudioTracks = project.AudioTracks.ToArray(),
             Diagnostics = diagnostics,
             Props = project.Props.ToArray(),
+            Sceneries = project.Sceneries.ToArray(),
             SyncGroups = project.SyncGroups.ToArray(),
             DefaultLipSyncProvider = lipSyncDataProvider
         };

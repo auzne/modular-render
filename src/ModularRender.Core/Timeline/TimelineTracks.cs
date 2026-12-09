@@ -323,12 +323,12 @@ public sealed record CharacterTrack
     public bool EnableRootMotion { get; init; } = true;
 
     /// <summary>
-    /// When <see langword="false"/> (default), root-motion animations cover their full authored world distance
-    /// regardless of <see cref="InitialTransform"/> scale (so scaling down a cm-authored FBX/MMD rig does not
-    /// shrink walking distance). When <see langword="true"/>, travel distance scales proportionally with character scale.
+    /// When <see langword="true"/> (default), root-motion travel distance scales proportionally with
+    /// <see cref="InitialTransform"/> scale (so miniature/giant characters match their stride length).
+    /// When <see langword="false"/>, root-motion animations cover their full authored world distance regardless of scale.
     /// </summary>
     [JsonPropertyName("scale_root_motion_with_character")]
-    public bool ScaleRootMotionWithCharacterScale { get; init; } = false;
+    public bool ScaleRootMotionWithCharacterScale { get; init; } = true;
 
     [JsonPropertyName("initial_transform")]
     public SceneTransform InitialTransform { get; init; } = SceneTransform.Identity;
@@ -359,6 +359,12 @@ public sealed record CharacterTrack
     /// </summary>
     [JsonPropertyName("state_cues")]
     public IReadOnlyList<CharacterStateCue> StateCues { get; init; } = [];
+
+    /// <summary>
+    /// Optional instantaneous world-transform cues (Move / Rotate / Scale) applied at explicit timestamps along the timeline.
+    /// </summary>
+    [JsonPropertyName("transform_cues")]
+    public IReadOnlyList<SceneTransformCue> TransformCues { get; init; } = [];
 
     /// <summary>
     /// Optional deterministic ragdoll physics spans transitioning this character from animation
