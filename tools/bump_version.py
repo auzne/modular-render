@@ -3,7 +3,7 @@
 
 Examples:
     ./tools/bump_version.py minor            # 0.14.0 -> 0.15.0 (commits + annotated tag v0.15.0)
-    ./tools/bump_version.py patch            # 0.14.0 -> 0.14.1 (commits; pass --tag to also tag)
+    ./tools/bump_version.py patch            # 0.14.0 -> 0.14.1 (commits + annotated tag v0.14.1)
     ./tools/bump_version.py major            # 0.14.0 -> 1.0.0  (commits + annotated tag v1.0.0)
     ./tools/bump_version.py 0.15.0 --dry-run # preview changes without writing or committing
     ./tools/bump_version.py minor --no-commit
@@ -223,14 +223,9 @@ def main(argv: list[str]) -> int:
         help="Write file updates without creating a git commit or tag.",
     )
     parser.add_argument(
-        "--tag",
-        action="store_true",
-        help="Create an annotated git tag vX.Y.Z even for patch releases.",
-    )
-    parser.add_argument(
         "--no-tag",
         action="store_true",
-        help="Skip creating an annotated git tag even for major/minor releases.",
+        help="Skip creating an annotated git tag vX.Y.Z.",
     )
     parser.add_argument(
         "--allow-dirty",
@@ -244,13 +239,10 @@ def main(argv: list[str]) -> int:
     )
     args = parser.parse_args(argv)
 
-    if args.tag and args.no_tag:
-        parser.error("Cannot specify both --tag and --no-tag.")
-
     try:
         current_ver = read_current_version()
         new_ver, bump_kind = compute_next_version(current_ver, args.target)
-        should_tag = (not args.no_tag) and (args.tag or bump_kind in ("major", "minor"))
+        should_tag = not args.no_tag
 
         if not args.dry_run and not args.no_commit and not args.allow_dirty:
             ensure_clean_worktree()
@@ -284,7 +276,7 @@ def main(argv: list[str]) -> int:
             if should_tag:
                 print(f"[dry-run] Would create annotated tag: v{new_ver}")
             else:
-                print("[dry-run] Would not create a git tag (patch bump; pass --tag to force).")
+                print("[dry-run] Would not create a git tag (--no-tag specified).")
             return 0
 
         for path, content in updates.items():
