@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-08
 ### Added
 - **Instantaneous Timeline Transform Cues for Characters, Props & Sceneries (`SceneTransformCue`, `TransformCueEvaluator`, `UpsertTransformCueCommand`, `UpdateTransformCueCommand`, `RemoveTransformCueCommand`, `PropSteeringSolver`, `CompiledTimeline`, `ViewportTransformController`, `PropStageController`, `SceneryStageController`, `DeterministicSceneRenderer`, `SelectionHighlightController`, `TimelineSequencerPanel`, `SequencerInspectorPanel`, `MainWorkspace`)**:
   - Moving (`G`), rotating (`R`), or scaling (`S`) any Character, Prop, or Scenery in the viewport — or editing Pos/Yaw/Scale in the Properties Inspector — when the playhead is past `t = 0.00s` now creates an instantaneous `SceneTransformCue` at that timestamp (with a 1-click **Go to 0.00s** button in Properties to edit the Initial Transform).
