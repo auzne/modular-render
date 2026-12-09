@@ -529,14 +529,6 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 motionByAnimId.TryGetValue(anim.AnimationId, out var motionRec))
             {
                 var capturedMotion = motionRec;
-                var renBtn = new Button
-                {
-                    Text = "Ren",
-                    TooltipText = "Rename this imported pose/motion"
-                };
-                renBtn.Pressed += () => RenameImportedMotionRequested?.Invoke(capturedMotion);
-                topRow.AddChild(renBtn);
-
                 var removeBtn = new Button
                 {
                     Text = "x",
@@ -711,14 +703,6 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                     };
                     spawnBtn.Pressed += () => SpawnImportedCharacterRequested?.Invoke(captured);
                     top.AddChild(spawnBtn);
-
-                    var renameBtn = new Button
-                    {
-                        Text = "Ren",
-                        TooltipText = "Rename this imported character in the workspace library"
-                    };
-                    renameBtn.Pressed += () => RenameImportedCharacterRequested?.Invoke(captured);
-                    top.AddChild(renameBtn);
                 }
                 else
                 {
@@ -934,14 +918,6 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                     };
                     spawnSceneryBtn.Pressed += () => SpawnImportedSceneryRequested?.Invoke(captured);
                     top.AddChild(spawnSceneryBtn);
-
-                    var renameBtn = new Button
-                    {
-                        Text = "Ren",
-                        TooltipText = "Rename this imported prop/scenery in the workspace library"
-                    };
-                    renameBtn.Pressed += () => RenameImportedPropRequested?.Invoke(captured);
-                    top.AddChild(renameBtn);
                 }
                 else
                 {
@@ -1114,14 +1090,6 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                     }
                 };
 
-                var renameBtn = new Button
-                {
-                    Text = "Ren",
-                    TooltipText = "Rename this imported pack's display name"
-                };
-                renameBtn.Pressed += () => RenameImportedPackRequested?.Invoke(capturedRecord);
-                top.AddChild(renameBtn);
-
                 var removeBtn = new Button
                 {
                     Text = "x",
@@ -1176,6 +1144,17 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
                 var capturedRecord = record;
                 var card = CreateCardShell();
+                card.GuiInput += @event =>
+                {
+                    if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
+                    {
+                        ShowImportedAssetContextMenu(
+                            onRename: () => RenameImportedPackRequested?.Invoke(capturedRecord),
+                            onLocate: () => LocateImportedPackRequested?.Invoke(capturedRecord),
+                            onRemove: () => RemoveImportedPackRequested?.Invoke(capturedRecord));
+                        card.AcceptEvent();
+                    }
+                };
                 var vbox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
                 card.AddChild(vbox);
 

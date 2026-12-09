@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Timeline `Ctrl/Cmd + Scroll` Horizontal Zoom (`TimelineSequencerPanel`)**: Holding `Ctrl` (or `Cmd` on macOS) while scrolling the mouse wheel over the Timeline now zooms horizontally (`30–360 px/s`) anchored to the timestamp under the mouse cursor.
 
 ### Changed
+- **Asset Browser Context-Menu-Only Rename (`AssetBrowserPanel`)**: Removed the inline `Ren` buttons from imported Character, Prop/Scenery, Pack, and MMD Pose/Motion cards so renaming is accessed cleanly via right-click context menu (including on missing Pack entries).
 - **Chained CI -> CD GitHub Actions Pipeline (`.github/workflows/ci.yml`, `.github/workflows/cd.yml`, `docs/export-and-packaging.md`)**:
   - Renamed `.github/workflows/release-alpha.yml` to `.github/workflows/cd.yml` and triggered CD via `workflow_run` after `CI` completes successfully (plus `workflow_dispatch` support).
   - Uploaded Release build artifacts from CI (`ci-build-<os>`) with NuGet caching and reused them in CD packaging jobs (along with shared Godot Linux binary caching), removing duplicate Core unit test runs during release packaging.
