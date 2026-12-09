@@ -98,7 +98,7 @@ public sealed partial class PackCreatorDialog : Window
         _continuityProvider = continuityProvider ?? throw new ArgumentNullException(nameof(continuityProvider));
         _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
 
-        Title = Loc.T("pack_creator.title", "Animation Pack Creator & Validator (.mrpack / .mranim)");
+        Title = Loc.T("pack_creator.title");
         Size = new Vector2I(1180, 820);
         MinSize = new Vector2I(860, 620);
         Visible = false;
@@ -118,25 +118,25 @@ public sealed partial class PackCreatorDialog : Window
         var topBar = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         root.AddChild(topBar);
 
-        topBar.AddChild(new Label { Text = Loc.T("pack_creator.template_label", "Start From:") });
+        topBar.AddChild(new Label { Text = Loc.T("pack_creator.template_label") });
         _templateOption = new OptionButton { CustomMinimumSize = new Vector2(210, 0) };
         topBar.AddChild(_templateOption);
 
-        var loadTemplateBtn = new Button { Text = Loc.T("pack_creator.load_template", "Load Template") };
+        var loadTemplateBtn = new Button { Text = Loc.T("pack_creator.load_template") };
         loadTemplateBtn.Pressed += OnLoadTemplatePressed;
         topBar.AddChild(loadTemplateBtn);
 
         topBar.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
 
-        var validateBtn = new Button { Text = Loc.T("pack_creator.validate", "Validate & Score Continuity") };
+        var validateBtn = new Button { Text = Loc.T("pack_creator.validate") };
         validateBtn.Pressed += RunValidationAndDisplay;
         topBar.AddChild(validateBtn);
 
-        var exportSingleBtn = new Button { Text = Loc.T("pack_creator.export_mranim", "Export Selected (.mranim)...") };
+        var exportSingleBtn = new Button { Text = Loc.T("pack_creator.export_mranim") };
         exportSingleBtn.Pressed += () => PromptExportArchive(singleAnimationOnly: true);
         topBar.AddChild(exportSingleBtn);
 
-        var exportPackBtn = new Button { Text = Loc.T("pack_creator.export_mrpack", "Export Pack (.mrpack)...") };
+        var exportPackBtn = new Button { Text = Loc.T("pack_creator.export_mrpack") };
         exportPackBtn.Pressed += () => PromptExportArchive(singleAnimationOnly: false);
         topBar.AddChild(exportPackBtn);
 
@@ -152,23 +152,23 @@ public sealed partial class PackCreatorDialog : Window
         var leftCol = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         mainSplit.AddChild(leftCol);
 
-        leftCol.AddChild(new Label { Text = Loc.T("pack_creator.pack_metadata", "Pack Metadata"), Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover });
+        leftCol.AddChild(new Label { Text = Loc.T("pack_creator.pack_metadata"), Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover });
         var metaGrid = new GridContainer { Columns = 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         leftCol.AddChild(metaGrid);
 
-        _packIdEdit = AddFieldRow(metaGrid, "Pack ID", "custom_pack");
-        _packNameEdit = AddFieldRow(metaGrid, "Name", "My Custom Pack");
-        _packVersionEdit = AddFieldRow(metaGrid, "Version", "1.0.0");
-        _packAuthorEdit = AddFieldRow(metaGrid, "Author", "Creator");
-        _packLicenseEdit = AddFieldRow(metaGrid, "License", "CC0-1.0");
-        _packDescEdit = AddFieldRow(metaGrid, "Description", "Modular animation pack.");
+        _packIdEdit = AddFieldRow(metaGrid, Loc.T("pack_creator.pack_id"), "custom_pack");
+        _packNameEdit = AddFieldRow(metaGrid, Loc.T("pack_creator.name"), "My Custom Pack");
+        _packVersionEdit = AddFieldRow(metaGrid, Loc.T("pack_creator.version"), "1.0.0");
+        _packAuthorEdit = AddFieldRow(metaGrid, Loc.T("pack_creator.author"), "Creator");
+        _packLicenseEdit = AddFieldRow(metaGrid, Loc.T("pack_creator.license"), "CC0-1.0");
+        _packDescEdit = AddFieldRow(metaGrid, Loc.T("pack_creator.description"), "Modular animation pack.");
 
         leftCol.AddChild(new HSeparator());
         var animListHeader = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         leftCol.AddChild(animListHeader);
         animListHeader.AddChild(new Label
         {
-            Text = Loc.T("pack_creator.animations", "Animations"),
+            Text = Loc.T("pack_creator.animations"),
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
         });
@@ -177,7 +177,7 @@ public sealed partial class PackCreatorDialog : Window
         addAnimBtn.Pressed += AddNewDraftAnimation;
         animListHeader.AddChild(addAnimBtn);
 
-        var dupAnimBtn = new Button { Text = "Dup" };
+        var dupAnimBtn = new Button { Text = Loc.T("pack_creator.dup_btn") };
         dupAnimBtn.Pressed += DuplicateSelectedDraftAnimation;
         animListHeader.AddChild(dupAnimBtn);
 
@@ -205,57 +205,57 @@ public sealed partial class PackCreatorDialog : Window
         var rightCol = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         rightScroll.AddChild(rightCol);
 
-        rightCol.AddChild(new Label { Text = Loc.T("pack_creator.selected_anim", "Selected Animation"), Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover });
+        rightCol.AddChild(new Label { Text = Loc.T("pack_creator.selected_anim"), Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover });
         var animGrid = new GridContainer { Columns = 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         rightCol.AddChild(animGrid);
 
-        _animGroupEdit = AddFieldRow(animGrid, "Group ID", "emote", OnAnimFieldChanged);
-        _animIdEdit = AddFieldRow(animGrid, "Animation ID", "custom_anim", OnAnimFieldChanged);
-        _animNameEdit = AddFieldRow(animGrid, "Display Name", "Custom Animation", OnAnimFieldChanged);
+        _animGroupEdit = AddFieldRow(animGrid, Loc.T("pack_creator.group_id"), "emote", OnAnimFieldChanged);
+        _animIdEdit = AddFieldRow(animGrid, Loc.T("pack_creator.anim_id"), "custom_anim", OnAnimFieldChanged);
+        _animNameEdit = AddFieldRow(animGrid, Loc.T("pack_creator.display_name"), "Custom Animation", OnAnimFieldChanged);
 
-        animGrid.AddChild(new Label { Text = "Looping" });
-        _animLoopCheck = new CheckBox { Text = "Loop main clip" };
+        animGrid.AddChild(new Label { Text = Loc.T("pack_creator.looping") });
+        _animLoopCheck = new CheckBox { Text = Loc.T("pack_creator.loop_main_clip") };
         _animLoopCheck.Toggled += _ => ApplyUiToSelectedDraft();
         animGrid.AddChild(_animLoopCheck);
 
-        animGrid.AddChild(new Label { Text = "Motion Mode" });
+        animGrid.AddChild(new Label { Text = Loc.T("pack_creator.motion_mode") });
         _motionModeOption = new OptionButton();
-        _motionModeOption.AddItem("InPlace", (int)MotionMode.InPlace);
-        _motionModeOption.AddItem("RootMotion", (int)MotionMode.RootMotion);
+        _motionModeOption.AddItem(Loc.T("pack_creator.motion_in_place"), (int)MotionMode.InPlace);
+        _motionModeOption.AddItem(Loc.T("pack_creator.motion_root_motion"), (int)MotionMode.RootMotion);
         _motionModeOption.ItemSelected += _ => ApplyUiToSelectedDraft();
         animGrid.AddChild(_motionModeOption);
 
-        animGrid.AddChild(new Label { Text = "Root Velocity (m/s)" });
+        animGrid.AddChild(new Label { Text = Loc.T("pack_creator.root_velocity") });
         _rootVelSpin = new SpinBox { MinValue = 0.0, MaxValue = 12.0, Step = 0.05 };
         _rootVelSpin.ValueChanged += _ => ApplyUiToSelectedDraft();
         animGrid.AddChild(_rootVelSpin);
 
-        (_mainFileEdit, _mainClipEdit) = AddClipRows(animGrid, "Main Clip", browseTag: "main");
-        (_enterFileEdit, _enterClipEdit) = AddClipRows(animGrid, "Enter Clip (opt.)", browseTag: "enter");
-        (_exitFileEdit, _exitClipEdit) = AddClipRows(animGrid, "Exit Clip (opt.)", browseTag: "exit");
+        (_mainFileEdit, _mainClipEdit) = AddClipRows(animGrid, Loc.T("pack_creator.main_clip"), browseTag: "main");
+        (_enterFileEdit, _enterClipEdit) = AddClipRows(animGrid, Loc.T("pack_creator.enter_clip_opt"), browseTag: "enter");
+        (_exitFileEdit, _exitClipEdit) = AddClipRows(animGrid, Loc.T("pack_creator.exit_clip_opt"), browseTag: "exit");
 
-        _parentGroupsEdit = AddFieldRow(animGrid, "Parent Groups (csv)", "idle", OnAnimFieldChanged);
-        _entryStanceEdit = AddFieldRow(animGrid, "Entry Stance", "standing", OnAnimFieldChanged);
-        _exitStanceEdit = AddFieldRow(animGrid, "Exit Stance", "standing", OnAnimFieldChanged);
-        _neutralPointsEdit = AddFieldRow(animGrid, "Neutral Points (0..1)", "0.0", OnAnimFieldChanged);
+        _parentGroupsEdit = AddFieldRow(animGrid, Loc.T("pack_creator.parent_groups"), "idle", OnAnimFieldChanged);
+        _entryStanceEdit = AddFieldRow(animGrid, Loc.T("pack_creator.entry_stance"), "standing", OnAnimFieldChanged);
+        _exitStanceEdit = AddFieldRow(animGrid, Loc.T("pack_creator.exit_stance"), "standing", OnAnimFieldChanged);
+        _neutralPointsEdit = AddFieldRow(animGrid, Loc.T("pack_creator.neutral_points"), "0.0", OnAnimFieldChanged);
 
-        animGrid.AddChild(new Label { Text = "Default Blend (s)" });
+        animGrid.AddChild(new Label { Text = Loc.T("pack_creator.default_blend") });
         _blendSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.01, Value = 0.15 };
         _blendSpin.ValueChanged += _ => ApplyUiToSelectedDraft();
         animGrid.AddChild(_blendSpin);
 
-        _tagsEdit = AddFieldRow(animGrid, "Tags (csv)", "custom", OnAnimFieldChanged);
-        _compatibleBodyTypesEdit = AddFieldRow(animGrid, "Body Types (csv)", "", OnAnimFieldChanged);
-        _compatibleBodyTypesEdit.PlaceholderText = "Optional: humanoid, bird, dog...";
+        _tagsEdit = AddFieldRow(animGrid, Loc.T("pack_creator.tags_csv"), "custom", OnAnimFieldChanged);
+        _compatibleBodyTypesEdit = AddFieldRow(animGrid, Loc.T("pack_creator.body_types_csv"), "", OnAnimFieldChanged);
+        _compatibleBodyTypesEdit.PlaceholderText = Loc.T("pack_creator.body_types_placeholder");
 
-        animGrid.AddChild(new Label { Text = "Affected Body Parts" });
+        animGrid.AddChild(new Label { Text = Loc.T("pack_creator.affected_body_parts") });
         _bodyPartsPresetOption = new OptionButton();
-        _bodyPartsPresetOption.AddItem("Full Body", (int)BodyPartMask.FullBody);
-        _bodyPartsPresetOption.AddItem("Upper Body", (int)BodyPartMask.UpperBody);
-        _bodyPartsPresetOption.AddItem("Lower Body", (int)BodyPartMask.LowerBody);
-        _bodyPartsPresetOption.AddItem("Arms & Hands", (int)BodyPartMask.ArmsAndHands);
-        _bodyPartsPresetOption.AddItem("Right Arm + Hand + Head", (int)(BodyPartMask.RightArm | BodyPartMask.RightHand | BodyPartMask.Head));
-        _bodyPartsPresetOption.AddItem("Head + Spine/Torso", (int)(BodyPartMask.Head | BodyPartMask.SpineTorso));
+        _bodyPartsPresetOption.AddItem(Loc.T("pack_creator.parts_full_body"), (int)BodyPartMask.FullBody);
+        _bodyPartsPresetOption.AddItem(Loc.T("pack_creator.parts_upper_body"), (int)BodyPartMask.UpperBody);
+        _bodyPartsPresetOption.AddItem(Loc.T("pack_creator.parts_lower_body"), (int)BodyPartMask.LowerBody);
+        _bodyPartsPresetOption.AddItem(Loc.T("pack_creator.parts_arms_hands"), (int)BodyPartMask.ArmsAndHands);
+        _bodyPartsPresetOption.AddItem(Loc.T("pack_creator.parts_right_arm_head"), (int)(BodyPartMask.RightArm | BodyPartMask.RightHand | BodyPartMask.Head));
+        _bodyPartsPresetOption.AddItem(Loc.T("pack_creator.parts_head_torso"), (int)(BodyPartMask.Head | BodyPartMask.SpineTorso));
         _bodyPartsPresetOption.ItemSelected += _ => ApplyUiToSelectedDraft();
         animGrid.AddChild(_bodyPartsPresetOption);
 
@@ -264,13 +264,13 @@ public sealed partial class PackCreatorDialog : Window
         root.AddChild(bottomBar);
         bottomBar.AddChild(new Label
         {
-            Text = Loc.T("pack_creator.validation_report", "Validation & Pose Continuity Report"),
+            Text = Loc.T("pack_creator.validation_report"),
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
         });
         _importAfterExportCheck = new CheckBox
         {
-            Text = Loc.T("pack_creator.import_after_export", "Auto-import exported archive into library"),
+            Text = Loc.T("pack_creator.import_after_export"),
             ButtonPressed = true
         };
         bottomBar.AddChild(_importAfterExportCheck);
@@ -321,13 +321,13 @@ public sealed partial class PackCreatorDialog : Window
     private void RebuildTemplateOptions()
     {
         _templateOption.Clear();
-        _templateOption.AddItem("Blank Starter Draft", 0);
+        _templateOption.AddItem(Loc.T("pack_creator.blank_starter"), 0);
         _templateOption.SetItemMetadata(0, string.Empty);
 
         var idx = 1;
         foreach (var pack in _library.Packs.Values.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
         {
-            _templateOption.AddItem($"Clone: {pack.Name}", idx);
+            _templateOption.AddItem(Loc.Format("pack_creator.clone_pack", pack.Name), idx);
             _templateOption.SetItemMetadata(idx, pack.PackId);
             idx++;
         }
@@ -788,14 +788,14 @@ public sealed partial class PackCreatorDialog : Window
                 }
                 catch (Exception ex)
                 {
-                    StatusReported?.Invoke($"Export failed: {ex.Message}", true);
+                    StatusReported?.Invoke(Loc.Format("pack_creator.export_failed", ex.Message), true);
                 }
             });
     }
 
     private (LineEdit FileEdit, LineEdit ClipEdit) AddClipRows(GridContainer grid, string label, string browseTag)
     {
-        grid.AddChild(new Label { Text = $"{label} File" });
+        grid.AddChild(new Label { Text = Loc.Format("pack_creator.clip_file_label", label) });
         var fileRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         var fileEdit = new LineEdit { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         fileEdit.TextChanged += OnAnimFieldChanged;
@@ -806,7 +806,7 @@ public sealed partial class PackCreatorDialog : Window
         fileRow.AddChild(browseBtn);
         grid.AddChild(fileRow);
 
-        var clipEdit = AddFieldRow(grid, $"{label} Name", string.Empty, OnAnimFieldChanged);
+        var clipEdit = AddFieldRow(grid, Loc.Format("pack_creator.clip_name_label", label), string.Empty, OnAnimFieldChanged);
         return (fileEdit, clipEdit);
     }
 
@@ -814,7 +814,7 @@ public sealed partial class PackCreatorDialog : Window
     {
         OpenFileDialog(
             FileDialog.FileModeEnum.OpenFile,
-            "Select Animation / Pose Clip (.glb / .gltf / .fbx / .vpd / .vmd)",
+            Loc.T("pack_creator.select_clip_title"),
             ["*.glb, *.gltf, *.fbx, *.vpd, *.vmd ; 3D Animation / Pose File (glTF / FBX / MMD VPD / VMD)"],
             null,
             selectedPath =>

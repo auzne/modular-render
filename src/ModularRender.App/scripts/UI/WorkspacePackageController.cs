@@ -81,8 +81,8 @@ public sealed class WorkspacePackageController
             : DialogAction.SaveProjectDefault;
 
         var title = mode == ProjectBundleMode.SelfContainedBundleAll
-            ? Loc.T("package.save_self_contained_title", "Save Self-Contained Project (Bundle All Assets)")
-            : Loc.T("package.save_title", "Save Modular Render Project (.mrender)");
+            ? Loc.T("package.save_self_contained_title")
+            : Loc.T("package.save_title");
 
         var project = _getCurrentProject();
         var suggestedName = $"{SanitizeFileStem(project.Name)}{(mode == ProjectBundleMode.SelfContainedBundleAll ? "_bundle" : "")}.mrender";
@@ -99,7 +99,7 @@ public sealed class WorkspacePackageController
         OpenFileDialog(
             DialogAction.OpenProject,
             FileDialog.FileModeEnum.OpenFile,
-            Loc.T("package.open_title", "Open Modular Render Project (.mrender)"),
+            Loc.T("package.open_title"),
             ["*.mrender ; Modular Render Project"]);
     }
 
@@ -108,7 +108,7 @@ public sealed class WorkspacePackageController
         OpenFileDialog(
             DialogAction.ImportPack,
             FileDialog.FileModeEnum.OpenFile,
-            Loc.T("package.import_pack_title", "Import Animation Pack or Clip (.mrpack, .mranim)"),
+            Loc.T("package.import_pack_title"),
             ["*.mrpack, *.mranim ; Modular Render Animation Bundles"]);
     }
 

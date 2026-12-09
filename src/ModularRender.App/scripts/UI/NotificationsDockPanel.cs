@@ -50,16 +50,16 @@ public sealed partial class NotificationsDockPanel : PanelContainer
 
         toolbar.AddChild(new Label
         {
-            Text = Loc.T("notifications.title", "Activity & Notifications"),
+            Text = Loc.T("notifications.title"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
         });
 
-        var markReadBtn = new Button { Text = Loc.T("notifications.mark_read", "Mark All Read") };
+        var markReadBtn = new Button { Text = Loc.T("notifications.mark_read") };
         markReadBtn.Pressed += MarkAllRead;
         toolbar.AddChild(markReadBtn);
 
-        var clearBtn = new Button { Text = Loc.T("notifications.clear_all", "Clear") };
+        var clearBtn = new Button { Text = Loc.T("notifications.clear_all") };
         clearBtn.Pressed += ClearAll;
         toolbar.AddChild(clearBtn);
 
@@ -152,7 +152,7 @@ public sealed partial class NotificationsDockPanel : PanelContainer
         {
             _listBox.AddChild(new Label
             {
-                Text = Loc.T("notifications.empty", "No recent notifications. Render exports, saves, and pack imports will appear here."),
+                Text = Loc.T("notifications.empty"),
                 AutowrapMode = TextServer.AutowrapMode.WordSmart,
                 Modulate = palette.TextMuted
             });
@@ -204,7 +204,7 @@ public sealed partial class NotificationsDockPanel : PanelContainer
                 var targetPath = item.RevealPath;
                 var openBtn = new Button
                 {
-                    Text = Loc.T("notifications.open_folder", "Open Folder"),
+                    Text = Loc.T("notifications.open_folder"),
                     SizeFlagsVertical = SizeFlags.ShrinkCenter
                 };
                 openBtn.Pressed += () => RevealFolderInOs(targetPath);

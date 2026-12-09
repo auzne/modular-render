@@ -357,17 +357,17 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         _headerLabel = new Label
         {
-            Text = "Timeline Inspector",
+            Text = Loc.T("sequencer_inspector.header"),
             Modulate = new Color(0.92f, 0.96f, 1.0f)
         };
         root.AddChild(_headerLabel);
 
-        _playbackLockBanner = PlaybackLockUiHelper.CreateLockBanner("Playback running — pause to edit properties");
+        _playbackLockBanner = PlaybackLockUiHelper.CreateLockBanner(Loc.T("sequencer_inspector.playback_locked_banner"));
         root.AddChild(_playbackLockBanner);
 
         _emptyLabel = new Label
         {
-            Text = "Click any Character track, Camera shot, Lookbook cue, or Audio clip to inspect.",
+            Text = Loc.T("sequencer_inspector.empty_prompt"),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             Modulate = new Color(0.68f, 0.75f, 0.82f)
         };
@@ -380,48 +380,48 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _charNameEdit = new LineEdit();
         _charNameEdit.TextSubmitted += _ => ApplyCharacterFromUi();
         _charNameEdit.FocusExited += ApplyCharacterFromUi;
-        _charBox.AddChild(MakeRow("Name", _charNameEdit));
+        _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_name"), _charNameEdit));
 
         _charBodyTypesEdit = new LineEdit
         {
-            PlaceholderText = "e.g. humanoid, bird, dog (optional)",
-            TooltipText = "Optional user-defined body types / races (comma-separated) for non-blocking animation suggestions"
+            PlaceholderText = Loc.T("sequencer_inspector.field_body_types_placeholder"),
+            TooltipText = Loc.T("sequencer_inspector.field_body_types_tooltip")
         };
         _charBodyTypesEdit.TextSubmitted += _ => ApplyCharacterFromUi();
         _charBodyTypesEdit.FocusExited += ApplyCharacterFromUi;
-        _charBox.AddChild(MakeRow("Body Types", _charBodyTypesEdit));
+        _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_body_types"), _charBodyTypesEdit));
 
         _charOffsetSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
         _charOffsetSpin.ValueChanged += _ => ApplyCharacterFromUi();
-        _charBox.AddChild(MakeRow("Start Offset", _charOffsetSpin));
+        _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_start_offset"), _charOffsetSpin));
 
         (_charTransformCueHintRow, _charTransformCueHintLabel) = CreateTransformCueHintRow();
         _charBox.AddChild(_charTransformCueHintRow);
 
         _charPosXSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
         _charPosXSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: true, editYaw: false, editScale: false);
-        _charBox.AddChild(MakeRow("Pos X", _charPosXSpin));
+        _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_x"), _charPosXSpin));
 
         _charPosYSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.05, Suffix = "m", AllowGreater = true, AllowLesser = true };
         _charPosYSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: true, editYaw: false, editScale: false);
-        _charBox.AddChild(MakeRow("Pos Y", _charPosYSpin));
+        _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_y"), _charPosYSpin));
 
         _charPosZSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
         _charPosZSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: true, editYaw: false, editScale: false);
-        _charBox.AddChild(MakeRow("Pos Z", _charPosZSpin));
+        _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_z"), _charPosZSpin));
 
         _charYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
         _charYawSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: false, editYaw: true, editScale: false);
-        _charBox.AddChild(MakeRow("Facing Yaw", _charYawSpin));
+        _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_facing_yaw"), _charYawSpin));
 
         _charScaleSpin = new SpinBox { MinValue = 0.05, MaxValue = 10.0, Step = 0.05, Value = 1.0, Suffix = "x", AllowGreater = true };
         _charScaleSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: false, editYaw: false, editScale: true);
-        _charBox.AddChild(MakeRow("Scale", _charScaleSpin));
+        _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_scale"), _charScaleSpin));
 
         _charAddTransformCueBtn = new Button
         {
-            Text = "+ Key Transform Cue @ Playhead",
-            TooltipText = "Add or merge an instantaneous Move/Rotate/Scale cue at the current playhead time"
+            Text = Loc.T("sequencer_inspector.key_transform_cue"),
+            TooltipText = Loc.T("sequencer_inspector.key_transform_cue_char_tooltip")
         };
         _charAddTransformCueBtn.Pressed += () =>
         {
@@ -431,9 +431,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _charBox.AddChild(_charAddTransformCueBtn);
 
         var charFlagsRow1 = new HBoxContainer();
-        _charLoopCheck = new CheckBox { Text = "Loop", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _charLoopCheck = new CheckBox { Text = Loc.T("sequencer_inspector.char_loop"), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _charLoopCheck.Toggled += _ => ApplyCharacterFromUi();
-        _charRootMotionCheck = new CheckBox { Text = "Root Motion", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _charRootMotionCheck = new CheckBox { Text = Loc.T("sequencer_inspector.char_root_motion"), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _charRootMotionCheck.Toggled += _ => ApplyCharacterFromUi();
         charFlagsRow1.AddChild(_charLoopCheck);
         charFlagsRow1.AddChild(_charRootMotionCheck);
@@ -441,17 +441,17 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         _charScaleRootMotionCheck = new CheckBox
         {
-            Text = "Scale Root-Motion Distance with Character",
-            TooltipText = "On (default): walk/run travel distance scales proportionally with character scale. Off: animations cover their full authored world distance regardless of character scale.",
+            Text = Loc.T("sequencer_inspector.char_scale_root_motion"),
+            TooltipText = Loc.T("sequencer_inspector.char_scale_root_motion_tooltip"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         _charScaleRootMotionCheck.Toggled += _ => ApplyCharacterFromUi();
         _charBox.AddChild(_charScaleRootMotionCheck);
 
         var charFlagsRow2 = new HBoxContainer();
-        _charVisibleCheck = new CheckBox { Text = "Visible", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _charVisibleCheck = new CheckBox { Text = Loc.T("sequencer_inspector.char_visible"), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _charVisibleCheck.Toggled += _ => ApplyCharacterFromUi();
-        _charMutedCheck = new CheckBox { Text = "Mute Pose", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _charMutedCheck = new CheckBox { Text = Loc.T("sequencer_inspector.char_mute_pose"), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _charMutedCheck.Toggled += _ => ApplyCharacterFromUi();
         charFlagsRow2.AddChild(_charVisibleCheck);
         charFlagsRow2.AddChild(_charMutedCheck);
@@ -460,13 +460,13 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _charBox.AddChild(new HSeparator());
         _charBox.AddChild(new Label
         {
-            Text = "Secondary Motion (SpringBone)",
+            Text = Loc.T("sequencer_inspector.spring_section"),
             Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
         });
 
         _charPhysicsStatusLabel = new Label
         {
-            Text = "No SpringBone chains detected on this rig.",
+            Text = Loc.T("sequencer_inspector.spring_none"),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             Modulate = new Color(0.68f, 0.76f, 0.84f)
         };
@@ -474,7 +474,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         _charPhysicsEnabledCheck = new CheckBox
         {
-            Text = "Enable Hair / Cloth Physics",
+            Text = Loc.T("sequencer_inspector.spring_enable"),
             ButtonPressed = true
         };
         _charPhysicsEnabledCheck.Toggled += _ => ApplyCharacterFromUi();
@@ -482,36 +482,36 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         _charPhysicsStiffnessSpin = new SpinBox { MinValue = 0.0, MaxValue = 4.0, Step = 0.05, Value = 1.0, Suffix = "x" };
         _charPhysicsStiffnessSpin.ValueChanged += _ => ApplyCharacterFromUi();
-        _charBox.AddChild(MakeRow("Stiffness", _charPhysicsStiffnessSpin));
+        _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_stiffness"), _charPhysicsStiffnessSpin));
 
         _charPhysicsGravitySpin = new SpinBox { MinValue = 0.0, MaxValue = 4.0, Step = 0.05, Value = 1.0, Suffix = "x" };
         _charPhysicsGravitySpin.ValueChanged += _ => ApplyCharacterFromUi();
-        _charBox.AddChild(MakeRow("Gravity", _charPhysicsGravitySpin));
+        _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_gravity"), _charPhysicsGravitySpin));
 
         _charPhysicsDragSpin = new SpinBox { MinValue = 0.1, MaxValue = 4.0, Step = 0.05, Value = 1.0, Suffix = "x" };
         _charPhysicsDragSpin.ValueChanged += _ => ApplyCharacterFromUi();
-        _charBox.AddChild(MakeRow("Drag", _charPhysicsDragSpin));
+        _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_drag"), _charPhysicsDragSpin));
 
         _charPhysicsWindXSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.1, Value = 0.0, Suffix = "m/s" };
         _charPhysicsWindXSpin.ValueChanged += _ => ApplyCharacterFromUi();
-        _charBox.AddChild(MakeRow("Wind X", _charPhysicsWindXSpin));
+        _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_wind_x"), _charPhysicsWindXSpin));
 
         _charPhysicsWindZSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.1, Value = 0.0, Suffix = "m/s" };
         _charPhysicsWindZSpin.ValueChanged += _ => ApplyCharacterFromUi();
-        _charBox.AddChild(MakeRow("Wind Z", _charPhysicsWindZSpin));
+        _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_wind_z"), _charPhysicsWindZSpin));
 
         _charPhysicsTurbulenceSpin = new SpinBox { MinValue = 0.0, MaxValue = 3.0, Step = 0.05, Value = 0.0 };
         _charPhysicsTurbulenceSpin.ValueChanged += _ => ApplyCharacterFromUi();
-        _charBox.AddChild(MakeRow("Wind Gusts", _charPhysicsTurbulenceSpin));
+        _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_wind_gusts"), _charPhysicsTurbulenceSpin));
 
         _charPhysicsFpsSpin = new SpinBox { MinValue = 24, MaxValue = 120, Step = 6, Value = 60, Suffix = "Hz" };
         _charPhysicsFpsSpin.ValueChanged += _ => ApplyCharacterFromUi();
-        _charBox.AddChild(MakeRow("Bake Rate", _charPhysicsFpsSpin));
+        _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_bake_rate"), _charPhysicsFpsSpin));
 
         _charRebakePhysicsBtn = new Button
         {
-            Text = "Re-Bake Physics Cache",
-            TooltipText = "Invalidate and deterministically re-bake SpringBone hair/cloth physics for this character"
+            Text = Loc.T("sequencer_inspector.rebake_physics"),
+            TooltipText = Loc.T("sequencer_inspector.rebake_physics_tooltip")
         };
         _charRebakePhysicsBtn.Pressed += () =>
         {
@@ -531,26 +531,26 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         chainsHeaderRow.AddThemeConstantOverride("separation", 4);
         _charPhysicsChainsToggleBtn = new Button
         {
-            Text = "v Physics Parts",
+            Text = Loc.T("sequencer_inspector.physics_parts"),
             Flat = true,
             Alignment = HorizontalAlignment.Left,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            TooltipText = "Show or hide per-group and per-chain physics toggles"
+            TooltipText = Loc.T("sequencer_inspector.physics_parts_tooltip")
         };
         chainsHeaderRow.AddChild(_charPhysicsChainsToggleBtn);
 
         _charPhysicsAllOnBtn = new Button
         {
-            Text = "All On",
-            TooltipText = "Enable physics on all spring chains for this character"
+            Text = Loc.T("sequencer_inspector.all_on"),
+            TooltipText = Loc.T("sequencer_inspector.all_on_tooltip")
         };
         _charPhysicsAllOnBtn.Pressed += () => SetAllPhysicsChainsEnabled(true);
         chainsHeaderRow.AddChild(_charPhysicsAllOnBtn);
 
         _charPhysicsAllOffBtn = new Button
         {
-            Text = "All Off",
-            TooltipText = "Disable physics on all individual spring chains for this character"
+            Text = Loc.T("sequencer_inspector.all_off"),
+            TooltipText = Loc.T("sequencer_inspector.all_off_tooltip")
         };
         _charPhysicsAllOffBtn.Pressed += () => SetAllPhysicsChainsEnabled(false);
         chainsHeaderRow.AddChild(_charPhysicsAllOffBtn);
@@ -590,18 +590,18 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         meshHeaderRow.AddThemeConstantOverride("separation", 4);
         _charMeshPartsToggleBtn = new Button
         {
-            Text = "v Mesh Parts",
+            Text = Loc.T("sequencer_inspector.mesh_parts"),
             Flat = true,
             Alignment = HorizontalAlignment.Left,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            TooltipText = "Show or hide individual character mesh/costume part toggles"
+            TooltipText = Loc.T("sequencer_inspector.mesh_parts_tooltip")
         };
         meshHeaderRow.AddChild(_charMeshPartsToggleBtn);
 
         _charMeshShowAllBtn = new Button
         {
-            Text = "Show All",
-            TooltipText = "Make all mesh/costume parts visible at t = 0"
+            Text = Loc.T("sequencer_inspector.show_all"),
+            TooltipText = Loc.T("sequencer_inspector.show_all_tooltip")
         };
         _charMeshShowAllBtn.Pressed += ShowAllBaselineMeshParts;
         meshHeaderRow.AddChild(_charMeshShowAllBtn);
@@ -609,7 +609,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         _charMeshFilterEdit = new LineEdit
         {
-            PlaceholderText = "Filter mesh parts...",
+            PlaceholderText = Loc.T("sequencer_inspector.filter_mesh_parts"),
             ClearButtonEnabled = true,
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
@@ -648,8 +648,8 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         _addCharStateCueBtn = new Button
         {
-            Text = "+ Add Part / Physics Cue at Playhead",
-            TooltipText = "Drop a timed cue at the playhead to toggle mesh parts or physics chains at a specific timestamp"
+            Text = Loc.T("sequencer_inspector.add_part_cue"),
+            TooltipText = Loc.T("sequencer_inspector.add_part_cue_tooltip")
         };
         _addCharStateCueBtn.Pressed += () =>
         {
@@ -660,8 +660,8 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         _addCharRagdollSpanBtn = new Button
         {
-            Text = "+ Add Ragdoll Span at Playhead",
-            TooltipText = "Add a deterministic Ragdoll physics span starting at the playhead (inherits velocities & collides with floor, props, and scenery)"
+            Text = Loc.T("sequencer_inspector.add_ragdoll_span"),
+            TooltipText = Loc.T("sequencer_inspector.add_ragdoll_span_tooltip")
         };
         _addCharRagdollSpanBtn.Pressed += () =>
         {
@@ -672,8 +672,8 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         _addCharLayerBtn = new Button
         {
-            Text = Loc.T("sequencer_inspector.add_layer_button", "+ Add Timeline Layer"),
-            TooltipText = Loc.T("timeline.add_layer_tooltip", "Append a lower-priority animation timeline layer below the lowest existing layer")
+            Text = Loc.T("sequencer_inspector.add_layer_button"),
+            TooltipText = Loc.T("timeline.add_layer_tooltip")
         };
         _addCharLayerBtn.Pressed += () =>
         {
@@ -682,7 +682,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         };
         _charBox.AddChild(_addCharLayerBtn);
 
-        _removeCharBtn = new Button { Text = "Remove Character Track" };
+        _removeCharBtn = new Button { Text = Loc.T("sequencer_inspector.remove_char_track") };
         _removeCharBtn.Pressed += () =>
         {
             if (_project is not null && _selection.TrackId is string tid && _project.CharacterTracks.Count > 1)
@@ -698,38 +698,38 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _charCueBox.AddThemeConstantOverride("separation", 6);
         root.AddChild(_charCueBox);
 
-        _charCueLabelEdit = new LineEdit { PlaceholderText = "Cue label (e.g. Hat On, Hair Physics Off)" };
+        _charCueLabelEdit = new LineEdit { PlaceholderText = Loc.T("sequencer_inspector.cue_label_placeholder") };
         _charCueLabelEdit.TextSubmitted += _ => ApplyCharacterStateCueHeaderFromUi();
         _charCueLabelEdit.FocusExited += ApplyCharacterStateCueHeaderFromUi;
-        _charCueBox.AddChild(MakeRow("Cue Label", _charCueLabelEdit));
+        _charCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_cue_label"), _charCueLabelEdit));
 
         _charCueStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 600.0, Step = 0.05, Suffix = "s" };
         _charCueStartSpin.ValueChanged += _ => ApplyCharacterStateCueHeaderFromUi();
-        _charCueBox.AddChild(MakeRow("Start Time", _charCueStartSpin));
+        _charCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_start_time"), _charCueStartSpin));
 
         _charCuePhysicsModeOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _charCuePhysicsModeOption.AddItem("Unchanged (Inherit)", 0);
-        _charCuePhysicsModeOption.AddItem("Enable Physics (Master)", 1);
-        _charCuePhysicsModeOption.AddItem("Disable Physics (Master)", 2);
+        _charCuePhysicsModeOption.AddItem(Loc.T("sequencer_inspector.physics_mode_unchanged"), 0);
+        _charCuePhysicsModeOption.AddItem(Loc.T("sequencer_inspector.physics_mode_enable"), 1);
+        _charCuePhysicsModeOption.AddItem(Loc.T("sequencer_inspector.physics_mode_disable"), 2);
         _charCuePhysicsModeOption.ItemSelected += _ => ApplyCharacterStateCueHeaderFromUi();
-        _charCueBox.AddChild(MakeRow("Master Physics", _charCuePhysicsModeOption));
+        _charCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_master_physics"), _charCuePhysicsModeOption));
 
         _charCueBox.AddChild(new HSeparator());
         var cueMeshHeader = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         cueMeshHeader.AddChild(new Label
         {
-            Text = "Mesh Parts at This Cue",
+            Text = Loc.T("sequencer_inspector.cue_mesh_parts"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
         });
-        var clearCueMeshBtn = new Button { Text = "Clear" };
+        var clearCueMeshBtn = new Button { Text = Loc.T("common.clear") };
         clearCueMeshBtn.Pressed += ClearCueMeshOverrides;
         cueMeshHeader.AddChild(clearCueMeshBtn);
         _charCueBox.AddChild(cueMeshHeader);
 
         _charCueMeshFilterEdit = new LineEdit
         {
-            PlaceholderText = "Filter mesh parts...",
+            PlaceholderText = Loc.T("sequencer_inspector.filter_mesh_parts"),
             ClearButtonEnabled = true,
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
@@ -752,8 +752,8 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             CustomMinimumSize = new Vector2(0, 155),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
-        _charCueMeshTree.SetColumnTitle(0, "Part");
-        _charCueMeshTree.SetColumnTitle(1, "Action");
+        _charCueMeshTree.SetColumnTitle(0, Loc.T("sequencer_inspector.col_part"));
+        _charCueMeshTree.SetColumnTitle(1, Loc.T("sequencer_inspector.col_action"));
         _charCueMeshTree.SetColumnExpand(0, true);
         _charCueMeshTree.SetColumnExpandRatio(0, 2);
         _charCueMeshTree.SetColumnExpand(1, true);
@@ -765,11 +765,11 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         var cuePhysHeader = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         cuePhysHeader.AddChild(new Label
         {
-            Text = "Physics Parts at This Cue",
+            Text = Loc.T("sequencer_inspector.cue_physics_parts"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
         });
-        var clearCuePhysBtn = new Button { Text = "Clear" };
+        var clearCuePhysBtn = new Button { Text = Loc.T("common.clear") };
         clearCuePhysBtn.Pressed += ClearCuePhysicsOverrides;
         cuePhysHeader.AddChild(clearCuePhysBtn);
         _charCueBox.AddChild(cuePhysHeader);
@@ -783,8 +783,8 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             CustomMinimumSize = new Vector2(0, 165),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
-        _charCuePhysicsTree.SetColumnTitle(0, "Group / Chain");
-        _charCuePhysicsTree.SetColumnTitle(1, "Action");
+        _charCuePhysicsTree.SetColumnTitle(0, Loc.T("sequencer_inspector.col_group_chain"));
+        _charCuePhysicsTree.SetColumnTitle(1, Loc.T("sequencer_inspector.col_action"));
         _charCuePhysicsTree.SetColumnExpand(0, true);
         _charCuePhysicsTree.SetColumnExpandRatio(0, 2);
         _charCuePhysicsTree.SetColumnExpand(1, true);
@@ -792,7 +792,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _charCuePhysicsTree.ItemEdited += OnCuePhysicsTreeItemEdited;
         _charCueBox.AddChild(_charCuePhysicsTree);
 
-        _removeCharCueBtn = new Button { Text = "Delete Part / Physics Cue" };
+        _removeCharCueBtn = new Button { Text = Loc.T("sequencer_inspector.delete_part_cue") };
         _removeCharCueBtn.Pressed += () =>
         {
             if (_project is not null && _selection.TrackId is string tid && _selection.ItemId is string cid)
@@ -810,87 +810,87 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         _ragdollStatusLabel = new Label
         {
-            Text = "Ragdoll cache pending...",
+            Text = Loc.T("sequencer_inspector.ragdoll_cache_pending"),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             Modulate = new Color(0.95f, 0.78f, 0.52f)
         };
         _ragdollBox.AddChild(_ragdollStatusLabel);
 
-        _ragdollLabelEdit = new LineEdit { PlaceholderText = "Ragdoll label (e.g. Knockback Fall)" };
+        _ragdollLabelEdit = new LineEdit { PlaceholderText = Loc.T("sequencer_inspector.ragdoll_label_placeholder") };
         _ragdollLabelEdit.TextSubmitted += _ => ApplyRagdollSpanFromUi();
         _ragdollLabelEdit.FocusExited += ApplyRagdollSpanFromUi;
-        _ragdollBox.AddChild(MakeRow("Label", _ragdollLabelEdit));
+        _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_label"), _ragdollLabelEdit));
 
-        _ragdollEnabledCheck = new CheckBox { Text = "Enabled", ButtonPressed = true };
+        _ragdollEnabledCheck = new CheckBox { Text = Loc.T("common.enabled"), ButtonPressed = true };
         _ragdollEnabledCheck.Toggled += _ => ApplyRagdollSpanFromUi();
         _ragdollBox.AddChild(_ragdollEnabledCheck);
 
         _ragdollStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 600.0, Step = 0.05, Suffix = "s" };
         _ragdollStartSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
-        _ragdollBox.AddChild(MakeRow("Start Time", _ragdollStartSpin));
+        _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_start_time"), _ragdollStartSpin));
 
         _ragdollDurationSpin = new SpinBox { MinValue = 0.1, MaxValue = 120.0, Step = 0.05, Value = 3.0, Suffix = "s" };
         _ragdollDurationSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
-        _ragdollBox.AddChild(MakeRow("Duration", _ragdollDurationSpin));
+        _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_duration"), _ragdollDurationSpin));
 
         _ragdollHoldUntilEndCheck = new CheckBox
         {
-            Text = "Hold Until Scene End (No Recovery)",
-            TooltipText = "Keep the character simulated in ragdoll through the end of the timeline without blending back"
+            Text = Loc.T("sequencer_inspector.ragdoll_hold_until_end"),
+            TooltipText = Loc.T("sequencer_inspector.ragdoll_hold_until_end_tooltip")
         };
         _ragdollHoldUntilEndCheck.Toggled += _ => ApplyRagdollSpanFromUi();
         _ragdollBox.AddChild(_ragdollHoldUntilEndCheck);
 
         _ragdollBlendOutSpin = new SpinBox { MinValue = 0.0, MaxValue = 5.0, Step = 0.05, Value = 0.35, Suffix = "s" };
         _ragdollBlendOutSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
-        _ragdollBox.AddChild(MakeRow("Blend Out", _ragdollBlendOutSpin));
+        _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_blend_out"), _ragdollBlendOutSpin));
 
         _ragdollBox.AddChild(new HSeparator());
         _ragdollBox.AddChild(new Label
         {
-            Text = "Physics & Muscle Tone",
+            Text = Loc.T("sequencer_inspector.ragdoll_physics_section"),
             Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
         });
 
         _ragdollGravitySpin = new SpinBox { MinValue = 0.0, MaxValue = 4.0, Step = 0.05, Value = 1.0, Suffix = "x" };
         _ragdollGravitySpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
-        _ragdollBox.AddChild(MakeRow("Gravity", _ragdollGravitySpin));
+        _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_gravity"), _ragdollGravitySpin));
 
         _ragdollDampingSpin = new SpinBox { MinValue = 0.0, MaxValue = 4.0, Step = 0.05, Value = 0.25 };
         _ragdollDampingSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
-        _ragdollBox.AddChild(MakeRow("Air Damping", _ragdollDampingSpin));
+        _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_air_damping"), _ragdollDampingSpin));
 
         _ragdollMuscleSpin = new SpinBox { MinValue = 0.0, MaxValue = 1.0, Step = 0.05, Value = 0.0 };
-        _ragdollMuscleSpin.TooltipText = "0 = fully limp ragdoll; 0.1–0.6 = semi-active stumble/bracing toward animated pose";
+        _ragdollMuscleSpin.TooltipText = Loc.T("sequencer_inspector.ragdoll_muscle_tooltip");
         _ragdollMuscleSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
-        _ragdollBox.AddChild(MakeRow("Muscle Tone", _ragdollMuscleSpin));
+        _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_muscle_tone"), _ragdollMuscleSpin));
 
         _ragdollFrictionSpin = new SpinBox { MinValue = 0.0, MaxValue = 1.0, Step = 0.05, Value = 0.72 };
         _ragdollFrictionSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
-        _ragdollBox.AddChild(MakeRow("Friction", _ragdollFrictionSpin));
+        _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_friction"), _ragdollFrictionSpin));
 
         _ragdollBounceSpin = new SpinBox { MinValue = 0.0, MaxValue = 0.9, Step = 0.05, Value = 0.12 };
         _ragdollBounceSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
-        _ragdollBox.AddChild(MakeRow("Bounciness", _ragdollBounceSpin));
+        _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_bounciness"), _ragdollBounceSpin));
 
         _ragdollInheritVelSpin = new SpinBox { MinValue = 0.0, MaxValue = 3.0, Step = 0.05, Value = 1.0, Suffix = "x" };
         _ragdollInheritVelSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
-        _ragdollBox.AddChild(MakeRow("Inherit Vel", _ragdollInheritVelSpin));
+        _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_inherit_vel"), _ragdollInheritVelSpin));
 
         _ragdollBox.AddChild(new HSeparator());
         _ragdollBox.AddChild(new Label
         {
-            Text = "Impulse / Knockback (m/s)",
+            Text = Loc.T("sequencer_inspector.ragdoll_impulse_section"),
             Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
         });
 
         var impulsePresetRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         impulsePresetRow.AddThemeConstantOverride("separation", 4);
-        var limpPresetBtn = new Button { Text = "Drop Limp", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var limpPresetBtn = new Button { Text = Loc.T("sequencer_inspector.ragdoll_preset_limp"), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         limpPresetBtn.Pressed += () => ApplyRagdollImpulsePreset(SceneVec3.Zero, RagdollImpulseTarget.FullBody, muscle: 0.0f);
-        var shovePresetBtn = new Button { Text = "Shove Back", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var shovePresetBtn = new Button { Text = Loc.T("sequencer_inspector.ragdoll_preset_shove"), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         shovePresetBtn.Pressed += () => ApplyRagdollImpulsePreset(new SceneVec3(0f, 1.2f, -4.5f), RagdollImpulseTarget.Torso, muscle: 0.0f);
-        var launchPresetBtn = new Button { Text = "Launch Up", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var launchPresetBtn = new Button { Text = Loc.T("sequencer_inspector.ragdoll_preset_launch"), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         launchPresetBtn.Pressed += () => ApplyRagdollImpulsePreset(new SceneVec3(0f, 4.8f, -2.5f), RagdollImpulseTarget.FullBody, muscle: 0.0f);
         impulsePresetRow.AddChild(limpPresetBtn);
         impulsePresetRow.AddChild(shovePresetBtn);
@@ -898,65 +898,65 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _ragdollBox.AddChild(impulsePresetRow);
 
         _ragdollImpulseTargetOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _ragdollImpulseTargetOption.AddItem("Torso (Chest/Spine)");
-        _ragdollImpulseTargetOption.AddItem("Full Body");
-        _ragdollImpulseTargetOption.AddItem("Head");
-        _ragdollImpulseTargetOption.AddItem("Hips / Legs");
+        _ragdollImpulseTargetOption.AddItem(Loc.T("sequencer_inspector.ragdoll_target_torso"));
+        _ragdollImpulseTargetOption.AddItem(Loc.T("sequencer_inspector.ragdoll_target_full_body"));
+        _ragdollImpulseTargetOption.AddItem(Loc.T("sequencer_inspector.ragdoll_target_head"));
+        _ragdollImpulseTargetOption.AddItem(Loc.T("sequencer_inspector.ragdoll_target_hips"));
         _ragdollImpulseTargetOption.ItemSelected += _ => ApplyRagdollSpanFromUi();
-        _ragdollBox.AddChild(MakeRow("Target", _ragdollImpulseTargetOption));
+        _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_target"), _ragdollImpulseTargetOption));
 
         _ragdollImpulseXSpin = new SpinBox { MinValue = -30.0, MaxValue = 30.0, Step = 0.25, Suffix = "m/s" };
         _ragdollImpulseXSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
-        _ragdollBox.AddChild(MakeRow("Impulse X", _ragdollImpulseXSpin));
+        _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_impulse_x"), _ragdollImpulseXSpin));
 
         _ragdollImpulseYSpin = new SpinBox { MinValue = -30.0, MaxValue = 30.0, Step = 0.25, Suffix = "m/s" };
         _ragdollImpulseYSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
-        _ragdollBox.AddChild(MakeRow("Impulse Y", _ragdollImpulseYSpin));
+        _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_impulse_y"), _ragdollImpulseYSpin));
 
         _ragdollImpulseZSpin = new SpinBox { MinValue = -30.0, MaxValue = 30.0, Step = 0.25, Suffix = "m/s" };
         _ragdollImpulseZSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
-        _ragdollBox.AddChild(MakeRow("Impulse Z", _ragdollImpulseZSpin));
+        _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_impulse_z"), _ragdollImpulseZSpin));
 
         _ragdollBox.AddChild(new HSeparator());
         _ragdollBox.AddChild(new Label
         {
-            Text = "Collisions & Solver",
+            Text = Loc.T("sequencer_inspector.ragdoll_collisions_section"),
             Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
         });
 
-        _ragdollCollideFloorCheck = new CheckBox { Text = "Collide with Floor", ButtonPressed = true };
+        _ragdollCollideFloorCheck = new CheckBox { Text = Loc.T("sequencer_inspector.ragdoll_collide_floor"), ButtonPressed = true };
         _ragdollCollideFloorCheck.Toggled += _ => ApplyRagdollSpanFromUi();
         _ragdollBox.AddChild(_ragdollCollideFloorCheck);
 
         _ragdollFloorHeightSpin = new SpinBox { MinValue = -50.0, MaxValue = 50.0, Step = 0.05, Value = 0.0, Suffix = "m" };
         _ragdollFloorHeightSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
-        _ragdollBox.AddChild(MakeRow("Floor Height", _ragdollFloorHeightSpin));
+        _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_floor_height"), _ragdollFloorHeightSpin));
 
         var ragColRow = new HBoxContainer();
-        _ragdollCollidePropsCheck = new CheckBox { Text = "Props", ButtonPressed = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _ragdollCollidePropsCheck = new CheckBox { Text = Loc.T("sequencer_inspector.ragdoll_collide_props"), ButtonPressed = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _ragdollCollidePropsCheck.Toggled += _ => ApplyRagdollSpanFromUi();
-        _ragdollCollideSceneryCheck = new CheckBox { Text = "Scenery", ButtonPressed = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _ragdollCollideSceneryCheck = new CheckBox { Text = Loc.T("sequencer_inspector.ragdoll_collide_scenery"), ButtonPressed = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _ragdollCollideSceneryCheck.Toggled += _ => ApplyRagdollSpanFromUi();
         ragColRow.AddChild(_ragdollCollidePropsCheck);
         ragColRow.AddChild(_ragdollCollideSceneryCheck);
         _ragdollBox.AddChild(ragColRow);
 
-        _ragdollSelfCollideCheck = new CheckBox { Text = "Limb Self-Collision", ButtonPressed = true };
+        _ragdollSelfCollideCheck = new CheckBox { Text = Loc.T("sequencer_inspector.ragdoll_self_collide"), ButtonPressed = true };
         _ragdollSelfCollideCheck.Toggled += _ => ApplyRagdollSpanFromUi();
         _ragdollBox.AddChild(_ragdollSelfCollideCheck);
 
         _ragdollFpsSpin = new SpinBox { MinValue = 24, MaxValue = 120, Step = 6, Value = 60, Suffix = "Hz" };
         _ragdollFpsSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
-        _ragdollBox.AddChild(MakeRow("Bake Rate", _ragdollFpsSpin));
+        _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_bake_rate"), _ragdollFpsSpin));
 
         _ragdollSubStepsSpin = new SpinBox { MinValue = 1, MaxValue = 12, Step = 1, Value = 4 };
         _ragdollSubStepsSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
-        _ragdollBox.AddChild(MakeRow("Sub-Steps", _ragdollSubStepsSpin));
+        _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_sub_steps"), _ragdollSubStepsSpin));
 
         _ragdollRebakeBtn = new Button
         {
-            Text = "Re-Bake Ragdoll Cache",
-            TooltipText = "Invalidate and deterministically re-bake ragdoll (and layered SpringBone hair/cloth) physics"
+            Text = Loc.T("sequencer_inspector.rebake_ragdoll"),
+            TooltipText = Loc.T("sequencer_inspector.rebake_ragdoll_tooltip")
         };
         _ragdollRebakeBtn.Pressed += () =>
         {
@@ -965,7 +965,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         };
         _ragdollBox.AddChild(_ragdollRebakeBtn);
 
-        _removeRagdollBtn = new Button { Text = "Delete Ragdoll Span" };
+        _removeRagdollBtn = new Button { Text = Loc.T("sequencer_inspector.delete_ragdoll") };
         _removeRagdollBtn.Pressed += () =>
         {
             if (_project is not null && _selection.TrackId is string tid && _selection.ItemId is string sid)
@@ -983,19 +983,19 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _layerNameEdit = new LineEdit();
         _layerNameEdit.TextSubmitted += _ => ApplyLayerFromUi();
         _layerNameEdit.FocusExited += ApplyLayerFromUi;
-        _layerBox.AddChild(MakeRow(Loc.T("sequencer_inspector.layer_name", "Layer Name"), _layerNameEdit));
+        _layerBox.AddChild(MakeRow(Loc.T("sequencer_inspector.layer_name"), _layerNameEdit));
 
         _layerPriorityLabel = new Label
         {
-            Text = Loc.T("sequencer_inspector.layer_priority_highest", "Timeline 0 (Highest)"),
+            Text = Loc.T("sequencer_inspector.layer_priority_highest"),
             Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
         };
-        _layerBox.AddChild(MakeRow(Loc.T("sequencer_inspector.layer_priority", "Priority"), _layerPriorityLabel));
+        _layerBox.AddChild(MakeRow(Loc.T("sequencer_inspector.layer_priority"), _layerPriorityLabel));
 
         var priorityBtnsRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _layerMoveUpBtn = new Button
         {
-            Text = Loc.T("sequencer_inspector.layer_move_up", "Move Up (Higher Priority)"),
+            Text = Loc.T("sequencer_inspector.layer_move_up"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         _layerMoveUpBtn.Pressed += () => MoveSelectedLayerBy(-1);
@@ -1003,7 +1003,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         _layerMoveDownBtn = new Button
         {
-            Text = Loc.T("sequencer_inspector.layer_move_down", "Move Down (Lower Priority)"),
+            Text = Loc.T("sequencer_inspector.layer_move_down"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         _layerMoveDownBtn.Pressed += () => MoveSelectedLayerBy(+1);
@@ -1012,18 +1012,18 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         _layerOffsetSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
         _layerOffsetSpin.ValueChanged += _ => ApplyLayerFromUi();
-        _layerBox.AddChild(MakeRow(Loc.T("sequencer_inspector.layer_start_offset", "Start Offset"), _layerOffsetSpin));
+        _layerBox.AddChild(MakeRow(Loc.T("sequencer_inspector.layer_start_offset"), _layerOffsetSpin));
 
         var layerFlagsRow = new HBoxContainer();
         _layerLoopCheck = new CheckBox
         {
-            Text = Loc.T("sequencer_inspector.layer_loop", "Loop Layer"),
+            Text = Loc.T("sequencer_inspector.layer_loop"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         _layerLoopCheck.Toggled += _ => ApplyLayerFromUi();
         _layerMutedCheck = new CheckBox
         {
-            Text = Loc.T("sequencer_inspector.layer_mute", "Mute Layer"),
+            Text = Loc.T("sequencer_inspector.layer_mute"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         _layerMutedCheck.Toggled += _ => ApplyLayerFromUi();
@@ -1033,7 +1033,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         _removeLayerBtn = new Button
         {
-            Text = Loc.T("sequencer_inspector.layer_remove", "Remove Timeline Layer")
+            Text = Loc.T("sequencer_inspector.layer_remove")
         };
         _removeLayerBtn.Pressed += () =>
         {
@@ -1056,17 +1056,17 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _camPresetOption = new OptionButton();
         foreach (var p in PresetOrder)
             _camPresetOption.AddItem(CameraShot.GetPresetDisplayName(p));
-        _camBox.AddChild(MakeRow("Preset", _camPresetOption));
+        _camBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_preset"), _camPresetOption));
 
         _camTargetCharOption = new OptionButton();
         _camTargetCharOption.ItemSelected += _ => ApplyCameraShotFromUi();
-        _camBox.AddChild(MakeRow("Target Actor", _camTargetCharOption));
+        _camBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_target_actor"), _camTargetCharOption));
 
         _camTargetBoneOption = new OptionButton();
         foreach (var b in TargetBoneOrder)
             _camTargetBoneOption.AddItem(b.ToString());
         _camTargetBoneOption.ItemSelected += _ => ApplyCameraShotFromUi();
-        _camBox.AddChild(MakeRow("Target Bone", _camTargetBoneOption));
+        _camBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_target_bone"), _camTargetBoneOption));
 
         _camPresetOption.ItemSelected += idx =>
         {
@@ -1087,46 +1087,46 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         };
 
         _camFramingOption = new OptionButton();
-        _camFramingOption.AddItem("Center");
-        _camFramingOption.AddItem("Left Third");
-        _camFramingOption.AddItem("Right Third");
+        _camFramingOption.AddItem(Loc.T("sequencer_inspector.framing_center"));
+        _camFramingOption.AddItem(Loc.T("sequencer_inspector.framing_left_third"));
+        _camFramingOption.AddItem(Loc.T("sequencer_inspector.framing_right_third"));
         _camFramingOption.ItemSelected += _ => ApplyCameraShotFromUi();
-        _camBox.AddChild(MakeRow("Framing", _camFramingOption));
+        _camBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_framing"), _camFramingOption));
 
         _camStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
         _camStartSpin.ValueChanged += _ => ApplyCameraShotFromUi();
-        _camBox.AddChild(MakeRow("Start", _camStartSpin));
+        _camBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_start"), _camStartSpin));
 
         _camDurationSpin = new SpinBox { MinValue = 0.1, MaxValue = 60.0, Step = 0.05, Suffix = "s" };
         _camDurationSpin.ValueChanged += _ => ApplyCameraShotFromUi();
-        _camBox.AddChild(MakeRow("Duration", _camDurationSpin));
+        _camBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_duration"), _camDurationSpin));
 
         _camSmoothingSpin = new SpinBox { MinValue = 0.0, MaxValue = 1.5, Step = 0.02, Suffix = "s" };
         _camSmoothingSpin.ValueChanged += _ => ApplyCameraShotFromUi();
-        _camBox.AddChild(MakeRow("Smoothing", _camSmoothingSpin));
+        _camBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_smoothing"), _camSmoothingSpin));
 
         _camOrbitSpeedSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 2.0, Suffix = "deg/s" };
         _camOrbitSpeedSpin.ValueChanged += _ => ApplyCameraShotFromUi();
-        _camOrbitSpeedRow = MakeRow("Orbit Speed", _camOrbitSpeedSpin);
+        _camOrbitSpeedRow = MakeRow(Loc.T("sequencer_inspector.field_orbit_speed"), _camOrbitSpeedSpin);
         _camBox.AddChild(_camOrbitSpeedRow);
 
-        _camFovOverrideCheck = new CheckBox { Text = "Override FOV" };
+        _camFovOverrideCheck = new CheckBox { Text = Loc.T("sequencer_inspector.cam_override_fov") };
         _camFovOverrideCheck.Toggled += _ => ApplyCameraShotFromUi();
         _camBox.AddChild(_camFovOverrideCheck);
 
         _camFovSpin = new SpinBox { MinValue = 15.0, MaxValue = 110.0, Step = 1.0, Value = 45.0, Suffix = "deg" };
         _camFovSpin.ValueChanged += _ => ApplyCameraShotFromUi();
-        _camBox.AddChild(MakeRow("FOV", _camFovSpin));
+        _camBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_fov"), _camFovSpin));
 
-        _camDistOverrideCheck = new CheckBox { Text = "Override Distance" };
+        _camDistOverrideCheck = new CheckBox { Text = Loc.T("sequencer_inspector.cam_override_dist") };
         _camDistOverrideCheck.Toggled += _ => ApplyCameraShotFromUi();
         _camBox.AddChild(_camDistOverrideCheck);
 
         _camDistSpin = new SpinBox { MinValue = 0.4, MaxValue = 20.0, Step = 0.1, Value = 3.0, Suffix = "m" };
         _camDistSpin.ValueChanged += _ => ApplyCameraShotFromUi();
-        _camBox.AddChild(MakeRow("Distance", _camDistSpin));
+        _camBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_distance"), _camDistSpin));
 
-        _camDofCheck = new CheckBox { Text = "Depth of Field (PBR)" };
+        _camDofCheck = new CheckBox { Text = Loc.T("sequencer_inspector.cam_dof") };
         _camDofCheck.Toggled += _ => ApplyCameraShotFromUi();
         _camBox.AddChild(_camDofCheck);
 
@@ -1134,27 +1134,27 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _camKeyframesBox.AddChild(new HSeparator());
         _camKeyframesInfoLabel = new Label
         {
-            Text = "Keyframes: 0",
+            Text = Loc.T("sequencer_inspector.cam_keyframes_zero"),
             Modulate = new Color(0.75f, 0.88f, 0.96f)
         };
         _camKeyframesBox.AddChild(_camKeyframesInfoLabel);
 
         _camKfInterpOption = new OptionButton();
-        _camKfInterpOption.AddItem("SmoothStep");
-        _camKfInterpOption.AddItem("Linear");
-        _camKfInterpOption.AddItem("Hold (Cut)");
-        _camKeyframesBox.AddChild(MakeRow("Curve", _camKfInterpOption));
+        _camKfInterpOption.AddItem(Loc.T("sequencer_inspector.kf_smoothstep"));
+        _camKfInterpOption.AddItem(Loc.T("sequencer_inspector.kf_linear"));
+        _camKfInterpOption.AddItem(Loc.T("sequencer_inspector.kf_hold"));
+        _camKeyframesBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_curve"), _camKfInterpOption));
 
-        _captureKeyframeBtn = new Button { Text = "+ Keyframe from Viewport" };
+        _captureKeyframeBtn = new Button { Text = Loc.T("sequencer_inspector.cam_add_kf") };
         _captureKeyframeBtn.Pressed += OnCaptureCameraKeyframePressed;
         _camKeyframesBox.AddChild(_captureKeyframeBtn);
 
-        _clearKeyframesBtn = new Button { Text = "Clear Keyframes" };
+        _clearKeyframesBtn = new Button { Text = Loc.T("sequencer_inspector.cam_clear_kf") };
         _clearKeyframesBtn.Pressed += OnClearCameraKeyframesPressed;
         _camKeyframesBox.AddChild(_clearKeyframesBtn);
         _camBox.AddChild(_camKeyframesBox);
 
-        _deleteShotBtn = new Button { Text = "Delete Camera Shot" };
+        _deleteShotBtn = new Button { Text = Loc.T("sequencer_inspector.delete_cam_shot") };
         _deleteShotBtn.Pressed += () =>
         {
             if (_project is not null && _selection.ItemId is string shotId)
@@ -1177,52 +1177,52 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             _envPresetOption.AddItem($"{def.DisplayName} [{tierTag}]");
         }
         _envPresetOption.ItemSelected += _ => ApplyEnvironmentFromUi();
-        _envBox.AddChild(MakeRow("Lookbook", _envPresetOption));
+        _envBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_lookbook"), _envPresetOption));
 
         _envCueFieldsBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _envBox.AddChild(_envCueFieldsBox);
 
         _envStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
         _envStartSpin.ValueChanged += _ => ApplyEnvironmentFromUi();
-        _envCueFieldsBox.AddChild(MakeRow("Cue Start", _envStartSpin));
+        _envCueFieldsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_cue_start"), _envStartSpin));
 
         _envTransitionSpin = new SpinBox { MinValue = 0.0, MaxValue = 10.0, Step = 0.05, Suffix = "s" };
         _envTransitionSpin.ValueChanged += _ => ApplyEnvironmentFromUi();
-        _envCueFieldsBox.AddChild(MakeRow("Blend Dur", _envTransitionSpin));
+        _envCueFieldsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_blend_dur"), _envTransitionSpin));
 
-        _envAzimuthCheck = new CheckBox { Text = "Override Sun Azimuth" };
+        _envAzimuthCheck = new CheckBox { Text = Loc.T("sequencer_inspector.env_override_azimuth") };
         _envAzimuthCheck.Toggled += _ => ApplyEnvironmentFromUi();
         _envCueFieldsBox.AddChild(_envAzimuthCheck);
 
         _envAzimuthSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
         _envAzimuthSpin.ValueChanged += _ => ApplyEnvironmentFromUi();
-        _envCueFieldsBox.AddChild(MakeRow("Azimuth", _envAzimuthSpin));
+        _envCueFieldsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_azimuth"), _envAzimuthSpin));
 
-        _envElevationCheck = new CheckBox { Text = "Override Sun Elevation" };
+        _envElevationCheck = new CheckBox { Text = Loc.T("sequencer_inspector.env_override_elevation") };
         _envElevationCheck.Toggled += _ => ApplyEnvironmentFromUi();
         _envCueFieldsBox.AddChild(_envElevationCheck);
 
         _envElevationSpin = new SpinBox { MinValue = 5.0, MaxValue = 88.0, Step = 2.0, Suffix = "deg" };
         _envElevationSpin.ValueChanged += _ => ApplyEnvironmentFromUi();
-        _envCueFieldsBox.AddChild(MakeRow("Elevation", _envElevationSpin));
+        _envCueFieldsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_elevation"), _envElevationSpin));
 
-        _envEnergyCheck = new CheckBox { Text = "Override Key Light Energy" };
+        _envEnergyCheck = new CheckBox { Text = Loc.T("sequencer_inspector.env_override_energy") };
         _envEnergyCheck.Toggled += _ => ApplyEnvironmentFromUi();
         _envCueFieldsBox.AddChild(_envEnergyCheck);
 
         _envEnergySpin = new SpinBox { MinValue = 0.0, MaxValue = 5.0, Step = 0.05 };
         _envEnergySpin.ValueChanged += _ => ApplyEnvironmentFromUi();
-        _envCueFieldsBox.AddChild(MakeRow("Key Energy", _envEnergySpin));
+        _envCueFieldsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_key_energy"), _envEnergySpin));
 
-        _envExposureCheck = new CheckBox { Text = "Override Exposure" };
+        _envExposureCheck = new CheckBox { Text = Loc.T("sequencer_inspector.env_override_exposure") };
         _envExposureCheck.Toggled += _ => ApplyEnvironmentFromUi();
         _envCueFieldsBox.AddChild(_envExposureCheck);
 
         _envExposureSpin = new SpinBox { MinValue = 0.2, MaxValue = 3.0, Step = 0.05 };
         _envExposureSpin.ValueChanged += _ => ApplyEnvironmentFromUi();
-        _envCueFieldsBox.AddChild(MakeRow("Exposure", _envExposureSpin));
+        _envCueFieldsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_exposure"), _envExposureSpin));
 
-        _deleteCueBtn = new Button { Text = "Delete Lookbook Cue" };
+        _deleteCueBtn = new Button { Text = Loc.T("sequencer_inspector.delete_lookbook_cue") };
         _deleteCueBtn.Pressed += () =>
         {
             if (_project is not null && _selection.ItemId is string cueId)
@@ -1240,7 +1240,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _audioLabelEdit = new LineEdit();
         _audioLabelEdit.TextSubmitted += _ => ApplyAudioClipFromUi();
         _audioLabelEdit.FocusExited += ApplyAudioClipFromUi;
-        _audioBox.AddChild(MakeRow("Label", _audioLabelEdit));
+        _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_label"), _audioLabelEdit));
 
         var audioPathRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _audioPathEdit = new LineEdit { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -1248,53 +1248,53 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _audioPathEdit.FocusExited += ApplyAudioClipFromUi;
         audioPathRow.AddChild(_audioPathEdit);
 
-        var browseAudioBtn = new Button { Text = Loc.T("common.browse", "Browse...") };
+        var browseAudioBtn = new Button { Text = Loc.T("common.browse") };
         browseAudioBtn.Pressed += () => _audioFileDialog?.PopupCenteredRatio(0.55f);
         audioPathRow.AddChild(browseAudioBtn);
-        _audioBox.AddChild(MakeRow("Asset", audioPathRow));
+        _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_asset"), audioPathRow));
 
         _audioStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
         _audioStartSpin.ValueChanged += _ => ApplyAudioClipFromUi();
-        _audioBox.AddChild(MakeRow("Start", _audioStartSpin));
+        _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_start"), _audioStartSpin));
 
         _audioDurationSpin = new SpinBox { MinValue = 0.1, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
         _audioDurationSpin.ValueChanged += _ => ApplyAudioClipFromUi();
-        _audioBox.AddChild(MakeRow("Duration", _audioDurationSpin));
+        _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_duration"), _audioDurationSpin));
 
         _audioTrimSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
         _audioTrimSpin.ValueChanged += _ => ApplyAudioClipFromUi();
-        _audioBox.AddChild(MakeRow("Trim In", _audioTrimSpin));
+        _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_trim_in"), _audioTrimSpin));
 
         _audioVolumeSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Value = 1.0 };
         _audioVolumeSpin.ValueChanged += _ => ApplyAudioClipFromUi();
-        _audioBox.AddChild(MakeRow("Volume", _audioVolumeSpin));
+        _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_volume"), _audioVolumeSpin));
 
         _audioFadeInSpin = new SpinBox { MinValue = 0.0, MaxValue = 10.0, Step = 0.05, Suffix = "s" };
         _audioFadeInSpin.ValueChanged += _ => ApplyAudioClipFromUi();
-        _audioBox.AddChild(MakeRow("Fade In", _audioFadeInSpin));
+        _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_fade_in"), _audioFadeInSpin));
 
         _audioFadeOutSpin = new SpinBox { MinValue = 0.0, MaxValue = 10.0, Step = 0.05, Suffix = "s" };
         _audioFadeOutSpin.ValueChanged += _ => ApplyAudioClipFromUi();
-        _audioBox.AddChild(MakeRow("Fade Out", _audioFadeOutSpin));
+        _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_fade_out"), _audioFadeOutSpin));
 
         _audioTargetCharOption = new OptionButton();
         _audioTargetCharOption.ItemSelected += _ => ApplyAudioClipFromUi();
-        _audioBox.AddChild(MakeRow("Voice Actor", _audioTargetCharOption));
+        _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_voice_actor"), _audioTargetCharOption));
 
         _audioBox.AddChild(new HSeparator());
         _audioBox.AddChild(new Label
         {
-            Text = Loc.T("sequencer_inspector.lipsync_section", "Audio-Driven Lip-Sync"),
+            Text = Loc.T("sequencer_inspector.lipsync_section"),
             Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
         });
 
         _audioLipSyncModeOption = new OptionButton();
-        _audioLipSyncModeOption.AddItem(Loc.T("sequencer_inspector.lipsync_mode_auto", "Auto (Rhubarb -> WAV)"));
-        _audioLipSyncModeOption.AddItem(Loc.T("sequencer_inspector.lipsync_mode_envelope", "WAV Envelope"));
-        _audioLipSyncModeOption.AddItem(Loc.T("sequencer_inspector.lipsync_mode_rhubarb", "Rhubarb JSON"));
-        _audioLipSyncModeOption.AddItem(Loc.T("sequencer_inspector.lipsync_mode_off", "Off"));
+        _audioLipSyncModeOption.AddItem(Loc.T("sequencer_inspector.lipsync_mode_auto"));
+        _audioLipSyncModeOption.AddItem(Loc.T("sequencer_inspector.lipsync_mode_envelope"));
+        _audioLipSyncModeOption.AddItem(Loc.T("sequencer_inspector.lipsync_mode_rhubarb"));
+        _audioLipSyncModeOption.AddItem(Loc.T("sequencer_inspector.lipsync_mode_off"));
         _audioLipSyncModeOption.ItemSelected += _ => ApplyAudioClipFromUi();
-        _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.lipsync_mode", "Lip-Sync"), _audioLipSyncModeOption));
+        _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.lipsync_mode"), _audioLipSyncModeOption));
 
         var rhubarbRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _audioRhubarbPathEdit = new LineEdit { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -1302,22 +1302,22 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _audioRhubarbPathEdit.FocusExited += ApplyAudioClipFromUi;
         rhubarbRow.AddChild(_audioRhubarbPathEdit);
 
-        var browseRhubarbBtn = new Button { Text = Loc.T("common.browse", "Browse...") };
+        var browseRhubarbBtn = new Button { Text = Loc.T("common.browse") };
         browseRhubarbBtn.Pressed += () => _rhubarbFileDialog?.PopupCenteredRatio(0.55f);
         rhubarbRow.AddChild(browseRhubarbBtn);
 
-        var clearRhubarbBtn = new Button { Text = "x", TooltipText = Loc.T("common.clear", "Clear") };
+        var clearRhubarbBtn = new Button { Text = "x", TooltipText = Loc.T("common.clear") };
         clearRhubarbBtn.Pressed += () =>
         {
             _audioRhubarbPathEdit.Text = string.Empty;
             ApplyAudioClipFromUi();
         };
         rhubarbRow.AddChild(clearRhubarbBtn);
-        _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.lipsync_rhubarb_path", "Rhubarb JSON"), rhubarbRow));
+        _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.lipsync_rhubarb_path"), rhubarbRow));
 
         _audioLipSyncGainSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Value = 1.0 };
         _audioLipSyncGainSpin.ValueChanged += _ => ApplyAudioClipFromUi();
-        _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.lipsync_gain", "Lip-Sync Gain"), _audioLipSyncGainSpin));
+        _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.lipsync_gain"), _audioLipSyncGainSpin));
 
         var useNativeDialog = !string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
 
@@ -1326,7 +1326,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             FileMode = FileDialog.FileModeEnum.OpenFile,
             Access = FileDialog.AccessEnum.Filesystem,
             UseNativeDialog = useNativeDialog,
-            Title = Loc.T("sequencer_inspector.browse_audio_title", "Select Audio File (.wav, .ogg, .mp3)"),
+            Title = Loc.T("sequencer_inspector.browse_audio_title"),
             Filters = ["*.wav ; WAV Audio", "*.ogg ; OGG Audio", "*.mp3 ; MP3 Audio"]
         };
         _audioFileDialog.FileSelected += path =>
@@ -1341,7 +1341,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             FileMode = FileDialog.FileModeEnum.OpenFile,
             Access = FileDialog.AccessEnum.Filesystem,
             UseNativeDialog = useNativeDialog,
-            Title = Loc.T("sequencer_inspector.browse_rhubarb_title", "Select Rhubarb Lip Sync JSON (.json)"),
+            Title = Loc.T("sequencer_inspector.browse_rhubarb_title"),
             Filters = ["*.json ; Rhubarb Lip Sync JSON"]
         };
         _rhubarbFileDialog.FileSelected += path =>
@@ -1351,7 +1351,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         };
         AddChild(_rhubarbFileDialog);
 
-        _deleteAudioClipBtn = new Button { Text = "Delete Audio Clip" };
+        _deleteAudioClipBtn = new Button { Text = Loc.T("sequencer_inspector.delete_audio_clip") };
         _deleteAudioClipBtn.Pressed += () =>
         {
             if (_project is not null &&
@@ -1371,35 +1371,35 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _propNameEdit = new LineEdit();
         _propNameEdit.TextSubmitted += _ => ApplyPropFromUi();
         _propNameEdit.FocusExited += ApplyPropFromUi;
-        _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.prop_name", "Name"), _propNameEdit));
+        _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.prop_name"), _propNameEdit));
 
         (_propTransformCueHintRow, _propTransformCueHintLabel) = CreateTransformCueHintRow();
         _propBox.AddChild(_propTransformCueHintRow);
 
         _propPosXSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
         _propPosXSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: true, editYaw: false, editScale: false);
-        _propBox.AddChild(MakeRow("Pos X", _propPosXSpin));
+        _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_x"), _propPosXSpin));
 
         _propPosYSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.05, Suffix = "m", AllowGreater = true, AllowLesser = true };
         _propPosYSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: true, editYaw: false, editScale: false);
-        _propBox.AddChild(MakeRow("Pos Y", _propPosYSpin));
+        _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_y"), _propPosYSpin));
 
         _propPosZSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
         _propPosZSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: true, editYaw: false, editScale: false);
-        _propBox.AddChild(MakeRow("Pos Z", _propPosZSpin));
+        _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_z"), _propPosZSpin));
 
         _propYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
         _propYawSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: false, editYaw: true, editScale: false);
-        _propBox.AddChild(MakeRow("Facing Yaw", _propYawSpin));
+        _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_facing_yaw"), _propYawSpin));
 
         _propScaleSpin = new SpinBox { MinValue = 0.001, MaxValue = 100.0, Step = 0.05, Value = 1.0, Suffix = "x", AllowGreater = true };
         _propScaleSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: false, editYaw: false, editScale: true);
-        _propBox.AddChild(MakeRow("Scale", _propScaleSpin));
+        _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_scale"), _propScaleSpin));
 
         _propAddTransformCueBtn = new Button
         {
-            Text = "+ Key Transform Cue @ Playhead",
-            TooltipText = "Add or merge an instantaneous Move/Rotate/Scale cue for this prop at the current playhead time"
+            Text = Loc.T("sequencer_inspector.key_transform_cue"),
+            TooltipText = Loc.T("sequencer_inspector.key_transform_cue_prop_tooltip")
         };
         _propAddTransformCueBtn.Pressed += () =>
         {
@@ -1410,14 +1410,14 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         _propSeatHeightSpin = new SpinBox { MinValue = 0.22, MaxValue = 1.15, Step = 0.02, Value = 0.46, Suffix = "m" };
         _propSeatHeightSpin.ValueChanged += _ => ApplyPropFromUi();
-        _propSeatHeightRow = MakeRow(Loc.T("sequencer_inspector.prop_seat_height", "Seat Height"), _propSeatHeightSpin);
+        _propSeatHeightRow = MakeRow(Loc.T("sequencer_inspector.prop_seat_height"), _propSeatHeightSpin);
         _propBox.AddChild(_propSeatHeightRow);
 
-        _propVisibleCheck = new CheckBox { Text = Loc.T("sequencer_inspector.prop_visible", "Visible"), ButtonPressed = true };
+        _propVisibleCheck = new CheckBox { Text = Loc.T("sequencer_inspector.prop_visible"), ButtonPressed = true };
         _propVisibleCheck.Toggled += _ => ApplyPropFromUi();
         _propBox.AddChild(_propVisibleCheck);
 
-        _removePropBtn = new Button { Text = Loc.T("sequencer_inspector.prop_remove", "Remove Prop") };
+        _removePropBtn = new Button { Text = Loc.T("sequencer_inspector.prop_remove") };
         _removePropBtn.Pressed += () =>
         {
             if (_project is not null && _selection.ItemId is string propId)
@@ -1435,42 +1435,42 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _sceneryNameEdit = new LineEdit();
         _sceneryNameEdit.TextSubmitted += _ => ApplySceneryFromUi();
         _sceneryNameEdit.FocusExited += ApplySceneryFromUi;
-        _sceneryBox.AddChild(MakeRow("Name", _sceneryNameEdit));
+        _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_name"), _sceneryNameEdit));
 
         _sceneryPathLabel = new Label
         {
             ClipText = true,
             Modulate = new Color(0.70f, 0.78f, 0.85f)
         };
-        _sceneryBox.AddChild(MakeRow("File", _sceneryPathLabel));
+        _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_file"), _sceneryPathLabel));
 
         (_sceneryTransformCueHintRow, _sceneryTransformCueHintLabel) = CreateTransformCueHintRow();
         _sceneryBox.AddChild(_sceneryTransformCueHintRow);
 
         _sceneryPosXSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
         _sceneryPosXSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: true, editYaw: false, editScale: false);
-        _sceneryBox.AddChild(MakeRow("Pos X", _sceneryPosXSpin));
+        _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_x"), _sceneryPosXSpin));
 
         _sceneryPosYSpin = new SpinBox { MinValue = -50.0, MaxValue = 50.0, Step = 0.05, Suffix = "m", AllowGreater = true, AllowLesser = true };
         _sceneryPosYSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: true, editYaw: false, editScale: false);
-        _sceneryBox.AddChild(MakeRow("Pos Y", _sceneryPosYSpin));
+        _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_y"), _sceneryPosYSpin));
 
         _sceneryPosZSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
         _sceneryPosZSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: true, editYaw: false, editScale: false);
-        _sceneryBox.AddChild(MakeRow("Pos Z", _sceneryPosZSpin));
+        _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_z"), _sceneryPosZSpin));
 
         _sceneryYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
         _sceneryYawSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: false, editYaw: true, editScale: false);
-        _sceneryBox.AddChild(MakeRow("Yaw", _sceneryYawSpin));
+        _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_yaw"), _sceneryYawSpin));
 
         _sceneryScaleSpin = new SpinBox { MinValue = 0.001, MaxValue = 100.0, Step = 0.05, Value = 1.0, Suffix = "x", AllowGreater = true };
         _sceneryScaleSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: false, editYaw: false, editScale: true);
-        _sceneryBox.AddChild(MakeRow("Scale", _sceneryScaleSpin));
+        _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_scale"), _sceneryScaleSpin));
 
         _sceneryAddTransformCueBtn = new Button
         {
-            Text = "+ Key Transform Cue @ Playhead",
-            TooltipText = "Add or merge an instantaneous Move/Rotate/Scale cue for this scenery at the current playhead time"
+            Text = Loc.T("sequencer_inspector.key_transform_cue"),
+            TooltipText = Loc.T("sequencer_inspector.key_transform_cue_scenery_tooltip")
         };
         _sceneryAddTransformCueBtn.Pressed += () =>
         {
@@ -1479,20 +1479,20 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         };
         _sceneryBox.AddChild(_sceneryAddTransformCueBtn);
 
-        _sceneryVisibleCheck = new CheckBox { Text = "Visible", ButtonPressed = true };
+        _sceneryVisibleCheck = new CheckBox { Text = Loc.T("sequencer_inspector.char_visible"), ButtonPressed = true };
         _sceneryVisibleCheck.Toggled += _ => ApplySceneryFromUi();
         _sceneryBox.AddChild(_sceneryVisibleCheck);
 
         _sceneryHideFloorCheck = new CheckBox
         {
-            Text = "Hide Studio Reference Floor",
-            TooltipText = "Hides the studio reference floor mesh so it doesn't clip through the scenery (ground gravity/physics plane remains active)",
+            Text = Loc.T("sequencer_inspector.scenery_hide_floor"),
+            TooltipText = Loc.T("sequencer_inspector.scenery_hide_floor_tooltip"),
             ButtonPressed = true
         };
         _sceneryHideFloorCheck.Toggled += _ => ApplySceneryFromUi();
         _sceneryBox.AddChild(_sceneryHideFloorCheck);
 
-        _removeSceneryBtn = new Button { Text = "Remove Scenery" };
+        _removeSceneryBtn = new Button { Text = Loc.T("sequencer_inspector.remove_scenery") };
         _removeSceneryBtn.Pressed += () =>
         {
             if (_project is not null && _selection.ItemId is string sceneryId)
@@ -1510,49 +1510,49 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _syncLabelEdit = new LineEdit();
         _syncLabelEdit.TextSubmitted += _ => ApplySyncGroupFromUi();
         _syncLabelEdit.FocusExited += ApplySyncGroupFromUi;
-        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_label", "Label"), _syncLabelEdit));
+        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_label"), _syncLabelEdit));
 
         _syncLeaderOption = new OptionButton();
         _syncLeaderOption.ItemSelected += _ => ApplySyncGroupFromUi();
-        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_leader", "Leader"), _syncLeaderOption));
+        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_leader"), _syncLeaderOption));
 
         _syncFollowerOption = new OptionButton();
         _syncFollowerOption.ItemSelected += _ => ApplySyncGroupFromUi();
-        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_follower", "Follower"), _syncFollowerOption));
+        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_follower"), _syncFollowerOption));
 
         _syncStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
         _syncStartSpin.ValueChanged += _ => ApplySyncGroupFromUi();
-        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_start", "Start"), _syncStartSpin));
+        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_start"), _syncStartSpin));
 
         _syncDurationSpin = new SpinBox { MinValue = 0.1, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
         _syncDurationSpin.ValueChanged += _ => ApplySyncGroupFromUi();
-        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_duration", "Duration"), _syncDurationSpin));
+        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_duration"), _syncDurationSpin));
 
         _syncBlendSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Suffix = "s" };
         _syncBlendSpin.ValueChanged += _ => ApplySyncGroupFromUi();
-        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_blend", "Blend"), _syncBlendSpin));
+        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_blend"), _syncBlendSpin));
 
         _syncOffsetXSpin = new SpinBox { MinValue = -3.0, MaxValue = 3.0, Step = 0.04, Suffix = "m" };
         _syncOffsetXSpin.ValueChanged += _ => ApplySyncGroupFromUi();
-        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_offset_x", "Offset X"), _syncOffsetXSpin));
+        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_offset_x"), _syncOffsetXSpin));
 
         _syncOffsetZSpin = new SpinBox { MinValue = -3.0, MaxValue = 3.0, Step = 0.04, Suffix = "m" };
         _syncOffsetZSpin.ValueChanged += _ => ApplySyncGroupFromUi();
-        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_offset_z", "Offset Z"), _syncOffsetZSpin));
+        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_offset_z"), _syncOffsetZSpin));
 
         _syncYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
         _syncYawSpin.ValueChanged += _ => ApplySyncGroupFromUi();
-        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_yaw", "Rel. Yaw"), _syncYawSpin));
+        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_yaw"), _syncYawSpin));
 
-        _syncHandIkCheck = new CheckBox { Text = Loc.T("sequencer_inspector.sync_hand_ik", "Hand Contact IK"), ButtonPressed = true };
+        _syncHandIkCheck = new CheckBox { Text = Loc.T("sequencer_inspector.sync_hand_ik"), ButtonPressed = true };
         _syncHandIkCheck.Toggled += _ => ApplySyncGroupFromUi();
         _syncBox.AddChild(_syncHandIkCheck);
 
         _syncHeightRatioSpin = new SpinBox { MinValue = 0.0, MaxValue = 1.0, Step = 0.05, Value = 0.5 };
         _syncHeightRatioSpin.ValueChanged += _ => ApplySyncGroupFromUi();
-        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_height_ratio", "Height Ratio"), _syncHeightRatioSpin));
+        _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_height_ratio"), _syncHeightRatioSpin));
 
-        _removeSyncBtn = new Button { Text = Loc.T("sequencer_inspector.sync_remove", "Delete Sync Lock") };
+        _removeSyncBtn = new Button { Text = Loc.T("sequencer_inspector.sync_remove") };
         _removeSyncBtn.Pressed += () =>
         {
             if (_project is not null && _selection.ItemId is string syncId)
@@ -1574,18 +1574,18 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         };
         _transformCueBox.AddChild(_transformCueOwnerLabel);
 
-        _transformCueLabelEdit = new LineEdit { PlaceholderText = "Auto (e.g. Move / M+R / M+R+S)" };
+        _transformCueLabelEdit = new LineEdit { PlaceholderText = Loc.T("sequencer_inspector.transform_cue_placeholder") };
         _transformCueLabelEdit.TextSubmitted += _ => ApplyTransformCueFromUi();
         _transformCueLabelEdit.FocusExited += ApplyTransformCueFromUi;
-        _transformCueBox.AddChild(MakeRow("Label", _transformCueLabelEdit));
+        _transformCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_label"), _transformCueLabelEdit));
 
         _transformCueTimeSpin = new SpinBox { MinValue = 0.0, MaxValue = 600.0, Step = 0.05, Suffix = "s", AllowGreater = true };
         _transformCueTimeSpin.ValueChanged += _ => ApplyTransformCueFromUi();
-        _transformCueBox.AddChild(MakeRow("Time", _transformCueTimeSpin));
+        _transformCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_time"), _transformCueTimeSpin));
 
         _transformCueBox.AddChild(new HSeparator());
 
-        _transformCueMoveCheck = new CheckBox { Text = "Move (Position)" };
+        _transformCueMoveCheck = new CheckBox { Text = Loc.T("sequencer_inspector.transform_cue_move") };
         _transformCueMoveCheck.Toggled += enabled =>
         {
             SetTransformCueChannelEditability();
@@ -1595,19 +1595,19 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         _transformCuePosXSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
         _transformCuePosXSpin.ValueChanged += _ => ApplyTransformCueFromUi();
-        _transformCueBox.AddChild(MakeRow("Pos X", _transformCuePosXSpin));
+        _transformCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_x"), _transformCuePosXSpin));
 
         _transformCuePosYSpin = new SpinBox { MinValue = -50.0, MaxValue = 50.0, Step = 0.05, Suffix = "m", AllowGreater = true, AllowLesser = true };
         _transformCuePosYSpin.ValueChanged += _ => ApplyTransformCueFromUi();
-        _transformCueBox.AddChild(MakeRow("Pos Y", _transformCuePosYSpin));
+        _transformCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_y"), _transformCuePosYSpin));
 
         _transformCuePosZSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
         _transformCuePosZSpin.ValueChanged += _ => ApplyTransformCueFromUi();
-        _transformCueBox.AddChild(MakeRow("Pos Z", _transformCuePosZSpin));
+        _transformCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_z"), _transformCuePosZSpin));
 
         _transformCueBox.AddChild(new HSeparator());
 
-        _transformCueRotateCheck = new CheckBox { Text = "Rotate (Facing Yaw)" };
+        _transformCueRotateCheck = new CheckBox { Text = Loc.T("sequencer_inspector.transform_cue_rotate") };
         _transformCueRotateCheck.Toggled += _ =>
         {
             SetTransformCueChannelEditability();
@@ -1617,11 +1617,11 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         _transformCueYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
         _transformCueYawSpin.ValueChanged += _ => ApplyTransformCueFromUi();
-        _transformCueBox.AddChild(MakeRow("Yaw", _transformCueYawSpin));
+        _transformCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_yaw"), _transformCueYawSpin));
 
         _transformCueBox.AddChild(new HSeparator());
 
-        _transformCueScaleCheck = new CheckBox { Text = "Scale" };
+        _transformCueScaleCheck = new CheckBox { Text = Loc.T("sequencer_inspector.field_scale") };
         _transformCueScaleCheck.Toggled += _ =>
         {
             SetTransformCueChannelEditability();
@@ -1631,11 +1631,11 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         _transformCueScaleSpin = new SpinBox { MinValue = 0.001, MaxValue = 100.0, Step = 0.05, Value = 1.0, Suffix = "x", AllowGreater = true };
         _transformCueScaleSpin.ValueChanged += _ => ApplyTransformCueFromUi();
-        _transformCueBox.AddChild(MakeRow("Scale", _transformCueScaleSpin));
+        _transformCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_scale"), _transformCueScaleSpin));
 
         _transformCueBox.AddChild(new HSeparator());
 
-        _transformCueJumpBtn = new Button { Text = "Jump Playhead to Cue" };
+        _transformCueJumpBtn = new Button { Text = Loc.T("sequencer_inspector.transform_cue_jump") };
         _transformCueJumpBtn.Pressed += () =>
         {
             if (_project is not null && _selection.TrackId is string ownerId && _selection.ItemId is string cueId &&
@@ -1646,7 +1646,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         };
         _transformCueBox.AddChild(_transformCueJumpBtn);
 
-        _removeTransformCueBtn = new Button { Text = "Delete Transform Cue" };
+        _removeTransformCueBtn = new Button { Text = Loc.T("sequencer_inspector.delete_transform_cue") };
         _removeTransformCueBtn.Pressed += () =>
         {
             if (_project is not null && _selection.TrackId is string ownerId && _selection.ItemId is string cueId)
@@ -1713,7 +1713,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
             if (_project is null || _selection.Kind == SequencerSelectionKind.None)
             {
-                _headerLabel.Text = "Timeline Inspector";
+                _headerLabel.Text = Loc.T("sequencer_inspector.header");
                 _emptyLabel.Visible = true;
                 return;
             }
@@ -1755,13 +1755,13 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
                     if (_selection.TrackId is string audId &&
                         _project.AudioTracks.FirstOrDefault(t => string.Equals(t.TrackId, audId, StringComparison.Ordinal)) is AudioTrack selAud)
                     {
-                        _headerLabel.Text = $"Audio Track — {selAud.Name}";
-                        _emptyLabel.Text = $"Audio Track '{selAud.Name}' ({selAud.Role}, {selAud.Clips.Count} clip(s)).\nPress F2 to rename or Delete to remove.";
+                        _headerLabel.Text = Loc.Format("sequencer_inspector.header_audio_track", selAud.Name);
+                        _emptyLabel.Text = Loc.Format("sequencer_inspector.empty_audio_track", selAud.Name, selAud.Role, selAud.Clips.Count);
                         _emptyLabel.Visible = true;
                     }
                     else
                     {
-                        _headerLabel.Text = "Timeline Inspector";
+                        _headerLabel.Text = Loc.T("sequencer_inspector.header");
                         _emptyLabel.Visible = true;
                     }
                     break;
@@ -1800,7 +1800,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             return;
         }
 
-        _headerLabel.Text = $"Character: {track.DisplayName}";
+        _headerLabel.Text = Loc.Format("sequencer_inspector.header_character", track.DisplayName);
         _charBox.Visible = true;
 
         var playhead = _getPlayheadTime();
@@ -1841,14 +1841,14 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             var bakeText = activeStatus.IsBaked
                 ? $"Baked {activeStatus.BakedFrameCount}f @ {activeStatus.BakedFps:0}Hz"
                 : sm.Enabled ? (enabledChainsCount > 0 ? "Auto-bake pending" : "All parts off") : "Disabled";
-            _charPhysicsStatusLabel.Text = $"{activeStatus.SourceFormat}: {enabledChainsCount}/{activeStatus.ChainCount} chain(s) active, {activeStatus.JointCount} joint(s), {activeStatus.ColliderCount} collider(s) · {bakeText}";
+            _charPhysicsStatusLabel.Text = Loc.Format("sequencer_inspector.spring_status_detail", activeStatus.SourceFormat, enabledChainsCount, activeStatus.ChainCount, activeStatus.JointCount, activeStatus.ColliderCount, bakeText);
             _charPhysicsStatusLabel.Modulate = new Color(0.55f, 0.90f, 0.72f);
             _charRebakePhysicsBtn.Disabled = !sm.Enabled || enabledChainsCount == 0;
             RebuildPhysicsChainsTree(activeStatus.Chains, sm);
         }
         else
         {
-            _charPhysicsStatusLabel.Text = "No SpringBone chains on this rig (load a VRM or MMD model with hair/cloth physics).";
+            _charPhysicsStatusLabel.Text = Loc.T("sequencer_inspector.spring_none_detail");
             _charPhysicsStatusLabel.Modulate = new Color(0.68f, 0.76f, 0.84f);
             _charRebakePhysicsBtn.Disabled = true;
             _currentPhysicsChains = [];
@@ -1902,13 +1902,13 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         }
 
         var layer = layers[layerIdx];
-        _headerLabel.Text = Loc.FormatFallback("sequencer_inspector.layer_header", "Layer: {0} (T{1})", layer.Name, layerIdx);
+        _headerLabel.Text = Loc.Format("sequencer_inspector.layer_header", layer.Name, layerIdx);
         _layerBox.Visible = true;
 
         _layerNameEdit.Text = layer.Name;
         _layerPriorityLabel.Text = layerIdx == 0
-            ? Loc.T("sequencer_inspector.layer_priority_highest", "Timeline 0 (Highest)")
-            : Loc.FormatFallback("sequencer_inspector.layer_priority_below", "Timeline {0} (Below T{1})", layerIdx, layerIdx - 1);
+            ? Loc.T("sequencer_inspector.layer_priority_highest")
+            : Loc.Format("sequencer_inspector.layer_priority_below", layerIdx, layerIdx - 1);
         _layerMoveUpBtn.Disabled = layerIdx <= 0;
         _layerMoveDownBtn.Disabled = layerIdx >= layers.Count - 1;
         _layerOffsetSpin.Value = layer.StartOffsetSeconds;
@@ -1932,7 +1932,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             return;
         }
 
-        _headerLabel.Text = $"Camera Shot: {shot.EffectiveLabel}";
+        _headerLabel.Text = Loc.Format("sequencer_inspector.header_cam_shot", shot.EffectiveLabel);
         _camBox.Visible = true;
 
         var presetIdx = Array.IndexOf(PresetOrder, shot.Preset);
@@ -1972,7 +1972,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _camDistSpin.Editable = shot.DistanceOverride.HasValue;
 
         _camDofCheck.ButtonPressed = shot.DepthOfFieldEnabled;
-        _camKeyframesInfoLabel.Text = $"Keyframes: {shot.Keyframes.Count}";
+        _camKeyframesInfoLabel.Text = Loc.Format("sequencer_inspector.cam_keyframes_count", shot.Keyframes.Count);
         _clearKeyframesBtn.Disabled = shot.Keyframes.Count == 0;
     }
 
@@ -1986,7 +1986,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         if (_selection.Kind == SequencerSelectionKind.EnvironmentDefault)
         {
-            _headerLabel.Text = "Lookbook (Default Studio)";
+            _headerLabel.Text = Loc.T("sequencer_inspector.header_lookbook_default");
             _envBox.Visible = true;
             _envCueFieldsBox.Visible = false;
             var defIdx = Array.IndexOf(LookbookOrder, _project.EnvironmentTrack.DefaultPreset);
@@ -2002,7 +2002,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             return;
         }
 
-        _headerLabel.Text = $"Lookbook Cue: {cue.EffectiveLabel}";
+        _headerLabel.Text = Loc.Format("sequencer_inspector.header_lookbook_cue", cue.EffectiveLabel);
         _envBox.Visible = true;
         _envCueFieldsBox.Visible = true;
 
@@ -2047,7 +2047,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             return;
         }
 
-        _headerLabel.Text = $"Audio Clip: {clip.Label}";
+        _headerLabel.Text = Loc.Format("sequencer_inspector.header_audio_clip", clip.Label);
         _audioBox.Visible = true;
 
         _audioLabelEdit.Text = clip.Label;
@@ -2076,7 +2076,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             return;
         }
 
-        _headerLabel.Text = Loc.FormatFallback("sequencer_inspector.prop_header", "Prop: {0}", prop.DisplayName);
+        _headerLabel.Text = Loc.Format("sequencer_inspector.prop_header", prop.DisplayName);
         _propBox.Visible = true;
 
         var playhead = _getPlayheadTime();
@@ -2110,7 +2110,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             return;
         }
 
-        _headerLabel.Text = Loc.FormatFallback("sequencer_inspector.sync_header", "Sync Lock: {0}", sync.Label);
+        _headerLabel.Text = Loc.Format("sequencer_inspector.sync_header", sync.Label);
         _syncBox.Visible = true;
 
         _syncLabelEdit.Text = sync.Label;
@@ -2192,7 +2192,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             return;
         }
 
-        _headerLabel.Text = $"Scenery: {scenery.DisplayName}";
+        _headerLabel.Text = Loc.Format("sequencer_inspector.header_scenery", scenery.DisplayName);
         _sceneryBox.Visible = true;
 
         var playhead = _getPlayheadTime();
@@ -2449,7 +2449,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             ? total
             : _currentPhysicsChains.Count(c => !sm.IsChainDisabled(c.Name));
         var arrow = _physicsChainsExpanded ? "v" : ">";
-        _charPhysicsChainsToggleBtn.Text = $"{arrow} Physics Parts ({enabled}/{total})";
+        _charPhysicsChainsToggleBtn.Text = Loc.Format("sequencer_inspector.physics_parts_count", arrow, enabled, total);
     }
 
     private void OnPhysicsChainTreeItemCollapsed(TreeItem item)
@@ -2598,7 +2598,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
                 Text = preset.Name,
                 ToggleMode = true,
                 ButtonPressed = allHidden,
-                TooltipText = $"Toggle preset '{preset.Name}' ({string.Join(", ", preset.HiddenPartNames)})"
+                TooltipText = Loc.Format("sequencer_inspector.preset_toggle_tooltip", preset.Name, string.Join(", ", preset.HiddenPartNames))
             };
             btn.Toggled += pressed => ToggleBaselineMeshPreset(captured, pressed);
             _charMeshPresetsBox.AddChild(btn);
@@ -2645,7 +2645,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         var total = _currentMeshParts.Count;
         var visible = _currentMeshParts.Count(p => !hiddenSet.Contains(p));
         var arrow = _meshPartsExpanded ? "v" : ">";
-        _charMeshPartsToggleBtn.Text = $"{arrow} Mesh Parts ({visible}/{total})";
+        _charMeshPartsToggleBtn.Text = Loc.Format("sequencer_inspector.mesh_parts_count", arrow, visible, total);
     }
 
     private void OnBaselineMeshPartTreeItemEdited()
@@ -2736,7 +2736,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             return;
         }
 
-        _headerLabel.Text = $"Part / Physics Cue — {track.DisplayName}";
+        _headerLabel.Text = Loc.Format("sequencer_inspector.header_part_cue", track.DisplayName);
         _charCueBox.Visible = true;
 
         var prevSuppress = _suppressEvents;
@@ -2773,7 +2773,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
                 var btn = new Button
                 {
                     Text = isHidingPreset ? $"[Hide] {preset.Name}" : preset.Name,
-                    TooltipText = $"Toggle preset '{preset.Name}' at this cue ({string.Join(", ", preset.HiddenPartNames)})"
+                    TooltipText = Loc.Format("sequencer_inspector.preset_cue_toggle_tooltip", preset.Name, string.Join(", ", preset.HiddenPartNames))
                 };
                 btn.Pressed += () => ApplyPresetToCue(captured);
                 _charCuePresetsBox.AddChild(btn);
@@ -3285,7 +3285,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             return;
         }
 
-        _headerLabel.Text = $"Ragdoll ({track.DisplayName}): {span.EffectiveLabel}";
+        _headerLabel.Text = Loc.Format("sequencer_inspector.header_ragdoll", track.DisplayName, span.EffectiveLabel);
         _ragdollBox.Visible = true;
 
         var status = SecondaryMotionStatusProvider?.Invoke(tid);
@@ -3294,7 +3294,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             var rs = actorStatus.RagdollStatus;
             if (!span.Enabled)
             {
-                _ragdollStatusLabel.Text = "Ragdoll span disabled.";
+                _ragdollStatusLabel.Text = Loc.T("sequencer_inspector.ragdoll_disabled");
                 _ragdollStatusLabel.Modulate = new Color(0.68f, 0.74f, 0.80f);
             }
             else if (rs.IsBaked)
@@ -3305,13 +3305,13 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             }
             else
             {
-                _ragdollStatusLabel.Text = "Auto-bake pending (will bake deterministically on next evaluation).";
+                _ragdollStatusLabel.Text = Loc.T("sequencer_inspector.ragdoll_pending");
                 _ragdollStatusLabel.Modulate = new Color(0.95f, 0.78f, 0.52f);
             }
         }
         else
         {
-            _ragdollStatusLabel.Text = "Deterministic XPBD Ragdoll ready.";
+            _ragdollStatusLabel.Text = Loc.T("sequencer_inspector.ragdoll_ready");
             _ragdollStatusLabel.Modulate = new Color(0.95f, 0.78f, 0.52f);
         }
 
@@ -3424,15 +3424,15 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         var row = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
         var label = new Label
         {
-            Text = "Keying Transform Cue",
+            Text = Loc.T("sequencer_inspector.keying_transform_cue"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             ClipText = true,
             Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
         };
         var jumpZeroBtn = new Button
         {
-            Text = "Go to 0.00s",
-            TooltipText = "Jump playhead to 0.00s to edit the Initial Transform"
+            Text = Loc.T("sequencer_inspector.go_to_start"),
+            TooltipText = Loc.T("sequencer_inspector.go_to_start_tooltip")
         };
         jumpZeroBtn.Pressed += () => JumpToTimeRequested?.Invoke(0f);
         row.AddChild(label);
@@ -3445,7 +3445,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         var isCueMode = playheadTime > 0.005f;
         row.Visible = isCueMode;
         if (isCueMode)
-            label.Text = $"Keying Transform Cue @ {playheadTime:0.00}s";
+            label.Text = Loc.Format("sequencer_inspector.keying_transform_cue_at", $"{playheadTime:0.00}");
     }
 
     private void ApplyCharacterTransformChannel(bool editPos, bool editYaw, bool editScale)
@@ -3535,9 +3535,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         var fallbackTransform = ResolveBaseTransformForOwner(_selection.TargetKind, ownerId);
 
-        _headerLabel.Text = $"Transform Cue: {cue.EffectiveLabel}";
+        _headerLabel.Text = Loc.Format("sequencer_inspector.header_transform_cue", cue.EffectiveLabel);
         _transformCueBox.Visible = true;
-        _transformCueOwnerLabel.Text = $"{_selection.TargetKind}: {ownerName}  •  Channels: {cue.TypeBadge}";
+        _transformCueOwnerLabel.Text = Loc.Format("sequencer_inspector.transform_cue_owner", _selection.TargetKind, ownerName, cue.TypeBadge);
 
         _transformCueLabelEdit.Text = cue.Label ?? string.Empty;
         _transformCueTimeSpin.Value = cue.StartTime;

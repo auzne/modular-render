@@ -129,7 +129,7 @@ public sealed partial class AppSettingsOverlay : Control
 
         var titleLabel = new Label
         {
-            Text = Loc.T("settings.title", "Settings"),
+            Text = Loc.T("settings.title"),
             Modulate = palette.TextPrimary
         };
         titleLabel.AddThemeFontSizeOverride("font_size", 24);
@@ -137,7 +137,7 @@ public sealed partial class AppSettingsOverlay : Control
 
         var subtitleLabel = new Label
         {
-            Text = Loc.T("settings.subtitle", "Software-wide graphics, workspace, and export preferences"),
+            Text = Loc.T("settings.subtitle"),
             Modulate = palette.TextSecondary
         };
         titleCol.AddChild(subtitleLabel);
@@ -152,7 +152,7 @@ public sealed partial class AppSettingsOverlay : Control
 
         metaCol.AddChild(new Label
         {
-            Text = Loc.FormatFallback("launcher.version_badge", "Version {0}", _appVersion),
+            Text = Loc.Format("launcher.version_badge", _appVersion),
             HorizontalAlignment = HorizontalAlignment.Right,
             Modulate = palette.TextMuted
         });
@@ -200,9 +200,9 @@ public sealed partial class AppSettingsOverlay : Control
         sidebarVBox.AddThemeConstantOverride("separation", 6);
         sidebarPanel.AddChild(sidebarVBox);
 
-        _graphicsTabBtn = CreateCategoryButton(Loc.T("settings.cat_graphics", "Graphics & Viewport"));
-        _workspaceTabBtn = CreateCategoryButton(Loc.T("settings.cat_workspace", "Workspace & Controls"));
-        _exportTabBtn = CreateCategoryButton(Loc.T("settings.cat_export", "Export & Tools"));
+        _graphicsTabBtn = CreateCategoryButton(Loc.T("settings.cat_graphics"));
+        _workspaceTabBtn = CreateCategoryButton(Loc.T("settings.cat_workspace"));
+        _exportTabBtn = CreateCategoryButton(Loc.T("settings.cat_export"));
         _graphicsTabBtn.Pressed += () => SelectCategory(0);
         _workspaceTabBtn.Pressed += () => SelectCategory(1);
         _exportTabBtn.Pressed += () => SelectCategory(2);
@@ -214,7 +214,7 @@ public sealed partial class AppSettingsOverlay : Control
 
         var settingsPathHint = new Label
         {
-            Text = Loc.T("settings.saved_automatically", "Changes are saved automatically."),
+            Text = Loc.T("settings.saved_automatically"),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             Modulate = palette.TextMuted
         };
@@ -243,15 +243,15 @@ public sealed partial class AppSettingsOverlay : Control
         pagesHost.AddChild(graphicsBox);
         _graphicsPage = graphicsBox;
 
-        graphicsBox.AddChild(MakeSectionHeader(Loc.T("settings.graphics_section", "Graphics & Viewport")));
+        graphicsBox.AddChild(MakeSectionHeader(Loc.T("settings.graphics_section")));
 
         _backendOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _backendOption.AddItem(Loc.T("settings.backend_vulkan", "Vulkan — Forward+ (Default / Recommended)"), (int)GraphicsBackendMode.Vulkan);
-        _backendOption.AddItem(Loc.T("settings.backend_opengl", "OpenGL — Compatibility (Fallback for older GPUs / VMs)"), (int)GraphicsBackendMode.OpenGL);
+        _backendOption.AddItem(Loc.T("settings.backend_vulkan"), (int)GraphicsBackendMode.Vulkan);
+        _backendOption.AddItem(Loc.T("settings.backend_opengl"), (int)GraphicsBackendMode.OpenGL);
         _backendOption.ItemSelected += _ => CommitFromUi();
         graphicsBox.AddChild(MakeSettingRow(
-            Loc.T("settings.backend_label", "Graphics Backend"),
-            Loc.T("settings.backend_desc", "Choose between Godot's Forward+ Vulkan renderer or Compatibility OpenGL renderer. Applied on next launch via override.cfg."),
+            Loc.T("settings.backend_label"),
+            Loc.T("settings.backend_desc"),
             _backendOption));
 
         _restartBanner = new PanelContainer
@@ -277,33 +277,33 @@ public sealed partial class AppSettingsOverlay : Control
         graphicsBox.AddChild(_restartBanner);
 
         _msaaOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _msaaOption.AddItem(Loc.T("settings.msaa_off", "Off (Fastest)"), (int)ViewportMsaaLevel.Off);
-        _msaaOption.AddItem(Loc.T("settings.msaa_2x", "2x MSAA (Balanced)"), (int)ViewportMsaaLevel.Msaa2x);
-        _msaaOption.AddItem(Loc.T("settings.msaa_4x", "4x MSAA (High Quality)"), (int)ViewportMsaaLevel.Msaa4x);
-        _msaaOption.AddItem(Loc.T("settings.msaa_8x", "8x MSAA (Ultra)"), (int)ViewportMsaaLevel.Msaa8x);
+        _msaaOption.AddItem(Loc.T("settings.msaa_off"), (int)ViewportMsaaLevel.Off);
+        _msaaOption.AddItem(Loc.T("settings.msaa_2x"), (int)ViewportMsaaLevel.Msaa2x);
+        _msaaOption.AddItem(Loc.T("settings.msaa_4x"), (int)ViewportMsaaLevel.Msaa4x);
+        _msaaOption.AddItem(Loc.T("settings.msaa_8x"), (int)ViewportMsaaLevel.Msaa8x);
         _msaaOption.ItemSelected += _ => CommitFromUi();
         graphicsBox.AddChild(MakeSettingRow(
-            Loc.T("settings.msaa_label", "3D Anti-Aliasing (MSAA)"),
-            Loc.T("settings.msaa_desc", "Controls multisample anti-aliasing for both the interactive 3D viewport and deterministic exports."),
+            Loc.T("settings.msaa_label"),
+            Loc.T("settings.msaa_desc"),
             _msaaOption));
 
-        _vsyncCheck = new CheckBox { Text = Loc.T("settings.vsync_check", "Enable Vertical Sync (VSync)") };
+        _vsyncCheck = new CheckBox { Text = Loc.T("settings.vsync_check") };
         _vsyncCheck.Toggled += _ => CommitFromUi();
         graphicsBox.AddChild(MakeSettingRow(
-            Loc.T("settings.vsync_label", "Display VSync"),
-            Loc.T("settings.vsync_desc", "Prevents screen tearing during interactive playback. Can be temporarily bypassed during export in Export & Tools."),
+            Loc.T("settings.vsync_label"),
+            Loc.T("settings.vsync_desc"),
             _vsyncCheck));
 
         _maxFpsOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _maxFpsOption.AddItem(Loc.T("settings.fps_unlimited", "Unlimited (0)"), 0);
-        _maxFpsOption.AddItem("30 FPS", 30);
-        _maxFpsOption.AddItem("60 FPS", 60);
-        _maxFpsOption.AddItem("120 FPS", 120);
-        _maxFpsOption.AddItem("144 FPS", 144);
+        _maxFpsOption.AddItem(Loc.T("settings.fps_unlimited"), 0);
+        _maxFpsOption.AddItem(Loc.T("settings.fps_30"), 30);
+        _maxFpsOption.AddItem(Loc.T("settings.fps_60"), 60);
+        _maxFpsOption.AddItem(Loc.T("settings.fps_120"), 120);
+        _maxFpsOption.AddItem(Loc.T("settings.fps_144"), 144);
         _maxFpsOption.ItemSelected += _ => CommitFromUi();
         graphicsBox.AddChild(MakeSettingRow(
-            Loc.T("settings.max_fps_label", "Viewport Max FPS"),
-            Loc.T("settings.max_fps_desc", "Optional frame-rate cap to reduce laptop/GPU heat during idle editing."),
+            Loc.T("settings.max_fps_label"),
+            Loc.T("settings.max_fps_desc"),
             _maxFpsOption));
 
         _defaultLookbookOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -311,8 +311,8 @@ public sealed partial class AppSettingsOverlay : Control
             _defaultLookbookOption.AddItem($"{preset.DisplayName} [{preset.Tier}]", (int)preset.Id);
         _defaultLookbookOption.ItemSelected += _ => CommitFromUi();
         graphicsBox.AddChild(MakeSettingRow(
-            Loc.T("settings.default_lookbook_label", "Default Lookbook Preset"),
-            Loc.T("settings.default_lookbook_desc", "Starting lighting and shading style used when creating a New Empty Project."),
+            Loc.T("settings.default_lookbook_label"),
+            Loc.T("settings.default_lookbook_desc"),
             _defaultLookbookOption));
 
         // --- Page 1: Workspace & Controls ---
@@ -321,56 +321,56 @@ public sealed partial class AppSettingsOverlay : Control
         pagesHost.AddChild(workspaceBox);
         _workspacePage = workspaceBox;
 
-        workspaceBox.AddChild(MakeSectionHeader(Loc.T("settings.workspace_section", "Workspace & Controls")));
+        workspaceBox.AddChild(MakeSectionHeader(Loc.T("settings.workspace_section")));
 
-        _showLauncherCheck = new CheckBox { Text = Loc.T("settings.show_launcher_check", "Show Project Launcher window on startup") };
+        _showLauncherCheck = new CheckBox { Text = Loc.T("settings.show_launcher_check") };
         _showLauncherCheck.Toggled += _ => CommitFromUi();
         workspaceBox.AddChild(MakeSettingRow(
-            Loc.T("settings.show_launcher_label", "Startup Behavior"),
-            Loc.T("settings.show_launcher_desc", "When unchecked, Modular Render opens straight into the workspace."),
+            Loc.T("settings.show_launcher_label"),
+            Loc.T("settings.show_launcher_desc"),
             _showLauncherCheck));
 
-        _confirmExitCheck = new CheckBox { Text = Loc.T("settings.confirm_exit_check", "Prompt to save unsaved changes before closing") };
+        _confirmExitCheck = new CheckBox { Text = Loc.T("settings.confirm_exit_check") };
         _confirmExitCheck.Toggled += _ => CommitFromUi();
         workspaceBox.AddChild(MakeSettingRow(
-            Loc.T("settings.confirm_exit_label", "Unsaved Changes Guard"),
-            Loc.T("settings.confirm_exit_desc", "Protects against accidental data loss when closing the window with unsaved edits."),
+            Loc.T("settings.confirm_exit_label"),
+            Loc.T("settings.confirm_exit_desc"),
             _confirmExitCheck));
 
-        _invertTimelineScrollCheck = new CheckBox { Text = Loc.T("settings.invert_scroll_check", "Scroll timeline horizontally by default (Shift + Wheel for vertical)") };
+        _invertTimelineScrollCheck = new CheckBox { Text = Loc.T("settings.invert_scroll_check") };
         _invertTimelineScrollCheck.Toggled += _ => CommitFromUi();
         workspaceBox.AddChild(MakeSettingRow(
-            Loc.T("settings.invert_scroll_label", "Timeline Mouse Wheel"),
-            Loc.T("settings.invert_scroll_desc", "Default behavior scrolls tracks vertically and uses Shift + Wheel to pan horizontally along time."),
+            Loc.T("settings.invert_scroll_label"),
+            Loc.T("settings.invert_scroll_desc"),
             _invertTimelineScrollCheck));
 
-        _nativeDialogsCheck = new CheckBox { Text = Loc.T("settings.native_dialogs_check", "Use operating system native file dialogs") };
+        _nativeDialogsCheck = new CheckBox { Text = Loc.T("settings.native_dialogs_check") };
         _nativeDialogsCheck.Toggled += _ => CommitFromUi();
         workspaceBox.AddChild(MakeSettingRow(
-            Loc.T("settings.native_dialogs_label", "File Pickers"),
-            Loc.T("settings.native_dialogs_desc", "Disable if your desktop environment has issues with native OS file chooser portals."),
+            Loc.T("settings.native_dialogs_label"),
+            Loc.T("settings.native_dialogs_desc"),
             _nativeDialogsCheck));
 
-        _showPropGizmosCheck = new CheckBox { Text = Loc.T("settings.prop_gizmos_check", "Show 3D prop anchor gizmos in viewport") };
+        _showPropGizmosCheck = new CheckBox { Text = Loc.T("settings.prop_gizmos_check") };
         _showPropGizmosCheck.Toggled += _ => CommitFromUi();
         workspaceBox.AddChild(MakeSettingRow(
-            Loc.T("settings.prop_gizmos_label", "Viewport Gizmos"),
-            Loc.T("settings.prop_gizmos_desc", "Displays interaction seat/grip anchor markers on scene props during editing (always hidden in exports)."),
+            Loc.T("settings.prop_gizmos_label"),
+            Loc.T("settings.prop_gizmos_desc"),
             _showPropGizmosCheck));
 
-        _defaultGhostsCheck = new CheckBox { Text = Loc.T("settings.default_ghosts_check", "Enable Transition Ghosts (onion-skin) on project load") };
+        _defaultGhostsCheck = new CheckBox { Text = Loc.T("settings.default_ghosts_check") };
         _defaultGhostsCheck.Toggled += _ => CommitFromUi();
         workspaceBox.AddChild(MakeSettingRow(
-            Loc.T("settings.default_ghosts_label", "Transition Ghosts"),
-            Loc.T("settings.default_ghosts_desc", "Sets the initial state of the viewport Transition Ghosts toggle (hotkey: O)."),
+            Loc.T("settings.default_ghosts_label"),
+            Loc.T("settings.default_ghosts_desc"),
             _defaultGhostsCheck));
 
         _localeOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         PopulateLocaleOptions();
         _localeOption.ItemSelected += _ => CommitFromUi();
         workspaceBox.AddChild(MakeSettingRow(
-            Loc.T("settings.language_label", "Interface Language"),
-            Loc.T("settings.language_desc", "Select from embedded or community locale packs (reopen/restart to refresh all existing UI labels)."),
+            Loc.T("settings.language_label"),
+            Loc.T("settings.language_desc"),
             _localeOption));
 
         // --- Page 2: Export & Tools ---
@@ -379,38 +379,38 @@ public sealed partial class AppSettingsOverlay : Control
         pagesHost.AddChild(exportBox);
         _exportPage = exportBox;
 
-        exportBox.AddChild(MakeSectionHeader(Loc.T("settings.export_section", "Export & Tools")));
+        exportBox.AddChild(MakeSectionHeader(Loc.T("settings.export_section")));
 
-        _uncapExportFpsCheck = new CheckBox { Text = Loc.T("settings.uncap_export_check", "Disable VSync & FPS cap during deterministic export (Recommended)") };
+        _uncapExportFpsCheck = new CheckBox { Text = Loc.T("settings.uncap_export_check") };
         _uncapExportFpsCheck.Toggled += _ => CommitFromUi();
         exportBox.AddChild(MakeSettingRow(
-            Loc.T("settings.uncap_export_label", "Uncap Render Speed"),
-            Loc.T("settings.uncap_export_desc", "Temporarily lifts VSync and Max FPS while rendering video or image sequences so the GPU runs faster than 60 fps, restoring your settings afterward."),
+            Loc.T("settings.uncap_export_label"),
+            Loc.T("settings.uncap_export_desc"),
             _uncapExportFpsCheck));
 
-        _asyncExportCheck = new CheckBox { Text = Loc.T("settings.async_export_check", "Encode & save frames asynchronously on background threads (Recommended)") };
+        _asyncExportCheck = new CheckBox { Text = Loc.T("settings.async_export_check") };
         _asyncExportCheck.Toggled += _ => CommitFromUi();
         exportBox.AddChild(MakeSettingRow(
-            Loc.T("settings.async_export_label", "Async Export Queue"),
-            Loc.T("settings.async_export_desc", "Buffers rendered frames in a bounded background queue so the GPU can render the next frame while FFmpeg or PNG/EXR compression runs concurrently."),
+            Loc.T("settings.async_export_label"),
+            Loc.T("settings.async_export_desc"),
             _asyncExportCheck));
 
         _videoEncoderOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         PopulateCompatibleEncoders(_videoEncoderOption, capabilities: null, _store.Current.PreferredVideoEncoder);
         _videoEncoderOption.ItemSelected += _ => CommitFromUi();
         exportBox.AddChild(MakeSettingRow(
-            Loc.T("settings.video_encoder_label", "Preferred Video Encoder"),
-            Loc.T("settings.video_encoder_desc", "Offload H.264 / H.265 / VP9 encoding to your GPU media engine when supported, or force CPU software encoding for archival CRF consistency."),
+            Loc.T("settings.video_encoder_label"),
+            Loc.T("settings.video_encoder_desc"),
             _videoEncoderOption));
 
         _defaultProjectFpsOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _defaultProjectFpsOption.AddItem("24 fps (Cinema)", 24);
-        _defaultProjectFpsOption.AddItem("30 fps (Standard)", 30);
-        _defaultProjectFpsOption.AddItem("60 fps (Smooth)", 60);
+        _defaultProjectFpsOption.AddItem(Loc.T("settings.project_fps_24"), 24);
+        _defaultProjectFpsOption.AddItem(Loc.T("settings.project_fps_30"), 30);
+        _defaultProjectFpsOption.AddItem(Loc.T("settings.project_fps_60"), 60);
         _defaultProjectFpsOption.ItemSelected += _ => CommitFromUi();
         exportBox.AddChild(MakeSettingRow(
-            Loc.T("settings.default_fps_label", "Default Project & Export FPS"),
-            Loc.T("settings.default_fps_desc", "Default frame rate used for newly created projects and the Export dialog (unless overridden in Export)."),
+            Loc.T("settings.default_fps_label"),
+            Loc.T("settings.default_fps_desc"),
             _defaultProjectFpsOption));
 
         var ffmpegBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -419,14 +419,14 @@ public sealed partial class AppSettingsOverlay : Control
         ffmpegRow.AddThemeConstantOverride("separation", 6);
         _ffmpegPathEdit = new LineEdit
         {
-            PlaceholderText = Loc.T("settings.ffmpeg_placeholder", "Auto-detect from PATH or MODULAR_RENDER_FFMPEG"),
+            PlaceholderText = Loc.T("settings.ffmpeg_placeholder"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         _ffmpegPathEdit.TextSubmitted += _ => CommitFromUi();
         _ffmpegPathEdit.FocusExited += CommitFromUi;
-        var browseFfmpegBtn = new Button { Text = Loc.T("common.browse", "Browse...") };
+        var browseFfmpegBtn = new Button { Text = Loc.T("common.browse") };
         browseFfmpegBtn.Pressed += BrowseForFfmpeg;
-        var clearFfmpegBtn = new Button { Text = Loc.T("common.clear", "Clear") };
+        var clearFfmpegBtn = new Button { Text = Loc.T("common.clear") };
         clearFfmpegBtn.Pressed += () =>
         {
             _ffmpegPathEdit.Text = string.Empty;
@@ -446,22 +446,22 @@ public sealed partial class AppSettingsOverlay : Control
         ffmpegBox.AddChild(_ffmpegDetectLabel);
 
         exportBox.AddChild(MakeSettingRow(
-            Loc.T("settings.ffmpeg_label", "FFmpeg Executable"),
-            Loc.T("settings.ffmpeg_desc", "Optional explicit path to ffmpeg / ffmpeg.exe used for MP4, WebM, and MKV video exports."),
+            Loc.T("settings.ffmpeg_label"),
+            Loc.T("settings.ffmpeg_desc"),
             ffmpegBox));
 
         var exportDirRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         exportDirRow.AddThemeConstantOverride("separation", 6);
         _defaultExportDirEdit = new LineEdit
         {
-            PlaceholderText = Loc.T("settings.export_dir_placeholder", "System Documents folder (default)"),
+            PlaceholderText = Loc.T("settings.export_dir_placeholder"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         _defaultExportDirEdit.TextSubmitted += _ => CommitFromUi();
         _defaultExportDirEdit.FocusExited += CommitFromUi;
-        var browseExportDirBtn = new Button { Text = Loc.T("common.browse", "Browse...") };
+        var browseExportDirBtn = new Button { Text = Loc.T("common.browse") };
         browseExportDirBtn.Pressed += BrowseForExportDirectory;
-        var clearExportDirBtn = new Button { Text = Loc.T("common.clear", "Clear") };
+        var clearExportDirBtn = new Button { Text = Loc.T("common.clear") };
         clearExportDirBtn.Pressed += () =>
         {
             _defaultExportDirEdit.Text = string.Empty;
@@ -472,8 +472,8 @@ public sealed partial class AppSettingsOverlay : Control
         exportDirRow.AddChild(clearExportDirBtn);
 
         exportBox.AddChild(MakeSettingRow(
-            Loc.T("settings.export_dir_label", "Default Export Folder"),
-            Loc.T("settings.export_dir_desc", "Initial folder used when opening Export for the first time or choosing a new output file."),
+            Loc.T("settings.export_dir_label"),
+            Loc.T("settings.export_dir_desc"),
             exportDirRow));
 
         rootVBox.AddChild(new HSeparator());
@@ -485,8 +485,8 @@ public sealed partial class AppSettingsOverlay : Control
 
         var resetBtn = new Button
         {
-            Text = Loc.T("settings.reset_defaults", "Reset Defaults"),
-            TooltipText = Loc.T("settings.reset_defaults_tooltip", "Restore all software settings to their recommended defaults")
+            Text = Loc.T("settings.reset_defaults"),
+            TooltipText = Loc.T("settings.reset_defaults_tooltip")
         };
         resetBtn.Pressed += OnResetDefaultsPressed;
         footerRow.AddChild(resetBtn);
@@ -494,7 +494,7 @@ public sealed partial class AppSettingsOverlay : Control
         var configDir = Path.GetDirectoryName(_store.SettingsFilePath) ?? AppPaths.GetConfigDirectory();
         var openFolderBtn = new Button
         {
-            Text = Loc.T("settings.open_config_folder", "Open Config Folder"),
+            Text = Loc.T("settings.open_config_folder"),
             TooltipText = configDir
         };
         openFolderBtn.Pressed += () => OpenConfigFolder(configDir);
@@ -504,8 +504,8 @@ public sealed partial class AppSettingsOverlay : Control
 
         _restartNowButton = new Button
         {
-            Text = Loc.T("settings.restart_now", "Restart Now"),
-            TooltipText = Loc.T("settings.restart_now_tooltip", "Restart Modular Render immediately using the selected graphics backend"),
+            Text = Loc.T("settings.restart_now"),
+            TooltipText = Loc.T("settings.restart_now_tooltip"),
             Visible = false
         };
         _restartNowButton.AddThemeStyleboxOverride(
@@ -520,7 +520,7 @@ public sealed partial class AppSettingsOverlay : Control
         _restartNowButton.Pressed += () => RestartRequested?.Invoke();
         footerRow.AddChild(_restartNowButton);
 
-        var closeBtn = new Button { Text = Loc.T("common.close", "Close") };
+        var closeBtn = new Button { Text = Loc.T("common.close") };
         closeBtn.Pressed += HideSettings;
         footerRow.AddChild(closeBtn);
 
@@ -570,7 +570,7 @@ public sealed partial class AppSettingsOverlay : Control
         if (locales.Count == 0)
         {
             _localeCodes.Add("en");
-            _localeOption.AddItem("English (en)", 0);
+            _localeOption.AddItem(Loc.T("settings.locale_english"), 0);
             return;
         }
 
@@ -694,10 +694,7 @@ public sealed partial class AppSettingsOverlay : Control
             var targetName = selectedBackend == GraphicsBackendMode.Vulkan
                 ? "Vulkan (Forward+)"
                 : "OpenGL (Compatibility)";
-            _restartBannerLabel.Text = Loc.FormatFallback(
-                "settings.restart_required",
-                "Graphics backend set to {0}. Restart Modular Render to initialize the new renderer.",
-                targetName);
+            _restartBannerLabel.Text = Loc.Format("settings.restart_required", targetName);
         }
     }
 
@@ -710,17 +707,17 @@ public sealed partial class AppSettingsOverlay : Control
             var gpuSuffix = FfmpegHardwareEncoders.TryGetCachedCapabilities(resolved, out var caps) && caps is not null
                 ? $"  |  GPU encoders: {caps.FormatSummary()}"
                 : "  |  GPU encoders: probing...";
-            _ffmpegDetectLabel.Text = $"{Loc.FormatFallback("settings.ffmpeg_detected", "Active FFmpeg: {0}", resolved)}{gpuSuffix}";
+            _ffmpegDetectLabel.Text = $"{Loc.Format("settings.ffmpeg_detected", resolved)}{gpuSuffix}";
             _ffmpegDetectLabel.Modulate = palette.SeveritySuccess;
         }
         else if (!string.IsNullOrWhiteSpace(configuredPath))
         {
-            _ffmpegDetectLabel.Text = Loc.T("settings.ffmpeg_invalid", "Configured FFmpeg path was not found. Clear it to use auto-detection or pick a valid executable.");
+            _ffmpegDetectLabel.Text = Loc.T("settings.ffmpeg_invalid");
             _ffmpegDetectLabel.Modulate = palette.SeverityWarning;
         }
         else
         {
-            _ffmpegDetectLabel.Text = Loc.T("settings.ffmpeg_not_found", "FFmpeg not found on PATH. PNG/EXR export still works without FFmpeg.");
+            _ffmpegDetectLabel.Text = Loc.T("settings.ffmpeg_not_found");
             _ffmpegDetectLabel.Modulate = palette.SeverityWarning;
         }
     }
@@ -781,8 +778,8 @@ public sealed partial class AppSettingsOverlay : Control
         VideoEncoderBackend desiredSelection)
     {
         option.Clear();
-        option.AddItem(Loc.T("export.encoder_auto", "Auto (GPU if available)"), (int)VideoEncoderBackend.Auto);
-        option.AddItem(Loc.T("export.encoder_cpu", "CPU Software (x264 / x265 / VP9)"), (int)VideoEncoderBackend.CpuSoftware);
+        option.AddItem(Loc.T("export.encoder_auto"), (int)VideoEncoderBackend.Auto);
+        option.AddItem(Loc.T("export.encoder_cpu"), (int)VideoEncoderBackend.CpuSoftware);
 
         if (capabilities is not null)
         {
@@ -800,20 +797,20 @@ public sealed partial class AppSettingsOverlay : Control
 
     internal static string GetEncoderLocalizedLabel(VideoEncoderBackend backend) => backend switch
     {
-        VideoEncoderBackend.Auto => Loc.T("export.encoder_auto", "Auto (GPU if available)"),
-        VideoEncoderBackend.CpuSoftware => Loc.T("export.encoder_cpu", "CPU Software (x264 / x265 / VP9)"),
-        VideoEncoderBackend.Nvenc => Loc.T("export.encoder_nvenc", "NVIDIA NVENC (GPU)"),
-        VideoEncoderBackend.Vaapi => Loc.T("export.encoder_vaapi", "VA-API (Linux AMD / Intel GPU)"),
-        VideoEncoderBackend.Amf => Loc.T("export.encoder_amf", "AMD AMF (Windows GPU)"),
-        VideoEncoderBackend.Qsv => Loc.T("export.encoder_qsv", "Intel Quick Sync (GPU)"),
-        VideoEncoderBackend.VideoToolbox => Loc.T("export.encoder_videotoolbox", "Apple VideoToolbox (macOS GPU)"),
+        VideoEncoderBackend.Auto => Loc.T("export.encoder_auto"),
+        VideoEncoderBackend.CpuSoftware => Loc.T("export.encoder_cpu"),
+        VideoEncoderBackend.Nvenc => Loc.T("export.encoder_nvenc"),
+        VideoEncoderBackend.Vaapi => Loc.T("export.encoder_vaapi"),
+        VideoEncoderBackend.Amf => Loc.T("export.encoder_amf"),
+        VideoEncoderBackend.Qsv => Loc.T("export.encoder_qsv"),
+        VideoEncoderBackend.VideoToolbox => Loc.T("export.encoder_videotoolbox"),
         _ => FfmpegHardwareEncoders.GetDisplayName(backend)
     };
 
     private void BrowseForFfmpeg()
     {
         OpenPicker(
-            title: Loc.T("settings.browse_ffmpeg_title", "Select FFmpeg Executable"),
+            title: Loc.T("settings.browse_ffmpeg_title"),
             mode: FileDialog.FileModeEnum.OpenFile,
             initialDir: Path.GetDirectoryName(_ffmpegPathEdit.Text),
             onSelected: path =>
@@ -826,7 +823,7 @@ public sealed partial class AppSettingsOverlay : Control
     private void BrowseForExportDirectory()
     {
         OpenPicker(
-            title: Loc.T("settings.browse_export_dir_title", "Select Default Export Folder"),
+            title: Loc.T("settings.browse_export_dir_title"),
             mode: FileDialog.FileModeEnum.OpenDir,
             initialDir: _defaultExportDirEdit.Text,
             onSelected: dir =>
@@ -883,12 +880,12 @@ public sealed partial class AppSettingsOverlay : Control
     private string FormatActiveRendererBadge()
     {
         if (_isHeadless || string.Equals(_runningMethodRaw, "dummy", StringComparison.OrdinalIgnoreCase))
-            return Loc.T("settings.active_renderer_headless", "Active: Headless / Dummy");
+            return Loc.T("settings.active_renderer_headless");
 
         return _runningBackend switch
         {
-            GraphicsBackendMode.Vulkan => Loc.T("settings.active_renderer_vulkan", "Active: Vulkan (Forward+)"),
-            GraphicsBackendMode.OpenGL => Loc.T("settings.active_renderer_opengl", "Active: OpenGL (Compatibility)"),
+            GraphicsBackendMode.Vulkan => Loc.T("settings.active_renderer_vulkan"),
+            GraphicsBackendMode.OpenGL => Loc.T("settings.active_renderer_opengl"),
             _ => $"Active: {_runningMethodRaw}"
         };
     }

@@ -91,22 +91,16 @@ public static class Loc
         return true;
     }
 
-    public static string T(string key, string? fallback = null)
+    public static string T(string key)
     {
         EnsureInitialized();
-        return Registry.Get(key, fallback);
+        return Registry.Get(key);
     }
 
     public static string Format(string key, params object?[] args)
     {
         EnsureInitialized();
-        return Registry.Format(key, fallback: null, args);
-    }
-
-    public static string FormatFallback(string key, string fallback, params object?[] args)
-    {
-        EnsureInitialized();
-        return Registry.Format(key, fallback, args);
+        return Registry.Format(key, args);
     }
 
     private static void EnsureInitialized()

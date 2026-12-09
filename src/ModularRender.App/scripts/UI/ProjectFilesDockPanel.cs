@@ -79,7 +79,7 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
 
         _searchEdit = new LineEdit
         {
-            PlaceholderText = Loc.T("files_dock.filter_placeholder", "Filter files or paths..."),
+            PlaceholderText = Loc.T("files_dock.filter_placeholder"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             ClearButtonEnabled = true
         };
@@ -88,10 +88,10 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
 
         _showPathToggle = new Button
         {
-            Text = Loc.T("files_dock.col_path", "Path"),
+            Text = Loc.T("files_dock.col_path"),
             ToggleMode = true,
             ButtonPressed = false,
-            TooltipText = Loc.T("files_dock.toggle_path_tooltip", "Show or hide the Path column")
+            TooltipText = Loc.T("files_dock.toggle_path_tooltip")
         };
         _showPathToggle.Toggled += visible => SetPathColumnVisible(visible);
         toolbar.AddChild(_showPathToggle);
@@ -99,7 +99,7 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
         var expandBtn = new Button
         {
             Text = "+",
-            TooltipText = Loc.T("files_dock.expand_all", "Expand All Groups")
+            TooltipText = Loc.T("files_dock.expand_all")
         };
         expandBtn.Pressed += () => SetAllGroupsCollapsed(false);
         toolbar.AddChild(expandBtn);
@@ -107,22 +107,22 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
         var collapseBtn = new Button
         {
             Text = "-",
-            TooltipText = Loc.T("files_dock.collapse_all", "Collapse All Groups")
+            TooltipText = Loc.T("files_dock.collapse_all")
         };
         collapseBtn.Pressed += () => SetAllGroupsCollapsed(true);
         toolbar.AddChild(collapseBtn);
 
         var refreshBtn = new Button
         {
-            Text = Loc.T("files_dock.refresh", "Refresh"),
-            TooltipText = Loc.T("files_dock.refresh_tooltip", "Rescan all files referenced by the current project")
+            Text = Loc.T("files_dock.refresh"),
+            TooltipText = Loc.T("files_dock.refresh_tooltip")
         };
         refreshBtn.Pressed += RefreshFromLastContext;
         toolbar.AddChild(refreshBtn);
 
         _summaryLabel = new Label
         {
-            Text = "0 files",
+            Text = Loc.T("files_dock.zero_files"),
             Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
         };
         root.AddChild(_summaryLabel);
@@ -192,14 +192,14 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
     private void ApplyTreeColumnLayout()
     {
         _tree.Columns = _showPathColumn ? 2 : 1;
-        _tree.SetColumnTitle(0, Loc.T("files_dock.col_name", "File / Group"));
+        _tree.SetColumnTitle(0, Loc.T("files_dock.col_name"));
         _tree.SetColumnExpand(0, true);
         _tree.SetColumnExpandRatio(0, _showPathColumn ? 2 : 1);
         _tree.SetColumnClipContent(0, true);
 
         if (_showPathColumn)
         {
-            _tree.SetColumnTitle(1, Loc.T("files_dock.col_path", "Path"));
+            _tree.SetColumnTitle(1, Loc.T("files_dock.col_path"));
             _tree.SetColumnExpand(1, true);
             _tree.SetColumnExpandRatio(1, 3);
             _tree.SetColumnClipContent(1, true);
@@ -386,30 +386,30 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
 
         _contextMenu.AddItem(
             entry.IsDirectory
-                ? Loc.T("files_dock.open_folder_explorer", "Open Folder in File Explorer")
-                : Loc.T("files_dock.reveal_in_explorer", "Open in File Explorer"),
+                ? Loc.T("files_dock.open_folder_explorer")
+                : Loc.T("files_dock.reveal_in_explorer"),
             MenuRevealInExplorer);
         _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuRevealInExplorer), !entry.Exists && !hasDir);
 
         if (!entry.IsDirectory)
         {
-            _contextMenu.AddItem(Loc.T("files_dock.open_containing_folder", "Open Containing Folder"), MenuOpenContainingFolder);
+            _contextMenu.AddItem(Loc.T("files_dock.open_containing_folder"), MenuOpenContainingFolder);
             _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuOpenContainingFolder), !hasDir);
 
-            _contextMenu.AddItem(Loc.T("files_dock.open_file", "Open File"), MenuOpenFile);
+            _contextMenu.AddItem(Loc.T("files_dock.open_file"), MenuOpenFile);
             _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuOpenFile), !entry.Exists);
         }
 
         _contextMenu.AddSeparator();
-        _contextMenu.AddItem(Loc.T("files_dock.copy_relative_path", "Copy Relative Path"), MenuCopyRelativePath);
-        _contextMenu.AddItem(Loc.T("files_dock.copy_path", "Copy Absolute Path"), MenuCopyAbsolutePath);
+        _contextMenu.AddItem(Loc.T("files_dock.copy_relative_path"), MenuCopyRelativePath);
+        _contextMenu.AddItem(Loc.T("files_dock.copy_path"), MenuCopyAbsolutePath);
         if (!entry.IsDirectory && !string.IsNullOrWhiteSpace(dir))
-            _contextMenu.AddItem(Loc.T("files_dock.copy_folder", "Copy Containing Folder Path"), MenuCopyFolder);
+            _contextMenu.AddItem(Loc.T("files_dock.copy_folder"), MenuCopyFolder);
 
         _contextMenu.AddSeparator();
-        _contextMenu.AddCheckItem(Loc.T("files_dock.show_path_column", "Show Path Column"), MenuTogglePathColumn);
+        _contextMenu.AddCheckItem(Loc.T("files_dock.show_path_column"), MenuTogglePathColumn);
         _contextMenu.SetItemChecked(_contextMenu.GetItemIndex(MenuTogglePathColumn), _showPathColumn);
-        _contextMenu.AddItem(Loc.T("files_dock.refresh", "Refresh"), MenuRefresh);
+        _contextMenu.AddItem(Loc.T("files_dock.refresh"), MenuRefresh);
 
         WorkspaceContextMenuHelper.ShowAtCursor(_contextMenu, _tree);
     }
@@ -418,12 +418,12 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
     {
         _contextEntry = null;
         _contextMenu.Clear();
-        _contextMenu.AddCheckItem(Loc.T("files_dock.show_path_column", "Show Path Column"), MenuTogglePathColumn);
+        _contextMenu.AddCheckItem(Loc.T("files_dock.show_path_column"), MenuTogglePathColumn);
         _contextMenu.SetItemChecked(_contextMenu.GetItemIndex(MenuTogglePathColumn), _showPathColumn);
         _contextMenu.AddSeparator();
-        _contextMenu.AddItem(Loc.T("files_dock.refresh", "Refresh"), MenuRefresh);
-        _contextMenu.AddItem(Loc.T("files_dock.expand_all", "Expand All Groups"), MenuExpandAll);
-        _contextMenu.AddItem(Loc.T("files_dock.collapse_all", "Collapse All Groups"), MenuCollapseAll);
+        _contextMenu.AddItem(Loc.T("files_dock.refresh"), MenuRefresh);
+        _contextMenu.AddItem(Loc.T("files_dock.expand_all"), MenuExpandAll);
+        _contextMenu.AddItem(Loc.T("files_dock.collapse_all"), MenuCollapseAll);
         WorkspaceContextMenuHelper.ShowAtCursor(_contextMenu, _tree);
     }
 

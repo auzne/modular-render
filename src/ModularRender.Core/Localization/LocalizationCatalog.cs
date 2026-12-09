@@ -130,8 +130,8 @@ public sealed class LocalizationCatalog
 }
 
 /// <summary>
-/// Resolves localized strings across an active <see cref="LocalizationCatalog"/> with deterministic
-/// fallback to a default base catalog (English) and finally an explicit inline fallback or key.
+/// Resolves localized strings across an active <see cref="LocalizationCatalog"/> with fallback
+/// to the default base catalog (English), returning <see cref="string.Empty"/> when a key is missing.
 /// </summary>
 public sealed class LocalizationRegistry
 {
@@ -172,7 +172,7 @@ public sealed class LocalizationRegistry
         return true;
     }
 
-    public string Get(string key, string? fallback = null)
+    public string Get(string key)
     {
         if (_catalogs.TryGetValue(ActiveLocaleCode, out var active) && active.TryGetString(key, out var localized))
             return localized;
@@ -184,13 +184,13 @@ public sealed class LocalizationRegistry
             return baseValue;
         }
 
-        return fallback ?? key;
+        return string.Empty;
     }
 
-    public string Format(string key, string? fallback, params object?[] args)
+    public string Format(string key, params object?[] args)
     {
-        var template = Get(key, fallback);
-        if (args is null || args.Length == 0)
+        var template = Get(key);
+        if (string.IsNullOrEmpty(template) || args is null || args.Length == 0)
             return template;
 
         try

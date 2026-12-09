@@ -60,24 +60,24 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
 
         headerRow.AddChild(new Label
         {
-            Text = Loc.T("map.title", "Compatibility Map"),
+            Text = Loc.T("map.title"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             Modulate = WorkspaceThemeManager.CurrentPalette.TextPrimary
         });
 
-        _modeSplitBtn = new Button { Text = Loc.T("map.mode_split", "Split"), ToggleMode = true, ButtonPressed = true };
-        _modeMapBtn = new Button { Text = Loc.T("map.mode_graph", "Graph"), ToggleMode = true };
-        _modeListBtn = new Button { Text = Loc.T("map.mode_list", "List"), ToggleMode = true };
+        _modeSplitBtn = new Button { Text = Loc.T("map.mode_split"), ToggleMode = true, ButtonPressed = true };
+        _modeMapBtn = new Button { Text = Loc.T("map.mode_graph"), ToggleMode = true };
+        _modeListBtn = new Button { Text = Loc.T("map.mode_list"), ToggleMode = true };
         _expandGroupsBtn = new Button
         {
-            Text = Loc.T("map.expand_groups", "Expand"),
+            Text = Loc.T("map.expand_groups"),
             ToggleMode = true,
-            TooltipText = Loc.T("map.expand_groups_tooltip", "Expand groups to inspect and arrange animation sub-nodes inside each group box")
+            TooltipText = Loc.T("map.expand_groups_tooltip")
         };
         var fitBtn = new Button
         {
-            Text = Loc.T("map.fit", "Fit"),
-            TooltipText = Loc.T("map.fit_tooltip", "Reset visual map pan & zoom")
+            Text = Loc.T("map.fit"),
+            TooltipText = Loc.T("map.fit_tooltip")
         };
 
         _modeSplitBtn.Pressed += () => SetViewMode(0);
@@ -91,7 +91,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
 
         _contextLabel = new Label
         {
-            Text = Loc.T("map.context_default", "Select a node to highlight outgoing compatibility & smart bridges."),
+            Text = Loc.T("map.context_default"),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
         };
@@ -161,7 +161,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
 
         _filterInput = new LineEdit
         {
-            PlaceholderText = Loc.T("map.filter_placeholder", "Filter animations, groups, or tags..."),
+            PlaceholderText = Loc.T("map.filter_placeholder"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         _filterInput.TextChanged += _ => Refresh();
@@ -169,7 +169,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
 
         _clearGroupFilterBtn = new Button
         {
-            Text = Loc.T("map.clear_group", "Clear Group"),
+            Text = Loc.T("map.clear_group"),
             Visible = false
         };
         _clearGroupFilterBtn.Pressed += () =>
@@ -256,7 +256,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         }
         else
         {
-            _contextLabel.Text = "Click map group to filter | Double-click group to chain/spawn";
+            _contextLabel.Text = Loc.T("map.context_hint");
         }
 
         _clearGroupFilterBtn.Visible = _selectedMapGroupId is not null;
@@ -339,13 +339,13 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
             MouseFilter = MouseFilterEnum.Ignore,
             TooltipText = baseTip
         };
-        box.TooltipText = $"{baseTip}\nDrag onto Scene Flow Graph or double-click to spawn";
+        box.TooltipText = Loc.Format("map.drag_tooltip", baseTip);
         topRow.AddChild(nameLabel);
 
         var addBtn = new Button
         {
             Text = "+",
-            TooltipText = $"Add '{anim.EffectiveDisplayName}' node"
+            TooltipText = Loc.Format("map.add_node_tooltip", anim.EffectiveDisplayName)
         };
         addBtn.Pressed += () => _controller.AddAnimationNode(anim.Id, connectFromSelected: false);
         topRow.AddChild(addBtn);
@@ -353,7 +353,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         var chainBtn = new Button
         {
             Text = "->",
-            TooltipText = "Add and connect after selected node",
+            TooltipText = Loc.T("map.chain_node_tooltip"),
             Disabled = selectedAnim is null
         };
         chainBtn.Pressed += () => _controller.AddAnimationNode(anim.Id, connectFromSelected: true);
@@ -440,14 +440,14 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
             _contextActions[itemId] = action;
         }
 
-        AddItem(Loc.T("context_menu.spawn_in_graph", "Spawn in Scene Flow Graph"),
+        AddItem(Loc.T("context_menu.spawn_in_graph"),
             () => _controller.AddAnimationNode(animationId, connectFromSelected: false));
         AddItem(
-            Loc.T("context_menu.chain_after_selected", "Chain After Selected Node"),
+            Loc.T("context_menu.chain_after_selected"),
             () => _controller.AddAnimationNode(animationId, connectFromSelected: true),
             disabled: _controller.SelectedNodeId is null);
         _contextMenu.AddSeparator();
-        AddItem(Loc.FormatFallback("context_menu.filter_by_group", "Filter by Group '{0}'", groupId), () =>
+        AddItem(Loc.Format("context_menu.filter_by_group", groupId), () =>
         {
             _selectedMapGroupId = groupId;
             Refresh();
@@ -478,10 +478,10 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         if (targetAnimId is not null)
         {
             var animToSpawn = targetAnimId;
-            AddItem(Loc.T("context_menu.spawn_in_graph", "Spawn in Scene Flow Graph"),
+            AddItem(Loc.T("context_menu.spawn_in_graph"),
                 () => _controller.AddAnimationNode(animToSpawn, connectFromSelected: false));
             AddItem(
-                Loc.T("context_menu.chain_after_selected", "Chain After Selected Node"),
+                Loc.T("context_menu.chain_after_selected"),
                 () => _controller.AddAnimationNode(animToSpawn, connectFromSelected: true),
                 disabled: _controller.SelectedNodeId is null);
         }
@@ -491,7 +491,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
             var grp = hitGroupId;
             if (_contextMenu.ItemCount > 0)
                 _contextMenu.AddSeparator();
-            AddItem(Loc.FormatFallback("context_menu.filter_by_group", "Filter by Group '{0}'", grp), () =>
+            AddItem(Loc.Format("context_menu.filter_by_group", grp), () =>
             {
                 _selectedMapGroupId = grp;
                 Refresh();
@@ -500,7 +500,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
 
         if (_selectedMapGroupId is not null)
         {
-            AddItem(Loc.T("context_menu.clear_group_filter", "Clear Group Filter"), () =>
+            AddItem(Loc.T("context_menu.clear_group_filter"), () =>
             {
                 _selectedMapGroupId = null;
                 Refresh();
@@ -510,11 +510,11 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         if (_contextMenu.ItemCount > 0)
             _contextMenu.AddSeparator();
 
-        AddItem(Loc.T("context_menu.toggle_expand_groups", "Toggle Expand Groups"), () =>
+        AddItem(Loc.T("context_menu.toggle_expand_groups"), () =>
         {
             _expandGroupsBtn.ButtonPressed = !_expandGroupsBtn.ButtonPressed;
         });
-        AddItem(Loc.T("context_menu.fit_map_view", "Fit View"), () => _graphCanvas.ResetView());
+        AddItem(Loc.T("context_menu.fit_map_view"), () => _graphCanvas.ResetView());
 
         WorkspaceContextMenuHelper.ShowAtCursor(_contextMenu, this);
     }
@@ -1112,8 +1112,8 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
             if (groupId is null || !_graph.Groups.TryGetValue(groupId, out var anims))
             {
                 return _groupsExpanded
-                    ? Loc.T("map.legend_expanded", "Drag animations out to Flow Graph (or inside box to arrange) | Double-click to spawn | Right/Mid-drag pan | Wheel zoom")
-                    : Loc.T("map.legend_collapsed", "Click group to filter | Drag or double-click to spawn in Flow Graph | Right/Mid-drag pan | Wheel zoom");
+                    ? Loc.T("map.legend_expanded")
+                    : Loc.T("map.legend_collapsed");
             }
 
             var names = string.Join(", ", anims.Select(a => a.EffectiveDisplayName));

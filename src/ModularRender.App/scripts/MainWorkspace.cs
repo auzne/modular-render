@@ -443,7 +443,7 @@ public partial class MainWorkspace : Control
         var humanoidPath = BuiltinPackLocator.FindStarterHumanoidPath();
         if (starterPackDir is null || humanoidPath is null)
         {
-            SetStatus("Starter humanoid pack not found.", isError: true);
+            SetStatus(Loc.T("app.starter_pack_missing"), isError: true);
             GD.PushWarning("Starter humanoid pack not found; skipping default character preview.");
             return;
         }
@@ -451,7 +451,7 @@ public partial class MainWorkspace : Control
         var loadResult = AnimationPackLoader.LoadFromDirectory(starterPackDir);
         if (!loadResult.IsSuccess || loadResult.Manifest is null)
         {
-            var err = $"Failed to load starter pack: {string.Join("; ", loadResult.Errors)}";
+            var err = Loc.Format("app.starter_pack_failed", string.Join("; ", loadResult.Errors));
             SetStatus(err, isError: true);
             GD.PushError(err);
             return;
@@ -611,7 +611,7 @@ public partial class MainWorkspace : Control
                     {
                         SyncUserMotionsPackIntoLibrary();
                         RebuildCompatibilityGraphAndRefresh();
-                        SetStatus($"Imported {okCount} MMD pose/motion file(s).", isError: false);
+                        SetStatus(Loc.Format("workspace.imported_mmd_count", okCount), isError: false);
                     }
                 }
 
@@ -628,11 +628,11 @@ public partial class MainWorkspace : Control
 
         _unsavedDialog = new ConfirmationDialog
         {
-            Title = Loc.T("unsaved.title", "Unsaved Changes"),
-            OkButtonText = Loc.T("unsaved.save", "Save"),
-            CancelButtonText = Loc.T("unsaved.cancel", "Cancel")
+            Title = Loc.T("unsaved.title"),
+            OkButtonText = Loc.T("unsaved.save"),
+            CancelButtonText = Loc.T("unsaved.cancel")
         };
-        _unsavedDialog.AddButton(Loc.T("unsaved.discard", "Don't Save"), right: false, action: "discard");
+        _unsavedDialog.AddButton(Loc.T("unsaved.discard"), right: false, action: "discard");
         _unsavedDialog.Confirmed += () =>
         {
             _awaitingSaveBeforePendingAction = true;
@@ -836,8 +836,8 @@ public partial class MainWorkspace : Control
         {
             _dockHost.RegisterPanel(
                 panelId: "compatibility_map",
-                title: Loc.T("dock.panel_map_title", "Compatibility Map"),
-                shortTabLabel: Loc.T("dock.panel_map_tab", "Map"),
+                title: Loc.T("dock.panel_map_title"),
+                shortTabLabel: Loc.T("dock.panel_map_tab"),
                 content: _compatibilityPanel,
                 defaultZone: DockZone.Left,
                 defaultState: DockPanelState.Retracted,
@@ -845,8 +845,8 @@ public partial class MainWorkspace : Control
 
             _dockHost.RegisterPanel(
                 panelId: "asset_browser",
-                title: Loc.T("dock.panel_assets_title", "Asset Browser"),
-                shortTabLabel: Loc.T("dock.panel_assets_tab", "Assets"),
+                title: Loc.T("dock.panel_assets_title"),
+                shortTabLabel: Loc.T("dock.panel_assets_tab"),
                 content: _assetBrowserPanel,
                 defaultZone: DockZone.Left,
                 defaultState: DockPanelState.Retracted,
@@ -854,8 +854,8 @@ public partial class MainWorkspace : Control
 
             _dockHost.RegisterPanel(
                 panelId: "project_files",
-                title: Loc.T("dock.panel_files_title", "Files"),
-                shortTabLabel: Loc.T("dock.panel_files_tab", "Files"),
+                title: Loc.T("dock.panel_files_title"),
+                shortTabLabel: Loc.T("dock.panel_files_tab"),
                 content: _filesPanel,
                 defaultZone: DockZone.Left,
                 defaultState: DockPanelState.Retracted,
@@ -863,8 +863,8 @@ public partial class MainWorkspace : Control
 
             _dockHost.RegisterPanel(
                 panelId: "scene_flow_graph",
-                title: Loc.T("dock.panel_graph_title", "Scene Flow Graph"),
-                shortTabLabel: Loc.T("dock.panel_graph_tab", "Graph"),
+                title: Loc.T("dock.panel_graph_title"),
+                shortTabLabel: Loc.T("dock.panel_graph_tab"),
                 content: nodeGraph,
                 defaultZone: DockZone.Right,
                 defaultState: DockPanelState.Pinned,
@@ -872,8 +872,8 @@ public partial class MainWorkspace : Control
 
             _dockHost.RegisterPanel(
                 panelId: "node_inspector",
-                title: Loc.T("dock.panel_inspector_title", "Node & Transition Inspector"),
-                shortTabLabel: Loc.T("dock.panel_inspector_tab", "Inspector"),
+                title: Loc.T("dock.panel_inspector_title"),
+                shortTabLabel: Loc.T("dock.panel_inspector_tab"),
                 content: _inspectorPanel,
                 defaultZone: DockZone.Right,
                 defaultState: DockPanelState.Pinned,
@@ -881,8 +881,8 @@ public partial class MainWorkspace : Control
 
             _dockHost.RegisterPanel(
                 panelId: "timeline_properties",
-                title: Loc.T("dock.panel_properties_title", "Timeline Properties"),
-                shortTabLabel: Loc.T("dock.panel_properties_tab", "Properties"),
+                title: Loc.T("dock.panel_properties_title"),
+                shortTabLabel: Loc.T("dock.panel_properties_tab"),
                 content: _sequencerPanel.InspectorPanel,
                 defaultZone: DockZone.Right,
                 defaultState: DockPanelState.Pinned,
@@ -890,8 +890,8 @@ public partial class MainWorkspace : Control
 
             _dockHost.RegisterPanel(
                 panelId: "timeline_sequencer",
-                title: Loc.T("dock.panel_timeline_title", "Timeline Sequencer"),
-                shortTabLabel: Loc.T("dock.panel_timeline_tab", "Timeline"),
+                title: Loc.T("dock.panel_timeline_title"),
+                shortTabLabel: Loc.T("dock.panel_timeline_tab"),
                 content: _sequencerPanel,
                 defaultZone: DockZone.Bottom,
                 defaultState: DockPanelState.Pinned,
@@ -899,8 +899,8 @@ public partial class MainWorkspace : Control
 
             _dockHost.RegisterPanel(
                 panelId: "diagnostics",
-                title: Loc.T("dock.panel_diagnostics_title", "Diagnostics"),
-                shortTabLabel: Loc.T("dock.panel_diagnostics_tab", "Problems"),
+                title: Loc.T("dock.panel_diagnostics_title"),
+                shortTabLabel: Loc.T("dock.panel_diagnostics_tab"),
                 content: _diagnosticsPanel,
                 defaultZone: DockZone.Bottom,
                 defaultState: DockPanelState.Retracted,
@@ -908,8 +908,8 @@ public partial class MainWorkspace : Control
 
             _dockHost.RegisterPanel(
                 panelId: "notifications",
-                title: Loc.T("dock.panel_notifications_title", "Notifications"),
-                shortTabLabel: Loc.T("dock.panel_notifications_tab", "Activity"),
+                title: Loc.T("dock.panel_notifications_title"),
+                shortTabLabel: Loc.T("dock.panel_notifications_tab"),
                 content: _notificationsPanel,
                 defaultZone: DockZone.Bottom,
                 defaultState: DockPanelState.Retracted,
@@ -997,30 +997,30 @@ public partial class MainWorkspace : Control
 
         row.AddChild(new Label
         {
-            Text = Loc.FormatFallback("app.header_version", "Modular Render v{0} |", appVersion),
+            Text = Loc.Format("app.header_version", appVersion),
             Modulate = WorkspaceThemeManager.CurrentPalette.TextPrimary
         });
 
-        var fileMenu = new MenuButton { Text = Loc.T("menu.file.title", "File"), Flat = false };
+        var fileMenu = new MenuButton { Text = Loc.T("menu.file.title"), Flat = false };
         var filePopup = fileMenu.GetPopup();
-        filePopup.AddItem(Loc.T("menu.file.project_launcher", "Project Launcher..."), 7);
-        filePopup.AddItem(Loc.T("menu.file.new_empty", "New Empty Project"), 8);
-        filePopup.AddItem(Loc.T("menu.file.rename_scene", "Rename Scene..."), 13);
+        filePopup.AddItem(Loc.T("menu.file.project_launcher"), 7);
+        filePopup.AddItem(Loc.T("menu.file.new_empty"), 8);
+        filePopup.AddItem(Loc.T("menu.file.rename_scene"), 13);
         filePopup.AddSeparator();
-        filePopup.AddItem(Loc.T("menu.file.save", "Save Project (.mrender)  [Ctrl+S]"), 1);
-        filePopup.AddItem(Loc.T("menu.file.save_as", "Save As (.mrender)..."), 2);
-        filePopup.AddItem(Loc.T("menu.file.save_self_contained", "Save Self-Contained (Bundle All)..."), 3);
-        filePopup.AddItem(Loc.T("menu.file.open", "Open Project (.mrender)...  [Ctrl+O]"), 4);
-        filePopup.AddItem(Loc.T("menu.file.import_character", "Import Character Model (.glb / .gltf / .vrm / .fbx / .pmx / .pmd)..."), 10);
-        filePopup.AddItem(Loc.T("menu.file.import_prop", "Import Custom Prop (.glb / .gltf / .fbx)..."), 12);
-        filePopup.AddItem(Loc.T("menu.file.import_scenery", "Import Scenery (.glb / .gltf / .fbx)..."), 9);
-        filePopup.AddItem(Loc.T("menu.file.import_mmd_motion", "Import MMD Pose / Motion (.vpd / .vmd)..."), 14);
-        filePopup.AddItem(Loc.T("menu.file.import_folder", "Import Folder (All Compatible Assets)..."), 15);
+        filePopup.AddItem(Loc.T("menu.file.save"), 1);
+        filePopup.AddItem(Loc.T("menu.file.save_as"), 2);
+        filePopup.AddItem(Loc.T("menu.file.save_self_contained"), 3);
+        filePopup.AddItem(Loc.T("menu.file.open"), 4);
+        filePopup.AddItem(Loc.T("menu.file.import_character"), 10);
+        filePopup.AddItem(Loc.T("menu.file.import_prop"), 12);
+        filePopup.AddItem(Loc.T("menu.file.import_scenery"), 9);
+        filePopup.AddItem(Loc.T("menu.file.import_mmd_motion"), 14);
+        filePopup.AddItem(Loc.T("menu.file.import_folder"), 15);
         filePopup.AddSeparator();
-        filePopup.AddItem(Loc.T("menu.file.export", "Export Video / Image Sequence...  [Ctrl+E]"), 6);
+        filePopup.AddItem(Loc.T("menu.file.export"), 6);
         filePopup.AddSeparator();
-        filePopup.AddItem(Loc.T("menu.file.settings", "Settings...  [Ctrl+,]"), 11);
-        filePopup.AddItem(Loc.T("menu.file.reset_demo", "Reset Demo Scene"), 5);
+        filePopup.AddItem(Loc.T("menu.file.settings"), 11);
+        filePopup.AddItem(Loc.T("menu.file.reset_demo"), 5);
         filePopup.IdPressed += id =>
         {
             switch (id)
@@ -1083,14 +1083,14 @@ public partial class MainWorkspace : Control
         };
         row.AddChild(fileMenu);
 
-        var packsMenu = new MenuButton { Text = Loc.T("menu.packs.title", "Packs"), Flat = false };
+        var packsMenu = new MenuButton { Text = Loc.T("menu.packs.title"), Flat = false };
         var packsPopup = packsMenu.GetPopup();
-        packsPopup.AddItem(Loc.T("menu.packs.creator", "Pack Creator & Validator (.mrpack / .mranim)..."), 4);
+        packsPopup.AddItem(Loc.T("menu.packs.creator"), 4);
         packsPopup.AddSeparator();
-        packsPopup.AddItem(Loc.T("menu.packs.import", "Import Pack / Animation (.mrpack, .mranim)..."), 1);
+        packsPopup.AddItem(Loc.T("menu.packs.import"), 1);
         packsPopup.AddSeparator();
-        packsPopup.AddItem(Loc.T("menu.packs.export_selected", "Export Selected Animation (.mranim)..."), 2);
-        packsPopup.AddItem(Loc.T("menu.packs.export_active", "Export Active Pack (.mrpack)..."), 3);
+        packsPopup.AddItem(Loc.T("menu.packs.export_selected"), 2);
+        packsPopup.AddItem(Loc.T("menu.packs.export_active"), 3);
         packsPopup.IdPressed += id =>
         {
             switch (id)
@@ -1111,19 +1111,19 @@ public partial class MainWorkspace : Control
         };
         row.AddChild(packsMenu);
 
-        _undoButton = new Button { Text = Loc.T("menu.edit.undo", "Undo"), Disabled = true };
+        _undoButton = new Button { Text = Loc.T("menu.edit.undo"), Disabled = true };
         _undoButton.Pressed += () => _graphController?.Undo();
         row.AddChild(_undoButton);
 
-        _redoButton = new Button { Text = Loc.T("menu.edit.redo", "Redo"), Disabled = true };
+        _redoButton = new Button { Text = Loc.T("menu.edit.redo"), Disabled = true };
         _redoButton.Pressed += () => _graphController?.Redo();
         row.AddChild(_redoButton);
 
         _viewMenuButton = new MenuButton
         {
-            Text = Loc.T("menu.view.title", "View"),
+            Text = Loc.T("menu.view.title"),
             Flat = false,
-            TooltipText = Loc.T("menu.view.tooltip", "Show, retract, pin, or reset retractable workspace dock panels")
+            TooltipText = Loc.T("menu.view.tooltip")
         };
         var viewPopup = _viewMenuButton.GetPopup();
         viewPopup.IdPressed += OnViewMenuIdPressed;
@@ -1132,8 +1132,8 @@ public partial class MainWorkspace : Control
 
         var settingsBtn = new Button
         {
-            Text = Loc.T("menu.settings.title", "Settings"),
-            TooltipText = Loc.T("menu.settings.tooltip", "Configure software-wide graphics backend (Vulkan / OpenGL), viewport, and export settings (Ctrl+,)")
+            Text = Loc.T("menu.settings.title"),
+            TooltipText = Loc.T("menu.settings.tooltip")
         };
         settingsBtn.Pressed += () => _settingsOverlay?.ShowSettings();
         row.AddChild(settingsBtn);
@@ -1143,22 +1143,22 @@ public partial class MainWorkspace : Control
         // Instant Stylized <-> Real-Time PBR toggle + 5 1-Click Lookbook Studio Presets
         _tierFlipButton = new Button
         {
-            Text = Loc.T("menu.lookbook.mode_pbr_to_stylized", "Mode: PBR -> Stylized"),
-            TooltipText = Loc.T("menu.lookbook.tier_flip_tooltip", "Instant runtime switch between Real-Time PBR and Lightweight/Stylized shading")
+            Text = Loc.T("menu.lookbook.mode_pbr_to_stylized"),
+            TooltipText = Loc.T("menu.lookbook.tier_flip_tooltip")
         };
         _tierFlipButton.Pressed += FlipRenderTier;
         row.AddChild(_tierFlipButton);
 
         _lookbookButtons.Clear();
-        AddLookbookQuickButton(row, LookbookPresetId.SoftStudioPbr, Loc.T("menu.lookbook.studio_pbr", "Studio PBR"));
-        AddLookbookQuickButton(row, LookbookPresetId.GoldenHourRim, Loc.T("menu.lookbook.golden_hour", "Golden Hour"));
-        AddLookbookQuickButton(row, LookbookPresetId.HighContrastNoir, Loc.T("menu.lookbook.noir", "Noir"));
-        AddLookbookQuickButton(row, LookbookPresetId.AnimeCelInkOutlines, Loc.T("menu.lookbook.anime_cel", "Anime Cel"));
-        AddLookbookQuickButton(row, LookbookPresetId.ClayMannequin, Loc.T("menu.lookbook.clay", "Clay"));
+        AddLookbookQuickButton(row, LookbookPresetId.SoftStudioPbr, Loc.T("menu.lookbook.studio_pbr"));
+        AddLookbookQuickButton(row, LookbookPresetId.GoldenHourRim, Loc.T("menu.lookbook.golden_hour"));
+        AddLookbookQuickButton(row, LookbookPresetId.HighContrastNoir, Loc.T("menu.lookbook.noir"));
+        AddLookbookQuickButton(row, LookbookPresetId.AnimeCelInkOutlines, Loc.T("menu.lookbook.anime_cel"));
+        AddLookbookQuickButton(row, LookbookPresetId.ClayMannequin, Loc.T("menu.lookbook.clay"));
 
         _statusLabel = new Label
         {
-            Text = Loc.T("app.initializing", "Initializing..."),
+            Text = Loc.T("app.initializing"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             HorizontalAlignment = HorizontalAlignment.Right,
             ClipText = true
@@ -1192,23 +1192,23 @@ public partial class MainWorkspace : Control
             var p = panels[i];
             var stateTag = p.State switch
             {
-                DockPanelState.Pinned => Loc.FormatFallback("dock.state_pinned", "Pinned - {0}", p.Zone),
-                DockPanelState.OpenFlyout => Loc.FormatFallback("dock.state_open", "Open - {0}", p.Zone),
-                _ => Loc.FormatFallback("dock.state_retracted", "Retracted - {0}", p.Zone)
+                DockPanelState.Pinned => Loc.Format("dock.state_pinned", p.Zone),
+                DockPanelState.OpenFlyout => Loc.Format("dock.state_open", p.Zone),
+                _ => Loc.Format("dock.state_retracted", p.Zone)
             };
             popup.AddCheckItem($"{p.Title}  [{stateTag}]", i);
             popup.SetItemChecked(popup.ItemCount - 1, p.State != DockPanelState.Retracted);
         }
 
         popup.AddSeparator();
-        popup.AddItem(Loc.T("menu.view.retract_all", "Retract All Panels (Focus 3D Viewport)"), 100);
-        popup.AddItem(Loc.T("menu.view.pin_all", "Pin All Panels"), 101);
-        popup.AddItem(Loc.T("menu.view.reset_layout", "Reset Default Layout"), 102);
+        popup.AddItem(Loc.T("menu.view.retract_all"), 100);
+        popup.AddItem(Loc.T("menu.view.pin_all"), 101);
+        popup.AddItem(Loc.T("menu.view.reset_layout"), 102);
 
         popup.AddSeparator();
         var activeTheme = WorkspaceThemeManager.CurrentPalette;
-        var themeDisplay = Loc.T(activeTheme.DisplayNameKey, activeTheme.DefaultDisplayName);
-        popup.AddItem(Loc.FormatFallback("menu.view.theme_label", "Theme: {0}", themeDisplay), 200);
+        var themeDisplay = Loc.T(activeTheme.DisplayNameKey);
+        popup.AddItem(Loc.Format("menu.view.theme_label", themeDisplay), 200);
         popup.SetItemDisabled(popup.ItemCount - 1, true);
     }
 
@@ -1258,24 +1258,24 @@ public partial class MainWorkspace : Control
         var controlsRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         vbox.AddChild(controlsRow);
 
-        _playPauseButton = new Button { Text = Loc.T("transport.play", "Play") };
+        _playPauseButton = new Button { Text = Loc.T("transport.play") };
         _playPauseButton.Pressed += TogglePlayPause;
         controlsRow.AddChild(_playPauseButton);
 
         var restartBtn = new Button { Text = "|<" };
-        restartBtn.TooltipText = Loc.T("transport.restart_tooltip", "Restart playback at 0.00s");
+        restartBtn.TooltipText = Loc.T("transport.restart_tooltip");
         restartBtn.Pressed += () => ScrubToTime(0f);
         controlsRow.AddChild(restartBtn);
 
-        _loopCheck = new CheckBox { Text = Loc.T("transport.loop", "Loop"), ButtonPressed = _loopPlayback };
+        _loopCheck = new CheckBox { Text = Loc.T("transport.loop"), ButtonPressed = _loopPlayback };
         _loopCheck.Toggled += enabled => _loopPlayback = enabled;
         controlsRow.AddChild(_loopCheck);
 
         _ghostsCheck = new CheckBox
         {
-            Text = Loc.T("transport.ghosts", "Ghosts (O)"),
+            Text = Loc.T("transport.ghosts"),
             ButtonPressed = false,
-            TooltipText = Loc.T("transport.ghosts_tooltip", "Toggle translucent Amber (outgoing) + Cyan (incoming) Transition Onion-Skin Ghosts")
+            TooltipText = Loc.T("transport.ghosts_tooltip")
         };
         _ghostsCheck.Toggled += enabled =>
         {
@@ -1289,16 +1289,16 @@ public partial class MainWorkspace : Control
 
         _cameraModeButton = new Button
         {
-            Text = Loc.T("transport.cam_director", "Cam: Director (C)"),
-            TooltipText = Loc.T("transport.cam_tooltip", "Click or press C to toggle between Timeline Director Camera and Free Viewport Orbit (or right-drag in viewport)")
+            Text = Loc.T("transport.cam_director"),
+            TooltipText = Loc.T("transport.cam_tooltip")
         };
         _cameraModeButton.Pressed += ToggleViewportCameraPilot;
         controlsRow.AddChild(_cameraModeButton);
 
         var resetOrbitBtn = new Button
         {
-            Text = Loc.T("transport.reset_orbit", "Reset Orbit (F)"),
-            TooltipText = Loc.T("transport.reset_orbit_tooltip", "Switch to Free Orbit and reset framing")
+            Text = Loc.T("transport.reset_orbit"),
+            TooltipText = Loc.T("transport.reset_orbit_tooltip")
         };
         resetOrbitBtn.Pressed += () =>
         {
@@ -1367,23 +1367,23 @@ public partial class MainWorkspace : Control
         {
             _notificationsPanel?.Push(
                 NotificationLevel.Success,
-                Loc.T("export.title", "Export Video / Image Sequence"),
-                Loc.FormatFallback("export.complete", "Export complete: {0} frame(s) -> {1}", result.FramesRendered, result.OutputPath),
+                Loc.T("export.title"),
+                Loc.Format("export.complete", result.FramesRendered, result.OutputPath),
                 revealPath: result.OutputPath);
         }
         else if (result.Cancelled)
         {
             _notificationsPanel?.Push(
                 NotificationLevel.Warning,
-                Loc.T("export.title", "Export Video / Image Sequence"),
-                Loc.FormatFallback("export.cancelled", "Export cancelled after {0} frame(s).", result.FramesRendered));
+                Loc.T("export.title"),
+                Loc.Format("export.cancelled", result.FramesRendered));
         }
         else
         {
-            var err = Loc.FormatFallback("export.failed", "Export failed: {0}", result.ErrorMessage);
+            var err = Loc.Format("export.failed", result.ErrorMessage);
             _notificationsPanel?.Push(
                 NotificationLevel.Error,
-                Loc.T("export.title", "Export Video / Image Sequence"),
+                Loc.T("export.title"),
                 err);
             _diagnosticsPanel?.AddRuntimeMessage(DiagnosticSeverity.Error, "Export", err, "EXPORT_ERR");
         }
@@ -1393,7 +1393,7 @@ public partial class MainWorkspace : Control
     {
         RebuildCompatibilityGraphAndRefresh();
         SetStatus(summaryMessage, isError: false);
-        _notificationsPanel?.Push(NotificationLevel.Success, Loc.T("menu.packs.title", "Packs"), summaryMessage);
+        _notificationsPanel?.Push(NotificationLevel.Success, Loc.T("menu.packs.title"), summaryMessage);
     }
 
     private void OnProjectSavedToArchive(SceneProject savedProject, string archivePath)
@@ -1404,8 +1404,8 @@ public partial class MainWorkspace : Control
         _launcherOverlay?.RefreshRecentProjects();
         _notificationsPanel?.Push(
             NotificationLevel.Success,
-            Loc.T("menu.file.title", "File"),
-            Loc.FormatFallback("package.saved_project", "Saved project '{0}' ({1})", savedProject.Name, Path.GetFileName(archivePath)),
+            Loc.T("menu.file.title"),
+            Loc.Format("package.saved_project", savedProject.Name, Path.GetFileName(archivePath)),
             revealPath: archivePath);
 
         if (_awaitingSaveBeforePendingAction)
@@ -1427,10 +1427,7 @@ public partial class MainWorkspace : Control
 
         _pendingActionAfterSavePrompt = proceedAction;
         _awaitingSaveBeforePendingAction = false;
-        _unsavedDialog.DialogText = Loc.FormatFallback(
-            "unsaved.message",
-            "Project '{0}' has unsaved changes. Would you like to save before continuing?",
-            _project.Name);
+        _unsavedDialog.DialogText = Loc.Format("unsaved.message", _project.Name);
         _unsavedDialog.PopupCentered();
     }
 
@@ -1459,8 +1456,8 @@ public partial class MainWorkspace : Control
         if (GetWindow() is Window window)
         {
             window.Title = _isProjectDirty
-                ? Loc.FormatFallback("unsaved.window_title_dirty", "Modular Render v{0} — {1} *", _appVersion, _project.Name)
-                : Loc.FormatFallback("unsaved.window_title", "Modular Render v{0} — {1}", _appVersion, _project.Name);
+                ? Loc.Format("unsaved.window_title_dirty", _appVersion, _project.Name)
+                : Loc.Format("unsaved.window_title", _appVersion, _project.Name);
         }
     }
 
@@ -1470,8 +1467,8 @@ public partial class MainWorkspace : Control
             return;
 
         PromptTextDialog(
-            title: Loc.T("menu.file.rename_scene", "Rename Scene"),
-            promptLabel: "Scene Name:",
+            title: Loc.T("menu.file.rename_scene"),
+            promptLabel: Loc.T("workspace.scene_name_prompt"),
             initialValue: _project.Name,
             onConfirm: newName =>
             {
@@ -1483,7 +1480,7 @@ public partial class MainWorkspace : Control
                     new UpdateProjectSettingsCommand(_project, trimmed, _project.FrameRate, _project.DurationOverrideSeconds),
                     allowMerge: false);
                 UpdateWindowTitle();
-                SetStatus($"Renamed scene to '{trimmed}'.", isError: false);
+                SetStatus(Loc.Format("workspace.renamed_scene", trimmed), isError: false);
             });
     }
 
@@ -1494,8 +1491,8 @@ public partial class MainWorkspace : Control
             _textPromptDialog = new ConfirmationDialog
             {
                 Size = new Vector2I(420, 130),
-                OkButtonText = "Apply",
-                CancelButtonText = "Cancel"
+                OkButtonText = Loc.T("workspace.apply"),
+                CancelButtonText = Loc.T("common.cancel")
             };
 
             var vbox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -1551,8 +1548,8 @@ public partial class MainWorkspace : Control
         _launcherOverlay?.RefreshRecentProjects();
         _notificationsPanel?.Push(
             NotificationLevel.Info,
-            Loc.T("menu.file.title", "File"),
-            Loc.FormatFallback("package.opened_project", "Opened project '{0}' ({1} embedded pack(s) loaded)", loadedProject.Name, loadResult.LoadedEmbeddedPackIds.Count),
+            Loc.T("menu.file.title"),
+            Loc.Format("package.opened_project", loadedProject.Name, loadResult.LoadedEmbeddedPackIds.Count),
             revealPath: archivePath);
     }
 
@@ -1744,7 +1741,7 @@ public partial class MainWorkspace : Control
         };
 
         _commandHistory.Execute(new UpdateCharacterTrackCommand(_project, updated), allowMerge: false);
-        SetStatus($"Applied '{characterAsset.Entry.DisplayName}' to '{existing.DisplayName}'.", isError: false);
+        SetStatus(Loc.Format("workspace.applied_char_to_track", characterAsset.Entry.DisplayName, existing.DisplayName), isError: false);
     }
 
     private static CharacterImportDialog.ImportedCharacterSpec ToImportedSpec(ImportedCharacterRecord record)
@@ -1764,7 +1761,7 @@ public partial class MainWorkspace : Control
     private void SaveImportedCharacterToLibrary(CharacterImportDialog.ImportedCharacterSpec spec)
     {
         RememberImportedCharacter(spec);
-        SetStatus($"Saved '{spec.DisplayName}' to your workspace Assets library.", isError: false);
+        SetStatus(Loc.Format("workspace.saved_char_to_library", spec.DisplayName), isError: false);
     }
 
     private void RemoveImportedCharacterFromLibrary(ImportedCharacterRecord record)
@@ -1772,7 +1769,7 @@ public partial class MainWorkspace : Control
         if (_userCharacterLibrary is not null && _userCharacterLibrary.Remove(record.FilePath))
         {
             _assetBrowserPanel?.Refresh();
-            SetStatus($"Removed '{record.DisplayName}' from workspace Assets library.", isError: false);
+            SetStatus(Loc.Format("workspace.removed_char_from_library", record.DisplayName), isError: false);
         }
     }
 
@@ -1795,7 +1792,7 @@ public partial class MainWorkspace : Control
         };
 
         _commandHistory.Execute(new UpdateCharacterTrackCommand(_project, updated), allowMerge: false);
-        SetStatus($"Applied imported model '{spec.DisplayName}' to '{existing.DisplayName}'.", isError: false);
+        SetStatus(Loc.Format("workspace.applied_imported_model", spec.DisplayName, existing.DisplayName), isError: false);
     }
 
     private void SpawnImportedCharacterTrack(CharacterImportDialog.ImportedCharacterSpec spec)
@@ -1841,7 +1838,7 @@ public partial class MainWorkspace : Control
 
         _activeCharacterTrackId = trackId;
         _commandHistory.Execute(new AddCharacterTrackCommand(_project, newTrack, newGraph), allowMerge: false);
-        SetStatus($"Imported character '{spec.DisplayName}' ({Path.GetFileName(spec.FilePath)}).", isError: false);
+        SetStatus(Loc.Format("workspace.imported_char", spec.DisplayName, Path.GetFileName(spec.FilePath)), isError: false);
     }
 
     private void AddScenePropFromBrowser(ScenePropKind kind)
@@ -1869,7 +1866,7 @@ public partial class MainWorkspace : Control
         {
             _propFileDialog = new FileDialog
             {
-                Title = "Import Custom Prop (.glb / .gltf / .fbx)",
+                Title = Loc.T("workspace.import_prop_title"),
                 FileMode = FileDialog.FileModeEnum.OpenFile,
                 Access = FileDialog.AccessEnum.Filesystem,
                 UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
@@ -1891,7 +1888,7 @@ public partial class MainWorkspace : Control
     {
         if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
         {
-            SetStatus($"Prop file not found: {filePath}", isError: true);
+            SetStatus(Loc.Format("workspace.prop_not_found", filePath), isError: true);
             return;
         }
 
@@ -1909,7 +1906,7 @@ public partial class MainWorkspace : Control
     {
         if (!File.Exists(record.FilePath))
         {
-            SetStatus($"Prop file not found: {record.FilePath}", isError: true);
+            SetStatus(Loc.Format("workspace.prop_not_found", record.FilePath), isError: true);
             return;
         }
 
@@ -1938,14 +1935,14 @@ public partial class MainWorkspace : Control
 
         _commandHistory.Execute(new AddScenePropCommand(_project, prop), allowMerge: false);
         _sequencerPanel?.SelectItem(new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: propId));
-        SetStatus($"Imported custom prop '{displayName}' ({Path.GetFileName(filePath)}).", isError: false);
+        SetStatus(Loc.Format("workspace.imported_prop", displayName, Path.GetFileName(filePath)), isError: false);
     }
 
     private void SpawnImportedSceneryFromLibrary(ImportedPropRecord record)
     {
         if (!File.Exists(record.FilePath))
         {
-            SetStatus($"Scenery file not found: {record.FilePath}", isError: true);
+            SetStatus(Loc.Format("workspace.scenery_not_found", record.FilePath), isError: true);
             return;
         }
 
@@ -1957,7 +1954,7 @@ public partial class MainWorkspace : Control
         if (_userPropLibrary is not null && _userPropLibrary.Remove(record.FilePath))
         {
             _assetBrowserPanel?.Refresh();
-            SetStatus($"Removed '{record.DisplayName}' from workspace imported props.", isError: false);
+            SetStatus(Loc.Format("workspace.removed_prop", record.DisplayName), isError: false);
         }
     }
 
@@ -1992,7 +1989,7 @@ public partial class MainWorkspace : Control
         if (removedStore || unloaded)
         {
             RebuildCompatibilityGraphAndRefresh();
-            SetStatus($"Removed remembered pack '{record.DisplayName}' from workspace library.", isError: false);
+            SetStatus(Loc.Format("workspace.removed_pack", record.DisplayName), isError: false);
         }
     }
 
@@ -2002,7 +1999,7 @@ public partial class MainWorkspace : Control
         {
             _sceneryFileDialog = new FileDialog
             {
-                Title = "Import Scenery (.glb / .gltf / .fbx)",
+                Title = Loc.T("workspace.import_scenery_title"),
                 FileMode = FileDialog.FileModeEnum.OpenFile,
                 Access = FileDialog.AccessEnum.Filesystem,
                 UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
@@ -2027,7 +2024,7 @@ public partial class MainWorkspace : Control
 
         if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
         {
-            SetStatus($"Scenery file not found: {filePath}", isError: true);
+            SetStatus(Loc.Format("workspace.scenery_not_found", filePath), isError: true);
             return;
         }
 
@@ -2056,7 +2053,7 @@ public partial class MainWorkspace : Control
         _commandHistory.Execute(new AddSceneSceneryCommand(_project, scenery), allowMerge: false);
         _sequencerPanel?.SelectItem(new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: sceneryId));
         _assetBrowserPanel?.Refresh();
-        SetStatus($"Imported scenery '{displayName}' ({Path.GetFileName(filePath)}).", isError: false);
+        SetStatus(Loc.Format("workspace.imported_scenery", displayName, Path.GetFileName(filePath)), isError: false);
     }
 
     private void SpawnNewCharacterTrack(PackCharacterAsset? characterAsset = null)
@@ -2142,8 +2139,8 @@ public partial class MainWorkspace : Control
         {
             var def = LookbookPresetCatalog.Get(activeDefaultPreset);
             _tierFlipButton.Text = def.Tier == RenderTier.Stylized
-                ? Loc.T("menu.lookbook.mode_stylized_to_pbr", "Mode: Stylized -> PBR")
-                : Loc.T("menu.lookbook.mode_pbr_to_stylized", "Mode: PBR -> Stylized");
+                ? Loc.T("menu.lookbook.mode_stylized_to_pbr")
+                : Loc.T("menu.lookbook.mode_pbr_to_stylized");
         }
     }
 
@@ -2296,8 +2293,8 @@ public partial class MainWorkspace : Control
 
         var followingDirector = !_pilotFreeOrbit && _project.CameraTrack.Enabled;
         _cameraModeButton.Text = followingDirector
-            ? Loc.T("transport.cam_director", "Cam: Director (C)")
-            : Loc.T("transport.cam_free_orbit", "Cam: Free Orbit (C)");
+            ? Loc.T("transport.cam_director")
+            : Loc.T("transport.cam_free_orbit");
     }
 
     private (SceneVec3 Position, SceneVec3 Target, float FovDegrees) CaptureViewportCameraState()
@@ -2319,7 +2316,7 @@ public partial class MainWorkspace : Control
     private void UpdateTransportUi()
     {
         if (_playPauseButton is not null)
-            _playPauseButton.Text = _isPlaying ? Loc.T("transport.pause", "Pause") : Loc.T("transport.play", "Play");
+            _playPauseButton.Text = _isPlaying ? Loc.T("transport.pause") : Loc.T("transport.play");
 
         SyncPlaybackLockState();
     }
@@ -2341,7 +2338,7 @@ public partial class MainWorkspace : Control
         if (!_isPlaying)
             return false;
 
-        SetStatus("Playback is running — pause playback before editing the scene.", isError: false);
+        SetStatus(Loc.T("workspace.playback_edit_locked"), isError: false);
         return true;
     }
 
@@ -2353,8 +2350,8 @@ public partial class MainWorkspace : Control
             _undoButton.TooltipText = _isPlaying
                 ? "Pause playback to Undo"
                 : _commandHistory.CanUndo
-                    ? Loc.FormatFallback("menu.edit.undo_tooltip", "Undo: {0} (Ctrl/Cmd+Z)", _commandHistory.UndoDescription)
-                    : Loc.T("menu.edit.nothing_to_undo", "Nothing to undo");
+                    ? Loc.Format("menu.edit.undo_tooltip", _commandHistory.UndoDescription)
+                    : Loc.T("menu.edit.nothing_to_undo");
         }
 
         if (_redoButton is not null)
@@ -2363,8 +2360,8 @@ public partial class MainWorkspace : Control
             _redoButton.TooltipText = _isPlaying
                 ? "Pause playback to Redo"
                 : _commandHistory.CanRedo
-                    ? Loc.FormatFallback("menu.edit.redo_tooltip", "Redo: {0} (Ctrl/Cmd+Y)", _commandHistory.RedoDescription)
-                    : Loc.T("menu.edit.nothing_to_redo", "Nothing to redo");
+                    ? Loc.Format("menu.edit.redo_tooltip", _commandHistory.RedoDescription)
+                    : Loc.T("menu.edit.nothing_to_redo");
         }
     }
 
@@ -2563,7 +2560,7 @@ public partial class MainWorkspace : Control
             }
             catch (Exception ex)
             {
-                SetStatus($"Could not relaunch automatically ({ex.Message}). Please close and reopen Modular Render.", isError: true);
+                SetStatus(Loc.Format("workspace.relaunch_failed", ex.Message), isError: true);
             }
         }
 
@@ -2706,7 +2703,7 @@ public partial class MainWorkspace : Control
         {
             _mmdMotionFileDialog = new FileDialog
             {
-                Title = "Import MMD Pose / Motion (.vpd / .vmd)",
+                Title = Loc.T("workspace.import_mmd_title"),
                 FileMode = FileDialog.FileModeEnum.OpenFile,
                 Access = FileDialog.AccessEnum.Filesystem,
                 UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
@@ -2719,11 +2716,11 @@ public partial class MainWorkspace : Control
                 {
                     SyncUserMotionsPackIntoLibrary();
                     RebuildCompatibilityGraphAndRefresh();
-                    SetStatus($"Imported {imported!.FormatLabel} '{imported.DisplayName}' ({imported.DurationSeconds:0.00}s).", isError: false);
+                    SetStatus(Loc.Format("workspace.imported_mmd", imported!.FormatLabel, imported.DisplayName, $"{imported.DurationSeconds:0.00}"), isError: false);
                 }
                 else
                 {
-                    SetStatus(err ?? $"Failed to import '{path}'.", isError: true);
+                    SetStatus(err ?? Loc.Format("workspace.import_failed", path), isError: true);
                 }
             };
             AddChild(_mmdMotionFileDialog);
@@ -2778,15 +2775,15 @@ public partial class MainWorkspace : Control
     private void PromptRenameImportedCharacter(ImportedCharacterRecord record)
     {
         PromptTextDialog(
-            title: "Rename Imported Character",
-            promptLabel: "Character display name:",
+            title: Loc.T("workspace.rename_char_title"),
+            promptLabel: Loc.T("workspace.rename_char_prompt"),
             initialValue: record.DisplayName,
             onConfirm: newName =>
             {
                 if (_userCharacterLibrary is not null && _userCharacterLibrary.Rename(record.Id, newName))
                 {
                     _assetBrowserPanel?.Refresh();
-                    SetStatus($"Renamed imported character to '{newName.Trim()}'.", isError: false);
+                    SetStatus(Loc.Format("workspace.renamed_char", newName.Trim()), isError: false);
                 }
             });
     }
@@ -2794,15 +2791,15 @@ public partial class MainWorkspace : Control
     private void PromptRenameImportedProp(ImportedPropRecord record)
     {
         PromptTextDialog(
-            title: "Rename Imported Prop / Scenery",
-            promptLabel: "Asset display name:",
+            title: Loc.T("workspace.rename_prop_title"),
+            promptLabel: Loc.T("workspace.rename_prop_prompt"),
             initialValue: record.DisplayName,
             onConfirm: newName =>
             {
                 if (_userPropLibrary is not null && _userPropLibrary.Rename(record.Id, newName))
                 {
                     _assetBrowserPanel?.Refresh();
-                    SetStatus($"Renamed imported asset to '{newName.Trim()}'.", isError: false);
+                    SetStatus(Loc.Format("workspace.renamed_prop", newName.Trim()), isError: false);
                 }
             });
     }
@@ -2810,8 +2807,8 @@ public partial class MainWorkspace : Control
     private void PromptRenameImportedPack(ImportedPackRecord record)
     {
         PromptTextDialog(
-            title: "Rename Imported Pack",
-            promptLabel: "Pack display name:",
+            title: Loc.T("workspace.rename_pack_title"),
+            promptLabel: Loc.T("workspace.rename_pack_prompt"),
             initialValue: record.DisplayName,
             onConfirm: newName =>
             {
@@ -2825,7 +2822,7 @@ public partial class MainWorkspace : Control
                         _animationLibrary.RegisterOrReplacePack(loadedPack with { Name = trimmed });
 
                     _assetBrowserPanel?.Refresh();
-                    SetStatus($"Renamed imported pack to '{trimmed}'.", isError: false);
+                    SetStatus(Loc.Format("workspace.renamed_pack", trimmed), isError: false);
                 }
             });
     }
@@ -2833,8 +2830,8 @@ public partial class MainWorkspace : Control
     private void PromptRenameImportedMotion(ImportedMotionRecord record)
     {
         PromptTextDialog(
-            title: "Rename Imported Pose / Motion",
-            promptLabel: "Animation display name:",
+            title: Loc.T("workspace.rename_motion_title"),
+            promptLabel: Loc.T("workspace.rename_motion_prompt"),
             initialValue: record.DisplayName,
             onConfirm: newName =>
             {
@@ -2842,7 +2839,7 @@ public partial class MainWorkspace : Control
                 {
                     SyncUserMotionsPackIntoLibrary();
                     RebuildCompatibilityGraphAndRefresh();
-                    SetStatus($"Renamed imported animation to '{newName.Trim()}'.", isError: false);
+                    SetStatus(Loc.Format("workspace.renamed_motion", newName.Trim()), isError: false);
                 }
             });
     }
@@ -2854,7 +2851,7 @@ public partial class MainWorkspace : Control
             _gltfRigAdapter.InvalidateClipCache(record.FilePath);
             SyncUserMotionsPackIntoLibrary();
             RebuildCompatibilityGraphAndRefresh();
-            SetStatus($"Removed '{record.DisplayName}' from workspace imported poses/motions.", isError: false);
+            SetStatus(Loc.Format("workspace.removed_motion", record.DisplayName), isError: false);
         }
     }
 
@@ -2934,7 +2931,7 @@ public partial class MainWorkspace : Control
                     RebuildAndSyncAll(emitStartupLogs: false);
 
                 _assetBrowserPanel?.Refresh();
-                SetStatus($"Relinked character '{updated.DisplayName}' -> '{Path.GetFileName(fullNew)}'.", isError: false);
+                SetStatus(Loc.Format("workspace.relinked_char", updated.DisplayName, Path.GetFileName(fullNew)), isError: false);
             });
     }
 
@@ -2979,7 +2976,7 @@ public partial class MainWorkspace : Control
                     RebuildAndSyncAll(emitStartupLogs: false);
 
                 _assetBrowserPanel?.Refresh();
-                SetStatus($"Relinked '{updated.DisplayName}' -> '{Path.GetFileName(fullNew)}'.", isError: false);
+                SetStatus(Loc.Format("workspace.relinked_asset", updated.DisplayName, Path.GetFileName(fullNew)), isError: false);
             });
     }
 
@@ -2998,7 +2995,7 @@ public partial class MainWorkspace : Control
                 var loadResult = AnimationPackLoader.LoadFromArchive(fullNew, verifyReferencedFiles: true);
                 if (!loadResult.IsSuccess || loadResult.Manifest is null)
                 {
-                    SetStatus($"Could not load pack '{Path.GetFileName(fullNew)}': {string.Join("; ", loadResult.Errors)}", isError: true);
+                    SetStatus(Loc.Format("workspace.load_pack_failed", Path.GetFileName(fullNew), string.Join("; ", loadResult.Errors)), isError: true);
                     return;
                 }
 
@@ -3024,7 +3021,7 @@ public partial class MainWorkspace : Control
                     manifest.Characters.Count);
 
                 RebuildCompatibilityGraphAndRefresh();
-                SetStatus($"Relinked pack '{manifest.Name}' -> '{Path.GetFileName(fullNew)}'.", isError: false);
+                SetStatus(Loc.Format("workspace.relinked_pack", manifest.Name, Path.GetFileName(fullNew)), isError: false);
             });
     }
 
@@ -3052,11 +3049,11 @@ public partial class MainWorkspace : Control
 
                     SyncUserMotionsPackIntoLibrary();
                     RebuildCompatibilityGraphAndRefresh();
-                    SetStatus($"Relinked '{updated.DisplayName}' -> '{Path.GetFileName(fullNew)}'.", isError: false);
+                    SetStatus(Loc.Format("workspace.relinked_asset", updated.DisplayName, Path.GetFileName(fullNew)), isError: false);
                 }
                 catch (Exception ex)
                 {
-                    SetStatus($"Failed to relink MMD file: {ex.Message}", isError: true);
+                    SetStatus(Loc.Format("workspace.relink_mmd_failed", ex.Message), isError: true);
                 }
             });
     }
@@ -3121,7 +3118,7 @@ public partial class MainWorkspace : Control
     {
         if (string.IsNullOrWhiteSpace(directoryPath) || !Directory.Exists(directoryPath))
         {
-            SetStatus($"Folder not found: '{directoryPath}'.", isError: true);
+            SetStatus(Loc.Format("workspace.folder_not_found", directoryPath), isError: true);
             return null;
         }
 
@@ -3433,7 +3430,7 @@ public partial class MainWorkspace : Control
         _folderImportResultsDialog.ShowReport(
             batch.Report,
             onSave: selections => CommitFolderImportBatch(batch, selections),
-            onCancel: () => SetStatus($"Cancelled folder import for '{batch.DisplayFolderName}'.", isError: false));
+            onCancel: () => SetStatus(Loc.Format("workspace.folder_import_cancelled", batch.DisplayFolderName), isError: false));
     }
 
     private void CommitFolderImportBatch(
@@ -3536,7 +3533,7 @@ public partial class MainWorkspace : Control
         var importedTotal = importedPacks + importedMotions + importedChars + importedProps;
         if (importedTotal == 0)
         {
-            SetStatus($"No assets saved from '{batch.DisplayFolderName}'.", isError: false);
+            SetStatus(Loc.Format("workspace.folder_import_none_saved", batch.DisplayFolderName), isError: false);
             return;
         }
 

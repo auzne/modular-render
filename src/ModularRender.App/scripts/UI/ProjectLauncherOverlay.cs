@@ -72,7 +72,7 @@ public sealed partial class ProjectLauncherOverlay : Control
 
         var titleLabel = new Label
         {
-            Text = Loc.T("app.title", "Modular Render"),
+            Text = Loc.T("app.title"),
             Modulate = palette.TextPrimary
         };
         titleLabel.AddThemeFontSizeOverride("font_size", 24);
@@ -80,7 +80,7 @@ public sealed partial class ProjectLauncherOverlay : Control
 
         titleCol.AddChild(new Label
         {
-            Text = Loc.T("launcher.subtitle", "Open-source no-code 3D modular animation & rendering studio"),
+            Text = Loc.T("launcher.subtitle"),
             Modulate = palette.TextSecondary
         });
 
@@ -90,7 +90,7 @@ public sealed partial class ProjectLauncherOverlay : Control
 
         var versionLabel = new Label
         {
-            Text = Loc.FormatFallback("launcher.version_badge", "Version {0}", appVersion),
+            Text = Loc.Format("launcher.version_badge", appVersion),
             HorizontalAlignment = HorizontalAlignment.Right,
             Modulate = palette.AccentHover
         };
@@ -98,8 +98,8 @@ public sealed partial class ProjectLauncherOverlay : Control
 
         var repoBtn = new Button
         {
-            Text = Loc.T("launcher.repo_button", "GitHub Repository"),
-            TooltipText = Loc.T("launcher.repo_tooltip", "Open the Modular Render GitHub repository in your browser")
+            Text = Loc.T("launcher.repo_button"),
+            TooltipText = Loc.T("launcher.repo_tooltip")
         };
         repoBtn.Pressed += () =>
         {
@@ -135,27 +135,27 @@ public sealed partial class ProjectLauncherOverlay : Control
 
         var startHeader = new Label
         {
-            Text = Loc.T("launcher.start_section", "Start"),
+            Text = Loc.T("launcher.start_section"),
             Modulate = palette.TextSecondary
         };
         startHeader.AddThemeFontSizeOverride("font_size", 15);
         startCol.AddChild(startHeader);
 
         startCol.AddChild(BuildActionCard(
-            Loc.T("launcher.new_empty_title", "New Empty Project"),
-            Loc.T("launcher.new_empty_desc", "Start from a clean studio stage with one customizable actor ready for your own Scene Flow Graph."),
+            Loc.T("launcher.new_empty_title"),
+            Loc.T("launcher.new_empty_desc"),
             palette.AccentPrimary,
             () => NewEmptyProjectRequested?.Invoke()));
 
         startCol.AddChild(BuildActionCard(
-            Loc.T("launcher.starter_demo_title", "Open Starter Demo"),
-            Loc.T("launcher.starter_demo_desc", "Explore the 2-character auto-bridged demo with Director Assist camera shots and Lookbook presets."),
+            Loc.T("launcher.starter_demo_title"),
+            Loc.T("launcher.starter_demo_desc"),
             palette.SeveritySuccess,
             () => StarterDemoRequested?.Invoke()));
 
         startCol.AddChild(BuildActionCard(
-            Loc.T("launcher.open_existing_title", "Open Project (.mrender)..."),
-            Loc.T("launcher.open_existing_desc", "Load a saved portable or self-contained Modular Render project archive from disk."),
+            Loc.T("launcher.open_existing_title"),
+            Loc.T("launcher.open_existing_desc"),
             palette.BorderStrong,
             () => OpenProjectDialogRequested?.Invoke()));
 
@@ -174,7 +174,7 @@ public sealed partial class ProjectLauncherOverlay : Control
 
         var recentHeader = new Label
         {
-            Text = Loc.T("launcher.recent_section", "Recent Projects"),
+            Text = Loc.T("launcher.recent_section"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             Modulate = palette.TextSecondary
         };
@@ -183,7 +183,7 @@ public sealed partial class ProjectLauncherOverlay : Control
 
         var clearRecentBtn = new Button
         {
-            Text = Loc.T("launcher.clear_recent", "Clear History"),
+            Text = Loc.T("launcher.clear_recent"),
             Flat = true
         };
         clearRecentBtn.Pressed += () =>
@@ -214,8 +214,8 @@ public sealed partial class ProjectLauncherOverlay : Control
 
         var settingsBtn = new Button
         {
-            Text = Loc.T("launcher.settings_button", "Settings..."),
-            TooltipText = Loc.T("launcher.settings_tooltip", "Configure Vulkan/OpenGL backend, viewport, and export preferences (Ctrl+,)")
+            Text = Loc.T("launcher.settings_button"),
+            TooltipText = Loc.T("launcher.settings_tooltip")
         };
         settingsBtn.Pressed += () => SettingsRequested?.Invoke();
         footerRow.AddChild(settingsBtn);
@@ -224,7 +224,7 @@ public sealed partial class ProjectLauncherOverlay : Control
 
         _returnWorkspaceButton = new Button
         {
-            Text = Loc.T("launcher.return_workspace", "Return to Current Scene"),
+            Text = Loc.T("launcher.return_workspace"),
             Visible = false
         };
         _returnWorkspaceButton.Pressed += () => DismissRequested?.Invoke();
@@ -265,7 +265,7 @@ public sealed partial class ProjectLauncherOverlay : Control
         {
             _recentListBox.AddChild(new Label
             {
-                Text = Loc.T("launcher.recent_empty", "No recent projects yet. Save or open a .mrender file to see it listed here."),
+                Text = Loc.T("launcher.recent_empty"),
                 AutowrapMode = TextServer.AutowrapMode.WordSmart,
                 Modulate = palette.TextMuted
             });
@@ -294,7 +294,7 @@ public sealed partial class ProjectLauncherOverlay : Control
 
             var nameText = exists
                 ? entry.ProjectName
-                : $"{entry.ProjectName}  {Loc.T("launcher.recent_missing", "(File not found)")}";
+                : $"{entry.ProjectName}  {Loc.T("launcher.recent_missing")}";
             infoCol.AddChild(new Label
             {
                 Text = nameText,
@@ -304,7 +304,7 @@ public sealed partial class ProjectLauncherOverlay : Control
 
             infoCol.AddChild(new Label
             {
-                Text = $"{entry.FilePath}  ·  {Loc.FormatFallback("launcher.recent_opened_at", "Opened {0}", entry.LastOpenedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"))}",
+                Text = $"{entry.FilePath}  ·  {Loc.Format("launcher.recent_opened_at", entry.LastOpenedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"))}",
                 Modulate = palette.TextMuted,
                 ClipText = true
             });
@@ -312,7 +312,7 @@ public sealed partial class ProjectLauncherOverlay : Control
             var capturedPath = entry.FilePath;
             var openBtn = new Button
             {
-                Text = Loc.T("common.open", "Open"),
+                Text = Loc.T("common.open"),
                 Disabled = !exists,
                 SizeFlagsVertical = SizeFlags.ShrinkCenter
             };
@@ -323,7 +323,7 @@ public sealed partial class ProjectLauncherOverlay : Control
             {
                 Text = "x",
                 Flat = true,
-                TooltipText = Loc.T("common.remove", "Remove"),
+                TooltipText = Loc.T("common.remove"),
                 SizeFlagsVertical = SizeFlags.ShrinkCenter
             };
             removeBtn.Pressed += () =>

@@ -95,7 +95,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
 
         rootVBox.AddChild(new Label
         {
-            Text = Loc.T("inspector.title", "Node & Transition Inspector"),
+            Text = Loc.T("inspector.title"),
             Modulate = WorkspaceThemeManager.CurrentPalette.TextPrimary
         });
 
@@ -104,7 +104,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
 
         _emptyLabel = new Label
         {
-            Text = Loc.T("inspector.empty", "Select a node in the Scene Flow Graph to edit its parameters and outgoing link."),
+            Text = Loc.T("inspector.empty"),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             Modulate = WorkspaceThemeManager.CurrentPalette.TextMuted
         };
@@ -126,7 +126,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         var actionsRow = new HBoxContainer();
         _contentBox.AddChild(actionsRow);
 
-        _setEntryButton = new Button { Text = Loc.T("inspector.set_entry", "Set Entry"), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _setEntryButton = new Button { Text = Loc.T("inspector.set_entry"), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _setEntryButton.Pressed += () =>
         {
             if (_controller.SelectedNodeId is string id)
@@ -134,7 +134,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         };
         actionsRow.AddChild(_setEntryButton);
 
-        _deleteNodeButton = new Button { Text = Loc.T("inspector.delete_node", "Delete Node"), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _deleteNodeButton = new Button { Text = Loc.T("inspector.delete_node"), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _deleteNodeButton.Pressed += () =>
         {
             if (_controller.SelectedNodeId is string id)
@@ -147,25 +147,25 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         // Speed
         _speedSpin = new SpinBox { MinValue = 0.1, MaxValue = 4.0, Step = 0.05, Value = 1.0, Suffix = "x" };
         _speedSpin.ValueChanged += _ => ApplyNodeParametersFromUi();
-        _contentBox.AddChild(MakeLabeledRow(Loc.T("inspector.speed", "Speed"), _speedSpin));
+        _contentBox.AddChild(MakeLabeledRow(Loc.T("inspector.speed"), _speedSpin));
 
         // Timing mode (Loop count vs Duration)
         _timingModeOption = new OptionButton();
-        _timingModeOption.AddItem(Loc.T("inspector.loop_count", "Loop Count"), 0);
-        _timingModeOption.AddItem(Loc.T("inspector.duration", "Duration"), 1);
+        _timingModeOption.AddItem(Loc.T("inspector.loop_count"), 0);
+        _timingModeOption.AddItem(Loc.T("inspector.duration"), 1);
         _timingModeOption.ItemSelected += _ => ApplyNodeParametersFromUi();
-        _contentBox.AddChild(MakeLabeledRow(Loc.T("inspector.timing_mode", "Timing Mode"), _timingModeOption));
+        _contentBox.AddChild(MakeLabeledRow(Loc.T("inspector.timing_mode"), _timingModeOption));
 
         _loopCountSpin = new SpinBox { MinValue = 1, MaxValue = 20, Step = 1, Value = 1 };
         _loopCountSpin.ValueChanged += _ => ApplyNodeParametersFromUi();
-        _contentBox.AddChild(MakeLabeledRow(Loc.T("inspector.loop_count", "Loop Count"), _loopCountSpin));
+        _contentBox.AddChild(MakeLabeledRow(Loc.T("inspector.loop_count"), _loopCountSpin));
 
         _durationSpin = new SpinBox { MinValue = 0.1, MaxValue = 30.0, Step = 0.1, Value = 1.5, Suffix = "s" };
         _durationSpin.ValueChanged += _ => ApplyNodeParametersFromUi();
-        _contentBox.AddChild(MakeLabeledRow(Loc.T("inspector.duration", "Duration"), _durationSpin));
+        _contentBox.AddChild(MakeLabeledRow(Loc.T("inspector.duration"), _durationSpin));
 
         // Neutral Point Override
-        _neutralOverrideCheck = new CheckBox { Text = Loc.T("inspector.neutral_override", "Neutral Point Override") };
+        _neutralOverrideCheck = new CheckBox { Text = Loc.T("inspector.neutral_override") };
         _neutralOverrideCheck.Toggled += _ => ApplyNodeParametersFromUi();
         _contentBox.AddChild(_neutralOverrideCheck);
 
@@ -174,7 +174,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         _contentBox.AddChild(MakeLabeledRow("Neutral Pt", _neutralOverrideSpin));
 
         // Blend Seconds Override
-        _blendOverrideCheck = new CheckBox { Text = Loc.T("inspector.blend_override", "Blend Override") };
+        _blendOverrideCheck = new CheckBox { Text = Loc.T("inspector.blend_override") };
         _blendOverrideCheck.Toggled += _ => ApplyNodeParametersFromUi();
         _contentBox.AddChild(_blendOverrideCheck);
 
@@ -183,41 +183,41 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         _contentBox.AddChild(MakeLabeledRow("Blend", _blendOverrideSpin));
 
         // Mirror
-        _mirrorToggle = new CheckButton { Text = Loc.T("inspector.mirror", "Mirror Left / Right") };
+        _mirrorToggle = new CheckButton { Text = Loc.T("inspector.mirror") };
         _mirrorToggle.Toggled += _ => ApplyNodeParametersFromUi();
         _contentBox.AddChild(_mirrorToggle);
 
         // Motion Mode
         _motionModeOption = new OptionButton();
-        _motionModeOption.AddItem("Animation Default", 0);
-        _motionModeOption.AddItem("Root Motion", 1);
-        _motionModeOption.AddItem("In Place", 2);
+        _motionModeOption.AddItem(Loc.T("inspector.motion_default"), 0);
+        _motionModeOption.AddItem(Loc.T("inspector.motion_root"), 1);
+        _motionModeOption.AddItem(Loc.T("inspector.motion_in_place"), 2);
         _motionModeOption.ItemSelected += _ => ApplyNodeParametersFromUi();
-        _contentBox.AddChild(MakeLabeledRow(Loc.T("inspector.motion_mode", "Motion Mode"), _motionModeOption));
+        _contentBox.AddChild(MakeLabeledRow(Loc.T("inspector.motion_mode"), _motionModeOption));
 
         // Prop Interaction Anchor ("Walk to Chair & Sit" steering + Contact IK)
         _contentBox.AddChild(new HSeparator());
         _contentBox.AddChild(new Label
         {
-            Text = Loc.T("inspector.prop_anchor_section", "Prop Interaction Anchor"),
+            Text = Loc.T("inspector.prop_anchor_section"),
             Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
         });
 
         _propAnchorOption = new OptionButton();
         _propAnchorOption.ItemSelected += _ => ApplyNodeParametersFromUi();
-        _contentBox.AddChild(MakeLabeledRow(Loc.T("inspector.prop_anchor_target", "Target Anchor"), _propAnchorOption));
+        _contentBox.AddChild(MakeLabeledRow(Loc.T("inspector.prop_anchor_target"), _propAnchorOption));
 
         var propFlagsRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _propAlignYawCheck = new CheckBox
         {
-            Text = Loc.T("inspector.prop_align_yaw", "Align Facing Yaw"),
+            Text = Loc.T("inspector.prop_align_yaw"),
             ButtonPressed = true,
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         _propAlignYawCheck.Toggled += _ => ApplyNodeParametersFromUi();
         _propContactIkCheck = new CheckBox
         {
-            Text = Loc.T("inspector.prop_contact_ik", "Enable Contact IK"),
+            Text = Loc.T("inspector.prop_contact_ik"),
             ButtonPressed = true,
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
@@ -234,14 +234,14 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         var customHeaderRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         customHeaderRow.AddChild(new Label
         {
-            Text = Loc.T("inspector.custom_params_title", "Animation Parameters"),
+            Text = Loc.T("inspector.custom_params_title"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             Modulate = WorkspaceThemeManager.CurrentPalette.SeveritySuccess
         });
         _resetCustomParamsButton = new Button
         {
-            Text = Loc.T("inspector.reset_defaults", "Reset Defaults"),
-            TooltipText = "Reset creator parameters on this node to animation defaults"
+            Text = Loc.T("inspector.reset_defaults"),
+            TooltipText = Loc.T("inspector.reset_defaults_tooltip")
         };
         _resetCustomParamsButton.Pressed += OnResetCustomParametersPressed;
         customHeaderRow.AddChild(_resetCustomParamsButton);
@@ -256,7 +256,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         _linkSection.AddChild(new HSeparator());
         _linkSection.AddChild(new Label
         {
-            Text = Loc.T("inspector.outgoing_link_title", "Outgoing Transition & Smart Bridge"),
+            Text = Loc.T("inspector.outgoing_link_title"),
             Modulate = WorkspaceThemeManager.CurrentPalette.SeverityWarning
         });
 
@@ -267,67 +267,67 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         };
         _linkSection.AddChild(_linkStatusLabel);
 
-        _linkBlendOverrideCheck = new CheckBox { Text = "Override Link Blend (s)" };
+        _linkBlendOverrideCheck = new CheckBox { Text = Loc.T("inspector.override_link_blend") };
         _linkBlendOverrideCheck.Toggled += _ => ApplyLinkSettingsFromUi();
         _linkSection.AddChild(_linkBlendOverrideCheck);
 
         _linkBlendOverrideSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Value = 0.15, Suffix = "s" };
         _linkBlendOverrideSpin.ValueChanged += _ => ApplyLinkSettingsFromUi();
-        _linkSection.AddChild(MakeLabeledRow("Link Blend", _linkBlendOverrideSpin));
+        _linkSection.AddChild(MakeLabeledRow(Loc.T("inspector.link_blend"), _linkBlendOverrideSpin));
 
         _bridgeModeOption = new OptionButton();
-        _bridgeModeOption.AddItem("Shortest Path", 0);
-        _bridgeModeOption.AddItem("Random Bridge (Seeded)", 1);
+        _bridgeModeOption.AddItem(Loc.T("inspector.bridge_shortest"), 0);
+        _bridgeModeOption.AddItem(Loc.T("inspector.bridge_random"), 1);
         _bridgeModeOption.ItemSelected += _ => ApplyLinkSettingsFromUi();
-        _linkSection.AddChild(MakeLabeledRow(Loc.T("inspector.bridge_mode", "Auto-Bridge Mode"), _bridgeModeOption));
+        _linkSection.AddChild(MakeLabeledRow(Loc.T("inspector.bridge_mode"), _bridgeModeOption));
 
         _maxHopsSpin = new SpinBox { MinValue = 0, MaxValue = 6, Step = 1, Value = AutoConnectOptions.DefaultMaxHops };
         _maxHopsSpin.ValueChanged += _ => ApplyLinkSettingsFromUi();
-        _linkSection.AddChild(MakeLabeledRow(Loc.T("inspector.max_hops", "Max Bridge Hops"), _maxHopsSpin));
+        _linkSection.AddChild(MakeLabeledRow(Loc.T("inspector.max_hops"), _maxHopsSpin));
 
         var seedRow = new HBoxContainer();
         _seedSpin = new SpinBox { MinValue = 0, MaxValue = 9999, Step = 1, Value = 0, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _seedSpin.ValueChanged += _ => ApplyLinkSettingsFromUi();
-        _rerollSeedButton = new Button { Text = Loc.T("inspector.reroll_seed", "Reroll") };
+        _rerollSeedButton = new Button { Text = Loc.T("inspector.reroll_seed") };
         _rerollSeedButton.Pressed += () =>
         {
             _seedSpin.Value = ((int)_seedSpin.Value + 1) % 10000;
         };
         seedRow.AddChild(_seedSpin);
         seedRow.AddChild(_rerollSeedButton);
-        _linkSection.AddChild(MakeLabeledRow(Loc.T("inspector.bridge_seed", "Random Bridge Seed"), seedRow));
+        _linkSection.AddChild(MakeLabeledRow(Loc.T("inspector.bridge_seed"), seedRow));
 
         _requiredTagsEdit = new LineEdit
         {
-            PlaceholderText = "e.g. casual, friendly",
-            TooltipText = "Comma-separated tags required on auto-bridge intermediate animations"
+            PlaceholderText = Loc.T("inspector.required_tags_placeholder"),
+            TooltipText = Loc.T("inspector.required_tags_tooltip")
         };
         _requiredTagsEdit.TextSubmitted += _ => ApplyLinkSettingsFromUi();
         _requiredTagsEdit.FocusExited += ApplyLinkSettingsFromUi;
-        _linkSection.AddChild(MakeLabeledRow(Loc.T("inspector.required_tags", "Required Tags"), _requiredTagsEdit));
+        _linkSection.AddChild(MakeLabeledRow(Loc.T("inspector.required_tags"), _requiredTagsEdit));
 
         _excludedTagsEdit = new LineEdit
         {
-            PlaceholderText = "e.g. energetic",
-            TooltipText = "Comma-separated tags excluded from auto-bridge intermediate animations"
+            PlaceholderText = Loc.T("inspector.excluded_tags_placeholder"),
+            TooltipText = Loc.T("inspector.excluded_tags_tooltip")
         };
         _excludedTagsEdit.TextSubmitted += _ => ApplyLinkSettingsFromUi();
         _excludedTagsEdit.FocusExited += ApplyLinkSettingsFromUi;
-        _linkSection.AddChild(MakeLabeledRow(Loc.T("inspector.excluded_tags", "Excluded Tags"), _excludedTagsEdit));
+        _linkSection.AddChild(MakeLabeledRow(Loc.T("inspector.excluded_tags"), _excludedTagsEdit));
 
         _allowStanceOnlyCheck = new CheckBox
         {
-            Text = Loc.T("inspector.allow_stance_only", "Allow Stance-Only Edges"),
+            Text = Loc.T("inspector.allow_stance_only"),
             ButtonPressed = true
         };
         _allowStanceOnlyCheck.Toggled += _ => ApplyLinkSettingsFromUi();
         _linkSection.AddChild(_allowStanceOnlyCheck);
 
-        _softOverrideCheck = new CheckBox { Text = Loc.T("inspector.soft_override", "Allow Soft Override") };
+        _softOverrideCheck = new CheckBox { Text = Loc.T("inspector.soft_override") };
         _softOverrideCheck.Toggled += _ => ApplyLinkSettingsFromUi();
         _linkSection.AddChild(_softOverrideCheck);
 
-        _expandBridgeButton = new Button { Text = Loc.T("inspector.expand_bridge", "Expand Bridge into Nodes") };
+        _expandBridgeButton = new Button { Text = Loc.T("inspector.expand_bridge") };
         _expandBridgeButton.Pressed += OnExpandBridgePressed;
         _linkSection.AddChild(_expandBridgeButton);
 
@@ -364,7 +364,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
             var effectiveMask = anim is null
                 ? BodyPartMask.FullBody
                 : (node.Parameters.Mirror ? BodyPartMaskUtility.Mirror(anim.AffectedBodyParts) : anim.AffectedBodyParts);
-            var bodyPartsLine = Loc.FormatFallback("inspector.body_parts", "Body Parts: {0}", BodyPartMaskUtility.FormatDisplay(effectiveMask));
+            var bodyPartsLine = Loc.Format("inspector.body_parts", BodyPartMaskUtility.FormatDisplay(effectiveMask));
             _nodeMetaLabel.Text =
                 $"ID: {node.AnimationId}\n" +
                 $"Group: {anim?.GroupId ?? "?"} | Neutral: [{neutralSummary}]\n" +
@@ -428,7 +428,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         _propAnchorOption.Clear();
         _propAnchorEntries.Clear();
 
-        _propAnchorOption.AddItem(Loc.T("inspector.prop_anchor_none", "(None)"));
+        _propAnchorOption.AddItem(Loc.T("inspector.prop_anchor_none"));
         _propAnchorEntries.Add(null);
 
         var selectedIdx = 0;
@@ -643,17 +643,17 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         {
             var names = resolvedBridge.IntermediateAnimationIds
                 .Select(id => _library.TryGetAnimation(id, out var a) && a is not null ? a.EffectiveDisplayName : id);
-            _linkStatusLabel.Text = $"Auto-Bridged via: {string.Join(" -> ", names)}";
+            _linkStatusLabel.Text = Loc.Format("inspector.link_auto_bridged", string.Join(" -> ", names));
             _expandBridgeButton.Disabled = false;
         }
         else if (link.AllowSoftOverride)
         {
-            _linkStatusLabel.Text = "Soft Override active (forced direct transition).";
+            _linkStatusLabel.Text = Loc.T("inspector.link_soft_override");
             _expandBridgeButton.Disabled = true;
         }
         else
         {
-            _linkStatusLabel.Text = "Direct compatible transition (no bridge needed).";
+            _linkStatusLabel.Text = Loc.T("inspector.link_direct");
             _expandBridgeButton.Disabled = true;
         }
 

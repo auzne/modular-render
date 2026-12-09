@@ -235,9 +235,9 @@ public sealed partial class WorkspaceDockHost : Control
         _dropOverlayLayer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _workspaceStage.AddChild(_dropOverlayLayer);
 
-        _leftDropZone = new DockDropZoneOverlay(DockZone.Left, Loc.T("dock.dock_left", "Dock Left"), TryParseDragPanelId, OnPanelDroppedOnZone);
-        _rightDropZone = new DockDropZoneOverlay(DockZone.Right, Loc.T("dock.dock_right", "Dock Right"), TryParseDragPanelId, OnPanelDroppedOnZone);
-        _bottomDropZone = new DockDropZoneOverlay(DockZone.Bottom, Loc.T("dock.dock_bottom", "Dock Bottom"), TryParseDragPanelId, OnPanelDroppedOnZone);
+        _leftDropZone = new DockDropZoneOverlay(DockZone.Left, Loc.T("dock.dock_left"), TryParseDragPanelId, OnPanelDroppedOnZone);
+        _rightDropZone = new DockDropZoneOverlay(DockZone.Right, Loc.T("dock.dock_right"), TryParseDragPanelId, OnPanelDroppedOnZone);
+        _bottomDropZone = new DockDropZoneOverlay(DockZone.Bottom, Loc.T("dock.dock_bottom"), TryParseDragPanelId, OnPanelDroppedOnZone);
         _dropOverlayLayer.AddChild(_leftDropZone);
         _dropOverlayLayer.AddChild(_rightDropZone);
         _dropOverlayLayer.AddChild(_bottomDropZone);
@@ -813,33 +813,33 @@ public sealed partial class WorkspaceDockHost : Control
         var isOpen = entry.State != DockPanelState.Retracted;
         _railTabContextMenu.AddItem(
             isOpen
-                ? Loc.FormatFallback("dock.context_hide", "Hide '{0}'", entry.Title)
-                : Loc.FormatFallback("dock.context_show", "Show '{0}'", entry.Title),
+                ? Loc.Format("dock.context_hide", entry.Title)
+                : Loc.Format("dock.context_show", entry.Title),
             RailMenuToggleVisible);
 
         _railTabContextMenu.AddSeparator();
 
         var prefersPinned = entry.State == DockPanelState.Pinned ||
                             (entry.State == DockPanelState.Retracted && entry.WasPinned);
-        _railTabContextMenu.AddRadioCheckItem(Loc.T("dock.context_mode_pinned", "Pin to Dock"), RailMenuModePinned);
+        _railTabContextMenu.AddRadioCheckItem(Loc.T("dock.context_mode_pinned"), RailMenuModePinned);
         _railTabContextMenu.SetItemChecked(_railTabContextMenu.GetItemIndex(RailMenuModePinned), prefersPinned);
 
-        _railTabContextMenu.AddRadioCheckItem(Loc.T("dock.context_mode_flyout", "Float (Overlay Drawer)"), RailMenuModeFlyout);
+        _railTabContextMenu.AddRadioCheckItem(Loc.T("dock.context_mode_flyout"), RailMenuModeFlyout);
         _railTabContextMenu.SetItemChecked(_railTabContextMenu.GetItemIndex(RailMenuModeFlyout), !prefersPinned);
 
         _railTabContextMenu.AddSeparator();
 
-        _railTabContextMenu.AddRadioCheckItem(Loc.T("dock.dock_left", "Dock Left"), RailMenuDockLeft);
+        _railTabContextMenu.AddRadioCheckItem(Loc.T("dock.dock_left"), RailMenuDockLeft);
         _railTabContextMenu.SetItemChecked(_railTabContextMenu.GetItemIndex(RailMenuDockLeft), entry.Zone == DockZone.Left);
 
-        _railTabContextMenu.AddRadioCheckItem(Loc.T("dock.dock_right", "Dock Right"), RailMenuDockRight);
+        _railTabContextMenu.AddRadioCheckItem(Loc.T("dock.dock_right"), RailMenuDockRight);
         _railTabContextMenu.SetItemChecked(_railTabContextMenu.GetItemIndex(RailMenuDockRight), entry.Zone == DockZone.Right);
 
-        _railTabContextMenu.AddRadioCheckItem(Loc.T("dock.dock_bottom", "Dock Bottom"), RailMenuDockBottom);
+        _railTabContextMenu.AddRadioCheckItem(Loc.T("dock.dock_bottom"), RailMenuDockBottom);
         _railTabContextMenu.SetItemChecked(_railTabContextMenu.GetItemIndex(RailMenuDockBottom), entry.Zone == DockZone.Bottom);
 
         _railTabContextMenu.AddSeparator();
-        _railTabContextMenu.AddItem(Loc.T("dock.reset_layout", "Reset Default Layout"), RailMenuResetLayout);
+        _railTabContextMenu.AddItem(Loc.T("dock.reset_layout"), RailMenuResetLayout);
 
         WorkspaceContextMenuHelper.ShowAtCursor(_railTabContextMenu, this);
     }
@@ -1322,21 +1322,21 @@ public sealed partial class WorkspaceDockHost : Control
 
             _dockMenuButton = new MenuButton
             {
-                Text = Loc.T("dock.dock_menu", "Dock"),
+                Text = Loc.T("dock.dock_menu"),
                 Flat = true,
-                TooltipText = Loc.T("dock.dock_menu_tooltip", "Move panel to Left, Right, or Bottom dock (or drag the title bar)")
+                TooltipText = Loc.T("dock.dock_menu_tooltip")
             };
             var popup = _dockMenuButton.GetPopup();
-            popup.AddRadioCheckItem(Loc.T("dock.dock_left", "Dock Left"), (int)DockZone.Left);
-            popup.AddRadioCheckItem(Loc.T("dock.dock_right", "Dock Right"), (int)DockZone.Right);
-            popup.AddRadioCheckItem(Loc.T("dock.dock_bottom", "Dock Bottom"), (int)DockZone.Bottom);
+            popup.AddRadioCheckItem(Loc.T("dock.dock_left"), (int)DockZone.Left);
+            popup.AddRadioCheckItem(Loc.T("dock.dock_right"), (int)DockZone.Right);
+            popup.AddRadioCheckItem(Loc.T("dock.dock_bottom"), (int)DockZone.Bottom);
             popup.IdPressed += id => onMoveRequested((DockZone)id);
             headerRow.AddChild(_dockMenuButton);
 
             _pinButton = new Button
             {
                 Flat = true,
-                Text = Loc.T("dock.float", "Float")
+                Text = Loc.T("dock.float")
             };
             _pinButton.Pressed += onPinToggled;
             headerRow.AddChild(_pinButton);
@@ -1344,8 +1344,8 @@ public sealed partial class WorkspaceDockHost : Control
             var retractButton = new Button
             {
                 Flat = true,
-                Text = Loc.T("dock.retract", "_"),
-                TooltipText = Loc.T("dock.retract_tooltip", "Retract panel to its edge rail")
+                Text = Loc.T("dock.retract"),
+                TooltipText = Loc.T("dock.retract_tooltip")
             };
             retractButton.Pressed += onRetractRequested;
             headerRow.AddChild(retractButton);
@@ -1360,10 +1360,10 @@ public sealed partial class WorkspaceDockHost : Control
         public void RefreshHeader()
         {
             var isPinned = _entry.State == DockPanelState.Pinned;
-            _pinButton.Text = isPinned ? Loc.T("dock.float", "Float") : Loc.T("dock.pin", "Pin");
+            _pinButton.Text = isPinned ? Loc.T("dock.float") : Loc.T("dock.pin");
             _pinButton.TooltipText = isPinned
-                ? Loc.T("dock.float_tooltip", "Switch to persistent overlay drawer (unpins from workspace split)")
-                : Loc.T("dock.pin_tooltip", "Pin drawer into the workspace split layout");
+                ? Loc.T("dock.float_tooltip")
+                : Loc.T("dock.pin_tooltip");
 
             var popup = _dockMenuButton.GetPopup();
             for (var i = 0; i < popup.ItemCount; i++)
@@ -1386,7 +1386,7 @@ public sealed partial class WorkspaceDockHost : Control
             SizeFlagsVertical = SizeFlags.ExpandFill;
             CustomMinimumSize = new Vector2(80f, 22f);
             MouseDefaultCursorShape = CursorShape.Move;
-            TooltipText = Loc.FormatFallback("dock.drag_title_tooltip", "{0} — drag to Left, Right, or Bottom edge to move panel", entry.Title);
+            TooltipText = Loc.Format("dock.drag_title_tooltip", entry.Title);
 
             MouseEntered += () =>
             {
@@ -1411,7 +1411,7 @@ public sealed partial class WorkspaceDockHost : Control
                 CreateFlatStyle(palette.ButtonPressed, borderWidth: 1, palette.AccentHover, cornerRadius: 4));
             preview.AddChild(new Label
             {
-                Text = Loc.FormatFallback("dock.drag_preview", "  Move: {0}  ", _entry.Title),
+                Text = Loc.Format("dock.drag_preview", _entry.Title),
                 Modulate = palette.TextPrimary
             });
             SetDragPreview(preview);
@@ -1474,11 +1474,11 @@ public sealed partial class WorkspaceDockHost : Control
 
             var stateHint = entry.State switch
             {
-                DockPanelState.Pinned => Loc.T("dock.tab_hint_pinned", "Pinned — click to retract, right-click for options, or drag to another edge"),
-                DockPanelState.OpenFlyout => Loc.T("dock.tab_hint_flyout", "Open drawer — click to retract, right-click for options, or drag to another edge"),
+                DockPanelState.Pinned => Loc.T("dock.tab_hint_pinned"),
+                DockPanelState.OpenFlyout => Loc.T("dock.tab_hint_flyout"),
                 _ => entry.WasPinned
-                    ? Loc.T("dock.tab_hint_retracted_pinned", "Retracted (pinned) — click to reopen docked, right-click for options, or drag to another edge")
-                    : Loc.T("dock.tab_hint_retracted_flyout", "Retracted — click to open (stays open), right-click for options, or drag to another edge")
+                    ? Loc.T("dock.tab_hint_retracted_pinned")
+                    : Loc.T("dock.tab_hint_retracted_flyout")
             };
             TooltipText = $"{entry.Title} ({stateHint})";
 
@@ -1534,7 +1534,7 @@ public sealed partial class WorkspaceDockHost : Control
                 CreateFlatStyle(palette.ButtonPressed, borderWidth: 1, palette.AccentHover, cornerRadius: 4));
             preview.AddChild(new Label
             {
-                Text = Loc.FormatFallback("dock.drag_preview", "  Move: {0}  ", _entry.Title),
+                Text = Loc.Format("dock.drag_preview", _entry.Title),
                 Modulate = palette.TextPrimary
             });
             SetDragPreview(preview);
@@ -1794,7 +1794,7 @@ public sealed partial class WorkspaceDockHost : Control
                 MouseDefaultCursorShape = CursorShape.Hsize;
             }
 
-            TooltipText = Loc.T("dock.resize_tooltip", "Drag to resize drawer");
+            TooltipText = Loc.T("dock.resize_tooltip");
 
             MouseEntered += () =>
             {
@@ -1994,7 +1994,7 @@ public sealed partial class WorkspaceDockHost : Control
                 MouseDefaultCursorShape = CursorShape.Hsize;
             }
 
-            TooltipText = Loc.FormatFallback("dock.resize_panel_tooltip", "Drag to resize '{0}'", panelTitle);
+            TooltipText = Loc.Format("dock.resize_panel_tooltip", panelTitle);
 
             MouseEntered += () =>
             {

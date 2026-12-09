@@ -128,7 +128,7 @@ public sealed partial class FolderImportResultsDialog : Window
 
     public FolderImportResultsDialog()
     {
-        Title = "Import Folder Preview";
+        Title = Loc.T("folder_import.title");
         Size = new Vector2I(820, 560);
         MinSize = new Vector2I(600, 400);
         Exclusive = false;
@@ -195,7 +195,7 @@ public sealed partial class FolderImportResultsDialog : Window
 
         _searchEdit = new LineEdit
         {
-            PlaceholderText = "Filter results by name, type, path, or status...",
+            PlaceholderText = Loc.T("folder_import.filter_placeholder"),
             ClearButtonEnabled = true,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
         };
@@ -204,19 +204,19 @@ public sealed partial class FolderImportResultsDialog : Window
 
         _renameBtn = new Button
         {
-            Text = "Rename",
+            Text = Loc.T("folder_import.rename"),
             Disabled = true,
-            TooltipText = "Rename the selected asset before saving (F2 or double-click Name)"
+            TooltipText = Loc.T("folder_import.rename_tooltip")
         };
         _renameBtn.Pressed += BeginRenameSelectedItem;
         controlsRow.AddChild(_renameBtn);
 
         _showPathToggle = new Button
         {
-            Text = "Show Path",
+            Text = Loc.T("folder_import.show_path"),
             ToggleMode = true,
             ButtonPressed = false,
-            TooltipText = "Show or hide the Path column"
+            TooltipText = Loc.T("folder_import.show_path_tooltip")
         };
         _showPathToggle.Toggled += SetPathColumnVisible;
         controlsRow.AddChild(_showPathToggle);
@@ -226,27 +226,27 @@ public sealed partial class FolderImportResultsDialog : Window
         _filterBar.AddThemeConstantOverride("separation", 4);
         root.AddChild(_filterBar);
 
-        AddFilterButton(FilterMode.All, "All");
-        AddFilterButton(FilterMode.Characters, "Characters");
-        AddFilterButton(FilterMode.Props, "Props");
-        AddFilterButton(FilterMode.Packs, "Packs");
-        AddFilterButton(FilterMode.Mmd, "MMD");
-        AddFilterButton(FilterMode.SkippedOrError, "Skipped / Errors");
+        AddFilterButton(FilterMode.All, Loc.T("folder_import.filter_all"));
+        AddFilterButton(FilterMode.Characters, Loc.T("folder_import.filter_characters"));
+        AddFilterButton(FilterMode.Props, Loc.T("folder_import.filter_props"));
+        AddFilterButton(FilterMode.Packs, Loc.T("folder_import.filter_packs"));
+        AddFilterButton(FilterMode.Mmd, Loc.T("folder_import.filter_mmd"));
+        AddFilterButton(FilterMode.SkippedOrError, Loc.T("folder_import.filter_skipped"));
 
         _filterBar.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
 
         _selectAllBtn = new Button
         {
-            Text = "Select All",
-            TooltipText = "Check all visible importable items"
+            Text = Loc.T("folder_import.select_all"),
+            TooltipText = Loc.T("folder_import.select_all_tooltip")
         };
         _selectAllBtn.Pressed += () => SetVisibleItemsChecked(true);
         _filterBar.AddChild(_selectAllBtn);
 
         _selectNoneBtn = new Button
         {
-            Text = "Select None",
-            TooltipText = "Uncheck all visible importable items"
+            Text = Loc.T("folder_import.select_none"),
+            TooltipText = Loc.T("folder_import.select_none_tooltip")
         };
         _selectNoneBtn.Pressed += () => SetVisibleItemsChecked(false);
         _filterBar.AddChild(_selectNoneBtn);
@@ -290,16 +290,16 @@ public sealed partial class FolderImportResultsDialog : Window
 
         _openFolderBtn = new Button
         {
-            Text = "Open Folder",
-            TooltipText = "Open the scanned folder in the system file explorer"
+            Text = Loc.T("folder_import.open_folder"),
+            TooltipText = Loc.T("folder_import.open_folder_tooltip")
         };
         _openFolderBtn.Pressed += OpenRootFolder;
         footer.AddChild(_openFolderBtn);
 
         _copySummaryBtn = new Button
         {
-            Text = "Copy List",
-            TooltipText = "Copy the discovered file list to the clipboard"
+            Text = Loc.T("folder_import.copy_list"),
+            TooltipText = Loc.T("folder_import.copy_list_tooltip")
         };
         _copySummaryBtn.Pressed += CopyResultsToClipboard;
         footer.AddChild(_copySummaryBtn);
@@ -308,32 +308,32 @@ public sealed partial class FolderImportResultsDialog : Window
 
         _cancelBtn = new Button
         {
-            Text = "Cancel",
+            Text = Loc.T("folder_import.cancel"),
             CustomMinimumSize = new Vector2(96, 0),
-            TooltipText = "Discard this scan without adding any assets"
+            TooltipText = Loc.T("folder_import.cancel_tooltip")
         };
         _cancelBtn.Pressed += HandleCancel;
         footer.AddChild(_cancelBtn);
 
         _saveBtn = new Button
         {
-            Text = "Save",
+            Text = Loc.T("folder_import.save"),
             CustomMinimumSize = new Vector2(116, 0),
-            TooltipText = "Add all checked assets to your workspace libraries"
+            TooltipText = Loc.T("folder_import.save_tooltip")
         };
         _saveBtn.Pressed += HandleSave;
         footer.AddChild(_saveBtn);
 
         _contextMenu = new PopupMenu();
-        _contextMenu.AddItem("Rename (F2)", MenuRename);
-        _contextMenu.AddItem("Toggle Include", MenuToggleChecked);
+        _contextMenu.AddItem(Loc.T("folder_import.ctx_rename"), MenuRename);
+        _contextMenu.AddItem(Loc.T("folder_import.ctx_toggle_include"), MenuToggleChecked);
         _contextMenu.AddSeparator();
-        _contextMenu.AddItem("Reveal in File Explorer", MenuRevealInExplorer);
+        _contextMenu.AddItem(Loc.T("folder_import.ctx_reveal"), MenuRevealInExplorer);
         _contextMenu.AddSeparator();
-        _contextMenu.AddItem("Copy Relative Path", MenuCopyRelativePath);
-        _contextMenu.AddItem("Copy Full Path", MenuCopyFullPath);
+        _contextMenu.AddItem(Loc.T("folder_import.ctx_copy_rel_path"), MenuCopyRelativePath);
+        _contextMenu.AddItem(Loc.T("folder_import.ctx_copy_full_path"), MenuCopyFullPath);
         _contextMenu.AddSeparator();
-        _contextMenu.AddCheckItem("Show Path Column", MenuTogglePathColumn);
+        _contextMenu.AddCheckItem(Loc.T("folder_import.ctx_show_path_col"), MenuTogglePathColumn);
         _contextMenu.IdPressed += OnContextMenuIdPressed;
         AddChild(_contextMenu);
     }
@@ -398,7 +398,7 @@ public sealed partial class FolderImportResultsDialog : Window
         }
 
         var folderName = GetFolderDisplayName(report.RootDirectory);
-        Title = $"Import Folder Preview — {folderName}";
+        Title = Loc.Format("folder_import.title_folder", folderName);
         UpdateHeaderFolderLabel();
 
         _openFolderBtn.Disabled = string.IsNullOrWhiteSpace(report.RootDirectory) || !Directory.Exists(report.RootDirectory);
@@ -412,12 +412,12 @@ public sealed partial class FolderImportResultsDialog : Window
         var skippedCount = _entryStates.Count(s => !s.CanImport);
         var readyTotal = charsCount + propsCount + packsCount + mmdCount;
 
-        UpdateFilterButton(FilterMode.All, "All", total, alwaysVisible: true);
-        UpdateFilterButton(FilterMode.Characters, "Characters", charsCount, alwaysVisible: false);
-        UpdateFilterButton(FilterMode.Props, "Props", propsCount, alwaysVisible: false);
-        UpdateFilterButton(FilterMode.Packs, "Packs", packsCount, alwaysVisible: false);
-        UpdateFilterButton(FilterMode.Mmd, "MMD", mmdCount, alwaysVisible: false);
-        UpdateFilterButton(FilterMode.SkippedOrError, "Skipped / Errors", skippedCount, alwaysVisible: false);
+        UpdateFilterButton(FilterMode.All, Loc.T("folder_import.filter_all"), total, alwaysVisible: true);
+        UpdateFilterButton(FilterMode.Characters, Loc.T("folder_import.filter_characters"), charsCount, alwaysVisible: false);
+        UpdateFilterButton(FilterMode.Props, Loc.T("folder_import.filter_props"), propsCount, alwaysVisible: false);
+        UpdateFilterButton(FilterMode.Packs, Loc.T("folder_import.filter_packs"), packsCount, alwaysVisible: false);
+        UpdateFilterButton(FilterMode.Mmd, Loc.T("folder_import.filter_mmd"), mmdCount, alwaysVisible: false);
+        UpdateFilterButton(FilterMode.SkippedOrError, Loc.T("folder_import.filter_skipped"), skippedCount, alwaysVisible: false);
         SyncFilterButtonSelection();
 
         _filterBar.Visible = total > 0;
@@ -450,7 +450,7 @@ public sealed partial class FolderImportResultsDialog : Window
 
         if (total == 0)
         {
-            _summaryLabel.Text = $"No compatible assets found. Supported extensions for this scope: {_report.SupportedExtensionsHint}.";
+            _summaryLabel.Text = Loc.Format("folder_import.summary_none", _report.SupportedExtensionsHint);
         }
         else
         {
@@ -460,18 +460,20 @@ public sealed partial class FolderImportResultsDialog : Window
             var mmdCount = selectedStates.Count(s => s.Entry.Category == FolderImportResultCategory.MmdPoseOrMotion);
 
             var breakdown = new List<string>();
-            if (charsCount > 0) breakdown.Add($"{charsCount} Character{(charsCount == 1 ? string.Empty : "s")}");
-            if (propsCount > 0) breakdown.Add($"{propsCount} Prop{(propsCount == 1 ? string.Empty : "s")}");
-            if (packsCount > 0) breakdown.Add($"{packsCount} Pack{(packsCount == 1 ? string.Empty : "s")}");
-            if (mmdCount > 0) breakdown.Add($"{mmdCount} MMD");
-            if (skippedCount > 0) breakdown.Add($"{skippedCount} Skipped/Failed");
+            if (charsCount > 0) breakdown.Add(Loc.Format("folder_import.count_characters", charsCount));
+            if (propsCount > 0) breakdown.Add(Loc.Format("folder_import.count_props", propsCount));
+            if (packsCount > 0) breakdown.Add(Loc.Format("folder_import.count_packs", packsCount));
+            if (mmdCount > 0) breakdown.Add(Loc.Format("folder_import.count_mmd", mmdCount));
+            if (skippedCount > 0) breakdown.Add(Loc.Format("folder_import.count_skipped", skippedCount));
 
             var breakdownText = breakdown.Count > 0 ? $" ({string.Join(" · ", breakdown)})" : string.Empty;
-            _summaryLabel.Text = $"Found {total} compatible file{(total == 1 ? string.Empty : "s")} — {selectedStates.Length} of {readyStates.Length} selected{breakdownText}. Double-click a name (or press F2) to rename before saving.";
+            _summaryLabel.Text = Loc.Format("folder_import.summary_found", total, selectedStates.Length, readyStates.Length, breakdownText);
         }
 
         _saveBtn.Disabled = selectedStates.Length == 0;
-        _saveBtn.Text = selectedStates.Length > 0 ? $"Save ({selectedStates.Length})" : "Save";
+        _saveBtn.Text = selectedStates.Length > 0
+            ? Loc.Format("folder_import.save_count", selectedStates.Length)
+            : Loc.T("folder_import.save");
     }
 
     private void HandleSave()
@@ -506,7 +508,7 @@ public sealed partial class FolderImportResultsDialog : Window
             ? _report.RootDirectory
             : GetFolderDisplayName(_report.RootDirectory);
 
-        _folderLabel.Text = $"Folder: {shownFolder}   ({_report.ScopeLabel})";
+        _folderLabel.Text = Loc.Format("folder_import.folder_header", shownFolder, _report.ScopeLabel);
         _folderLabel.TooltipText = _report.RootDirectory;
     }
 
@@ -537,10 +539,10 @@ public sealed partial class FolderImportResultsDialog : Window
         {
             _tree.Columns = 5;
             _tree.SetColumnTitle(ColCheck, string.Empty);
-            _tree.SetColumnTitle(ColName, "Name");
-            _tree.SetColumnTitle(ColType, "Type");
-            _tree.SetColumnTitle(3, "Relative Path");
-            _tree.SetColumnTitle(4, "Status");
+            _tree.SetColumnTitle(ColName, Loc.T("folder_import.col_name"));
+            _tree.SetColumnTitle(ColType, Loc.T("folder_import.col_type"));
+            _tree.SetColumnTitle(3, Loc.T("folder_import.col_relative_path"));
+            _tree.SetColumnTitle(4, Loc.T("folder_import.col_status"));
 
             _tree.SetColumnMinResizeWidth(3, 110);
             _tree.SetColumnMinResizeWidth(4, 100);
@@ -587,9 +589,9 @@ public sealed partial class FolderImportResultsDialog : Window
         {
             _tree.Columns = 4;
             _tree.SetColumnTitle(ColCheck, string.Empty);
-            _tree.SetColumnTitle(ColName, "Name");
-            _tree.SetColumnTitle(ColType, "Type");
-            _tree.SetColumnTitle(3, "Status");
+            _tree.SetColumnTitle(ColName, Loc.T("folder_import.col_name"));
+            _tree.SetColumnTitle(ColType, Loc.T("folder_import.col_type"));
+            _tree.SetColumnTitle(3, Loc.T("folder_import.col_status"));
 
             _tree.SetColumnMinResizeWidth(3, 100);
 
@@ -643,7 +645,7 @@ public sealed partial class FolderImportResultsDialog : Window
         if (!_filterButtons.TryGetValue(mode, out var btn))
             return;
 
-        btn.Text = $"{label} ({count})";
+        btn.Text = Loc.Format("folder_import.filter_count", label, count);
         btn.Visible = alwaysVisible || count > 0;
     }
 
@@ -690,7 +692,7 @@ public sealed partial class FolderImportResultsDialog : Window
                 _emptyStateLabel.Visible = true;
                 _emptyStateLabel.Text = _report is null
                     ? string.Empty
-                    : $"No compatible files were found inside:\n{GetFolderDisplayName(_report.RootDirectory)}\n\nSupported formats: {_report.SupportedExtensionsHint}";
+                    : Loc.Format("folder_import.empty_folder", GetFolderDisplayName(_report.RootDirectory), _report.SupportedExtensionsHint);
                 return;
             }
 
@@ -701,7 +703,7 @@ public sealed partial class FolderImportResultsDialog : Window
             {
                 _tree.Visible = false;
                 _emptyStateLabel.Visible = true;
-                _emptyStateLabel.Text = "No results match the current filter.";
+                _emptyStateLabel.Text = Loc.T("folder_import.empty_filter");
                 return;
             }
 
@@ -748,16 +750,16 @@ public sealed partial class FolderImportResultsDialog : Window
 
         var statusText = entry.Status switch
         {
-            FolderImportResultStatus.Ready when !state.Selected => "Excluded",
+            FolderImportResultStatus.Ready when !state.Selected => Loc.T("folder_import.status_excluded"),
             FolderImportResultStatus.Ready => string.IsNullOrWhiteSpace(entry.Detail)
-                ? "Ready"
-                : $"Ready — {entry.Detail}",
+                ? Loc.T("folder_import.status_ready")
+                : Loc.Format("folder_import.status_ready_detail", entry.Detail),
             FolderImportResultStatus.Skipped => string.IsNullOrWhiteSpace(entry.Detail)
-                ? "Skipped"
-                : $"Skipped — {entry.Detail}",
+                ? Loc.T("folder_import.status_skipped")
+                : Loc.Format("folder_import.status_skipped_detail", entry.Detail),
             _ => string.IsNullOrWhiteSpace(entry.Detail)
-                ? "Error"
-                : $"Error — {entry.Detail}"
+                ? Loc.T("folder_import.status_error")
+                : Loc.Format("folder_import.status_error_detail", entry.Detail)
         };
 
         var statusColor = entry.Status switch
@@ -792,8 +794,8 @@ public sealed partial class FolderImportResultsDialog : Window
         item.SetText(statusCol, statusText);
         item.SetCustomColor(statusCol, statusColor);
 
-        var renameHint = state.CanImport ? "\nTip: Double-click Name or press F2 to rename" : string.Empty;
-        var tooltip = $"{state.DisplayName}\nType: {entry.TypeLabel}\nPath: {entry.FullPath}\nStatus: {statusText}{renameHint}";
+        var renameHint = state.CanImport ? $"\n{Loc.T("folder_import.rename_tip")}" : string.Empty;
+        var tooltip = Loc.Format("folder_import.tooltip_row", state.DisplayName, entry.TypeLabel, entry.FullPath, statusText, renameHint);
         for (var col = 0; col < colCount; col++)
             item.SetTooltipText(col, tooltip);
     }
@@ -903,7 +905,7 @@ public sealed partial class FolderImportResultsDialog : Window
         if (checkIdx >= 0)
         {
             _contextMenu.SetItemDisabled(checkIdx, !state.CanImport);
-            _contextMenu.SetItemText(checkIdx, state.Selected ? "Exclude from Import" : "Include in Import");
+            _contextMenu.SetItemText(checkIdx, state.Selected ? Loc.T("folder_import.ctx_exclude") : Loc.T("folder_import.ctx_include"));
         }
 
         var toggleIdx = _contextMenu.GetItemIndex(MenuTogglePathColumn);

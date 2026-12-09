@@ -129,10 +129,10 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         var tabsRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         root.AddChild(tabsRow);
 
-        _tabAnimsBtn = new Button { Text = Loc.T("browser.tab_animations", "Anims"), ToggleMode = true, ButtonPressed = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _tabCharsBtn = new Button { Text = Loc.T("browser.tab_characters", "Chars"), ToggleMode = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _tabPropsBtn = new Button { Text = Loc.T("browser.tab_props", "Props"), ToggleMode = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _tabPacksBtn = new Button { Text = Loc.T("browser.tab_packs", "Packs"), ToggleMode = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _tabAnimsBtn = new Button { Text = Loc.T("browser.tab_animations"), ToggleMode = true, ButtonPressed = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _tabCharsBtn = new Button { Text = Loc.T("browser.tab_characters"), ToggleMode = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _tabPropsBtn = new Button { Text = Loc.T("browser.tab_props"), ToggleMode = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _tabPacksBtn = new Button { Text = Loc.T("browser.tab_packs"), ToggleMode = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
 
         _tabAnimsBtn.Pressed += () => SetCategory(BrowserCategory.Animations);
         _tabCharsBtn.Pressed += () => SetCategory(BrowserCategory.Characters);
@@ -150,7 +150,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
         _searchInput = new LineEdit
         {
-            PlaceholderText = Loc.T("browser.search_placeholder", "Search assets, tags, groups..."),
+            PlaceholderText = Loc.T("browser.search_placeholder"),
             ClearButtonEnabled = true,
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
@@ -160,7 +160,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         _packFilterOption = new OptionButton
         {
             CustomMinimumSize = new Vector2(96, 0),
-            TooltipText = Loc.T("browser.pack_filter_tooltip", "Filter assets by installed pack")
+            TooltipText = Loc.T("browser.pack_filter_tooltip")
         };
         _packFilterOption.ItemSelected += idx =>
         {
@@ -204,7 +204,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
         _previewCaption = new Label
         {
-            Text = Loc.T("browser.preview_hint", "Click any animation, character, or prop to preview live in 3D (drag preview to orbit)."),
+            Text = Loc.T("browser.preview_hint"),
             ClipText = true,
             Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
         };
@@ -312,7 +312,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     {
         var previous = _selectedPackFilter;
         _packFilterOption.Clear();
-        _packFilterOption.AddItem(Loc.T("browser.all_packs", "All Packs"), 0);
+        _packFilterOption.AddItem(Loc.T("browser.all_packs"), 0);
         _packFilterOption.SetItemMetadata(0, string.Empty);
 
         var idx = 1;
@@ -362,8 +362,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         var importRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         var importAnimBtn = new Button
         {
-            Text = "+ Pack...",
-            TooltipText = "Import an animation pack or single animation bundle (.mrpack / .mranim)",
+            Text = Loc.T("browser.add_pack_btn"),
+            TooltipText = Loc.T("browser.add_pack_tooltip"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         importAnimBtn.Pressed += () => ImportPackRequested?.Invoke();
@@ -371,8 +371,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
         var importMmdBtn = new Button
         {
-            Text = "+ .vpd/.vmd...",
-            TooltipText = "Import an MMD pose (.vpd) or motion (.vmd) file directly into the Animations library",
+            Text = Loc.T("browser.add_mmd_btn"),
+            TooltipText = Loc.T("browser.add_mmd_tooltip"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         importMmdBtn.Pressed += () => ImportMmdMotionRequested?.Invoke();
@@ -380,8 +380,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
         var importFolderBtn = new Button
         {
-            Text = "+ Folder...",
-            TooltipText = "Recursively import all compatible animation packs (.mrpack/.mranim) and MMD poses/motions (.vpd/.vmd) from a folder",
+            Text = Loc.T("browser.add_folder_btn"),
+            TooltipText = Loc.T("browser.add_packs_folder_tooltip"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         importFolderBtn.Pressed += () => ImportPackFolderRequested?.Invoke();
@@ -411,7 +411,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         {
             _listBox.AddChild(new Label
             {
-                Text = $"Missing Imported Poses/Motions ({missingMotions.Count})",
+                Text = Loc.Format("browser.missing_motions_header", missingMotions.Count),
                 Modulate = WorkspaceThemeManager.CurrentPalette.SeverityWarning
             });
 
@@ -427,7 +427,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
                 top.AddChild(new Label
                 {
-                    Text = $"{missing.DisplayName} (Missing)",
+                    Text = Loc.Format("browser.missing_label", missing.DisplayName),
                     SizeFlagsHorizontal = SizeFlags.ExpandFill,
                     ClipText = true,
                     Modulate = WorkspaceThemeManager.CurrentPalette.SeverityWarning
@@ -435,8 +435,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
                 var locateBtn = new Button
                 {
-                    Text = "Locate...",
-                    TooltipText = "Locate this missing .vpd/.vmd file on disk and relink it"
+                    Text = Loc.T("browser.locate_btn"),
+                    TooltipText = Loc.T("browser.locate_motion_tooltip")
                 };
                 locateBtn.Pressed += () => LocateImportedMotionRequested?.Invoke(capturedMissing);
                 top.AddChild(locateBtn);
@@ -444,7 +444,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 var removeBtn = new Button
                 {
                     Text = "x",
-                    TooltipText = "Remove missing entry from workspace library"
+                    TooltipText = Loc.T("browser.remove_missing_tooltip")
                 };
                 removeBtn.Pressed += () => RemoveImportedMotionRequested?.Invoke(capturedMissing);
                 top.AddChild(removeBtn);
@@ -479,7 +479,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         {
             _listBox.AddChild(new Label
             {
-                Text = Loc.T("browser.no_matches", "No matching assets."),
+                Text = Loc.T("browser.no_matches"),
                 Modulate = WorkspaceThemeManager.CurrentPalette.TextMuted
             });
             return;
@@ -512,14 +512,14 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             };
             topRow.AddChild(title);
 
-            var addBtn = new Button { Text = "+", TooltipText = $"Add '{anim.EffectiveDisplayName}' to Scene Flow Graph" };
+            var addBtn = new Button { Text = "+", TooltipText = Loc.Format("browser.add_anim_graph_tooltip", anim.EffectiveDisplayName) };
             addBtn.Pressed += () => _graphController.AddAnimationNode(captured.Id, connectFromSelected: false);
             topRow.AddChild(addBtn);
 
             var chainBtn = new Button
             {
                 Text = "->",
-                TooltipText = "Add and connect after selected node",
+                TooltipText = Loc.T("browser.chain_anim_tooltip"),
                 Disabled = selectedGraphAnim is null
             };
             chainBtn.Pressed += () => _graphController.AddAnimationNode(captured.Id, connectFromSelected: true);
@@ -532,7 +532,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 var removeBtn = new Button
                 {
                     Text = "x",
-                    TooltipText = "Remove from workspace imported poses/motions (keeps file on disk)"
+                    TooltipText = Loc.T("browser.remove_motion_tooltip")
                 };
                 removeBtn.Pressed += () => RemoveImportedMotionRequested?.Invoke(capturedMotion);
                 topRow.AddChild(removeBtn);
@@ -580,7 +580,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 MouseFilter = MouseFilterEnum.Ignore
             });
 
-            card.TooltipText = $"{anim.Id}\nDrag onto Timeline or Scene Flow Graph, double-click to spawn, or click to preview in 3D.";
+            card.TooltipText = Loc.Format("browser.anim_card_tooltip", anim.Id);
             _listBox.AddChild(card);
         }
     }
@@ -590,8 +590,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         var importRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         var importBtn = new Button
         {
-            Text = "+ Import Character...",
-            TooltipText = "Import a custom rigged character (.glb / .gltf / .vrm / .fbx / .pmx / .pmd)",
+            Text = Loc.T("browser.import_char_btn"),
+            TooltipText = Loc.T("browser.import_char_tooltip"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         importBtn.Pressed += () => ImportCharacterModelRequested?.Invoke();
@@ -599,8 +599,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
         var importFolderBtn = new Button
         {
-            Text = "+ Folder...",
-            TooltipText = "Recursively import all compatible character models from a directory",
+            Text = Loc.T("browser.add_folder_btn"),
+            TooltipText = Loc.T("browser.import_char_folder_tooltip"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         importFolderBtn.Pressed += () => ImportCharacterFolderRequested?.Invoke();
@@ -630,7 +630,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         {
             _listBox.AddChild(new Label
             {
-                Text = Loc.T("browser.no_characters", "No matching character models."),
+                Text = Loc.T("browser.no_characters"),
                 Modulate = WorkspaceThemeManager.CurrentPalette.TextMuted
             });
             return;
@@ -640,7 +640,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         {
             _listBox.AddChild(new Label
             {
-                Text = $"Imported Characters ({importedChars.Length})",
+                Text = Loc.Format("browser.imported_chars_header", importedChars.Length),
                 Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
             });
 
@@ -690,8 +690,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 {
                     var applyBtn = new Button
                     {
-                        Text = Loc.T("browser.apply_char", "Apply"),
-                        TooltipText = Loc.T("browser.apply_char_tooltip", "Switch the currently selected character track to this model (Undoable)")
+                        Text = Loc.T("browser.apply_char"),
+                        TooltipText = Loc.T("browser.apply_char_tooltip")
                     };
                     applyBtn.Pressed += () => ApplyImportedCharacterRequested?.Invoke(captured);
                     top.AddChild(applyBtn);
@@ -699,7 +699,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                     var spawnBtn = new Button
                     {
                         Text = "+",
-                        TooltipText = Loc.T("browser.spawn_char_tooltip", "Add a new character track using this model")
+                        TooltipText = Loc.T("browser.spawn_char_tooltip")
                     };
                     spawnBtn.Pressed += () => SpawnImportedCharacterRequested?.Invoke(captured);
                     top.AddChild(spawnBtn);
@@ -708,8 +708,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 {
                     var locateBtn = new Button
                     {
-                        Text = "Locate...",
-                        TooltipText = "Locate this missing character file on disk and relink it"
+                        Text = Loc.T("browser.locate_btn"),
+                        TooltipText = Loc.T("browser.locate_char_tooltip")
                     };
                     locateBtn.Pressed += () => LocateImportedCharacterRequested?.Invoke(captured);
                     top.AddChild(locateBtn);
@@ -718,7 +718,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 var removeBtn = new Button
                 {
                     Text = "x",
-                    TooltipText = "Remove from workspace imported characters (keeps file on disk)"
+                    TooltipText = Loc.T("browser.remove_char_tooltip")
                 };
                 removeBtn.Pressed += () => RemoveImportedCharacterRequested?.Invoke(captured);
                 top.AddChild(removeBtn);
@@ -744,7 +744,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             {
                 _listBox.AddChild(new Label
                 {
-                    Text = "Pack Characters",
+                    Text = Loc.T("browser.pack_chars_header"),
                     Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
                 });
             }
@@ -782,8 +782,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
             var applyBtn = new Button
             {
-                Text = Loc.T("browser.apply_char", "Apply"),
-                TooltipText = Loc.T("browser.apply_char_tooltip", "Switch the currently selected character track to this model (Undoable)")
+                Text = Loc.T("browser.apply_char"),
+                TooltipText = Loc.T("browser.apply_char_tooltip")
             };
             applyBtn.Pressed += () => ApplyCharacterToActiveRequested?.Invoke(captured);
             top.AddChild(applyBtn);
@@ -791,7 +791,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             var spawnBtn = new Button
             {
                 Text = "+",
-                TooltipText = Loc.T("browser.spawn_char_tooltip", "Add a new character track using this model")
+                TooltipText = Loc.T("browser.spawn_char_tooltip")
             };
             spawnBtn.Pressed += () => SpawnCharacterTrackRequested?.Invoke(captured);
             top.AddChild(spawnBtn);
@@ -816,8 +816,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         var importRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         var importPropBtn = new Button
         {
-            Text = "+ Prop...",
-            TooltipText = "Import a custom 3D prop model (.glb / .gltf / .fbx)",
+            Text = Loc.T("browser.import_prop_btn"),
+            TooltipText = Loc.T("browser.import_prop_tooltip"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         importPropBtn.Pressed += () => ImportPropModelRequested?.Invoke();
@@ -825,8 +825,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
         var importSceneryBtn = new Button
         {
-            Text = "+ Scenery...",
-            TooltipText = "Import a 3D scenery/environment model (.glb / .gltf / .fbx)",
+            Text = Loc.T("browser.import_scenery_btn"),
+            TooltipText = Loc.T("browser.import_scenery_tooltip"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         importSceneryBtn.Pressed += () => ImportSceneryModelRequested?.Invoke();
@@ -834,8 +834,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
         var importFolderBtn = new Button
         {
-            Text = "+ Folder...",
-            TooltipText = "Recursively import all compatible .glb/.gltf/.fbx props from a directory",
+            Text = Loc.T("browser.add_folder_btn"),
+            TooltipText = Loc.T("browser.import_prop_folder_tooltip"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         importFolderBtn.Pressed += () => ImportPropFolderRequested?.Invoke();
@@ -855,7 +855,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         {
             _listBox.AddChild(new Label
             {
-                Text = $"Imported Props & Scenery ({importedProps.Length})",
+                Text = Loc.Format("browser.imported_props_header", importedProps.Length),
                 Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
             });
 
@@ -905,16 +905,16 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 {
                     var spawnPropBtn = new Button
                     {
-                        Text = "+ Prop",
-                        TooltipText = "Add to the scene as a custom 3D Prop (Undoable)"
+                        Text = Loc.T("browser.spawn_prop_btn"),
+                        TooltipText = Loc.T("browser.spawn_prop_tooltip")
                     };
                     spawnPropBtn.Pressed += () => SpawnImportedPropRequested?.Invoke(captured);
                     top.AddChild(spawnPropBtn);
 
                     var spawnSceneryBtn = new Button
                     {
-                        Text = "+ Scene",
-                        TooltipText = "Add to the scene as a 3D Scenery (Undoable)"
+                        Text = Loc.T("browser.spawn_scenery_btn"),
+                        TooltipText = Loc.T("browser.spawn_scenery_tooltip")
                     };
                     spawnSceneryBtn.Pressed += () => SpawnImportedSceneryRequested?.Invoke(captured);
                     top.AddChild(spawnSceneryBtn);
@@ -923,8 +923,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 {
                     var locateBtn = new Button
                     {
-                        Text = "Locate...",
-                        TooltipText = "Locate this missing prop/scenery file on disk and relink it"
+                        Text = Loc.T("browser.locate_btn"),
+                        TooltipText = Loc.T("browser.locate_prop_tooltip")
                     };
                     locateBtn.Pressed += () => LocateImportedPropRequested?.Invoke(captured);
                     top.AddChild(locateBtn);
@@ -933,7 +933,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 var removeBtn = new Button
                 {
                     Text = "x",
-                    TooltipText = "Remove from workspace imported props (keeps file on disk)"
+                    TooltipText = Loc.T("browser.remove_prop_tooltip")
                 };
                 removeBtn.Pressed += () => RemoveImportedPropRequested?.Invoke(captured);
                 top.AddChild(removeBtn);
@@ -956,7 +956,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
             _listBox.AddChild(new Label
             {
-                Text = "Built-in Prop Presets",
+                Text = Loc.T("browser.builtin_props_header"),
                 Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
             });
         }
@@ -996,7 +996,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             vbox.AddChild(top);
             top.AddChild(new Label { Text = name, SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
 
-            var addBtn = new Button { Text = Loc.T("browser.add_prop", "+ Add") };
+            var addBtn = new Button { Text = Loc.T("browser.add_prop") };
             addBtn.Pressed += () => AddPropRequested?.Invoke(capturedKind);
             top.AddChild(addBtn);
 
@@ -1017,7 +1017,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         var actionsRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         var createBtn = new Button
         {
-            Text = Loc.T("browser.open_pack_creator", "+ Pack Creator..."),
+            Text = Loc.T("browser.open_pack_creator"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         createBtn.Pressed += () => OpenPackCreatorRequested?.Invoke();
@@ -1025,7 +1025,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
         var importBtn = new Button
         {
-            Text = Loc.T("browser.import_pack", "Import..."),
+            Text = Loc.T("browser.import_pack"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         importBtn.Pressed += () => ImportPackRequested?.Invoke();
@@ -1033,8 +1033,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
         var importFolderBtn = new Button
         {
-            Text = "+ Folder...",
-            TooltipText = "Recursively import all compatible packs (.mrpack/.mranim) and MMD motions (.vpd/.vmd) from a directory",
+            Text = Loc.T("browser.add_folder_btn"),
+            TooltipText = Loc.T("browser.import_packs_folder_dir_tooltip"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         importFolderBtn.Pressed += () => ImportPackFolderRequested?.Invoke();
@@ -1093,7 +1093,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 var removeBtn = new Button
                 {
                     Text = "x",
-                    TooltipText = "Remove from remembered workspace packs and unload (keeps file on disk)"
+                    TooltipText = Loc.T("browser.remove_pack_tooltip")
                 };
                 removeBtn.Pressed += () => RemoveImportedPackRequested?.Invoke(capturedRecord);
                 top.AddChild(removeBtn);
@@ -1101,7 +1101,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
             vbox.AddChild(new Label
             {
-                Text = $"{pack.PackId} | {pack.Animations.Count} anim(s), {pack.Characters.Count} char(s) | {pack.License ?? "Custom"}",
+                Text = Loc.Format("browser.pack_meta_line", pack.PackId, pack.Animations.Count, pack.Characters.Count, pack.License ?? Loc.T("common.custom")),
                 Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover,
                 ClipText = true
             });
@@ -1109,7 +1109,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             {
                 vbox.AddChild(new Label
                 {
-                    Text = $"Remembered • {Path.GetFileName(remembered.FilePath)}",
+                    Text = Loc.Format("browser.remembered_file", Path.GetFileName(remembered.FilePath)),
                     TooltipText = remembered.FilePath,
                     ClipText = true,
                     Modulate = WorkspaceThemeManager.CurrentPalette.TextMuted
@@ -1163,7 +1163,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
                 top.AddChild(new Label
                 {
-                    Text = $"{record.DisplayName} (Missing)",
+                    Text = Loc.Format("browser.missing_label", record.DisplayName),
                     SizeFlagsHorizontal = SizeFlags.ExpandFill,
                     ClipText = true,
                     Modulate = WorkspaceThemeManager.CurrentPalette.SeverityWarning
@@ -1171,8 +1171,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
                 var locateBtn = new Button
                 {
-                    Text = "Locate...",
-                    TooltipText = "Locate this missing .mrpack/.mranim file on disk and relink it"
+                    Text = Loc.T("browser.locate_btn"),
+                    TooltipText = Loc.T("browser.locate_pack_tooltip")
                 };
                 locateBtn.Pressed += () => LocateImportedPackRequested?.Invoke(capturedRecord);
                 top.AddChild(locateBtn);
@@ -1180,7 +1180,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 var removeBtn = new Button
                 {
                     Text = "x",
-                    TooltipText = "Forget missing pack entry"
+                    TooltipText = Loc.T("browser.forget_pack_tooltip")
                 };
                 removeBtn.Pressed += () => RemoveImportedPackRequested?.Invoke(capturedRecord);
                 top.AddChild(removeBtn);
@@ -1201,7 +1201,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     private void PreviewAnimation(ModularAnimation anim)
     {
         _selectedItemId = anim.Id;
-        _previewCaption.Text = $"Preview: [{anim.GroupId}] {anim.EffectiveDisplayName}";
+        _previewCaption.Text = Loc.Format("browser.preview_anim", anim.GroupId, anim.EffectiveDisplayName);
         if (_isHeadless)
             return;
 
@@ -1238,12 +1238,12 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         _selectedItemId = record.Id;
         if (!File.Exists(record.FilePath))
         {
-            _previewCaption.Text = $"Missing file: {Path.GetFileName(record.FilePath)}";
+            _previewCaption.Text = Loc.Format("browser.preview_missing", Path.GetFileName(record.FilePath));
             return;
         }
 
         var formatSuffix = string.IsNullOrWhiteSpace(record.FormatLabel) ? "Imported" : record.FormatLabel;
-        _previewCaption.Text = $"Character: {record.DisplayName} ({formatSuffix})";
+        _previewCaption.Text = Loc.Format("browser.preview_char", record.DisplayName, formatSuffix);
         if (_isHeadless)
             return;
 
@@ -1273,7 +1273,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     private void PreviewCharacter(PackCharacterAsset asset)
     {
         _selectedItemId = asset.Id;
-        _previewCaption.Text = $"Character: {asset.Entry.DisplayName} ({asset.PackName})";
+        _previewCaption.Text = Loc.Format("browser.preview_char", asset.Entry.DisplayName, asset.PackName);
         if (_isHeadless)
             return;
 
@@ -1314,7 +1314,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         _selectedItemId = record.Id;
         if (!File.Exists(record.FilePath))
         {
-            _previewCaption.Text = $"Missing file: {Path.GetFileName(record.FilePath)}";
+            _previewCaption.Text = Loc.Format("browser.preview_missing", Path.GetFileName(record.FilePath));
             return;
         }
 
@@ -1345,7 +1345,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     private void PreviewProp(ScenePropKind kind, string displayName)
     {
         _selectedItemId = $"prop:{kind}";
-        _previewCaption.Text = $"Prop Preset: {displayName}";
+        _previewCaption.Text = Loc.Format("browser.preview_prop_preset", displayName);
         if (_isHeadless)
             return;
 
@@ -1514,14 +1514,14 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         _assetContextMenu.Clear();
         _assetContextActions.Clear();
 
-        _assetContextMenu.AddItem("Rename...", 1);
+        _assetContextMenu.AddItem(Loc.T("browser.ctx_rename"), 1);
         _assetContextActions[1] = onRename;
 
-        _assetContextMenu.AddItem("Locate / Relink File...", 2);
+        _assetContextMenu.AddItem(Loc.T("browser.ctx_locate"), 2);
         _assetContextActions[2] = onLocate;
 
         _assetContextMenu.AddSeparator();
-        _assetContextMenu.AddItem("Remove from Library", 3);
+        _assetContextMenu.AddItem(Loc.T("browser.ctx_remove"), 3);
         _assetContextActions[3] = onRemove;
 
         WorkspaceContextMenuHelper.ShowAtCursor(_assetContextMenu, this);

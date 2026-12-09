@@ -96,7 +96,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
         toolbar.AddChild(new Label
         {
-            Text = Loc.T("timeline.active_graph", "Active Graph:"),
+            Text = Loc.T("timeline.active_graph"),
             Modulate = new Color(0.84f, 0.92f, 1.0f)
         });
 
@@ -113,16 +113,16 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         };
         toolbar.AddChild(_activeCharSelector);
 
-        _addCharacterButton = new Button { Text = Loc.T("timeline.add_character", "+ Character") };
-        _addCharacterButton.TooltipText = Loc.T("timeline.add_character_tooltip", "Add a new humanoid character track with its own Scene Flow Graph");
+        _addCharacterButton = new Button { Text = Loc.T("timeline.add_character") };
+        _addCharacterButton.TooltipText = Loc.T("timeline.add_character_tooltip");
         _addCharacterButton.Pressed += () => AddCharacterRequested?.Invoke();
         toolbar.AddChild(_addCharacterButton);
 
         _addAnimationMenu = new MenuButton
         {
-            Text = Loc.T("timeline.add_animation", "+ Anim"),
+            Text = Loc.T("timeline.add_animation"),
             Flat = false,
-            TooltipText = Loc.T("timeline.add_animation_tooltip", "Place an animation directly onto the active character's timeline (or drag animations from Asset Browser onto any character row)")
+            TooltipText = Loc.T("timeline.add_animation_tooltip")
         };
         _addAnimationMenu.GetPopup().IdPressed += id =>
         {
@@ -136,25 +136,25 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
         _addCameraShotMenu = new MenuButton
         {
-            Text = Loc.T("timeline.add_director_shot", "+ Director Shot"),
+            Text = Loc.T("timeline.add_director_shot"),
             Flat = false
         };
         var shotPopup = _addCameraShotMenu.GetPopup();
-        shotPopup.AddItem(Loc.T("timeline.shot_wide", "Establishing Wide [Chest]"), (int)DirectorShotPreset.EstablishingWide);
-        shotPopup.AddItem(Loc.T("timeline.shot_medium", "Medium Tracking [Chest]"), (int)DirectorShotPreset.MediumTracking);
-        shotPopup.AddItem(Loc.T("timeline.shot_ots", "Over-the-Shoulder [Head]"), (int)DirectorShotPreset.OverTheShoulder);
-        shotPopup.AddItem(Loc.T("timeline.shot_portrait", "Close-Up Portrait [Head]"), (int)DirectorShotPreset.CloseUpPortrait);
-        shotPopup.AddItem(Loc.T("timeline.shot_orbit", "Hero Orbit [Chest]"), (int)DirectorShotPreset.HeroOrbit);
+        shotPopup.AddItem(Loc.T("timeline.shot_wide"), (int)DirectorShotPreset.EstablishingWide);
+        shotPopup.AddItem(Loc.T("timeline.shot_medium"), (int)DirectorShotPreset.MediumTracking);
+        shotPopup.AddItem(Loc.T("timeline.shot_ots"), (int)DirectorShotPreset.OverTheShoulder);
+        shotPopup.AddItem(Loc.T("timeline.shot_portrait"), (int)DirectorShotPreset.CloseUpPortrait);
+        shotPopup.AddItem(Loc.T("timeline.shot_orbit"), (int)DirectorShotPreset.HeroOrbit);
         shotPopup.AddSeparator();
-        shotPopup.AddItem(Loc.T("timeline.shot_manual", "Manual Keyframed Shot"), (int)DirectorShotPreset.ManualKeyframes);
+        shotPopup.AddItem(Loc.T("timeline.shot_manual"), (int)DirectorShotPreset.ManualKeyframes);
         shotPopup.IdPressed += id => AddCameraShotAtPlayhead((DirectorShotPreset)id);
         toolbar.AddChild(_addCameraShotMenu);
 
         _cameraTrackToggle = new CheckButton
         {
-            Text = Loc.T("timeline.cam_track", "Cam Track"),
+            Text = Loc.T("timeline.cam_track"),
             ButtonPressed = true,
-            TooltipText = Loc.T("timeline.cam_track_tooltip", "Toggle Timeline Camera Track vs. Free Viewport Orbit (Shortcut: C)")
+            TooltipText = Loc.T("timeline.cam_track_tooltip")
         };
         _cameraTrackToggle.Toggled += enabled =>
         {
@@ -169,33 +169,33 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
         _addEnvCueButton = new Button
         {
-            Text = Loc.T("timeline.add_lookbook_cue", "+ Lookbook Cue"),
-            TooltipText = Loc.T("timeline.add_lookbook_cue_tooltip", "Stamp a Lookbook lighting/style preset transition at the playhead")
+            Text = Loc.T("timeline.add_lookbook_cue"),
+            TooltipText = Loc.T("timeline.add_lookbook_cue_tooltip")
         };
         _addEnvCueButton.Pressed += AddEnvironmentCueAtPlayhead;
         toolbar.AddChild(_addEnvCueButton);
 
         _addAudioClipButton = new Button
         {
-            Text = Loc.T("timeline.add_audio_clip", "+ Audio Clip"),
-            TooltipText = Loc.T("timeline.add_audio_clip_tooltip", "Place an audio metadata clip on the Audio track at the playhead")
+            Text = Loc.T("timeline.add_audio_clip"),
+            TooltipText = Loc.T("timeline.add_audio_clip_tooltip")
         };
         _addAudioClipButton.Pressed += AddAudioClipAtPlayhead;
         toolbar.AddChild(_addAudioClipButton);
 
         _addPropMenu = new MenuButton
         {
-            Text = Loc.T("timeline.add_prop", "+ Prop"),
+            Text = Loc.T("timeline.add_prop"),
             Flat = false,
-            TooltipText = Loc.T("timeline.add_prop_tooltip", "Add a 3D studio prop with spatial interaction anchors (Chair, Stool, Table, Door)")
+            TooltipText = Loc.T("timeline.add_prop_tooltip")
         };
         var propPopup = _addPropMenu.GetPopup();
-        propPopup.AddItem(Loc.T("timeline.prop_chair", "Studio Chair (Seat Anchor)"), (int)ScenePropKind.Chair);
-        propPopup.AddItem(Loc.T("timeline.prop_stool", "Bar Stool (High Seat)"), (int)ScenePropKind.Stool);
-        propPopup.AddItem(Loc.T("timeline.prop_table", "Studio Table (Front Anchor)"), (int)ScenePropKind.Table);
-        propPopup.AddItem(Loc.T("timeline.prop_door", "Doorway (Handle Anchor)"), (int)ScenePropKind.Door);
+        propPopup.AddItem(Loc.T("timeline.prop_chair"), (int)ScenePropKind.Chair);
+        propPopup.AddItem(Loc.T("timeline.prop_stool"), (int)ScenePropKind.Stool);
+        propPopup.AddItem(Loc.T("timeline.prop_table"), (int)ScenePropKind.Table);
+        propPopup.AddItem(Loc.T("timeline.prop_door"), (int)ScenePropKind.Door);
         propPopup.AddSeparator();
-        propPopup.AddItem(Loc.T("timeline.prop_import_custom", "Import Custom Prop (.glb / .gltf / .fbx)..."), (int)ScenePropKind.CustomMesh);
+        propPopup.AddItem(Loc.T("timeline.prop_import_custom"), (int)ScenePropKind.CustomMesh);
         propPopup.IdPressed += id =>
         {
             if ((ScenePropKind)id == ScenePropKind.CustomMesh)
@@ -207,29 +207,29 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
         _importSceneryButton = new Button
         {
-            Text = Loc.T("timeline.import_scenery", "+ Scenery"),
-            TooltipText = Loc.T("timeline.import_scenery_tooltip", "Import a 3D scenery/environment (.glb/.gltf/.fbx, e.g., exported from Blender or Sketchfab)")
+            Text = Loc.T("timeline.import_scenery"),
+            TooltipText = Loc.T("timeline.import_scenery_tooltip")
         };
         _importSceneryButton.Pressed += () => ImportSceneryRequested?.Invoke();
         toolbar.AddChild(_importSceneryButton);
 
         _addSyncGroupButton = new Button
         {
-            Text = Loc.T("timeline.add_sync", "+ Sync Lock"),
-            TooltipText = Loc.T("timeline.add_sync_tooltip", "Add a multi-character synchronization lock with optional Hand Contact IK")
+            Text = Loc.T("timeline.add_sync"),
+            TooltipText = Loc.T("timeline.add_sync_tooltip")
         };
         _addSyncGroupButton.Pressed += AddSyncGroupAtPlayhead;
         toolbar.AddChild(_addSyncGroupButton);
 
         _addRagdollButton = new Button
         {
-            Text = Loc.T("timeline.add_ragdoll", "+ Ragdoll"),
-            TooltipText = Loc.T("timeline.add_ragdoll_tooltip", "Add a deterministic Ragdoll physics span for the active character at the playhead")
+            Text = Loc.T("timeline.add_ragdoll"),
+            TooltipText = Loc.T("timeline.add_ragdoll_tooltip")
         };
         _addRagdollButton.Pressed += AddRagdollSpanAtPlayhead;
         toolbar.AddChild(_addRagdollButton);
 
-        toolbar.AddChild(new Label { Text = Loc.T("timeline.zoom", "Zoom:") });
+        toolbar.AddChild(new Label { Text = Loc.T("timeline.zoom") });
         _zoomSlider = new HSlider
         {
             MinValue = 30.0,
@@ -237,7 +237,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             Step = 5.0,
             Value = _pixelsPerSecond,
             CustomMinimumSize = new Vector2(95, 0),
-            TooltipText = "Timeline horizontal zoom (or Ctrl/Cmd + Mouse Wheel over timeline)"
+            TooltipText = Loc.T("timeline.zoom_tooltip")
         };
         toolbar.AddChild(_zoomSlider);
 
@@ -315,13 +315,13 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 action();
         };
         _addShotSubmenu = new PopupMenu { Name = "TimelineAddShotSubmenu" };
-        _addShotSubmenu.AddItem(Loc.T("timeline.shot_wide", "Establishing Wide [Chest]"), (int)DirectorShotPreset.EstablishingWide);
-        _addShotSubmenu.AddItem(Loc.T("timeline.shot_medium", "Medium Tracking [Chest]"), (int)DirectorShotPreset.MediumTracking);
-        _addShotSubmenu.AddItem(Loc.T("timeline.shot_ots", "Over-the-Shoulder [Head]"), (int)DirectorShotPreset.OverTheShoulder);
-        _addShotSubmenu.AddItem(Loc.T("timeline.shot_portrait", "Close-Up Portrait [Head]"), (int)DirectorShotPreset.CloseUpPortrait);
-        _addShotSubmenu.AddItem(Loc.T("timeline.shot_orbit", "Hero Orbit [Chest]"), (int)DirectorShotPreset.HeroOrbit);
+        _addShotSubmenu.AddItem(Loc.T("timeline.shot_wide"), (int)DirectorShotPreset.EstablishingWide);
+        _addShotSubmenu.AddItem(Loc.T("timeline.shot_medium"), (int)DirectorShotPreset.MediumTracking);
+        _addShotSubmenu.AddItem(Loc.T("timeline.shot_ots"), (int)DirectorShotPreset.OverTheShoulder);
+        _addShotSubmenu.AddItem(Loc.T("timeline.shot_portrait"), (int)DirectorShotPreset.CloseUpPortrait);
+        _addShotSubmenu.AddItem(Loc.T("timeline.shot_orbit"), (int)DirectorShotPreset.HeroOrbit);
         _addShotSubmenu.AddSeparator();
-        _addShotSubmenu.AddItem(Loc.T("timeline.shot_manual", "Manual Keyframed Shot"), (int)DirectorShotPreset.ManualKeyframes);
+        _addShotSubmenu.AddItem(Loc.T("timeline.shot_manual"), (int)DirectorShotPreset.ManualKeyframes);
         _addShotSubmenu.IdPressed += id =>
         {
             if (_isPlaybackLocked)
@@ -358,14 +358,14 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _renameDialog = new AcceptDialog
         {
             Name = "TimelineRenameDialog",
-            Title = Loc.T("context_menu.rename_dialog_title", "Rename Timeline Line"),
-            OkButtonText = Loc.T("context_menu.rename_ok", "Rename"),
+            Title = Loc.T("context_menu.rename_dialog_title"),
+            OkButtonText = Loc.T("context_menu.rename_ok"),
             Exclusive = true
         };
         var renameVBox = new VBoxContainer { CustomMinimumSize = new Vector2(320, 0) };
         _renameEdit = new LineEdit
         {
-            PlaceholderText = Loc.T("context_menu.rename_placeholder", "Enter new name..."),
+            PlaceholderText = Loc.T("context_menu.rename_placeholder"),
             SelectAllOnFocus = true
         };
         _renameEdit.TextSubmitted += _ =>
@@ -1006,7 +1006,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             return false;
 
         OpenRenameDialog(
-            Loc.T("context_menu.rename_character_title", "Rename Character Track"),
+            Loc.T("context_menu.rename_character_title"),
             ct.DisplayName,
             newName =>
             {
@@ -1025,7 +1025,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             return false;
 
         OpenRenameDialog(
-            Loc.T("context_menu.rename_layer_title", "Rename Timeline Layer"),
+            Loc.T("context_menu.rename_layer_title"),
             layer.Name,
             newName =>
             {
@@ -1063,7 +1063,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             return false;
 
         OpenRenameDialog(
-            Loc.T("context_menu.rename_prop_title", "Rename Prop"),
+            Loc.T("context_menu.rename_prop_title"),
             prop.DisplayName,
             newName =>
             {
@@ -1102,7 +1102,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             return false;
 
         OpenRenameDialog(
-            Loc.T("context_menu.rename_audio_track_title", "Rename Audio Track"),
+            Loc.T("context_menu.rename_audio_track_title"),
             track.Name,
             newName =>
             {
@@ -1119,7 +1119,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             return false;
 
         OpenRenameDialog(
-            Loc.T("context_menu.rename_sync_title", "Rename Sync Lock"),
+            Loc.T("context_menu.rename_sync_title"),
             sync.Label,
             newName =>
             {
@@ -1139,7 +1139,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             return false;
 
         OpenRenameDialog(
-            Loc.T("context_menu.rename_shot_title", "Rename Camera Shot"),
+            Loc.T("context_menu.rename_shot_title"),
             shot.EffectiveLabel,
             newName =>
             {
@@ -1158,7 +1158,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             return false;
 
         OpenRenameDialog(
-            Loc.T("context_menu.rename_audio_clip_title", "Rename Audio Clip"),
+            Loc.T("context_menu.rename_audio_clip_title"),
             clip.Label,
             newName =>
             {
@@ -1281,7 +1281,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         var nextIndex = track.EffectiveTimelines.Count;
         var layerId = AllocateId($"{trackId}_tl");
         var graphId = AllocateId($"graph_{trackId}_tl");
-        var layerName = Loc.FormatFallback("timeline.layer_default_name", "Layer {0}", nextIndex);
+        var layerName = Loc.Format("timeline.layer_default_name", nextIndex);
 
         var newGraph = new SceneFlowGraph(graphId);
         if (_library.TryGetAnimation("builtin_starter/emote:wave_hello", out var waveAnim) && waveAnim is not null)
@@ -1468,7 +1468,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             charCell.AddChild(rowBox);
 
             var charLabelText = isMultiLayer
-                ? (isSelectedCharHeader ? $"* {ct.DisplayName} ({compiledChar.Layers.Count}L)" : Loc.FormatFallback("timeline.character_layers_badge", "{0} ({1}L)", ct.DisplayName, compiledChar.Layers.Count))
+                ? (isSelectedCharHeader ? $"* {ct.DisplayName} ({compiledChar.Layers.Count}L)" : Loc.Format("timeline.character_layers_badge", ct.DisplayName, compiledChar.Layers.Count))
                 : (isSelectedCharHeader || isActiveChar ? $"* {ct.DisplayName}" : ct.DisplayName);
 
             var selectBtn = new Button
@@ -1501,8 +1501,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
             var addLayerBtn = new Button
             {
-                Text = Loc.T("timeline.add_layer", "+L"),
-                TooltipText = Loc.T("timeline.add_layer_tooltip", "Append a lower-priority animation timeline layer below the lowest existing layer"),
+                Text = Loc.T("timeline.add_layer"),
+                TooltipText = Loc.T("timeline.add_layer_tooltip"),
                 CustomMinimumSize = new Vector2(30, 0)
             };
             addLayerBtn.Pressed += () => AppendTimelineLayer(capturedTrackId);
@@ -1511,7 +1511,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             var visBtn = new Button
             {
                 Text = ct.Visible ? "V" : "-",
-                TooltipText = "Toggle visibility",
+                TooltipText = Loc.T("timeline.toggle_visibility_tooltip"),
                 CustomMinimumSize = new Vector2(26, 0)
             };
             visBtn.Pressed += () =>
@@ -1566,7 +1566,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                         Alignment = HorizontalAlignment.Left,
                         ClipText = true,
                         Flat = !isSelectedLayer,
-                        TooltipText = $"Timeline {layerIdx} (Priority {layerIdx}{(layerIdx == 0 ? " - Highest" : "")}) — click to select layer (Del to remove layer)"
+                        TooltipText = Loc.Format("timeline.layer_priority_tooltip", layerIdx, layerIdx == 0 ? Loc.T("timeline.layer_highest_suffix") : string.Empty)
                     };
                     layerBtn.Pressed += () =>
                     {
@@ -1589,7 +1589,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     {
                         Text = "^",
                         Disabled = layerIdx == 0,
-                        TooltipText = Loc.T("timeline.layer_up_tooltip", "Move timeline layer up (higher priority)"),
+                        TooltipText = Loc.T("timeline.layer_up_tooltip"),
                         CustomMinimumSize = new Vector2(22, 0)
                     };
                     upBtn.Pressed += () =>
@@ -1603,7 +1603,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     {
                         Text = "v",
                         Disabled = layerIdx >= compiledChar.Layers.Count - 1,
-                        TooltipText = Loc.T("timeline.layer_down_tooltip", "Move timeline layer down (lower priority)"),
+                        TooltipText = Loc.T("timeline.layer_down_tooltip"),
                         CustomMinimumSize = new Vector2(22, 0)
                     };
                     downBtn.Pressed += () =>
@@ -1618,7 +1618,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                         Text = "M",
                         ToggleMode = true,
                         ButtonPressed = layer.Muted,
-                        TooltipText = Loc.T("timeline.layer_mute_tooltip", "Mute timeline layer"),
+                        TooltipText = Loc.T("timeline.layer_mute_tooltip"),
                         CustomMinimumSize = new Vector2(24, 0)
                     };
                     muteBtn.Toggled += muted =>
@@ -1632,7 +1632,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     var removeBtn = new Button
                     {
                         Text = "x",
-                        TooltipText = Loc.T("timeline.layer_remove_tooltip", "Remove timeline layer"),
+                        TooltipText = Loc.T("timeline.layer_remove_tooltip"),
                         CustomMinimumSize = new Vector2(22, 0)
                     };
                     removeBtn.Pressed += () =>
@@ -1662,7 +1662,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
                 cueRowBox.AddChild(new Label
                 {
-                    Text = $"  Parts/Physics ({ct.StateCues.Count})",
+                    Text = Loc.Format("timeline.parts_physics_row", ct.StateCues.Count),
                     SizeFlagsHorizontal = SizeFlags.ExpandFill,
                     ClipText = true,
                     Modulate = new Color(0.56f, 0.88f, 0.84f)
@@ -1671,7 +1671,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 var addCueMiniBtn = new Button
                 {
                     Text = "+",
-                    TooltipText = "Add timed Part / Physics Cue at playhead",
+                    TooltipText = Loc.T("timeline.add_part_cue_tooltip"),
                     CustomMinimumSize = new Vector2(22, 0)
                 };
                 addCueMiniBtn.Pressed += () => AddCharacterStateCueAtTime(capturedTrackId, _playbackTime);
@@ -1695,7 +1695,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
                 ragRowBox.AddChild(new Label
                 {
-                    Text = $"  Ragdoll ({ct.RagdollSpans.Count})",
+                    Text = Loc.Format("timeline.ragdoll_row", ct.RagdollSpans.Count),
                     SizeFlagsHorizontal = SizeFlags.ExpandFill,
                     ClipText = true,
                     Modulate = new Color(0.98f, 0.72f, 0.46f)
@@ -1704,7 +1704,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 var addRagMiniBtn = new Button
                 {
                     Text = "+",
-                    TooltipText = "Add deterministic Ragdoll span at playhead",
+                    TooltipText = Loc.T("timeline.add_ragdoll_tooltip"),
                     CustomMinimumSize = new Vector2(22, 0)
                 };
                 addRagMiniBtn.Pressed += () => AddCharacterRagdollSpanAtTime(capturedTrackId, _playbackTime);
@@ -1737,7 +1737,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             syncCell.AddChild(syncRow);
             syncRow.AddChild(new Label
             {
-                Text = Loc.T("timeline.sync_row_label", "Actor Sync Locks"),
+                Text = Loc.T("timeline.sync_row_label"),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 Modulate = palette.SeverityInfo,
                 ClipText = true
@@ -1758,12 +1758,12 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
             var propBtn = new Button
             {
-                Text = $"Prop: {prop.DisplayName}",
+                Text = Loc.Format("timeline.prop_row", prop.DisplayName),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 Alignment = HorizontalAlignment.Left,
                 ClipText = true,
                 Flat = !isSelectedProp,
-                TooltipText = $"Inspect prop '{prop.DisplayName}' ({prop.Kind}, {prop.Anchors.Count} anchor(s))"
+                TooltipText = Loc.Format("timeline.prop_row_tooltip", prop.DisplayName, prop.Kind, prop.Anchors.Count)
             };
             propBtn.Pressed += () =>
             {
@@ -1787,7 +1787,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             var propVisBtn = new Button
             {
                 Text = prop.Visible ? "V" : "-",
-                TooltipText = "Toggle visibility",
+                TooltipText = Loc.T("timeline.toggle_visibility_tooltip"),
                 CustomMinimumSize = new Vector2(26, 0)
             };
             propVisBtn.Pressed += () =>
@@ -1823,13 +1823,13 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
             var scBtn = new Button
             {
-                Text = $"Scenery: {scenery.DisplayName}",
+                Text = Loc.Format("timeline.scenery_row", scenery.DisplayName),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 Alignment = HorizontalAlignment.Left,
                 ClipText = true,
                 Flat = !isSelectedScenery,
                 Modulate = new Color(0.56f, 0.94f, 0.74f),
-                TooltipText = $"Inspect scenery '{scenery.DisplayName}' ({scenery.AssetPath})"
+                TooltipText = Loc.Format("timeline.scenery_row_tooltip", scenery.DisplayName, scenery.AssetPath)
             };
             scBtn.Pressed += () =>
             {
@@ -1853,7 +1853,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             var scVisBtn = new Button
             {
                 Text = scenery.Visible ? "V" : "-",
-                TooltipText = "Toggle visibility",
+                TooltipText = Loc.T("timeline.toggle_visibility_tooltip"),
                 CustomMinimumSize = new Vector2(26, 0)
             };
             scVisBtn.Pressed += () =>
@@ -1904,13 +1904,13 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             var defPreset = LookbookPresetCatalog.Get(_project.EnvironmentTrack.DefaultPreset);
             var envBtn = new Button
             {
-                Text = $"Lookbook: {defPreset.DisplayName}",
+                Text = Loc.Format("timeline.lookbook_row", defPreset.DisplayName),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 Alignment = HorizontalAlignment.Left,
                 ClipText = true,
                 Flat = true,
                 Modulate = new Color(0.98f, 0.88f, 0.56f),
-                TooltipText = "Click to inspect Default Studio Lookbook preset"
+                TooltipText = Loc.T("timeline.lookbook_row_tooltip")
             };
             envBtn.Pressed += () =>
             {
@@ -1933,13 +1933,13 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
             var audBtn = new Button
             {
-                Text = $"Audio: {audioTrack.Name}",
+                Text = Loc.Format("timeline.audio_row", audioTrack.Name),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 Alignment = HorizontalAlignment.Left,
                 ClipText = true,
                 Flat = !isSelectedAudio,
                 Modulate = new Color(0.64f, 0.94f, 0.86f),
-                TooltipText = $"Select audio track '{audioTrack.Name}' (F2 to rename, Del to remove)"
+                TooltipText = Loc.Format("timeline.audio_row_tooltip", audioTrack.Name)
             };
             audBtn.Pressed += () =>
             {
@@ -1964,7 +1964,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 Text = "M",
                 ToggleMode = true,
                 ButtonPressed = audioTrack.Muted,
-                TooltipText = "Mute audio track",
+                TooltipText = Loc.T("timeline.mute_audio_tooltip"),
                 CustomMinimumSize = new Vector2(26, 0)
             };
             muteBtn.Toggled += muted =>
@@ -1980,7 +1980,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 Text = "S",
                 ToggleMode = true,
                 ButtonPressed = audioTrack.Solo,
-                TooltipText = "Solo audio track",
+                TooltipText = Loc.T("timeline.solo_audio_tooltip"),
                 CustomMinimumSize = new Vector2(26, 0)
             };
             soloBtn.Toggled += solo =>
@@ -2251,10 +2251,10 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             return;
 
         BeginContextMenu(out var id);
-        AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameCharacterTrack(trackId));
-        AddContextItem(ref id, Loc.T("context_menu.add_layer", "Add Timeline Layer"), () => AppendTimelineLayer(trackId));
+        AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameCharacterTrack(trackId));
+        AddContextItem(ref id, Loc.T("context_menu.add_layer"), () => AppendTimelineLayer(trackId));
         AddContextItem(ref id, "Add Ragdoll Span at Playhead", () => AddCharacterRagdollSpanAtTime(trackId, _playbackTime));
-        AddContextItem(ref id, Loc.T("context_menu.toggle_visibility", "Toggle Visibility"), () =>
+        AddContextItem(ref id, Loc.T("context_menu.toggle_visibility"), () =>
         {
             if (_project.TryGetCharacterTrack(trackId) is CharacterTrack cur)
                 _history.Execute(new UpdateCharacterTrackCommand(_project, cur with { Visible = !cur.Visible }), allowMerge: false);
@@ -2262,7 +2262,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _contextMenu.AddSeparator();
         AddContextItem(
             ref id,
-            Loc.T("context_menu.remove_character", "Remove Character Track  [Del]"),
+            Loc.T("context_menu.remove_character"),
             () => _history.Execute(new RemoveCharacterTrackCommand(_project, trackId), allowMerge: false),
             disabled: _project.CharacterTracks.Count <= 1);
         PopupContextMenuAtCursor();
@@ -2274,22 +2274,22 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             return;
 
         BeginContextMenu(out var id);
-        AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameTimelineLayer(trackId, layerId));
-        AddContextItem(ref id, Loc.T("context_menu.focus_node", "Focus Node in Scene Flow Graph"),
+        AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameTimelineLayer(trackId, layerId));
+        AddContextItem(ref id, Loc.T("context_menu.focus_node"),
             () => SelectActiveGraph(trackId, layerId, selectInInspector: true, inspectLayerInsteadOfCharacter: true));
-        AddContextItem(ref id, Loc.T("context_menu.add_layer", "Add Timeline Layer"), () => AppendTimelineLayer(trackId));
+        AddContextItem(ref id, Loc.T("context_menu.add_layer"), () => AppendTimelineLayer(trackId));
         _contextMenu.AddSeparator();
         AddContextItem(
             ref id,
-            Loc.T("context_menu.move_layer_up", "Move Layer Up (Higher Priority)"),
+            Loc.T("context_menu.move_layer_up"),
             () => _history.Execute(new ReorderCharacterTimelineLayerCommand(_project, trackId, layerIdx, layerIdx - 1), allowMerge: false),
             disabled: layerIdx <= 0);
         AddContextItem(
             ref id,
-            Loc.T("context_menu.move_layer_down", "Move Layer Down (Lower Priority)"),
+            Loc.T("context_menu.move_layer_down"),
             () => _history.Execute(new ReorderCharacterTimelineLayerCommand(_project, trackId, layerIdx, layerIdx + 1), allowMerge: false),
             disabled: layerIdx >= layerCount - 1);
-        AddContextItem(ref id, Loc.T("context_menu.toggle_mute", "Toggle Mute"), () =>
+        AddContextItem(ref id, Loc.T("context_menu.toggle_mute"), () =>
         {
             if (_project.TryGetTimelineLayer(trackId, layerId) is CharacterTimelineLayer cur)
                 _history.Execute(new UpdateCharacterTimelineLayerCommand(_project, trackId, cur with { Muted = !cur.Muted }), allowMerge: false);
@@ -2297,7 +2297,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _contextMenu.AddSeparator();
         AddContextItem(
             ref id,
-            Loc.T("context_menu.remove_layer", "Remove Timeline Layer  [Del]"),
+            Loc.T("context_menu.remove_layer"),
             () => _history.Execute(new RemoveCharacterTimelineLayerCommand(_project, trackId, layerId), allowMerge: false),
             disabled: layerCount <= 1);
         PopupContextMenuAtCursor();
@@ -2309,14 +2309,14 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             return;
 
         BeginContextMenu(out var id);
-        AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameProp(propId));
-        AddContextItem(ref id, Loc.T("context_menu.toggle_visibility", "Toggle Visibility"), () =>
+        AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameProp(propId));
+        AddContextItem(ref id, Loc.T("context_menu.toggle_visibility"), () =>
         {
             if (_project.TryGetProp(propId) is SceneProp cur)
                 _history.Execute(new UpdateScenePropCommand(_project, cur with { Visible = !cur.Visible }), allowMerge: false);
         });
         _contextMenu.AddSeparator();
-        AddContextItem(ref id, Loc.T("context_menu.remove_prop", "Remove Prop  [Del]"), () =>
+        AddContextItem(ref id, Loc.T("context_menu.remove_prop"), () =>
         {
             _history.Execute(new RemoveScenePropCommand(_project, propId), allowMerge: false);
             ApplySelection(default);
@@ -2330,8 +2330,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             return;
 
         BeginContextMenu(out var id);
-        AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameScenery(sceneryId));
-        AddContextItem(ref id, Loc.T("context_menu.toggle_visibility", "Toggle Visibility"), () =>
+        AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameScenery(sceneryId));
+        AddContextItem(ref id, Loc.T("context_menu.toggle_visibility"), () =>
         {
             if (_project.TryGetScenery(sceneryId) is SceneScenery cur)
                 _history.Execute(new UpdateSceneSceneryCommand(_project, cur with { Visible = !cur.Visible }), allowMerge: false);
@@ -2352,16 +2352,16 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             return;
 
         BeginContextMenu(out var id);
-        AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameAudioTrack(audioTrackId));
-        AddContextItem(ref id, Loc.T("context_menu.add_audio_here", "Add Audio Clip Here"), () => AddAudioClipAtTime(_playbackTime, audioTrackId));
-        AddContextItem(ref id, Loc.T("context_menu.toggle_mute", "Toggle Mute"), () =>
+        AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameAudioTrack(audioTrackId));
+        AddContextItem(ref id, Loc.T("context_menu.add_audio_here"), () => AddAudioClipAtTime(_playbackTime, audioTrackId));
+        AddContextItem(ref id, Loc.T("context_menu.toggle_mute"), () =>
         {
             var cur = _project.AudioTracks.FirstOrDefault(t => string.Equals(t.TrackId, audioTrackId, StringComparison.Ordinal));
             if (cur is not null)
                 _history.Execute(new UpdateAudioTrackCommand(_project, cur with { Muted = !cur.Muted }), allowMerge: false);
         });
         _contextMenu.AddSeparator();
-        AddContextItem(ref id, Loc.T("context_menu.remove_audio_track", "Remove Audio Track  [Del]"), () =>
+        AddContextItem(ref id, Loc.T("context_menu.remove_audio_track"), () =>
         {
             _history.Execute(new RemoveAudioTrackCommand(_project, audioTrackId), allowMerge: false);
             ApplySelection(default);
@@ -2380,7 +2380,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
         if (row is null)
         {
-            AddContextItem(ref id, Loc.FormatFallback("context_menu.jump_playhead", "Jump Playhead Here ({0}s)", roundedTime.ToString("0.00", CultureInfo.InvariantCulture)),
+            AddContextItem(ref id, Loc.Format("context_menu.jump_playhead", roundedTime.ToString("0.00", CultureInfo.InvariantCulture)),
                 () => ScrubRequested?.Invoke(_contextClickTime));
             PopupContextMenuAtCursor();
             return;
@@ -2399,7 +2399,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 if (hitSeg is not null && !hitSeg.IsBridgeSegment)
                 {
                     var capturedNode = hitSeg.SourceNodeId;
-                    AddContextItem(ref id, Loc.T("context_menu.focus_node", "Focus Node in Scene Flow Graph"), () =>
+                    AddContextItem(ref id, Loc.T("context_menu.focus_node"), () =>
                     {
                         SelectActiveGraph(trackId, layer.LayerId, selectInInspector: true, inspectLayerInsteadOfCharacter: cct.Layers.Count > 1);
                         GraphNodeFocusRequested?.Invoke(trackId, layer.LayerId, capturedNode);
@@ -2417,40 +2417,40 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     _contextMenu.AddSeparator();
                 }
 
-                AddContextItem(ref id, Loc.T("context_menu.add_layer", "Add Timeline Layer"), () => AppendTimelineLayer(trackId));
+                AddContextItem(ref id, Loc.T("context_menu.add_layer"), () => AppendTimelineLayer(trackId));
                 AddContextItem(ref id, "Add Part / Physics Cue Here", () => AddCharacterStateCueAtTime(trackId, _contextClickTime));
                 AddContextItem(ref id, "Add Ragdoll Span Here", () => AddCharacterRagdollSpanAtTime(trackId, _contextClickTime));
 
                 if (cct.Layers.Count > 1)
                 {
-                    AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameTimelineLayer(trackId, layer.LayerId));
+                    AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameTimelineLayer(trackId, layer.LayerId));
                     var layerIdx = singleLayer.PriorityIndex;
                     _contextMenu.AddSeparator();
-                    AddContextItem(ref id, Loc.T("context_menu.move_layer_up", "Move Layer Up (Higher Priority)"),
+                    AddContextItem(ref id, Loc.T("context_menu.move_layer_up"),
                         () => _history.Execute(new ReorderCharacterTimelineLayerCommand(_project, trackId, layerIdx, layerIdx - 1), allowMerge: false),
                         disabled: layerIdx <= 0);
-                    AddContextItem(ref id, Loc.T("context_menu.move_layer_down", "Move Layer Down (Lower Priority)"),
+                    AddContextItem(ref id, Loc.T("context_menu.move_layer_down"),
                         () => _history.Execute(new ReorderCharacterTimelineLayerCommand(_project, trackId, layerIdx, layerIdx + 1), allowMerge: false),
                         disabled: layerIdx >= cct.Layers.Count - 1);
-                    AddContextItem(ref id, Loc.T("context_menu.toggle_mute", "Toggle Mute"), () =>
+                    AddContextItem(ref id, Loc.T("context_menu.toggle_mute"), () =>
                     {
                         if (_project.TryGetTimelineLayer(trackId, layer.LayerId) is CharacterTimelineLayer cur)
                             _history.Execute(new UpdateCharacterTimelineLayerCommand(_project, trackId, cur with { Muted = !cur.Muted }), allowMerge: false);
                     });
-                    AddContextItem(ref id, Loc.T("context_menu.remove_layer", "Remove Timeline Layer  [Del]"),
+                    AddContextItem(ref id, Loc.T("context_menu.remove_layer"),
                         () => _history.Execute(new RemoveCharacterTimelineLayerCommand(_project, trackId, layer.LayerId), allowMerge: false));
                 }
                 else
                 {
-                    AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameCharacterTrack(trackId));
-                    AddContextItem(ref id, Loc.T("context_menu.toggle_visibility", "Toggle Visibility"), () =>
+                    AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameCharacterTrack(trackId));
+                    AddContextItem(ref id, Loc.T("context_menu.toggle_visibility"), () =>
                     {
                         if (_project.TryGetCharacterTrack(trackId) is CharacterTrack cur)
                             _history.Execute(new UpdateCharacterTrackCommand(_project, cur with { Visible = !cur.Visible }), allowMerge: false);
                     });
                     AddContextItem(
                         ref id,
-                        Loc.T("context_menu.remove_character", "Remove Character Track  [Del]"),
+                        Loc.T("context_menu.remove_character"),
                         () => _history.Execute(new RemoveCharacterTrackCommand(_project, trackId), allowMerge: false),
                         disabled: _project.CharacterTracks.Count <= 1);
                 }
@@ -2470,18 +2470,18 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                         _addAnimLayerSubmenu);
                     _contextMenu.AddSeparator();
                 }
-                AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameCharacterTrack(trackId));
-                AddContextItem(ref id, Loc.T("context_menu.add_layer", "Add Timeline Layer"), () => AppendTimelineLayer(trackId));
+                AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameCharacterTrack(trackId));
+                AddContextItem(ref id, Loc.T("context_menu.add_layer"), () => AppendTimelineLayer(trackId));
                 AddContextItem(ref id, "Add Part / Physics Cue Here", () => AddCharacterStateCueAtTime(trackId, _contextClickTime));
                 AddContextItem(ref id, "Add Ragdoll Span Here", () => AddCharacterRagdollSpanAtTime(trackId, _contextClickTime));
-                AddContextItem(ref id, Loc.T("context_menu.toggle_visibility", "Toggle Visibility"), () =>
+                AddContextItem(ref id, Loc.T("context_menu.toggle_visibility"), () =>
                 {
                     if (_project.TryGetCharacterTrack(trackId) is CharacterTrack cur)
                         _history.Execute(new UpdateCharacterTrackCommand(_project, cur with { Visible = !cur.Visible }), allowMerge: false);
                 });
                 AddContextItem(
                     ref id,
-                    Loc.T("context_menu.remove_character", "Remove Character Track  [Del]"),
+                    Loc.T("context_menu.remove_character"),
                     () => _history.Execute(new RemoveCharacterTrackCommand(_project, trackId), allowMerge: false),
                     disabled: _project.CharacterTracks.Count <= 1);
                 break;
@@ -2493,7 +2493,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 var hitCue = cuesCct.Track.StateCues.LastOrDefault(c => MathF.Abs((_contextClickTime - c.StartTime) * _pixelsPerSecond) <= 44f);
                 if (hitCue is not null)
                 {
-                    AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameCharacterStateCue(trackId, hitCue.CueId));
+                    AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameCharacterStateCue(trackId, hitCue.CueId));
                     AddContextItem(ref id, "Delete Part / Physics Cue  [Del]", () =>
                     {
                         _history.Execute(new RemoveCharacterStateCueCommand(_project, trackId, hitCue.CueId), allowMerge: false);
@@ -2513,7 +2513,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     s => _contextClickTime >= s.StartTime && _contextClickTime <= s.GetEffectiveEndTime(totalDur));
                 if (hitSpan is not null)
                 {
-                    AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameCharacterRagdollSpan(trackId, hitSpan.SpanId));
+                    AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameCharacterRagdollSpan(trackId, hitSpan.SpanId));
                     AddContextItem(ref id, hitSpan.Enabled ? "Disable Ragdoll Span" : "Enable Ragdoll Span", () =>
                     {
                         if (_project.TryGetCharacterRagdollSpan(trackId, hitSpan.SpanId) is CharacterRagdollSpan cur)
@@ -2539,7 +2539,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 var hitCue = cues.LastOrDefault(c => MathF.Abs((_contextClickTime - c.StartTime) * _pixelsPerSecond) <= 44f);
                 if (hitCue is not null)
                 {
-                    AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameTransformCue(kind, ownerId, hitCue.CueId));
+                    AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameTransformCue(kind, ownerId, hitCue.CueId));
                     AddContextItem(ref id, "Jump Playhead to Cue", () => ScrubRequested?.Invoke(hitCue.StartTime));
                     AddContextItem(ref id, "Delete Transform Cue  [Del]", () =>
                     {
@@ -2557,22 +2557,22 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 var hitShot = _project.CameraTrack.Shots.LastOrDefault(s => _contextClickTime >= s.StartTime && _contextClickTime <= s.EndTime);
                 if (hitShot is not null)
                 {
-                    AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameCameraShot(hitShot.ShotId));
-                    AddContextItem(ref id, Loc.T("context_menu.duplicate_shot", "Duplicate Camera Shot"), () =>
+                    AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameCameraShot(hitShot.ShotId));
+                    AddContextItem(ref id, Loc.T("context_menu.duplicate_shot"), () =>
                     {
                         var dupId = AllocateId("shot");
                         var dup = hitShot with { ShotId = dupId, StartTime = MathF.Round(hitShot.EndTime, 2) };
                         _history.Execute(new AddCameraShotCommand(_project, dup), allowMerge: false);
                     });
-                    AddContextItem(ref id, Loc.T("context_menu.delete_shot", "Delete Camera Shot  [Del]"), () =>
+                    AddContextItem(ref id, Loc.T("context_menu.delete_shot"), () =>
                     {
                         _history.Execute(new RemoveCameraShotCommand(_project, hitShot.ShotId), allowMerge: false);
                     });
                 }
                 else
                 {
-                    _contextMenu.AddSubmenuNodeItem(Loc.T("context_menu.add_shot_here", "Add Director Shot Here"), _addShotSubmenu);
-                    AddContextItem(ref id, Loc.T("context_menu.toggle_camera_track", "Toggle Camera Track"), () =>
+                    _contextMenu.AddSubmenuNodeItem(Loc.T("context_menu.add_shot_here"), _addShotSubmenu);
+                    AddContextItem(ref id, Loc.T("context_menu.toggle_camera_track"), () =>
                     {
                         var next = !_project.CameraTrack.Enabled;
                         _history.Execute(new SetCameraTrackEnabledCommand(_project, next), allowMerge: false);
@@ -2589,12 +2589,12 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                     c => _contextClickTime >= c.StartTime && _contextClickTime <= c.StartTime + MathF.Max(0.25f, c.TransitionDurationSeconds));
                 if (hitCue is not null)
                 {
-                    AddContextItem(ref id, Loc.T("context_menu.delete_cue", "Delete Lookbook Cue"),
+                    AddContextItem(ref id, Loc.T("context_menu.delete_cue"),
                         () => _history.Execute(new RemoveEnvironmentCueCommand(_project, hitCue.CueId), allowMerge: false));
                 }
                 else
                 {
-                    AddContextItem(ref id, Loc.T("context_menu.add_cue_here", "Add Lookbook Cue Here"),
+                    AddContextItem(ref id, Loc.T("context_menu.add_cue_here"),
                         () => AddEnvironmentCueAtTime(_contextClickTime));
                 }
 
@@ -2606,22 +2606,22 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 var hitClip = audTrack.Clips.LastOrDefault(c => _contextClickTime >= c.StartTime && _contextClickTime <= c.EndTime);
                 if (hitClip is not null)
                 {
-                    AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameAudioClip(audTrack.TrackId, hitClip.ClipId));
-                    AddContextItem(ref id, Loc.T("context_menu.duplicate_audio", "Duplicate Audio Clip"), () =>
+                    AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameAudioClip(audTrack.TrackId, hitClip.ClipId));
+                    AddContextItem(ref id, Loc.T("context_menu.duplicate_audio"), () =>
                     {
                         var dupId = AllocateId("aclip");
                         var dup = hitClip with { ClipId = dupId, StartTime = MathF.Round(hitClip.EndTime, 2) };
                         _history.Execute(new AddAudioClipCommand(_project, audTrack.TrackId, dup), allowMerge: false);
                     });
-                    AddContextItem(ref id, Loc.T("context_menu.delete_audio", "Delete Audio Clip  [Del]"),
+                    AddContextItem(ref id, Loc.T("context_menu.delete_audio"),
                         () => _history.Execute(new RemoveAudioClipCommand(_project, audTrack.TrackId, hitClip.ClipId), allowMerge: false));
                 }
                 else
                 {
-                    AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameAudioTrack(audTrack.TrackId));
-                    AddContextItem(ref id, Loc.T("context_menu.add_audio_here", "Add Audio Clip Here"),
+                    AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameAudioTrack(audTrack.TrackId));
+                    AddContextItem(ref id, Loc.T("context_menu.add_audio_here"),
                         () => AddAudioClipAtTime(_contextClickTime, audTrack.TrackId));
-                    AddContextItem(ref id, Loc.T("context_menu.remove_audio_track", "Remove Audio Track  [Del]"),
+                    AddContextItem(ref id, Loc.T("context_menu.remove_audio_track"),
                         () => _history.Execute(new RemoveAudioTrackCommand(_project, audTrack.TrackId), allowMerge: false));
                 }
 
@@ -2633,21 +2633,21 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 var hitSync = _project.SyncGroups.LastOrDefault(s => _contextClickTime >= s.StartTime && _contextClickTime <= s.EndTime);
                 if (hitSync is not null)
                 {
-                    AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameSyncGroup(hitSync.SyncId));
-                    AddContextItem(ref id, Loc.T("context_menu.duplicate_sync", "Duplicate Sync Lock"), () =>
+                    AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameSyncGroup(hitSync.SyncId));
+                    AddContextItem(ref id, Loc.T("context_menu.duplicate_sync"), () =>
                     {
                         var dupId = AllocateId("sync");
                         var dup = hitSync with { SyncId = dupId, StartTime = MathF.Round(hitSync.EndTime, 2) };
                         _history.Execute(new AddSyncGroupCommand(_project, dup), allowMerge: false);
                     });
-                    AddContextItem(ref id, Loc.T("context_menu.delete_sync", "Delete Sync Lock  [Del]"),
+                    AddContextItem(ref id, Loc.T("context_menu.delete_sync"),
                         () => _history.Execute(new RemoveSyncGroupCommand(_project, hitSync.SyncId), allowMerge: false));
                 }
                 else
                 {
                     AddContextItem(
                         ref id,
-                        Loc.T("context_menu.add_sync_here", "Add Sync Lock Here"),
+                        Loc.T("context_menu.add_sync_here"),
                         () => AddSyncGroupAtTime(_contextClickTime),
                         disabled: _project.CharacterTracks.Count < 2);
                 }
@@ -2657,21 +2657,21 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
             case SequencerRowKind.SceneProp when row.SceneProp is SceneProp prop:
             {
-                AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameProp(prop.PropId));
-                AddContextItem(ref id, Loc.T("context_menu.toggle_visibility", "Toggle Visibility"), () =>
+                AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameProp(prop.PropId));
+                AddContextItem(ref id, Loc.T("context_menu.toggle_visibility"), () =>
                 {
                     if (_project.TryGetProp(prop.PropId) is SceneProp cur)
                         _history.Execute(new UpdateScenePropCommand(_project, cur with { Visible = !cur.Visible }), allowMerge: false);
                 });
-                AddContextItem(ref id, Loc.T("context_menu.remove_prop", "Remove Prop  [Del]"),
+                AddContextItem(ref id, Loc.T("context_menu.remove_prop"),
                     () => _history.Execute(new RemoveScenePropCommand(_project, prop.PropId), allowMerge: false));
                 break;
             }
 
             case SequencerRowKind.SceneScenery when row.SceneScenery is SceneScenery scenery:
             {
-                AddContextItem(ref id, Loc.T("context_menu.rename", "Rename...  [F2]"), () => PromptRenameScenery(scenery.SceneryId));
-                AddContextItem(ref id, Loc.T("context_menu.toggle_visibility", "Toggle Visibility"), () =>
+                AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameScenery(scenery.SceneryId));
+                AddContextItem(ref id, Loc.T("context_menu.toggle_visibility"), () =>
                 {
                     if (_project.TryGetScenery(scenery.SceneryId) is SceneScenery cur)
                         _history.Execute(new UpdateSceneSceneryCommand(_project, cur with { Visible = !cur.Visible }), allowMerge: false);
@@ -2685,7 +2685,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _contextMenu.AddSeparator();
         AddContextItem(
             ref id,
-            Loc.FormatFallback("context_menu.jump_playhead", "Jump Playhead Here ({0}s)", roundedTime.ToString("0.00", CultureInfo.InvariantCulture)),
+            Loc.Format("context_menu.jump_playhead", roundedTime.ToString("0.00", CultureInfo.InvariantCulture)),
             () => ScrubRequested?.Invoke(_contextClickTime));
 
         PopupContextMenuAtCursor();
@@ -2735,7 +2735,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
         box.AddChild(new Label
         {
-            Text = $"  ↳ Transform ({cueCount})",
+            Text = Loc.Format("timeline.transform_row", cueCount),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             ClipText = true,
             Modulate = new Color(0.56f, 0.88f, 0.98f)
@@ -2744,7 +2744,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         var addBtn = new Button
         {
             Text = "+",
-            TooltipText = "Add or merge instantaneous Move/Rotate/Scale cue at playhead",
+            TooltipText = Loc.T("timeline.add_transform_cue_tooltip"),
             CustomMinimumSize = new Vector2(22, 0)
         };
         addBtn.Pressed += () => AddTransformCueAtTime(targetKind, ownerId, _playbackTime);

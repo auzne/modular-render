@@ -50,7 +50,7 @@ public sealed partial class CharacterImportDialog : Window
     {
         _rigAdapter = rigAdapter ?? throw new ArgumentNullException(nameof(rigAdapter));
 
-        Title = "Import Character Model (.glb / .gltf / .vrm / .pmx / .pmd)";
+        Title = Loc.T("char_import.title");
         Size = new Vector2I(600, 440);
         MinSize = new Vector2I(520, 380);
         Exclusive = false;
@@ -75,7 +75,7 @@ public sealed partial class CharacterImportDialog : Window
 
         root.AddChild(new Label
         {
-            Text = "Import rigged glTF 2.0 (.glb / .gltf), VRM 0.x/1.0 (.vrm), or native MMD (.pmx / .pmd) characters directly — zero external tools required. Supports Godot, Mixamo, Rigify, VRM, and Japanese/English MMD rigs, SpringBone physics, and morphs.",
+            Text = Loc.T("char_import.description"),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
         });
@@ -83,13 +83,13 @@ public sealed partial class CharacterImportDialog : Window
         var fileRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         _filePathEdit = new LineEdit
         {
-            PlaceholderText = "Select a .glb, .gltf, .vrm, .pmx, or .pmd character file...",
+            PlaceholderText = Loc.T("char_import.file_placeholder"),
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             Editable = false
         };
         fileRow.AddChild(_filePathEdit);
 
-        var browseBtn = new Button { Text = "Browse..." };
+        var browseBtn = new Button { Text = Loc.T("common.browse") };
         browseBtn.Pressed += OpenFileBrowser;
         fileRow.AddChild(browseBtn);
         root.AddChild(fileRow);
@@ -103,15 +103,15 @@ public sealed partial class CharacterImportDialog : Window
         grid.AddThemeConstantOverride("v_separation", 6);
         root.AddChild(grid);
 
-        grid.AddChild(new Label { Text = "Display Name" });
+        grid.AddChild(new Label { Text = Loc.T("char_import.display_name") });
         _displayNameEdit = new LineEdit
         {
-            PlaceholderText = "Character Name",
+            PlaceholderText = Loc.T("char_import.display_name_placeholder"),
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
         };
         grid.AddChild(_displayNameEdit);
 
-        grid.AddChild(new Label { Text = "Scale" });
+        grid.AddChild(new Label { Text = Loc.T("char_import.scale") });
         _scaleSpin = new SpinBox
         {
             MinValue = 0.05,
@@ -123,17 +123,17 @@ public sealed partial class CharacterImportDialog : Window
         };
         grid.AddChild(_scaleSpin);
 
-        grid.AddChild(new Label { Text = "Body Types / Races" });
+        grid.AddChild(new Label { Text = Loc.T("char_import.body_types") });
         _bodyTypesEdit = new LineEdit
         {
-            PlaceholderText = "Optional (csv): humanoid, bird, dog, cat...",
+            PlaceholderText = Loc.T("char_import.body_types_placeholder"),
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
         };
         grid.AddChild(_bodyTypesEdit);
 
         root.AddChild(new Label
         {
-            Text = "Rig & Skeleton Inspection",
+            Text = Loc.T("char_import.rig_inspection"),
             Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
         });
 
@@ -143,7 +143,7 @@ public sealed partial class CharacterImportDialog : Window
             FitContent = false,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill,
-            Text = "Choose a character file to inspect its skeleton and canonical bone mapping."
+            Text = Loc.T("char_import.rig_prompt")
         };
         root.AddChild(_rigReportLabel);
 
@@ -152,8 +152,8 @@ public sealed partial class CharacterImportDialog : Window
 
         _doneBtn = new Button
         {
-            Text = "Done",
-            TooltipText = "Save this character to your Asset Browser library without spawning or replacing an active character",
+            Text = Loc.T("char_import.done"),
+            TooltipText = Loc.T("char_import.done_tooltip"),
             Disabled = true
         };
         _doneBtn.Pressed += () => SubmitImport(ImportSubmitAction.SaveToLibraryOnly);
@@ -161,7 +161,7 @@ public sealed partial class CharacterImportDialog : Window
 
         _applyActiveBtn = new Button
         {
-            Text = "Apply to Active Character",
+            Text = Loc.T("char_import.apply_active"),
             Disabled = true
         };
         _applyActiveBtn.Pressed += () => SubmitImport(ImportSubmitAction.ApplyToActive);
@@ -169,13 +169,13 @@ public sealed partial class CharacterImportDialog : Window
 
         _spawnNewBtn = new Button
         {
-            Text = "Spawn New Character",
+            Text = Loc.T("char_import.spawn_new"),
             Disabled = true
         };
         _spawnNewBtn.Pressed += () => SubmitImport(ImportSubmitAction.SpawnNew);
         buttonsRow.AddChild(_spawnNewBtn);
 
-        var cancelBtn = new Button { Text = "Cancel" };
+        var cancelBtn = new Button { Text = Loc.T("common.cancel") };
         cancelBtn.Pressed += Hide;
         buttonsRow.AddChild(cancelBtn);
         root.AddChild(buttonsRow);
@@ -198,7 +198,7 @@ public sealed partial class CharacterImportDialog : Window
         {
             _fileDialog = new FileDialog
             {
-                Title = "Select Rigged Character Model (.glb / .gltf / .vrm / .fbx / .pmx / .pmd)",
+                Title = Loc.T("char_import.picker_title"),
                 FileMode = FileDialog.FileModeEnum.OpenFile,
                 Access = FileDialog.AccessEnum.Filesystem,
                 UseNativeDialog = !string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase),
@@ -229,7 +229,7 @@ public sealed partial class CharacterImportDialog : Window
 
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {
-            _rigReportLabel.Text = "[color=#f26b6b]File does not exist.[/color]";
+            _rigReportLabel.Text = Loc.T("char_import.file_missing");
             return;
         }
 
@@ -238,7 +238,7 @@ public sealed partial class CharacterImportDialog : Window
 
         var defaultName = Path.GetFileNameWithoutExtension(fullPath);
         if (string.IsNullOrWhiteSpace(defaultName))
-            defaultName = "Imported Character";
+            defaultName = Loc.T("char_import.default_name");
         _displayNameEdit.Text = defaultName;
 
         try
@@ -259,45 +259,50 @@ public sealed partial class CharacterImportDialog : Window
 
             var statusColor = mapping.IsValidHumanoid ? "#6de89c" : "#f5c451";
             var statusHeader = mapping.IsValidHumanoid
-                ? "Valid Humanoid Rig Detected"
-                : "Partial / Non-Humanoid Rig (Still Importable)";
+                ? Loc.T("char_import.valid_humanoid")
+                : Loc.T("char_import.partial_rig");
 
             var lines = new List<string>
             {
                 $"[b][color={statusColor}]{statusHeader}[/color][/b]",
-                $"Format: [b]{mapping.FormatName}[/b]  |  Skeleton Bones: [b]{mapping.AllSkeletonBones.Count}[/b]  |  Canonical Mapped: [b]{mapping.MappedBones.Count}[/b]  |  Fingers: [b]{fingerCount}/30[/b]  |  Toes: [b]{toeCount}/2[/b]"
+                Loc.Format("char_import.rig_summary", mapping.FormatName, mapping.AllSkeletonBones.Count, mapping.MappedBones.Count, fingerCount, toeCount)
             };
 
             if (!string.IsNullOrWhiteSpace(mapping.VrmVersionLabel))
             {
                 var isMmd = mapping.VrmVersionLabel.StartsWith("MMD", StringComparison.OrdinalIgnoreCase);
                 var authorSuffix = !string.IsNullOrWhiteSpace(mapping.ModelAuthor)
-                    ? $"  |  Author: [b]{mapping.ModelAuthor}[/b]"
+                    ? Loc.Format("char_import.author_suffix", mapping.ModelAuthor)
                     : string.Empty;
-                var morphLabel = isMmd ? "Vertex Morphs" : "Expressions";
-                var matLabel = isMmd ? "Materials" : "MToon Materials";
-                lines.Add(
-                    $"[color=#7fd8ff]{mapping.VrmVersionLabel} Features:[/color] " +
-                    $"{morphLabel}: [b]{mapping.ExpressionPresetCount}[/b]  |  " +
-                    $"{matLabel}: [b]{mapping.MToonMaterialCount}[/b]  |  " +
-                    $"SpringBone: [b]{mapping.SpringChainCount} chain(s), {mapping.SpringColliderCount} collider(s)[/b]{authorSuffix}");
+                var morphLabel = isMmd ? Loc.T("char_import.morphs_mmd") : Loc.T("char_import.morphs_vrm");
+                var matLabel = isMmd ? Loc.T("char_import.materials_mmd") : Loc.T("char_import.materials_vrm");
+                lines.Add(Loc.Format(
+                    "char_import.features_line",
+                    mapping.VrmVersionLabel,
+                    morphLabel,
+                    mapping.ExpressionPresetCount,
+                    matLabel,
+                    mapping.MToonMaterialCount,
+                    mapping.SpringChainCount,
+                    mapping.SpringColliderCount,
+                    authorSuffix));
             }
 
             if (mapping.UnmappedRequiredBones.Count > 0)
             {
-                lines.Add($"[color=#f5c451]Unmapped Core Humanoid Bones:[/color] {string.Join(", ", mapping.UnmappedRequiredBones)}");
-                lines.Add("[color=#9fb0c2]Note: Non-humanoid rigs (e.g., birds, dogs, custom creatures) can still be imported; extra bones animate via direct name + rest-pose delta retargeting.[/color]");
+                lines.Add(Loc.Format("char_import.unmapped_bones", string.Join(", ", mapping.UnmappedRequiredBones)));
+                lines.Add(Loc.T("char_import.non_humanoid_note"));
             }
             else
             {
-                lines.Add("[color=#9fb0c2]Ready for automatic cross-rig retargeting, mirroring, Contact IK, and .mrender project bundling.[/color]");
+                lines.Add(Loc.T("char_import.ready_note"));
             }
 
             _rigReportLabel.Text = string.Join("\n", lines);
         }
         catch (Exception ex)
         {
-            _rigReportLabel.Text = $"[color=#f26b6b]Failed to inspect character rig:[/color]\n{ex.Message}";
+            _rigReportLabel.Text = Loc.Format("char_import.inspect_failed", ex.Message);
         }
     }
 

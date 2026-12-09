@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
 using ModularRender.Core.Localization;
 using Xunit;
 
@@ -50,11 +53,11 @@ public sealed class LocalizationCatalogTests
 
         Assert.True(registry.SetActiveLocale("pt-BR"));
         Assert.Equal("Arquivo", registry.Get("menu.file.title"));
-        // Missing key in pt-BR falls back to English catalog
-        Assert.Equal("Save demo.mrender", registry.Format("menu.file.save", null, "demo.mrender"));
-        // Missing key everywhere falls back to explicit fallback or key
-        Assert.Equal("Inline Fallback", registry.Get("missing.key", "Inline Fallback"));
-        Assert.Equal("missing.key", registry.Get("missing.key"));
+        // Missing key in pt-BR resolves from the English base catalog
+        Assert.Equal("Save demo.mrender", registry.Format("menu.file.save", "demo.mrender"));
+        // Missing key everywhere returns empty string (no inline fallback)
+        Assert.Equal(string.Empty, registry.Get("missing.key"));
+        Assert.Equal(string.Empty, registry.Format("missing.key", "arg"));
     }
 
     [Fact]
@@ -72,6 +75,43 @@ public sealed class LocalizationCatalogTests
         Assert.True(catalog.TryGetString("diagnostics.errors_filter", out _));
         Assert.True(catalog.TryGetString("notifications.open_folder", out _));
         Assert.True(catalog.TryGetString("map.expand_groups", out _));
+    }
+
+    [Fact]
+    public void AllAppLocKeys_ExistInEnglishLocaleCatalog_AndNoFallbackCallsRemain()
+    {
+        var repoRoot = FindRepoRoot();
+        var enPath = Path.Combine(repoRoot, "src", "ModularRender.App", "Resources", "Locales", "en.json");
+        var scriptsDir = Path.Combine(repoRoot, "src", "ModularRender.App", "scripts");
+        var catalog = LocalizationCatalog.LoadFromFile(enPath);
+
+        var locKeyRegex = new Regex(@"\bLoc\.(?:T|Format)\s*\(\s*""([^""]+)""", RegexOptions.Compiled);
+        var fallbackCallRegex = new Regex(@"\bLoc\.FormatFallback\b", RegexOptions.Compiled);
+
+        var missingKeys = new SortedSet<string>(StringComparer.Ordinal);
+        var referencedKeys = new HashSet<string>(StringComparer.Ordinal);
+        var fallbackHits = new List<string>();
+
+        foreach (var file in Directory.EnumerateFiles(scriptsDir, "*.cs", SearchOption.AllDirectories))
+        {
+            var text = File.ReadAllText(file);
+            if (fallbackCallRegex.IsMatch(text))
+                fallbackHits.Add(Path.GetRelativePath(repoRoot, file));
+
+            foreach (Match match in locKeyRegex.Matches(text))
+            {
+                var key = match.Groups[1].Value;
+                referencedKeys.Add(key);
+                if (!catalog.TryGetString(key, out _))
+                    missingKeys.Add(key);
+            }
+        }
+
+        Assert.Empty(fallbackHits);
+        Assert.True(referencedKeys.Count >= 500, $"Expected comprehensive localization key usage, found {referencedKeys.Count}.");
+        Assert.True(
+            missingKeys.Count == 0,
+            $"Found {missingKeys.Count} localization key(s) referenced in C# but missing from en.json: {string.Join(", ", missingKeys)}");
     }
 
     private static string FindRepoRoot()

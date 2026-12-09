@@ -569,28 +569,28 @@ public sealed class AnimationGraphController
             var outgoingBridge = LastCompiledTrack?.ResolvedBridges
                 .FirstOrDefault(b => string.Equals(b.FromNodeId, targetNodeId, StringComparison.Ordinal));
 
-            _contextMenu.AddItem(Loc.T("context_menu.cut", "Cut  [Ctrl+X]"), MenuCut);
-            _contextMenu.AddItem(Loc.T("context_menu.copy", "Copy  [Ctrl+C]"), MenuCopy);
-            _contextMenu.AddItem(Loc.T("context_menu.paste", "Paste  [Ctrl+V]"), MenuPaste);
+            _contextMenu.AddItem(Loc.T("context_menu.cut"), MenuCut);
+            _contextMenu.AddItem(Loc.T("context_menu.copy"), MenuCopy);
+            _contextMenu.AddItem(Loc.T("context_menu.paste"), MenuPaste);
             _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuPaste), !HasClipboardNodes);
-            _contextMenu.AddItem(Loc.T("context_menu.duplicate", "Duplicate  [Ctrl+D]"), MenuDuplicate);
+            _contextMenu.AddItem(Loc.T("context_menu.duplicate"), MenuDuplicate);
 
             _contextMenu.AddSeparator();
-            _contextMenu.AddItem(Loc.T("context_menu.set_entry", "Set as Entry Node"), MenuSetEntry);
+            _contextMenu.AddItem(Loc.T("context_menu.set_entry"), MenuSetEntry);
             _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuSetEntry), isEntry);
 
-            _contextMenu.AddItem(Loc.T("context_menu.disconnect_links", "Disconnect Links"), MenuDisconnect);
+            _contextMenu.AddItem(Loc.T("context_menu.disconnect_links"), MenuDisconnect);
             _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuDisconnect), !hasAnyLinks);
 
             if (outgoingBridge is not null)
-                _contextMenu.AddItem(Loc.T("context_menu.expand_bridge", "Expand Smart Bridge into Nodes"), MenuExpandBridge);
+                _contextMenu.AddItem(Loc.T("context_menu.expand_bridge"), MenuExpandBridge);
 
             _contextMenu.AddSeparator();
-            _contextMenu.AddItem(Loc.T("context_menu.delete", "Delete  [Del]"), MenuDelete);
+            _contextMenu.AddItem(Loc.T("context_menu.delete"), MenuDelete);
         }
         else
         {
-            _contextMenu.AddItem(Loc.T("context_menu.paste_here", "Paste Here  [Ctrl+V]"), MenuPaste);
+            _contextMenu.AddItem(Loc.T("context_menu.paste_here"), MenuPaste);
             _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuPaste), !HasClipboardNodes);
 
             var grouped = _library.GetAllGroups()
@@ -612,20 +612,20 @@ public sealed class AnimationGraphController
                     _addAnimSubmenu.AddItem($"[{anim.GroupId}] {anim.EffectiveDisplayName}", idx);
                 }
 
-                _contextMenu.AddSubmenuNodeItem(Loc.T("context_menu.add_animation", "Add Animation"), _addAnimSubmenu);
+                _contextMenu.AddSubmenuNodeItem(Loc.T("context_menu.add_animation"), _addAnimSubmenu);
             }
 
             _contextMenu.AddSeparator();
-            _contextMenu.AddItem(Loc.T("context_menu.select_all", "Select All  [Ctrl+A]"), MenuSelectAll);
+            _contextMenu.AddItem(Loc.T("context_menu.select_all"), MenuSelectAll);
             _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuSelectAll), Graph.Nodes.Count == 0);
 
             _contextMenu.AddSeparator();
             var undoLabel = History.CanUndo
-                ? $"{Loc.T("menu.edit.undo", "Undo")}: {History.UndoDescription}"
-                : Loc.T("menu.edit.undo", "Undo");
+                ? $"{Loc.T("menu.edit.undo")}: {History.UndoDescription}"
+                : Loc.T("menu.edit.undo");
             var redoLabel = History.CanRedo
-                ? $"{Loc.T("menu.edit.redo", "Redo")}: {History.RedoDescription}"
-                : Loc.T("menu.edit.redo", "Redo");
+                ? $"{Loc.T("menu.edit.redo")}: {History.RedoDescription}"
+                : Loc.T("menu.edit.redo");
             _contextMenu.AddItem(undoLabel, MenuUndo);
             _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuUndo), !History.CanUndo);
             _contextMenu.AddItem(redoLabel, MenuRedo);
@@ -1020,7 +1020,7 @@ public sealed class AnimationGraphController
         {
             var bridgeNames = bridge.IntermediateAnimationIds
                 .Select(id => _library.TryGetAnimation(id, out var bAnim) && bAnim is not null ? bAnim.EffectiveDisplayName : id);
-            visual.BridgeLabel.Text = $"Bridge ({bridge.Mode}): {string.Join(" -> ", bridgeNames)}";
+            visual.BridgeLabel.Text = Loc.Format("graph.bridge_label", bridge.Mode, string.Join(" -> ", bridgeNames));
             visual.BridgeLabel.Visible = true;
         }
         else
