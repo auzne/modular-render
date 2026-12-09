@@ -102,7 +102,7 @@ public sealed partial class FolderImportResultsDialog : Window
     private readonly HBoxContainer _filterBar;
     private readonly Button _selectAllBtn;
     private readonly Button _selectNoneBtn;
-    private readonly Tree _tree;
+    private readonly ResizableColumnTree _tree;
     private readonly Label _emptyStateLabel;
     private readonly Button _openFolderBtn;
     private readonly Button _copySummaryBtn;
@@ -122,6 +122,9 @@ public sealed partial class FolderImportResultsDialog : Window
     private TreeItem? _contextItem;
     private bool _showPathColumn;
     private bool _suppressItemEdited;
+    private int? _customNameWidthPx;
+    private int? _customTypeWidthPx;
+    private int? _customPathWidthPx;
 
     public FolderImportResultsDialog()
     {
@@ -249,7 +252,7 @@ public sealed partial class FolderImportResultsDialog : Window
         _filterBar.AddChild(_selectNoneBtn);
 
         // Results list tree (Checkbox + Name + Type + [optional Path] + Status)
-        _tree = new Tree
+        _tree = new ResizableColumnTree
         {
             Columns = 4,
             ColumnTitlesVisible = true,
@@ -259,6 +262,8 @@ public sealed partial class FolderImportResultsDialog : Window
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill
         };
+        _tree.SetColumnResizable(ColCheck, false);
+        _tree.ColumnResized += OnTreeColumnResized;
         ApplyTreeColumnLayout();
 
         _tree.ItemEdited += OnTreeItemEdited;
@@ -511,8 +516,23 @@ public sealed partial class FolderImportResultsDialog : Window
         return string.IsNullOrWhiteSpace(name) ? rootDirectory : name;
     }
 
+    private void OnTreeColumnResized(int column, int newWidthPx)
+    {
+        if (column == ColName)
+            _customNameWidthPx = newWidthPx;
+        else if (column == ColType)
+            _customTypeWidthPx = newWidthPx;
+        else if (_showPathColumn && column == 3)
+            _customPathWidthPx = newWidthPx;
+    }
+
     private void ApplyTreeColumnLayout()
     {
+        _tree.SetColumnResizable(ColCheck, false);
+        _tree.SetColumnMinResizeWidth(ColCheck, 34);
+        _tree.SetColumnMinResizeWidth(ColName, 100);
+        _tree.SetColumnMinResizeWidth(ColType, 95);
+
         if (_showPathColumn)
         {
             _tree.Columns = 5;
@@ -522,23 +542,45 @@ public sealed partial class FolderImportResultsDialog : Window
             _tree.SetColumnTitle(3, "Relative Path");
             _tree.SetColumnTitle(4, "Status");
 
+            _tree.SetColumnMinResizeWidth(3, 110);
+            _tree.SetColumnMinResizeWidth(4, 100);
+
             _tree.SetColumnExpand(ColCheck, false);
             _tree.SetColumnCustomMinimumWidth(ColCheck, 34);
 
-            _tree.SetColumnExpand(ColName, true);
-            _tree.SetColumnExpandRatio(ColName, 26);
+            if (_customNameWidthPx.HasValue)
+            {
+                _tree.SetColumnExpand(ColName, false);
+                _tree.SetColumnCustomMinimumWidth(ColName, _customNameWidthPx.Value);
+            }
+            else
+            {
+                _tree.SetColumnExpand(ColName, true);
+                _tree.SetColumnExpandRatio(ColName, 26);
+                _tree.SetColumnCustomMinimumWidth(ColName, 100);
+            }
             _tree.SetColumnClipContent(ColName, true);
 
             _tree.SetColumnExpand(ColType, false);
-            _tree.SetColumnCustomMinimumWidth(ColType, 145);
+            _tree.SetColumnCustomMinimumWidth(ColType, _customTypeWidthPx ?? 145);
             _tree.SetColumnClipContent(ColType, true);
 
-            _tree.SetColumnExpand(3, true);
-            _tree.SetColumnExpandRatio(3, 32);
+            if (_customPathWidthPx.HasValue)
+            {
+                _tree.SetColumnExpand(3, false);
+                _tree.SetColumnCustomMinimumWidth(3, _customPathWidthPx.Value);
+            }
+            else
+            {
+                _tree.SetColumnExpand(3, true);
+                _tree.SetColumnExpandRatio(3, 32);
+                _tree.SetColumnCustomMinimumWidth(3, 110);
+            }
             _tree.SetColumnClipContent(3, true);
 
             _tree.SetColumnExpand(4, true);
             _tree.SetColumnExpandRatio(4, 24);
+            _tree.SetColumnCustomMinimumWidth(4, 100);
             _tree.SetColumnClipContent(4, true);
         }
         else
@@ -549,19 +591,31 @@ public sealed partial class FolderImportResultsDialog : Window
             _tree.SetColumnTitle(ColType, "Type");
             _tree.SetColumnTitle(3, "Status");
 
+            _tree.SetColumnMinResizeWidth(3, 100);
+
             _tree.SetColumnExpand(ColCheck, false);
             _tree.SetColumnCustomMinimumWidth(ColCheck, 34);
 
-            _tree.SetColumnExpand(ColName, true);
-            _tree.SetColumnExpandRatio(ColName, 40);
+            if (_customNameWidthPx.HasValue)
+            {
+                _tree.SetColumnExpand(ColName, false);
+                _tree.SetColumnCustomMinimumWidth(ColName, _customNameWidthPx.Value);
+            }
+            else
+            {
+                _tree.SetColumnExpand(ColName, true);
+                _tree.SetColumnExpandRatio(ColName, 40);
+                _tree.SetColumnCustomMinimumWidth(ColName, 100);
+            }
             _tree.SetColumnClipContent(ColName, true);
 
             _tree.SetColumnExpand(ColType, false);
-            _tree.SetColumnCustomMinimumWidth(ColType, 165);
+            _tree.SetColumnCustomMinimumWidth(ColType, _customTypeWidthPx ?? 165);
             _tree.SetColumnClipContent(ColType, true);
 
             _tree.SetColumnExpand(3, true);
             _tree.SetColumnExpandRatio(3, 36);
+            _tree.SetColumnCustomMinimumWidth(3, 100);
             _tree.SetColumnClipContent(3, true);
         }
     }
