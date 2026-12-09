@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Uploaded Release build artifacts from CI (`ci-build-<os>`) with NuGet caching and reused them in CD packaging jobs (along with shared Godot Linux binary caching), removing duplicate Core unit test runs during release packaging.
 
 ### Fixed
+- **Windows CD Hang After `savepack` (`.github/workflows/cd.yml`, `.github/workflows/ci.yml`)**: Disabled persistent `.NET`/MSBuild background compiler servers (`DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER=1`, `MSBUILDDISABLENODEREUSE=1`, `UseSharedCompilation=false`) so Godot's Windows console wrapper (`*_console.exe`) no longer waits indefinitely for lingering `VBCSCompiler`/MSBuild child processes after `--export-release`, and added `timeout-minutes: 30` to Linux and Windows packaging jobs.
 - **Version Bump Changelog Spacing (`tools/bump_version.py`, `CHANGELOG.md`)**: Fixed `update_changelog` consuming the empty line between the newly inserted version heading (`## [X.Y.Z] - YYYY-MM-DD`) and the first section header (`### Added`), and restored the blank line under `0.15.0`.
 
 ## [0.15.0] - 2026-12-08
