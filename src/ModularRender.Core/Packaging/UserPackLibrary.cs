@@ -28,7 +28,7 @@ public sealed record ImportedPackRecord
 /// </summary>
 public sealed class UserPackLibrary
 {
-    private const int MaxEntries = 64;
+    private const int MaxEntries = 512;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -93,6 +93,67 @@ public sealed class UserPackLibrary
 
         Save();
         return record;
+    }
+
+    public bool Rename(string id, string newDisplayName)
+    {
+        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(newDisplayName))
+            return false;
+
+        var idx = _entries.FindIndex(e => string.Equals(e.Id, id, StringComparison.Ordinal));
+        if (idx < 0)
+            return false;
+
+        var cleanName = newDisplayName.Trim();
+        if (string.Equals(_entries[idx].DisplayName, cleanName, StringComparison.Ordinal))
+            return false;
+
+        _entries[idx] = _entries[idx] with { DisplayName = cleanName };
+        Save();
+        return true;
+    }
+
+    public ImportedPackRecord? Relink(
+        string id,
+        string newFilePath,
+        string? newPackId = null,
+        string? newVersion = null,
+        int? animationCount = null,
+        int? characterCount = null)
+    {
+        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(newFilePath))
+            return null;
+
+        var idx = _entries.FindIndex(e => string.Equals(e.Id, id, StringComparison.Ordinal));
+        if (idx < 0)
+            return null;
+
+        var fullPath = Path.GetFullPath(newFilePath);
+        var resolvedPackId = string.IsNullOrWhiteSpace(newPackId) ? _entries[idx].PackId : newPackId.Trim();
+
+        for (var i = _entries.Count - 1; i >= 0; i--)
+        {
+            if (i != idx &&
+                (string.Equals(_entries[i].FilePath, fullPath, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(_entries[i].PackId, resolvedPackId, StringComparison.Ordinal)))
+            {
+                _entries.RemoveAt(i);
+                if (i < idx)
+                    idx--;
+            }
+        }
+
+        var updated = _entries[idx] with
+        {
+            FilePath = fullPath,
+            PackId = resolvedPackId,
+            Version = newVersion ?? _entries[idx].Version,
+            AnimationCount = animationCount ?? _entries[idx].AnimationCount,
+            CharacterCount = characterCount ?? _entries[idx].CharacterCount
+        };
+        _entries[idx] = updated;
+        Save();
+        return updated;
     }
 
     public bool Remove(string filePathOrPackId)

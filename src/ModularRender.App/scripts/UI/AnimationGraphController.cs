@@ -98,9 +98,25 @@ public sealed class AnimationGraphController
     public CommandHistory History { get; }
     public CompiledTrack? LastCompiledTrack { get; private set; }
     public string? SelectedNodeId { get; private set; }
+    public bool IsPlaybackLocked { get; private set; }
 
     public event Action<CompiledTrack>? TrackCompiled;
     public event Action<string?>? SelectionChanged;
+    public event Action<string>? EditBlockedDuringPlayback;
+
+    public void SetPlaybackEditLocked(bool locked)
+    {
+        IsPlaybackLocked = locked;
+    }
+
+    private bool CheckBlockedDuringPlayback()
+    {
+        if (!IsPlaybackLocked)
+            return false;
+
+        EditBlockedDuringPlayback?.Invoke("Pause playback before editing the Scene Flow Graph.");
+        return true;
+    }
 
     public void LoadGraph(SceneFlowGraph newGraph)
     {
@@ -137,6 +153,9 @@ public sealed class AnimationGraphController
 
     public string AddAnimationNode(string animationId, bool connectFromSelected = false, GraphPosition? explicitPosition = null)
     {
+        if (CheckBlockedDuringPlayback())
+            return SelectedNodeId ?? string.Empty;
+
         if (!_library.TryGetAnimation(animationId, out var anim) || anim is null)
             throw new KeyNotFoundException($"Animation '{animationId}' was not found in the library.");
 
@@ -182,6 +201,9 @@ public sealed class AnimationGraphController
 
     public void UpdateNodeParameters(string nodeId, NodeParameters newParameters)
     {
+        if (CheckBlockedDuringPlayback())
+            return;
+
         if (!Graph.Nodes.ContainsKey(nodeId))
             return;
 
@@ -193,6 +215,9 @@ public sealed class AnimationGraphController
 
     public void SetEntryNode(string nodeId)
     {
+        if (CheckBlockedDuringPlayback())
+            return;
+
         if (!Graph.Nodes.ContainsKey(nodeId) || string.Equals(Graph.EntryNodeId, nodeId, StringComparison.Ordinal))
             return;
 
@@ -201,6 +226,9 @@ public sealed class AnimationGraphController
 
     public void RemoveNode(string nodeId)
     {
+        if (CheckBlockedDuringPlayback())
+            return;
+
         if (!Graph.Nodes.ContainsKey(nodeId))
             return;
 
@@ -214,6 +242,9 @@ public sealed class AnimationGraphController
 
     public void UpdateLink(SceneFlowLink updatedLink)
     {
+        if (CheckBlockedDuringPlayback())
+            return;
+
         if (!Graph.Links.ContainsKey(updatedLink.LinkId))
             return;
 
@@ -225,6 +256,9 @@ public sealed class AnimationGraphController
 
     public bool ExpandResolvedBridge(string linkId)
     {
+        if (CheckBlockedDuringPlayback())
+            return false;
+
         if (LastCompiledTrack is null)
             return false;
 
@@ -292,6 +326,9 @@ public sealed class AnimationGraphController
 
     public bool CutSelectedNodes()
     {
+        if (CheckBlockedDuringPlayback())
+            return false;
+
         if (!CopySelectedNodes())
             return false;
 
@@ -301,6 +338,9 @@ public sealed class AnimationGraphController
 
     public bool PasteNodes(GraphPosition? targetPosition = null)
     {
+        if (CheckBlockedDuringPlayback())
+            return false;
+
         if (_clipboardNodes.Count == 0)
             return false;
 
@@ -366,6 +406,9 @@ public sealed class AnimationGraphController
 
     public bool DuplicateSelectedNodes()
     {
+        if (CheckBlockedDuringPlayback())
+            return false;
+
         if (!CopySelectedNodes())
             return false;
 
@@ -374,6 +417,9 @@ public sealed class AnimationGraphController
 
     public void DeleteSelectedNodes()
     {
+        if (CheckBlockedDuringPlayback())
+            return;
+
         var ids = GetSelectedNodeIds();
         if (ids.Count == 0)
             return;
@@ -396,6 +442,9 @@ public sealed class AnimationGraphController
 
     public void DisconnectSelectedNodes()
     {
+        if (CheckBlockedDuringPlayback())
+            return;
+
         var ids = GetSelectedNodeIds();
         if (ids.Count == 0)
             return;
@@ -428,6 +477,9 @@ public sealed class AnimationGraphController
 
     public void Undo()
     {
+        if (CheckBlockedDuringPlayback())
+            return;
+
         if (!History.Undo())
             return;
 
@@ -440,6 +492,9 @@ public sealed class AnimationGraphController
 
     public void Redo()
     {
+        if (CheckBlockedDuringPlayback())
+            return;
+
         if (!History.Redo())
             return;
 
@@ -637,6 +692,9 @@ public sealed class AnimationGraphController
 
     private void OnConnectionRequest(StringName fromNodeName, long fromPort, StringName toNodeName, long toPort)
     {
+        if (CheckBlockedDuringPlayback())
+            return;
+
         var fromId = fromNodeName.ToString();
         var toId = toNodeName.ToString();
 
@@ -679,6 +737,9 @@ public sealed class AnimationGraphController
 
     private void OnDisconnectionRequest(StringName fromNodeName, long fromPort, StringName toNodeName, long toPort)
     {
+        if (CheckBlockedDuringPlayback())
+            return;
+
         var fromId = fromNodeName.ToString();
         var toId = toNodeName.ToString();
 
@@ -692,6 +753,9 @@ public sealed class AnimationGraphController
 
     private void OnDeleteNodesRequest(Godot.Collections.Array<StringName> nodesToDelete)
     {
+        if (CheckBlockedDuringPlayback())
+            return;
+
         var validIds = nodesToDelete
             .Select(n => n.ToString())
             .Where(id => Graph.Nodes.ContainsKey(id))
@@ -728,6 +792,17 @@ public sealed class AnimationGraphController
     {
         if (_isSyncing)
             return;
+
+        if (CheckBlockedDuringPlayback())
+        {
+            foreach (var (nodeId, visual) in _nodeVisuals)
+            {
+                if (_dragStartPositions.TryGetValue(nodeId, out var startPos))
+                    visual.Control.PositionOffset = new Vector2(startPos.X, startPos.Y);
+            }
+            _dragStartPositions.Clear();
+            return;
+        }
 
         var moveCommands = new List<IEditCommand>();
         foreach (var (nodeId, visual) in _nodeVisuals)

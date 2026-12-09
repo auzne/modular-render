@@ -23,6 +23,7 @@ public interface IPackAssetResolver
 public sealed class MultiPackAssetResolver : IPackAssetResolver
 {
     private readonly Dictionary<string, PackAssetSource> _sources = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string PackId, string RelativePath), string> _virtualFiles = new(VirtualFileKeyComparer.Instance);
     private readonly string _archiveCacheRoot;
 
     public MultiPackAssetResolver(string? archiveCacheRoot = null)
@@ -49,7 +50,32 @@ public sealed class MultiPackAssetResolver : IPackAssetResolver
     public bool UnregisterPack(string packId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packId);
+        ClearVirtualFiles(packId);
         return _sources.Remove(packId);
+    }
+
+    /// <summary>
+    /// Registers an individual file-backed virtual asset under <paramref name="packId"/> and
+    /// <paramref name="relativePath"/> (used for standalone imported <c>.vpd</c>/<c>.vmd</c> clips).
+    /// </summary>
+    public void RegisterVirtualFile(string packId, string relativePath, string absoluteFilePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(packId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(relativePath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(absoluteFilePath);
+
+        var normalized = NormalizeRelativePath(relativePath);
+        _virtualFiles[(packId, normalized)] = Path.GetFullPath(absoluteFilePath);
+    }
+
+    public void ClearVirtualFiles(string packId)
+    {
+        if (string.IsNullOrWhiteSpace(packId))
+            return;
+
+        var keys = _virtualFiles.Keys.Where(k => string.Equals(k.PackId, packId, StringComparison.Ordinal)).ToArray();
+        foreach (var k in keys)
+            _virtualFiles.Remove(k);
     }
 
     public bool HasPack(string packId)
@@ -79,10 +105,19 @@ public sealed class MultiPackAssetResolver : IPackAssetResolver
         if (string.IsNullOrWhiteSpace(relativePath) || HasPathTraversal(relativePath) || Path.IsPathRooted(relativePath))
             return false;
 
+        var normalized = NormalizeRelativePath(relativePath);
+        if (!string.IsNullOrWhiteSpace(packId) &&
+            _virtualFiles.TryGetValue((packId, normalized), out var virtualFullPath))
+        {
+            if (!File.Exists(virtualFullPath))
+                return false;
+
+            resolvedFilePath = virtualFullPath;
+            return true;
+        }
+
         if (!TrySelectSource(packId, out var resolvedPackId, out var source))
             return false;
-
-        var normalized = NormalizeRelativePath(relativePath);
         if (!source.IsArchive)
         {
             var combined = Path.GetFullPath(Path.Combine(source.SourcePath, normalized));
@@ -131,10 +166,19 @@ public sealed class MultiPackAssetResolver : IPackAssetResolver
         if (string.IsNullOrWhiteSpace(relativePath) || HasPathTraversal(relativePath) || Path.IsPathRooted(relativePath))
             return false;
 
+        var normalized = NormalizeRelativePath(relativePath);
+        if (!string.IsNullOrWhiteSpace(packId) &&
+            _virtualFiles.TryGetValue((packId, normalized), out var virtualFullPath))
+        {
+            if (!File.Exists(virtualFullPath))
+                return false;
+
+            data = File.ReadAllBytes(virtualFullPath);
+            return true;
+        }
+
         if (!TrySelectSource(packId, out _, out var source))
             return false;
-
-        var normalized = NormalizeRelativePath(relativePath);
         if (!source.IsArchive)
         {
             var combined = Path.GetFullPath(Path.Combine(source.SourcePath, normalized));
@@ -210,4 +254,18 @@ public sealed class MultiPackAssetResolver : IPackAssetResolver
     }
 
     private readonly record struct PackAssetSource(string SourcePath, bool IsArchive);
+
+    private sealed class VirtualFileKeyComparer : IEqualityComparer<(string PackId, string RelativePath)>
+    {
+        public static readonly VirtualFileKeyComparer Instance = new();
+
+        public bool Equals((string PackId, string RelativePath) x, (string PackId, string RelativePath) y) =>
+            string.Equals(x.PackId, y.PackId, StringComparison.Ordinal) &&
+            string.Equals(x.RelativePath, y.RelativePath, StringComparison.OrdinalIgnoreCase);
+
+        public int GetHashCode((string PackId, string RelativePath) obj) =>
+            HashCode.Combine(
+                StringComparer.Ordinal.GetHashCode(obj.PackId),
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.RelativePath));
+    }
 }

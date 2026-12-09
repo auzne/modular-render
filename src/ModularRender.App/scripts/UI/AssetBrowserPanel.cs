@@ -43,7 +43,10 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     private readonly UserCharacterLibrary? _userCharacters;
     private readonly UserPropLibrary? _userProps;
     private readonly UserPackLibrary? _userPacks;
+    private readonly UserMotionLibrary? _userMotions;
     private readonly IReadOnlySet<string>? _builtinPackIds;
+    private readonly PopupMenu _assetContextMenu;
+    private readonly Dictionary<int, Action> _assetContextActions = [];
 
     private readonly Button _tabAnimsBtn;
     private readonly Button _tabCharsBtn;
@@ -86,7 +89,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         UserCharacterLibrary? userCharacters = null,
         UserPropLibrary? userProps = null,
         UserPackLibrary? userPacks = null,
-        IReadOnlySet<string>? builtinPackIds = null)
+        IReadOnlySet<string>? builtinPackIds = null,
+        UserMotionLibrary? userMotions = null)
     {
         _library = library ?? throw new ArgumentNullException(nameof(library));
         _rigAdapter = rigAdapter ?? throw new ArgumentNullException(nameof(rigAdapter));
@@ -98,8 +102,17 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         _userCharacters = userCharacters;
         _userProps = userProps;
         _userPacks = userPacks;
+        _userMotions = userMotions;
         _builtinPackIds = builtinPackIds;
         _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
+
+        _assetContextMenu = new PopupMenu { Name = "AssetBrowserContextMenu" };
+        _assetContextMenu.IdPressed += id =>
+        {
+            if (_assetContextActions.TryGetValue((int)id, out var action))
+                action();
+        };
+        AddChild(_assetContextMenu);
 
         CustomMinimumSize = new Vector2(280, 0);
         SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -220,17 +233,36 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     public event Action<PackCharacterAsset>? SpawnCharacterTrackRequested;
     public event Action<ImportedCharacterRecord>? ApplyImportedCharacterRequested;
     public event Action<ImportedCharacterRecord>? SpawnImportedCharacterRequested;
+    public event Action<ImportedCharacterRecord>? RenameImportedCharacterRequested;
+    public event Action<ImportedCharacterRecord>? LocateImportedCharacterRequested;
     public event Action<ImportedCharacterRecord>? RemoveImportedCharacterRequested;
     public event Action? ImportCharacterModelRequested;
+    public event Action? ImportCharacterFolderRequested;
     public event Action<ScenePropKind>? AddPropRequested;
     public event Action? ImportPropModelRequested;
     public event Action? ImportSceneryModelRequested;
+    public event Action? ImportPropFolderRequested;
     public event Action<ImportedPropRecord>? SpawnImportedPropRequested;
     public event Action<ImportedPropRecord>? SpawnImportedSceneryRequested;
+    public event Action<ImportedPropRecord>? RenameImportedPropRequested;
+    public event Action<ImportedPropRecord>? LocateImportedPropRequested;
     public event Action<ImportedPropRecord>? RemoveImportedPropRequested;
+    public event Action<ImportedPackRecord>? RenameImportedPackRequested;
+    public event Action<ImportedPackRecord>? LocateImportedPackRequested;
     public event Action<ImportedPackRecord>? RemoveImportedPackRequested;
+    public event Action<ImportedMotionRecord>? RenameImportedMotionRequested;
+    public event Action<ImportedMotionRecord>? LocateImportedMotionRequested;
+    public event Action<ImportedMotionRecord>? RemoveImportedMotionRequested;
     public event Action? OpenPackCreatorRequested;
     public event Action? ImportPackRequested;
+    public event Action? ImportPackFolderRequested;
+    public event Action? ImportMmdMotionRequested;
+
+    public void SetPreviewMsaa(Godot.Viewport.Msaa msaa)
+    {
+        if (!_isHeadless)
+            _previewViewport.Msaa3D = msaa;
+    }
 
     public override void _Process(double delta)
     {
@@ -238,11 +270,12 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             return;
 
         var visible = IsVisibleInTree();
-        var desiredMode = visible ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Disabled;
+        var hasPreviewContent = _previewRig is not null || _previewPropNode is not null;
+        var desiredMode = visible && hasPreviewContent ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Disabled;
         if (_previewViewport.RenderTargetUpdateMode != desiredMode)
             _previewViewport.RenderTargetUpdateMode = desiredMode;
 
-        if (!visible)
+        if (!visible || !hasPreviewContent)
             return;
 
         var dt = (float)delta;
@@ -326,14 +359,107 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
     private void PopulateAnimationsList(string query)
     {
+        var importRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         var importAnimBtn = new Button
         {
-            Text = "+ Import Animation Pack / Clip (.mrpack / .mranim)...",
-            TooltipText = "Import an animation pack or single animation bundle (remembered across sessions)",
+            Text = "+ Pack...",
+            TooltipText = "Import an animation pack or single animation bundle (.mrpack / .mranim)",
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         importAnimBtn.Pressed += () => ImportPackRequested?.Invoke();
-        _listBox.AddChild(importAnimBtn);
+        importRow.AddChild(importAnimBtn);
+
+        var importMmdBtn = new Button
+        {
+            Text = "+ .vpd/.vmd...",
+            TooltipText = "Import an MMD pose (.vpd) or motion (.vmd) file directly into the Animations library",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        importMmdBtn.Pressed += () => ImportMmdMotionRequested?.Invoke();
+        importRow.AddChild(importMmdBtn);
+
+        var importFolderBtn = new Button
+        {
+            Text = "+ Folder...",
+            TooltipText = "Recursively import all compatible animation packs (.mrpack/.mranim) and MMD poses/motions (.vpd/.vmd) from a folder",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        importFolderBtn.Pressed += () => ImportPackFolderRequested?.Invoke();
+        importRow.AddChild(importFolderBtn);
+        _listBox.AddChild(importRow);
+
+        var motionByAnimId = new Dictionary<string, ImportedMotionRecord>(StringComparer.Ordinal);
+        var missingMotions = new List<ImportedMotionRecord>();
+        if (_userMotions is not null)
+        {
+            foreach (var m in _userMotions.Entries)
+            {
+                if (File.Exists(m.FilePath))
+                {
+                    motionByAnimId.TryAdd(m.AnimationId, m);
+                }
+                else if (string.IsNullOrEmpty(query) ||
+                         m.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                         m.FilePath.Contains(query, StringComparison.OrdinalIgnoreCase))
+                {
+                    missingMotions.Add(m);
+                }
+            }
+        }
+
+        if (missingMotions.Count > 0 && string.IsNullOrEmpty(_selectedPackFilter))
+        {
+            _listBox.AddChild(new Label
+            {
+                Text = $"Missing Imported Poses/Motions ({missingMotions.Count})",
+                Modulate = WorkspaceThemeManager.CurrentPalette.SeverityWarning
+            });
+
+            foreach (var missing in missingMotions)
+            {
+                var capturedMissing = missing;
+                var card = CreateCardShell();
+                var vbox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+                card.AddChild(vbox);
+
+                var top = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+                vbox.AddChild(top);
+
+                top.AddChild(new Label
+                {
+                    Text = $"{missing.DisplayName} (Missing)",
+                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                    ClipText = true,
+                    Modulate = WorkspaceThemeManager.CurrentPalette.SeverityWarning
+                });
+
+                var locateBtn = new Button
+                {
+                    Text = "Locate...",
+                    TooltipText = "Locate this missing .vpd/.vmd file on disk and relink it"
+                };
+                locateBtn.Pressed += () => LocateImportedMotionRequested?.Invoke(capturedMissing);
+                top.AddChild(locateBtn);
+
+                var removeBtn = new Button
+                {
+                    Text = "x",
+                    TooltipText = "Remove missing entry from workspace library"
+                };
+                removeBtn.Pressed += () => RemoveImportedMotionRequested?.Invoke(capturedMissing);
+                top.AddChild(removeBtn);
+
+                vbox.AddChild(new Label
+                {
+                    Text = $"{missing.FormatLabel} • {missing.FilePath}",
+                    ClipText = true,
+                    TooltipText = missing.FilePath,
+                    Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+                });
+
+                _listBox.AddChild(card);
+            }
+        }
 
         ModularAnimation? selectedGraphAnim = null;
         if (_graphController.SelectedNodeId is string selNodeId &&
@@ -399,6 +525,32 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             chainBtn.Pressed += () => _graphController.AddAnimationNode(captured.Id, connectFromSelected: true);
             topRow.AddChild(chainBtn);
 
+            if (string.Equals(anim.PackId, "user_mmd_motions", StringComparison.Ordinal) &&
+                motionByAnimId.TryGetValue(anim.AnimationId, out var motionRec))
+            {
+                var capturedMotion = motionRec;
+                var renBtn = new Button
+                {
+                    Text = "Ren",
+                    TooltipText = "Rename this imported pose/motion"
+                };
+                renBtn.Pressed += () => RenameImportedMotionRequested?.Invoke(capturedMotion);
+                topRow.AddChild(renBtn);
+
+                var removeBtn = new Button
+                {
+                    Text = "x",
+                    TooltipText = "Remove from workspace imported poses/motions (keeps file on disk)"
+                };
+                removeBtn.Pressed += () => RemoveImportedMotionRequested?.Invoke(capturedMotion);
+                topRow.AddChild(removeBtn);
+
+                card.RightClickAction = () => ShowImportedAssetContextMenu(
+                    onRename: () => RenameImportedMotionRequested?.Invoke(capturedMotion),
+                    onLocate: () => LocateImportedMotionRequested?.Invoke(capturedMotion),
+                    onRemove: () => RemoveImportedMotionRequested?.Invoke(capturedMotion));
+            }
+
             var partsSuffix = anim.AffectedBodyParts != BodyPartMask.FullBody
                 ? $" | {BodyPartMaskUtility.FormatDisplay(anim.AffectedBodyParts)}"
                 : string.Empty;
@@ -443,14 +595,25 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
     private void PopulateCharactersList(string query)
     {
+        var importRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         var importBtn = new Button
         {
-            Text = "+ Import Character Model (.glb / .gltf / .vrm / .fbx / .pmx / .pmd)...",
-            TooltipText = "Import a custom rigged character from Blender, Mixamo, VRoid, Sketchfab, or MMD",
+            Text = "+ Import Character...",
+            TooltipText = "Import a custom rigged character (.glb / .gltf / .vrm / .fbx / .pmx / .pmd)",
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         importBtn.Pressed += () => ImportCharacterModelRequested?.Invoke();
-        _listBox.AddChild(importBtn);
+        importRow.AddChild(importBtn);
+
+        var importFolderBtn = new Button
+        {
+            Text = "+ Folder...",
+            TooltipText = "Recursively import all compatible character models from a directory",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        importFolderBtn.Pressed += () => ImportCharacterFolderRequested?.Invoke();
+        importRow.AddChild(importFolderBtn);
+        _listBox.AddChild(importRow);
 
         var importedChars = _userCharacters is not null && string.IsNullOrEmpty(_selectedPackFilter)
             ? _userCharacters.Entries
@@ -501,6 +664,14 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                         PreviewImportedCharacter(captured);
                         card.AcceptEvent();
                     }
+                    else if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
+                    {
+                        ShowImportedAssetContextMenu(
+                            onRename: () => RenameImportedCharacterRequested?.Invoke(captured),
+                            onLocate: () => LocateImportedCharacterRequested?.Invoke(captured),
+                            onRemove: () => RemoveImportedCharacterRequested?.Invoke(captured));
+                        card.AcceptEvent();
+                    }
                 };
 
                 var vbox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Pass };
@@ -523,23 +694,42 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                             : WorkspaceThemeManager.CurrentPalette.TextPrimary
                 });
 
-                var applyBtn = new Button
+                if (fileExists)
                 {
-                    Text = Loc.T("browser.apply_char", "Apply"),
-                    Disabled = !fileExists,
-                    TooltipText = Loc.T("browser.apply_char_tooltip", "Switch the currently selected character track to this model (Undoable)")
-                };
-                applyBtn.Pressed += () => ApplyImportedCharacterRequested?.Invoke(captured);
-                top.AddChild(applyBtn);
+                    var applyBtn = new Button
+                    {
+                        Text = Loc.T("browser.apply_char", "Apply"),
+                        TooltipText = Loc.T("browser.apply_char_tooltip", "Switch the currently selected character track to this model (Undoable)")
+                    };
+                    applyBtn.Pressed += () => ApplyImportedCharacterRequested?.Invoke(captured);
+                    top.AddChild(applyBtn);
 
-                var spawnBtn = new Button
+                    var spawnBtn = new Button
+                    {
+                        Text = "+",
+                        TooltipText = Loc.T("browser.spawn_char_tooltip", "Add a new character track using this model")
+                    };
+                    spawnBtn.Pressed += () => SpawnImportedCharacterRequested?.Invoke(captured);
+                    top.AddChild(spawnBtn);
+
+                    var renameBtn = new Button
+                    {
+                        Text = "Ren",
+                        TooltipText = "Rename this imported character in the workspace library"
+                    };
+                    renameBtn.Pressed += () => RenameImportedCharacterRequested?.Invoke(captured);
+                    top.AddChild(renameBtn);
+                }
+                else
                 {
-                    Text = "+",
-                    Disabled = !fileExists,
-                    TooltipText = Loc.T("browser.spawn_char_tooltip", "Add a new character track using this model")
-                };
-                spawnBtn.Pressed += () => SpawnImportedCharacterRequested?.Invoke(captured);
-                top.AddChild(spawnBtn);
+                    var locateBtn = new Button
+                    {
+                        Text = "Locate...",
+                        TooltipText = "Locate this missing character file on disk and relink it"
+                    };
+                    locateBtn.Pressed += () => LocateImportedCharacterRequested?.Invoke(captured);
+                    top.AddChild(locateBtn);
+                }
 
                 var removeBtn = new Button
                 {
@@ -642,8 +832,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         var importRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         var importPropBtn = new Button
         {
-            Text = "+ Import Prop (.glb/.gltf/.fbx)...",
-            TooltipText = "Import a custom 3D prop model (remembered across sessions)",
+            Text = "+ Prop...",
+            TooltipText = "Import a custom 3D prop model (.glb / .gltf / .fbx)",
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         importPropBtn.Pressed += () => ImportPropModelRequested?.Invoke();
@@ -651,12 +841,21 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
         var importSceneryBtn = new Button
         {
-            Text = "+ Import Scenery...",
-            TooltipText = "Import a 3D scenery/environment model (remembered across sessions)",
+            Text = "+ Scenery...",
+            TooltipText = "Import a 3D scenery/environment model (.glb / .gltf / .fbx)",
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         importSceneryBtn.Pressed += () => ImportSceneryModelRequested?.Invoke();
         importRow.AddChild(importSceneryBtn);
+
+        var importFolderBtn = new Button
+        {
+            Text = "+ Folder...",
+            TooltipText = "Recursively import all compatible .glb/.gltf/.fbx props from a directory",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        importFolderBtn.Pressed += () => ImportPropFolderRequested?.Invoke();
+        importRow.AddChild(importFolderBtn);
         _listBox.AddChild(importRow);
 
         var importedProps = _userProps is not null
@@ -688,6 +887,14 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                         PreviewImportedProp(captured);
                         card.AcceptEvent();
                     }
+                    else if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
+                    {
+                        ShowImportedAssetContextMenu(
+                            onRename: () => RenameImportedPropRequested?.Invoke(captured),
+                            onLocate: () => LocateImportedPropRequested?.Invoke(captured),
+                            onRemove: () => RemoveImportedPropRequested?.Invoke(captured));
+                        card.AcceptEvent();
+                    }
                 };
 
                 var vbox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Pass };
@@ -710,23 +917,42 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                             : WorkspaceThemeManager.CurrentPalette.TextPrimary
                 });
 
-                var spawnPropBtn = new Button
+                if (fileExists)
                 {
-                    Text = "+ Prop",
-                    Disabled = !fileExists,
-                    TooltipText = "Add to the scene as a custom 3D Prop (Undoable)"
-                };
-                spawnPropBtn.Pressed += () => SpawnImportedPropRequested?.Invoke(captured);
-                top.AddChild(spawnPropBtn);
+                    var spawnPropBtn = new Button
+                    {
+                        Text = "+ Prop",
+                        TooltipText = "Add to the scene as a custom 3D Prop (Undoable)"
+                    };
+                    spawnPropBtn.Pressed += () => SpawnImportedPropRequested?.Invoke(captured);
+                    top.AddChild(spawnPropBtn);
 
-                var spawnSceneryBtn = new Button
+                    var spawnSceneryBtn = new Button
+                    {
+                        Text = "+ Scene",
+                        TooltipText = "Add to the scene as a 3D Scenery (Undoable)"
+                    };
+                    spawnSceneryBtn.Pressed += () => SpawnImportedSceneryRequested?.Invoke(captured);
+                    top.AddChild(spawnSceneryBtn);
+
+                    var renameBtn = new Button
+                    {
+                        Text = "Ren",
+                        TooltipText = "Rename this imported prop/scenery in the workspace library"
+                    };
+                    renameBtn.Pressed += () => RenameImportedPropRequested?.Invoke(captured);
+                    top.AddChild(renameBtn);
+                }
+                else
                 {
-                    Text = "+ Scene",
-                    Disabled = !fileExists,
-                    TooltipText = "Add to the scene as a 3D Scenery (Undoable)"
-                };
-                spawnSceneryBtn.Pressed += () => SpawnImportedSceneryRequested?.Invoke(captured);
-                top.AddChild(spawnSceneryBtn);
+                    var locateBtn = new Button
+                    {
+                        Text = "Locate...",
+                        TooltipText = "Locate this missing prop/scenery file on disk and relink it"
+                    };
+                    locateBtn.Pressed += () => LocateImportedPropRequested?.Invoke(captured);
+                    top.AddChild(locateBtn);
+                }
 
                 var removeBtn = new Button
                 {
@@ -828,6 +1054,15 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         };
         importBtn.Pressed += () => ImportPackRequested?.Invoke();
         actionsRow.AddChild(importBtn);
+
+        var importFolderBtn = new Button
+        {
+            Text = "+ Folder...",
+            TooltipText = "Recursively import all compatible packs (.mrpack/.mranim) and MMD motions (.vpd/.vmd) from a directory",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        importFolderBtn.Pressed += () => ImportPackFolderRequested?.Invoke();
+        actionsRow.AddChild(importFolderBtn);
         _listBox.AddChild(actionsRow);
 
         var rememberedByPackId = new Dictionary<string, ImportedPackRecord>(StringComparer.Ordinal);
@@ -867,6 +1102,26 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             if (!isBuiltin && remembered is not null)
             {
                 var capturedRecord = remembered;
+                card.GuiInput += @event =>
+                {
+                    if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
+                    {
+                        ShowImportedAssetContextMenu(
+                            onRename: () => RenameImportedPackRequested?.Invoke(capturedRecord),
+                            onLocate: () => LocateImportedPackRequested?.Invoke(capturedRecord),
+                            onRemove: () => RemoveImportedPackRequested?.Invoke(capturedRecord));
+                        card.AcceptEvent();
+                    }
+                };
+
+                var renameBtn = new Button
+                {
+                    Text = "Ren",
+                    TooltipText = "Rename this imported pack's display name"
+                };
+                renameBtn.Pressed += () => RenameImportedPackRequested?.Invoke(capturedRecord);
+                top.AddChild(renameBtn);
+
                 var removeBtn = new Button
                 {
                     Text = "x",
@@ -934,6 +1189,14 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                     ClipText = true,
                     Modulate = WorkspaceThemeManager.CurrentPalette.SeverityWarning
                 });
+
+                var locateBtn = new Button
+                {
+                    Text = "Locate...",
+                    TooltipText = "Locate this missing .mrpack/.mranim file on disk and relink it"
+                };
+                locateBtn.Pressed += () => LocateImportedPackRequested?.Invoke(capturedRecord);
+                top.AddChild(locateBtn);
 
                 var removeBtn = new Button
                 {
@@ -1267,6 +1530,24 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         return card;
     }
 
+    private void ShowImportedAssetContextMenu(Action onRename, Action onLocate, Action onRemove)
+    {
+        _assetContextMenu.Clear();
+        _assetContextActions.Clear();
+
+        _assetContextMenu.AddItem("Rename...", 1);
+        _assetContextActions[1] = onRename;
+
+        _assetContextMenu.AddItem("Locate / Relink File...", 2);
+        _assetContextActions[2] = onLocate;
+
+        _assetContextMenu.AddSeparator();
+        _assetContextMenu.AddItem("Remove from Library", 3);
+        _assetContextActions[3] = onRemove;
+
+        WorkspaceContextMenuHelper.ShowAtCursor(_assetContextMenu, this);
+    }
+
     private static bool MatchesAnimationQuery(ModularAnimation anim, string query)
     {
         if (string.IsNullOrEmpty(query))
@@ -1313,6 +1594,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             });
         }
 
+        public Action? RightClickAction { get; set; }
+
         public override void _GuiInput(InputEvent @event)
         {
             if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } mb)
@@ -1321,6 +1604,11 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                     _onDoubleClick();
                 else
                     _onClick();
+                AcceptEvent();
+            }
+            else if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } && RightClickAction is not null)
+            {
+                RightClickAction();
                 AcceptEvent();
             }
         }

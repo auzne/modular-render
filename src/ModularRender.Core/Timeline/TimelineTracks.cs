@@ -322,6 +322,14 @@ public sealed record CharacterTrack
     [JsonPropertyName("enable_root_motion")]
     public bool EnableRootMotion { get; init; } = true;
 
+    /// <summary>
+    /// When <see langword="false"/> (default), root-motion animations cover their full authored world distance
+    /// regardless of <see cref="InitialTransform"/> scale (so scaling down a cm-authored FBX/MMD rig does not
+    /// shrink walking distance). When <see langword="true"/>, travel distance scales proportionally with character scale.
+    /// </summary>
+    [JsonPropertyName("scale_root_motion_with_character")]
+    public bool ScaleRootMotionWithCharacterScale { get; init; } = false;
+
     [JsonPropertyName("initial_transform")]
     public SceneTransform InitialTransform { get; init; } = SceneTransform.Identity;
 

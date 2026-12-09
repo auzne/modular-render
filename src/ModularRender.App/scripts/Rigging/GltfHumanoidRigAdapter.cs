@@ -125,6 +125,21 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
         return GetOrLoadRawClipBundle(glbPath).Clips;
     }
 
+    public void InvalidateClipCache(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+            return;
+
+        try
+        {
+            _rawClipCache.Remove(Path.GetFullPath(filePath));
+        }
+        catch (Exception)
+        {
+            // Ignore malformed paths.
+        }
+    }
+
     /// <summary>
     /// Samples a rig-independent canonical <see cref="ModularRender.Core.Graph.BoundaryPoseSnapshot"/>
     /// from <paramref name="clipFilePath"/> / <paramref name="clipName"/> at <paramref name="normalizedTime"/> in [0, 1].
@@ -197,6 +212,13 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
         if (_rawClipCache.TryGetValue(fullPath, out var cached))
             return cached;
 
+        if (MmdMotionParser.IsMmdMotionOrPosePath(fullPath))
+        {
+            var mmdBundle = BuildMmdMotionClipBundle(fullPath);
+            _rawClipCache[fullPath] = mmdBundle;
+            return mmdBundle;
+        }
+
         var sceneRoot = LoadGltfScene(fullPath);
         var clips = new Dictionary<string, Animation>(StringComparer.OrdinalIgnoreCase);
         var sourceRests = new Dictionary<HumanoidBone, BoneRestFrame>();
@@ -226,6 +248,165 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
         var bundle = new RawClipBundle(clips, sourceRests, sourceRestsByRawName, sourceHipHeight);
         _rawClipCache[fullPath] = bundle;
         return bundle;
+    }
+
+    private static RawClipBundle BuildMmdMotionClipBundle(string fullPath)
+    {
+        var doc = MmdMotionParser.ParseFile(fullPath);
+        var duration = MathF.Max(0.1f, doc.DurationSeconds);
+        var anim = new Animation
+        {
+            Length = duration,
+            Step = 1f / MmdMotionDocument.DefaultFps,
+            LoopMode = doc.IsPose ? Animation.LoopModeEnum.Linear : Animation.LoopModeEnum.None
+        };
+
+        var sourceRests = new Dictionary<HumanoidBone, BoneRestFrame>();
+        var sourceRestsByRawName = new Dictionary<string, BoneRestFrame>(StringComparer.OrdinalIgnoreCase);
+
+        // MMD .vpd / .vmd bone transforms are authored relative to an identity-rest world-aligned skeleton
+        // (matching MmdCharacterRigAdapter's Basis.Identity bone rests).
+        var identityRest = new BoneRestFrame(
+            LocalRestPosition: NumVector3.Zero,
+            WorldRestPosition: NumVector3.Zero,
+            ParentWorldRestRotation: NumQuaternion.Identity,
+            BoneWorldRestRotation: NumQuaternion.Identity);
+
+        foreach (var (boneName, keyframes) in doc.BoneTracks)
+        {
+            if (keyframes.Count == 0)
+                continue;
+
+            sourceRestsByRawName[boneName] = identityRest;
+            if (HumanoidBoneMap.TryMatchBoneName(boneName, out var canonical) && !sourceRests.ContainsKey(canonical))
+                sourceRests[canonical] = identityRest;
+
+            var trackPath = new NodePath($"Skeleton3D:{boneName}");
+
+            // Rotation track
+            var rotTrack = anim.AddTrack(Animation.TrackType.Rotation3D);
+            anim.TrackSetPath(rotTrack, trackPath);
+            anim.TrackSetInterpolationType(rotTrack, Animation.InterpolationType.Linear);
+
+            if (keyframes.Count == 1)
+            {
+                var q = ToGodot(MmdModelDocument.ToGodotQuaternion(keyframes[0].Rotation));
+                anim.RotationTrackInsertKey(rotTrack, 0.0, q);
+                anim.RotationTrackInsertKey(rotTrack, duration, q);
+            }
+            else
+            {
+                for (var i = 0; i < keyframes.Count; i++)
+                {
+                    var kf = keyframes[i];
+                    var qCurr = MmdModelDocument.ToGodotQuaternion(kf.Rotation);
+                    anim.RotationTrackInsertKey(rotTrack, kf.TimeSeconds, ToGodot(qCurr));
+
+                    if (i + 1 < keyframes.Count)
+                    {
+                        var next = keyframes[i + 1];
+                        var frameSpan = next.FrameNumber - kf.FrameNumber;
+                        if (frameSpan > 1 && !next.InterpRot.IsLinear)
+                        {
+                            var qNext = MmdModelDocument.ToGodotQuaternion(next.Rotation);
+                            var stepFrames = frameSpan > 60 ? 2u : 1u;
+                            for (var f = kf.FrameNumber + stepFrames; f < next.FrameNumber; f += stepFrames)
+                            {
+                                var u = (float)(f - kf.FrameNumber) / frameSpan;
+                                var eased = next.InterpRot.Evaluate(u);
+                                var qSample = NumQuaternion.Slerp(qCurr, qNext, eased);
+                                anim.RotationTrackInsertKey(rotTrack, f / MmdMotionDocument.DefaultFps, ToGodot(qSample));
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Position track (only emit when any keyframe has non-zero translation delta)
+            var hasTranslation = false;
+            for (var i = 0; i < keyframes.Count; i++)
+            {
+                if (keyframes[i].Translation.LengthSquared() > 1e-8f)
+                {
+                    hasTranslation = true;
+                    break;
+                }
+            }
+
+            if (hasTranslation)
+            {
+                var posTrack = anim.AddTrack(Animation.TrackType.Position3D);
+                anim.TrackSetPath(posTrack, trackPath);
+                anim.TrackSetInterpolationType(posTrack, Animation.InterpolationType.Linear);
+
+                if (keyframes.Count == 1)
+                {
+                    var p = ToGodot(MmdModelDocument.ToGodotPosition(keyframes[0].Translation));
+                    anim.PositionTrackInsertKey(posTrack, 0.0, p);
+                    anim.PositionTrackInsertKey(posTrack, duration, p);
+                }
+                else
+                {
+                    for (var i = 0; i < keyframes.Count; i++)
+                    {
+                        var kf = keyframes[i];
+                        var pCurr = MmdModelDocument.ToGodotPosition(kf.Translation);
+                        anim.PositionTrackInsertKey(posTrack, kf.TimeSeconds, ToGodot(pCurr));
+
+                        if (i + 1 < keyframes.Count)
+                        {
+                            var next = keyframes[i + 1];
+                            var frameSpan = next.FrameNumber - kf.FrameNumber;
+                            var isNonLinear = !next.InterpX.IsLinear || !next.InterpY.IsLinear || !next.InterpZ.IsLinear;
+                            if (frameSpan > 1 && isNonLinear)
+                            {
+                                var pNext = MmdModelDocument.ToGodotPosition(next.Translation);
+                                var stepFrames = frameSpan > 60 ? 2u : 1u;
+                                for (var f = kf.FrameNumber + stepFrames; f < next.FrameNumber; f += stepFrames)
+                                {
+                                    var u = (float)(f - kf.FrameNumber) / frameSpan;
+                                    var px = pCurr.X + ((pNext.X - pCurr.X) * next.InterpX.Evaluate(u));
+                                    var py = pCurr.Y + ((pNext.Y - pCurr.Y) * next.InterpY.Evaluate(u));
+                                    var pz = pCurr.Z + ((pNext.Z - pCurr.Z) * next.InterpZ.Evaluate(u));
+                                    anim.PositionTrackInsertKey(posTrack, f / MmdMotionDocument.DefaultFps, new Vector3(px, py, pz));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Morph / facial expression tracks
+        foreach (var (morphName, keyframes) in doc.MorphTracks)
+        {
+            if (keyframes.Count == 0)
+                continue;
+
+            var bsTrack = anim.AddTrack(Animation.TrackType.BlendShape);
+            anim.TrackSetPath(bsTrack, new NodePath($"morph:{morphName}"));
+            anim.TrackSetInterpolationType(bsTrack, Animation.InterpolationType.Linear);
+
+            if (keyframes.Count == 1)
+            {
+                anim.BlendShapeTrackInsertKey(bsTrack, 0.0, keyframes[0].Weight);
+                anim.BlendShapeTrackInsertKey(bsTrack, duration, keyframes[0].Weight);
+            }
+            else
+            {
+                for (var i = 0; i < keyframes.Count; i++)
+                    anim.BlendShapeTrackInsertKey(bsTrack, keyframes[i].TimeSeconds, keyframes[i].Weight);
+            }
+        }
+
+        var clipName = string.IsNullOrWhiteSpace(doc.Name) ? Path.GetFileNameWithoutExtension(fullPath) : doc.Name;
+        var clips = new Dictionary<string, Animation>(StringComparer.OrdinalIgnoreCase)
+        {
+            [clipName] = anim
+        };
+
+        // Standard MMD humanoid hip height ≈ 12.5 MMD units * 0.08 m/unit = 1.0 m.
+        return new RawClipBundle(clips, sourceRests, sourceRestsByRawName, SourceHipHeight: 1.0f);
     }
 
     private static void ExtractSourceRestFrames(
@@ -389,6 +570,22 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
         for (var t = 0; t < trackCount; t++)
         {
             var trackType = source.TrackGetType(t);
+            if (trackType == Animation.TrackType.BlendShape)
+            {
+                var dstBsTrack = retargeted.AddTrack(Animation.TrackType.BlendShape);
+                retargeted.TrackSetPath(dstBsTrack, source.TrackGetPath(t));
+                retargeted.TrackSetInterpolationType(dstBsTrack, source.TrackGetInterpolationType(t));
+                retargeted.TrackSetInterpolationLoopWrap(dstBsTrack, source.TrackGetInterpolationLoopWrap(t));
+                var bsKeyCount = source.TrackGetKeyCount(t);
+                for (var k = 0; k < bsKeyCount; k++)
+                {
+                    var keyTime = source.TrackGetKeyTime(t, k);
+                    var keyVal = source.TrackGetKeyValue(t, k).AsSingle();
+                    retargeted.BlendShapeTrackInsertKey(dstBsTrack, keyTime, keyVal);
+                }
+                continue;
+            }
+
             if (trackType is not (Animation.TrackType.Position3D or Animation.TrackType.Rotation3D or Animation.TrackType.Scale3D))
                 continue;
 

@@ -113,7 +113,40 @@ public static class ShiftJisDecoder
         [0x95E2] = '補',
         [0x8F95] = '助',
         [0x925B] = '端',
+        [0x95EA] = '母',
+        [0x8F80] = '準',
+        [0x94F5] = '備',
+        [0x955C] = '表',
+        [0x8FEE] = '情',
+        [0x8BC8] = '曲',
+        [0x92BC] = '直',
+        [0x93AE] = '動',
     };
+
+    /// <summary>
+    /// Decodes text bytes that may be UTF-8 (with or without BOM) or Shift-JIS (CP932),
+    /// used for <c>.vpd</c> text pose files.
+    /// </summary>
+    public static string DecodeAutoUtf8OrShiftJis(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.IsEmpty)
+            return string.Empty;
+
+        // Explicit UTF-8 BOM
+        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+            return Encoding.UTF8.GetString(bytes[3..]);
+
+        // Try strict UTF-8 first (rejects invalid sequences like typical Shift-JIS multibyte pairs).
+        try
+        {
+            var strictUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+            return strictUtf8.GetString(bytes);
+        }
+        catch (DecoderFallbackException)
+        {
+            return Decode(bytes);
+        }
+    }
 
     /// <summary>
     /// Decodes a null-terminated or fixed-length Shift-JIS byte span into a managed UTF-16 string.

@@ -623,6 +623,13 @@ public sealed class CompiledTrackPlayer
         }
 
         var effectiveLayerMask = hasSecondary ? (primaryMask | secondaryMask) : primaryMask;
+        ApplyClipBlendShapesForOwnedLayer(
+            primaryClip,
+            sample.Primary.LocalClipTimeSeconds,
+            hasSecondary ? ResolveBoundClip(sample.Secondary!.Segment) : null,
+            hasSecondary ? sample.Secondary!.LocalClipTimeSeconds : 0f,
+            alpha,
+            effectiveLayerMask);
         ApplyCustomParametersForOwnedLayer(sample, effectiveLayerMask);
         return applied;
     }
@@ -792,10 +799,19 @@ public sealed class CompiledTrackPlayer
     {
         var trackCount = anim.GetTrackCount();
         var boundTracks = new List<BoundTrack>(trackCount);
+        var boundBlendShapes = new List<BoundBlendShapeTrack>();
 
         for (var t = 0; t < trackCount; t++)
         {
             var trackType = anim.TrackGetType(t);
+            if (trackType == Animation.TrackType.BlendShape)
+            {
+                var morphName = anim.TrackGetPath(t).GetConcatenatedSubNames().ToString();
+                if (!string.IsNullOrWhiteSpace(morphName))
+                    BindMorphTrack(t, morphName, boundBlendShapes);
+                continue;
+            }
+
             if (trackType is not (Animation.TrackType.Position3D or Animation.TrackType.Rotation3D or Animation.TrackType.Scale3D))
                 continue;
 
@@ -807,7 +823,114 @@ public sealed class CompiledTrackPlayer
             boundTracks.Add(new BoundTrack(t, boneIdx, trackType));
         }
 
-        return new BoundClip(anim, boundTracks.ToArray());
+        return new BoundClip(anim, boundTracks.ToArray(), boundBlendShapes.ToArray());
+    }
+
+    private void BindMorphTrack(int trackIndex, string morphName, List<BoundBlendShapeTrack> output)
+    {
+        var lower = morphName.Trim().ToLowerInvariant();
+        var matchedDirect = false;
+        for (var i = 0; i < _blendShapeBindings.Count; i++)
+        {
+            if (string.Equals(_blendShapeBindings[i].NameLower, lower, StringComparison.Ordinal))
+            {
+                output.Add(new BoundBlendShapeTrack(trackIndex, BindingIndex: i, VrmExpressionIndex: -1));
+                matchedDirect = true;
+            }
+        }
+
+        if (matchedDirect)
+            return;
+
+        // Fallback: map common Japanese MMD morph names to VRM expression presets for cross-rig VPD/VMD playback.
+        var vrmAlias = MapMmdMorphToVrmPreset(lower);
+        if (vrmAlias is null)
+            return;
+
+        for (var i = 0; i < _vrmExpressionBindings.Count; i++)
+        {
+            if (string.Equals(_vrmExpressionBindings[i].PresetLower, vrmAlias, StringComparison.Ordinal))
+            {
+                output.Add(new BoundBlendShapeTrack(trackIndex, BindingIndex: -1, VrmExpressionIndex: i));
+                return;
+            }
+        }
+    }
+
+    private static string? MapMmdMorphToVrmPreset(string lower) => lower switch
+    {
+        "あ" or "a" => "aa",
+        "い" or "i" => "ih",
+        "う" or "u" => "ou",
+        "え" or "e" => "ee",
+        "お" or "o" => "oh",
+        "まばたき" or "blink" => "blink",
+        "ウィンク" or "ウィンク左" or "ウインク" => "blinkleft",
+        "ウィンク右" or "ウィンク２" => "blinkright",
+        "笑い" or "にこり" or "にっこり" or "smile" => "happy",
+        "怒り" or "怒る" or "angry" => "angry",
+        "困る" or "悲しい" or "sad" => "sad",
+        "びっくり" or "驚き" or "surprised" => "surprised",
+        _ => null
+    };
+
+    private void ApplyClipBlendShapesForOwnedLayer(
+        BoundClip primaryClip,
+        float primaryTime,
+        BoundClip? secondaryClip,
+        float secondaryTime,
+        float blendWeight,
+        BodyPartMask effectiveLayerMask)
+    {
+        if (!effectiveLayerMask.HasFlag(BodyPartMask.FaceBlendshapes))
+            return;
+
+        if (primaryClip.BlendShapeTracks.Length == 0 && (secondaryClip is null || secondaryClip.BlendShapeTracks.Length == 0))
+            return;
+
+        var primaryClamped = Mathf.Clamp(primaryTime, 0f, primaryClip.Animation.Length);
+        var hasSecondary = secondaryClip is not null && blendWeight > 0f;
+        var primaryScale = hasSecondary ? (1f - blendWeight) : 1f;
+
+        for (var i = 0; i < primaryClip.BlendShapeTracks.Length; i++)
+        {
+            var bt = primaryClip.BlendShapeTracks[i];
+            var weight = primaryClip.Animation.BlendShapeTrackInterpolate(bt.TrackIndex, primaryClamped) * primaryScale;
+            ApplySingleBoundBlendShape(bt, weight);
+        }
+
+        if (hasSecondary && secondaryClip is not null)
+        {
+            var secClamped = Mathf.Clamp(secondaryTime, 0f, secondaryClip.Animation.Length);
+            for (var i = 0; i < secondaryClip.BlendShapeTracks.Length; i++)
+            {
+                var bt = secondaryClip.BlendShapeTracks[i];
+                var weight = secondaryClip.Animation.BlendShapeTrackInterpolate(bt.TrackIndex, secClamped) * blendWeight;
+                ApplySingleBoundBlendShape(bt, weight, additive: true);
+            }
+        }
+    }
+
+    private void ApplySingleBoundBlendShape(BoundBlendShapeTrack bt, float weight, bool additive = false)
+    {
+        if (bt.BindingIndex >= 0 && bt.BindingIndex < _blendShapeBindings.Count)
+        {
+            if (!additive && _claimedBlendShapes[bt.BindingIndex])
+                return;
+
+            var (mesh, blendIdx, _) = _blendShapeBindings[bt.BindingIndex];
+            var finalWeight = additive
+                ? Math.Clamp(mesh.GetBlendShapeValue(blendIdx) + weight, 0f, 1.5f)
+                : Math.Clamp(weight, 0f, 1.5f);
+            mesh.SetBlendShapeValue(blendIdx, finalWeight);
+            _claimedBlendShapes[bt.BindingIndex] = true;
+        }
+        else if (bt.VrmExpressionIndex >= 0 && bt.VrmExpressionIndex < _vrmExpressionBindings.Count)
+        {
+            var expr = _vrmExpressionBindings[bt.VrmExpressionIndex];
+            var w = expr.IsBinary ? (weight >= 0.5f ? 1f : 0f) : Math.Clamp(weight, 0f, 1f);
+            ApplyResolvedVrmExpression(expr, w);
+        }
     }
 
     private void SampleBoundClip(
@@ -1129,7 +1252,9 @@ public sealed class CompiledTrackPlayer
 
     private readonly record struct BoundTrack(int TrackIndex, int BoneIndex, Animation.TrackType TrackType);
 
-    private sealed record BoundClip(Animation Animation, BoundTrack[] Tracks);
+    private readonly record struct BoundBlendShapeTrack(int TrackIndex, int BindingIndex, int VrmExpressionIndex);
+
+    private sealed record BoundClip(Animation Animation, BoundTrack[] Tracks, BoundBlendShapeTrack[] BlendShapeTracks);
 
     private struct BonePoseSample
     {

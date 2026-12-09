@@ -276,7 +276,8 @@ public sealed record CompiledCharacterTrack
                 elapsed > 0f ? rootState.CompletedLoops : 0,
                 Track.InitialTransform,
                 Track.EnableRootMotion,
-                propsById);
+                propsById,
+                Track.ScaleRootMotionWithCharacterScale);
 
             worldTransform = steered.WorldTransform;
             contactIkTargets = steered.ContactIkTargets;

@@ -307,6 +307,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _contextMenu = new PopupMenu { Name = "TimelineContextMenu" };
         _contextMenu.IdPressed += id =>
         {
+            if (_isPlaybackLocked)
+                return;
             if (_contextActions.TryGetValue((int)id, out var action))
                 action();
         };
@@ -318,12 +320,19 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _addShotSubmenu.AddItem(Loc.T("timeline.shot_orbit", "Hero Orbit [Chest]"), (int)DirectorShotPreset.HeroOrbit);
         _addShotSubmenu.AddSeparator();
         _addShotSubmenu.AddItem(Loc.T("timeline.shot_manual", "Manual Keyframed Shot"), (int)DirectorShotPreset.ManualKeyframes);
-        _addShotSubmenu.IdPressed += id => AddCameraShotAtTime((DirectorShotPreset)id, _contextClickTime);
+        _addShotSubmenu.IdPressed += id =>
+        {
+            if (_isPlaybackLocked)
+                return;
+            AddCameraShotAtTime((DirectorShotPreset)id, _contextClickTime);
+        };
         _contextMenu.AddChild(_addShotSubmenu);
 
         _addAnimSubmenu = new PopupMenu { Name = "TimelineAddAnimSubmenu" };
         _addAnimSubmenu.IdPressed += id =>
         {
+            if (_isPlaybackLocked)
+                return;
             var idx = (int)id;
             if (idx >= 0 && idx < _menuAnimationIds.Count)
                 AddAnimationToTimeline(_menuAnimationIds[idx], _contextTargetTrackId, _contextTargetLayerId, _contextClickTime, forceNewLayer: false);
@@ -333,6 +342,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _addAnimLayerSubmenu = new PopupMenu { Name = "TimelineAddAnimLayerSubmenu" };
         _addAnimLayerSubmenu.IdPressed += id =>
         {
+            if (_isPlaybackLocked)
+                return;
             var idx = (int)id;
             if (idx >= 0 && idx < _menuAnimationIds.Count)
                 AddAnimationToTimeline(_menuAnimationIds[idx], _contextTargetTrackId, _contextTargetLayerId, _contextClickTime, forceNewLayer: true);
@@ -440,9 +451,28 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         return false;
     }
 
+    private bool _isPlaybackLocked;
+
+    public bool IsPlaybackLocked => _isPlaybackLocked;
+
+    public void SetPlaybackEditLocked(bool locked)
+    {
+        _isPlaybackLocked = locked;
+        _canvas.IsPlaybackLocked = locked;
+        _addCharacterButton.Disabled = locked;
+        _addAnimationMenu.Disabled = locked;
+        _addCameraShotMenu.Disabled = locked;
+        _addEnvCueButton.Disabled = locked;
+        _addAudioClipButton.Disabled = locked;
+        _addPropMenu.Disabled = locked;
+        _importSceneryButton.Disabled = locked;
+        _addSyncGroupButton.Disabled = locked;
+        _addRagdollButton.Disabled = locked;
+    }
+
     public bool DeleteSelectedItem()
     {
-        if (_project is null)
+        if (_project is null || _isPlaybackLocked)
             return false;
 
         switch (_selection.Kind)
@@ -532,7 +562,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
     public bool BeginRenameSelectedItem()
     {
-        if (_project is null)
+        if (_project is null || _isPlaybackLocked)
             return false;
 
         switch (_selection.Kind)
@@ -2255,7 +2285,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
     private void ShowCanvasContextMenu(SequencerRowDescriptor? row, float clickedTime)
     {
-        if (_project is null)
+        if (_project is null || _isPlaybackLocked)
             return;
 
         _contextClickTime = MathF.Max(0f, clickedTime);
@@ -2700,8 +2730,16 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             CustomMinimumSize = new Vector2(width, height);
         }
 
+        public bool IsPlaybackLocked { get; set; }
+
         public override bool _CanDropData(Vector2 atPosition, Variant data)
         {
+            if (IsPlaybackLocked)
+            {
+                ClearDropPreview();
+                return false;
+            }
+
             var animId = AnimationGraphController.TryParseAnimationDragPayload(data);
             if (string.IsNullOrWhiteSpace(animId) || !_library.TryGetAnimation(animId, out var anim) || anim is null)
             {
@@ -2731,6 +2769,12 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
         public override void _DropData(Vector2 atPosition, Variant data)
         {
+            if (IsPlaybackLocked)
+            {
+                ClearDropPreview();
+                return;
+            }
+
             var animId = AnimationGraphController.TryParseAnimationDragPayload(data);
             var dropTime = MathF.Max(0f, MathF.Round((atPosition.X / _pixelsPerSecond) * 20f) / 20f);
             var rowIdx = ResolveDropRowIndex(atPosition.Y);
@@ -3271,6 +3315,9 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             if (_project is null)
                 return;
 
+            if (IsPlaybackLocked && _dragOp.Mode != DragMode.ScrubRuler)
+                return;
+
             var deltaPx = pos.X - _dragOp.StartMouseX;
             if (!_dragHasMoved)
             {
@@ -3488,7 +3535,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
         private void UpdateHoverCursor(Vector2 pos)
         {
-            if (_project is null || _compiled is null || pos.Y <= RulerHeight)
+            if (IsPlaybackLocked || _project is null || _compiled is null || pos.Y <= RulerHeight)
             {
                 MouseDefaultCursorShape = CursorShape.Arrow;
                 return;

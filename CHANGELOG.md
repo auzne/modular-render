@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **MMD Pose (`.vpd`) & Motion (`.vmd`) Native Compatibility (`MmdMotionParser`, `MmdModelDocument`, `GltfHumanoidRigAdapter`, `CompiledTrackPlayer`, `MultiPackAssetResolver`, `UserMotionLibrary`, `PackCreatorDialog`, `AssetBrowserPanel`, `MainWorkspace`)**:
+  - Added pure-C# zero-dependency parsers for MikuMikuDance `.vpd` (Vocaloid Pose Data, UTF-8 & Shift-JIS, bone transforms + MMD 9.x morphs) and `.vmd` (Vocaloid Motion Data v1/v2 binary bone keyframes with cubic Bezier easing curves + facial morph keyframes).
+  - Converted MMD left-handed positions and quaternions (`(-x, -y, z, w)`) directly into Godot right-handed `Animation` clips (including `BlendShape` morph tracks mapped to both MMD morph names and VRM expression presets), retargeting seamlessly onto MMD, VRM, glTF, and FBX rigs.
+  - Added standalone `.vpd`/`.vmd` direct import (`File -> Import MMD Pose / Motion`, Asset Browser **Anims** tab `+ .vpd/.vmd...`, drag-and-drop onto window, and Pack Creator clip picker) persisted in `imported_motions.json` under a virtual pack (`user_mmd_motions`).
+- **Recursive Directory Asset Import (`AssetDirectoryScanner`, `AssetBrowserPanel`, `MainWorkspace`)**:
+  - Added pure-C# recursive directory scanning (`File -> Import Folder (All Compatible Assets)...`, window folder drag-and-drop, and per-tab `+ Folder...` buttons in **Anims**, **Chars**, **Props**, and **Packs**) discovering all compatible `.glb`, `.gltf`, `.fbx`, `.vrm`, `.pmx`, `.pmd`, `.mrpack`, `.mranim`, `.vpd`, and `.vmd` files across nested folders.
+  - Automatically derives readable display names from meaningful parent folders for generic filenames (e.g., `assets/model_1/model.glb` -> `model_1`), auto-classifies rigged `.glb`/`.gltf`/`.fbx` models vs. static props, and raised persisted library caps from `64` to `512` entries.
+- **Rename & Missing-Asset Locate/Relink for Imported Assets (`UserCharacterLibrary`, `UserPropLibrary`, `UserPackLibrary`, `UserMotionLibrary`, `AssetBrowserPanel`, `MainWorkspace`)**:
+  - Added **Rename** actions (`Ren` button + right-click context menu -> Rename dialog) across imported Characters, Props/Scenery, Packs, and MMD Poses/Motions, persisted cleanly across sessions.
+  - When any imported asset file is missing on disk, removed disabled `Apply` / `+` (`+ Prop` / `+ Scene`) buttons and replaced them with a **`Locate...`** button opening the OS file explorer to relink the file (automatically reloading packs/motions and relinking matching paths in the active scene).
+- **Root-Motion Scale Independence Toggle (`CharacterTrack`, `PropSteeringSolver`, `CompiledTimeline`, `SequencerInspectorPanel`)**:
+  - Added `ScaleRootMotionWithCharacterScale` (`scale_root_motion_with_character`, **off by default**) with a **Scale Root-Motion Distance with Character** checkbox in the Character Inspector so scaling a character down (e.g., cm-authored FBX/MMD rigs) preserves full authored walk/run world travel distances unless the user explicitly opts into proportional stride scaling.
+- **Full Edit Lock During Playback (`PlaybackLockUiHelper`, `ViewportTransformController`, `AnimationGraphController`, `TimelineSequencerPanel`, `SequencerInspectorPanel`, `NodeInspectorPanel`, `MainWorkspace`)**:
+  - Starting playback now cancels any active `G`/`R`/`S` modal transform and locks viewport transforms, Inspector edits, Timeline drag/add/delete/rename, Scene Flow Graph mutations, and Undo/Redo until playback is paused (while keeping camera orbit, selection, timeline scrubbing, and Play/Pause free).
+
+### Changed
+- **Bigger Viewport Zoom Out (`OrbitCameraRig`, `ViewportTransformController`)**: Widened orbit camera zoom range from `0.7m–22m` to `0.25m–300m` (with faster multiplicative wheel steps), raised ray-plane transform distance to `2000m`, and dynamically scaled move-axis guide lines with camera distance.
+- **Modal Scene Rename Dialog (`MainWorkspace`)**: Removed the inline `LineEdit` Scene Name input from the top toolbar; renaming is now handled via a clean modal dialog under `File -> Rename Scene...`.
+- **Asset Browser GPU Preview Polish (`AssetBrowserPanel`, `MainWorkspace`)**: Synced the GPU-rendered Asset Browser `SubViewport` MSAA with global `AppSettings` and disabled turntable viewport updates whenever no asset is selected for preview.
+
+### Fixed
+- **Pack Creator Initial Window Size (`PackCreatorDialog`)**: Sized the Pack Creator window cleanly to its content (`>= 1180x820`, clamped to 92% of the current screen's usable rect via `PopupCentered(targetSize)`) so it no longer opens smaller than its controls.
+
 ## [0.14.0] - 2026-12-08
 
 ### Added

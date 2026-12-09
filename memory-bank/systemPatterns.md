@@ -21,7 +21,7 @@ modular-render/
 ├── memory-bank/                    # Persistent project context
 ├── src/
 │   ├── ModularRender.Core/         # Pure C# (.NET 10): animation schema, graph solver, physics (SpringBone/Ragdoll), rigging parsers (VRM/MMD), IK/steering, lip-sync, packaging, export, localization
-│   ├── ModularRender.Core.Tests/   # xUnit tests (109 tests covering transitions, layering, IK, pose continuity, VRM/MMD, SpringBone, Ragdoll, packaging, export, localization)
+│   ├── ModularRender.Core.Tests/   # xUnit tests (128 tests covering transitions, layering, IK, pose continuity, VRM/MMD/.vpd/.vmd, SpringBone, Ragdoll, directory scanning, packaging, export, localization)
 │   ├── ModularRender.App/          # Godot 4 (.NET) project: viewport, retractable dock UI, launcher, Asset Browser, Files dock, Node Graph, Timeline, JSON locales
 │   └── native/                     # C++ GDExtension modules (future native encoders / liquid solvers / offline render bridges)
 ├── assets/
@@ -39,7 +39,7 @@ modular-render/
 - **Deterministic Physics, IK, Lip-Sync & Analysis (`ModularRender.Core`)**:
   - **Secondary Motion & Ragdoll (`SpringBoneSolver`, `RagdollSolver`, `BakedBonePoseCache`, `ScenePropColliderExtractor`)**: Pure-C# fixed-timestep Verlet SpringBone hair/cloth solver and XPBD articulated humanoid ragdoll solver sharing a zero-allocation `BakedBonePoseCache` (with SpringBone layered automatically on top of ragdoll poses).
   - **Interactions & IK (`PropSteeringSolver`, `ContactIkSolver`, `PoseContinuityEvaluator`)**: Deterministic prop approach/exit steering, seated hips + analytical 2-bone limb Contact IK, multi-character sync locks, and automated pose-continuity quality scoring.
-  - **Audio Lip-Sync & Asset Inventory (`WavLipSyncAnalyzer`, `RhubarbLipSyncParser`, `ProjectFileInventory`, `UserCharacterLibrary`)**: Pure-C# viseme/envelope lip-sync, project-wide file inventory (with grouped MMD textures), and persistent user character library.
+  - **Audio Lip-Sync & Asset Inventory (`WavLipSyncAnalyzer`, `RhubarbLipSyncParser`, `ProjectFileInventory`, `UserCharacterLibrary`, `UserPropLibrary`, `UserPackLibrary`, `UserMotionLibrary`, `AssetDirectoryScanner`)**: Pure-C# viseme/envelope lip-sync, project-wide file inventory (with grouped MMD textures), recursive folder asset discovery, and persistent user asset libraries with Rename and Locate/Relink.
 - **Unified Portable Packaging**:
   - **`.mranim` / `.mrpack`**: Unified ZIP archive (`manifest.json` + `.glb` clips + optional thumbnail) where `.mranim` is a single-animation `.mrpack`.
   - **`.mrender` Project File**: ZIP container (`project.json` + assets) that references built-in packs by ID + version while embedding custom imported assets (including MMD referenced sibling textures, sceneries, and Rhubarb lip-sync JSON) by default, with an optional **"Save Self-Contained (Bundle All Assets)"** export mode.

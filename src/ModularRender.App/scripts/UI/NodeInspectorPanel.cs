@@ -24,6 +24,8 @@ public sealed partial class NodeInspectorPanel : PanelContainer
     private readonly AnimationGraphController _controller;
 
     private readonly VBoxContainer _contentBox;
+    private readonly Label _playbackLockBanner;
+    private readonly PlaybackLockUiHelper _playbackLock = new();
     private readonly Label _emptyLabel;
     private readonly Label _nodeTitleLabel;
     private readonly Label _nodeMetaLabel;
@@ -96,6 +98,9 @@ public sealed partial class NodeInspectorPanel : PanelContainer
             Text = Loc.T("inspector.title", "Node & Transition Inspector"),
             Modulate = WorkspaceThemeManager.CurrentPalette.TextPrimary
         });
+
+        _playbackLockBanner = PlaybackLockUiHelper.CreateLockBanner("Playback running — pause to edit nodes");
+        rootVBox.AddChild(_playbackLockBanner);
 
         _emptyLabel = new Label
         {
@@ -403,7 +408,13 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         finally
         {
             _suppressEvents = false;
+            _playbackLock.ReapplyIfLocked(_contentBox);
         }
+    }
+
+    public void SetPlaybackEditLocked(bool locked)
+    {
+        _playbackLock.SetLocked(_contentBox, _playbackLockBanner, locked);
     }
 
     public void BindProject(SceneProject? project)

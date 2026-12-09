@@ -94,8 +94,11 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     private SequencerSelection _selection;
     private bool _suppressEvents;
 
+    private readonly VBoxContainer _rootBox;
     private readonly Label _headerLabel;
+    private readonly Label _playbackLockBanner;
     private readonly Label _emptyLabel;
+    private readonly PlaybackLockUiHelper _playbackLock = new();
 
     // Character section
     private readonly VBoxContainer _charBox;
@@ -109,6 +112,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     private readonly SpinBox _charScaleSpin;
     private readonly CheckBox _charLoopCheck;
     private readonly CheckBox _charRootMotionCheck;
+    private readonly CheckBox _charScaleRootMotionCheck;
     private readonly CheckBox _charVisibleCheck;
     private readonly CheckBox _charMutedCheck;
     private readonly Label _charPhysicsStatusLabel;
@@ -321,6 +325,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         AddChild(scroll);
 
         var root = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _rootBox = root;
         scroll.AddChild(root);
 
         _headerLabel = new Label
@@ -329,6 +334,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             Modulate = new Color(0.92f, 0.96f, 1.0f)
         };
         root.AddChild(_headerLabel);
+
+        _playbackLockBanner = PlaybackLockUiHelper.CreateLockBanner("Playback running — pause to edit properties");
+        root.AddChild(_playbackLockBanner);
 
         _emptyLabel = new Label
         {
@@ -388,6 +396,15 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         charFlagsRow1.AddChild(_charLoopCheck);
         charFlagsRow1.AddChild(_charRootMotionCheck);
         _charBox.AddChild(charFlagsRow1);
+
+        _charScaleRootMotionCheck = new CheckBox
+        {
+            Text = "Scale Root-Motion Distance with Character",
+            TooltipText = "Off (default): walk/run animations cover their full authored world distance regardless of character scale. On: travel distance scales proportionally with character scale.",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _charScaleRootMotionCheck.Toggled += _ => ApplyCharacterFromUi();
+        _charBox.AddChild(_charScaleRootMotionCheck);
 
         var charFlagsRow2 = new HBoxContainer();
         _charVisibleCheck = new CheckBox { Text = "Visible", SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -1570,7 +1587,13 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         finally
         {
             _suppressEvents = false;
+            _playbackLock.ReapplyIfLocked(_rootBox);
         }
+    }
+
+    public void SetPlaybackEditLocked(bool locked)
+    {
+        _playbackLock.SetLocked(_rootBox, _playbackLockBanner, locked);
     }
 
     private void RefreshCharacterInspector()
@@ -1601,6 +1624,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _charScaleSpin.Value = track.InitialTransform.Scale;
         _charLoopCheck.ButtonPressed = track.LoopTrack;
         _charRootMotionCheck.ButtonPressed = track.EnableRootMotion;
+        _charScaleRootMotionCheck.ButtonPressed = track.ScaleRootMotionWithCharacterScale;
         _charVisibleCheck.ButtonPressed = track.Visible;
         _charMutedCheck.ButtonPressed = track.Muted;
 
@@ -2085,6 +2109,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
                 scale: (float)_charScaleSpin.Value),
             LoopTrack = _charLoopCheck.ButtonPressed,
             EnableRootMotion = _charRootMotionCheck.ButtonPressed,
+            ScaleRootMotionWithCharacterScale = _charScaleRootMotionCheck.ButtonPressed,
             Visible = _charVisibleCheck.ButtonPressed,
             Muted = _charMutedCheck.ButtonPressed,
             SecondaryMotion = (existing.SecondaryMotion ?? new SecondaryMotionSettings()) with

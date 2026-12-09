@@ -1,0 +1,371 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using System.Text;
+using ModularRender.Core.Animations;
+using ModularRender.Core.Compiler;
+using ModularRender.Core.Graph;
+using ModularRender.Core.Interactions;
+using ModularRender.Core.Packaging;
+using ModularRender.Core.Packs;
+using ModularRender.Core.Rigging;
+using ModularRender.Core.SceneGraph;
+using ModularRender.Core.Timeline;
+using Xunit;
+
+namespace ModularRender.Core.Tests;
+
+public sealed class WorkspaceEnhancementsTests
+{
+    [Fact]
+    public void ScaleRootMotionToggle_DefaultsOff_PreservingWorldWalkDistanceWhenScaledDown()
+    {
+        var lib = new AnimationLibrary();
+        lib.RegisterPack(new AnimationPackManifest
+        {
+            SchemaVersion = 1,
+            PackId = "test_pack",
+            Name = "Test Pack",
+            Version = "1.0.0",
+            Animations =
+            [
+                new ModularAnimation
+                {
+                    SchemaVersion = 1,
+                    PackId = "test_pack",
+                    GroupId = "locomotion",
+                    AnimationId = "walk",
+                    Loop = true,
+                    MotionMode = MotionMode.RootMotion,
+                    RootVelocityMetersPerSecond = 2.0f,
+                    Main = new AnimationClipRef("walk.glb", "Walk", 1.0f)
+                }
+            ]
+        });
+
+        var graph = new SceneFlowGraph("g1");
+        graph.AddNode(new SceneFlowNode
+        {
+            NodeId = "n1",
+            AnimationId = "test_pack/locomotion:walk",
+            Parameters = new NodeParameters { LoopCount = 2 }
+        });
+        graph.SetEntryNode("n1");
+
+        var project = new SceneProject("p1", "Scale Walk Test");
+        project.AddCharacterTrack(new CharacterTrack
+        {
+            TrackId = "char_small",
+            DisplayName = "Small Rig",
+            GraphId = "g1",
+            EnableRootMotion = true,
+            InitialTransform = new SceneTransform(new SceneVec3(0f, 0f, 0f), yawDegrees: 0f, scale: 0.25f)
+        }, graph);
+
+        var compat = CompatibilityGraph.Build(lib);
+
+        // Default (ScaleRootMotionWithCharacterScale == false): travels full 2.0 m/s * 1.5 s = 3.0 m even at 0.25x scale.
+        var compiledDefault = TimelineCompiler.Compile(project, lib, compat);
+        var sampleDefault = compiledDefault.Evaluate(1.5f);
+        var zDefault = sampleDefault.CharactersByTrackId["char_small"].WorldTransform.Position.Z;
+        Assert.Equal(3.0f, zDefault, precision: 3);
+
+        // Toggle ON (ScaleRootMotionWithCharacterScale == true): scales distance by 0.25x -> 0.75 m.
+        var track = project.TryGetCharacterTrack("char_small")!;
+        project.UpdateCharacterTrack(track with { ScaleRootMotionWithCharacterScale = true });
+        var compiledScaled = TimelineCompiler.Compile(project, lib, compat);
+        var sampleScaled = compiledScaled.Evaluate(1.5f);
+        var zScaled = sampleScaled.CharactersByTrackId["char_small"].WorldTransform.Position.Z;
+        Assert.Equal(0.75f, zScaled, precision: 3);
+
+        // Verify JSON persistence round-trip.
+        var json = project.ToJson();
+        var reloaded = SceneProject.FromJson(json);
+        Assert.True(reloaded.TryGetCharacterTrack("char_small")!.ScaleRootMotionWithCharacterScale);
+    }
+
+    [Fact]
+    public void MmdMotionParser_ParsesVpdPoseWithBonesAndMorphs()
+    {
+        const string vpdText = """
+            Vocaloid Pose Data file
+
+            Miku.osm;   // model name
+            2;          // total bones
+
+            Bone0{センター
+              0.000000,1.250000,-0.500000;      // trans x,y,z
+              0.000000,0.000000,0.000000,1.000000; // Quaternion x,y,z,w
+            }
+
+            Bone1{左腕
+              0.000000,0.000000,0.000000;
+              0.000000,0.000000,-0.382683,0.923880;
+            }
+
+            Morph0{あ
+              0.850000;
+            }
+            """;
+
+        var doc = MmdMotionParser.ParseVpdText(vpdText, "WavePose");
+        Assert.Equal(MmdMotionFormat.Vpd, doc.Format);
+        Assert.True(doc.IsPose);
+        Assert.Equal("Miku.osm", doc.ModelName);
+        Assert.Equal(2, doc.BoneTracks.Count);
+        Assert.Single(doc.MorphTracks);
+
+        var center = doc.BoneTracks["センター"][0];
+        Assert.Equal(1.25f, center.Translation.Y, precision: 4);
+        Assert.Equal(-0.5f, center.Translation.Z, precision: 4);
+
+        var leftArm = doc.BoneTracks["左腕"][0];
+        Assert.Equal(-0.382683f, leftArm.Rotation.Z, precision: 4);
+
+        var mouth = doc.MorphTracks["あ"][0];
+        Assert.Equal(0.85f, mouth.Weight, precision: 4);
+
+        // Verify MMD -> Godot quaternion coordinate reflection (-x, -y, z, w).
+        var godotQ = MmdModelDocument.ToGodotQuaternion(new Quaternion(0.1f, 0.2f, -0.3f, 0.9f));
+        var expected = Quaternion.Normalize(new Quaternion(-0.1f, -0.2f, -0.3f, 0.9f));
+        Assert.Equal(expected.X, godotQ.X, precision: 4);
+        Assert.Equal(expected.Y, godotQ.Y, precision: 4);
+        Assert.Equal(expected.Z, godotQ.Z, precision: 4);
+        Assert.Equal(expected.W, godotQ.W, precision: 4);
+    }
+
+    [Fact]
+    public void MmdMotionParser_ParsesBinaryVmdWithBezierAndMorphFrames()
+    {
+        using var ms = new MemoryStream();
+        using (var bw = new BinaryWriter(ms, Encoding.ASCII, leaveOpen: true))
+        {
+            // 30-byte v2 header
+            var magic = new byte[30];
+            Encoding.ASCII.GetBytes("Vocaloid Motion Data 0002").CopyTo(magic, 0);
+            bw.Write(magic);
+
+            // 20-byte model name
+            var modelBytes = new byte[20];
+            Encoding.ASCII.GetBytes("TestModel").CopyTo(modelBytes, 0);
+            bw.Write(modelBytes);
+
+            // 2 bone frames (intentionally out of chronological order to test sorting)
+            bw.Write(2u);
+            WriteVmdBoneFrame(bw, "Head", frame: 30, trans: new Vector3(0, 2, -1), rot: new Quaternion(0, 0.382683f, 0, 0.92388f), x1: 60, y1: 10, x2: 70, y2: 120);
+            WriteVmdBoneFrame(bw, "Head", frame: 0, trans: Vector3.Zero, rot: Quaternion.Identity, x1: 20, y1: 20, x2: 107, y2: 107);
+
+            // 2 morph frames
+            bw.Write(2u);
+            WriteVmdMorphFrame(bw, "blink", frame: 0, weight: 0.0f);
+            WriteVmdMorphFrame(bw, "blink", frame: 15, weight: 1.0f);
+        }
+
+        var doc = MmdMotionParser.ParseVmdBytes(ms.ToArray(), "NodBlink");
+        Assert.Equal(MmdMotionFormat.Vmd, doc.Format);
+        Assert.False(doc.IsPose);
+        Assert.Equal("TestModel", doc.ModelName);
+        Assert.Equal(30u, doc.MaxFrameNumber);
+        Assert.Equal(1.0f, doc.DurationSeconds, precision: 3);
+
+        var headFrames = doc.BoneTracks["Head"];
+        Assert.Equal(2, headFrames.Count);
+        Assert.Equal(0u, headFrames[0].FrameNumber);
+        Assert.Equal(30u, headFrames[1].FrameNumber);
+        Assert.False(headFrames[1].InterpRot.IsLinear);
+        Assert.Equal(0f, headFrames[1].InterpRot.Evaluate(0f), precision: 4);
+        Assert.Equal(1f, headFrames[1].InterpRot.Evaluate(1f), precision: 4);
+        Assert.InRange(headFrames[1].InterpRot.Evaluate(0.5f), 0.05f, 0.95f);
+
+        var blinkFrames = doc.MorphTracks["blink"];
+        Assert.Equal(2, blinkFrames.Count);
+        Assert.Equal(1.0f, blinkFrames[1].Weight, precision: 4);
+    }
+
+    [Fact]
+    public void ImportedLibraries_SupportRenameAndRelinkAcrossReload()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"mr_lib_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var oldCharPath = Path.Combine(tempDir, "old_hero.vrm");
+            var newCharPath = Path.Combine(tempDir, "moved_hero.vrm");
+            File.WriteAllText(oldCharPath, "a");
+            File.WriteAllText(newCharPath, "b");
+
+            var charStorePath = Path.Combine(tempDir, "imported_characters.json");
+            var charLib = new UserCharacterLibrary(charStorePath);
+            var rec = charLib.Upsert(oldCharPath, "Hero", scale: 0.9f, bodyTypes: ["humanoid"], formatLabel: "VRM 1.0");
+            Assert.True(charLib.Rename(rec.Id, "Renamed Hero"));
+            var relinked = charLib.Relink(rec.Id, newCharPath, "VRM 1.0");
+            Assert.NotNull(relinked);
+            Assert.Equal("Renamed Hero", relinked!.DisplayName);
+            Assert.Equal(Path.GetFullPath(newCharPath), relinked.FilePath);
+
+            var reloadedCharLib = new UserCharacterLibrary(charStorePath);
+            Assert.Single(reloadedCharLib.Entries);
+            Assert.Equal(rec.Id, reloadedCharLib.Entries[0].Id);
+            Assert.Equal("Renamed Hero", reloadedCharLib.Entries[0].DisplayName);
+            Assert.Equal(Path.GetFullPath(newCharPath), reloadedCharLib.Entries[0].FilePath);
+
+            // Prop library rename & relink
+            var propStorePath = Path.Combine(tempDir, "imported_props.json");
+            var propLib = new UserPropLibrary(propStorePath);
+            var propRec = propLib.Upsert(oldCharPath, "Chair", ImportedPropRole.Prop);
+            Assert.True(propLib.Rename(propRec.Id, "Cozy Chair"));
+            Assert.NotNull(propLib.Relink(propRec.Id, newCharPath));
+            var reloadedPropLib = new UserPropLibrary(propStorePath);
+            Assert.Equal("Cozy Chair", reloadedPropLib.Entries[0].DisplayName);
+            Assert.Equal(Path.GetFullPath(newCharPath), reloadedPropLib.Entries[0].FilePath);
+
+            // Pack library rename & relink
+            var packStorePath = Path.Combine(tempDir, "imported_packs.json");
+            var packLib = new UserPackLibrary(packStorePath);
+            var packRec = packLib.Upsert(oldCharPath, "custom_pack", "My Pack", "1.0.0", 3, 1);
+            Assert.True(packLib.Rename(packRec.Id, "Renamed Pack"));
+            Assert.NotNull(packLib.Relink(packRec.Id, newCharPath, "custom_pack_v2", "2.0.0", 5, 2));
+            var reloadedPackLib = new UserPackLibrary(packStorePath);
+            Assert.Equal("Renamed Pack", reloadedPackLib.Entries[0].DisplayName);
+            Assert.Equal("custom_pack_v2", reloadedPackLib.Entries[0].PackId);
+            Assert.Equal(Path.GetFullPath(newCharPath), reloadedPackLib.Entries[0].FilePath);
+
+            // Motion library upsert, rename, relink, remove
+            var motionStorePath = Path.Combine(tempDir, "imported_motions.json");
+            var motionLib = new UserMotionLibrary(motionStorePath);
+            var motionRec = motionLib.Upsert(oldCharPath, "Pose 1", isPose: true, durationSeconds: 1.0f, formatLabel: "VPD");
+            Assert.True(motionLib.Rename(motionRec.Id, "Hero Stance"));
+            Assert.NotNull(motionLib.Relink(motionRec.Id, newCharPath, isPose: false, durationSeconds: 4.5f, formatLabel: "VMD"));
+            var reloadedMotionLib = new UserMotionLibrary(motionStorePath);
+            Assert.Equal("Hero Stance", reloadedMotionLib.Entries[0].DisplayName);
+            Assert.False(reloadedMotionLib.Entries[0].IsPose);
+            Assert.Equal(4.5f, reloadedMotionLib.Entries[0].DurationSeconds, precision: 3);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AssetDirectoryScanner_RecursivelyFindsCompatibleFilesAndNamesGenericFolders()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"mr_scan_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(tempDir, "model_1"));
+        Directory.CreateDirectory(Path.Combine(tempDir, "model_2", "source"));
+        Directory.CreateDirectory(Path.Combine(tempDir, "poses"));
+        Directory.CreateDirectory(Path.Combine(tempDir, ".git"));
+        Directory.CreateDirectory(Path.Combine(tempDir, "__MACOSX"));
+
+        try
+        {
+            File.WriteAllText(Path.Combine(tempDir, "model_1", "model.glb"), "x");
+            File.WriteAllText(Path.Combine(tempDir, "model_2", "source", "scene.fbx"), "x");
+            File.WriteAllText(Path.Combine(tempDir, "plaza_stage.glb"), "x");
+            File.WriteAllText(Path.Combine(tempDir, "poses", "peace.vpd"), "x");
+            File.WriteAllText(Path.Combine(tempDir, "poses", "dance.vmd"), "x");
+            File.WriteAllText(Path.Combine(tempDir, "notes.txt"), "ignored");
+            File.WriteAllText(Path.Combine(tempDir, ".git", "hidden.glb"), "ignored");
+            File.WriteAllText(Path.Combine(tempDir, "__MACOSX", "ghost.glb"), "ignored");
+
+            var found = AssetDirectoryScanner.ScanDirectory(tempDir);
+            Assert.Equal(5, found.Count);
+
+            var model1 = found.Single(f => f.RelativePath == "model_1/model.glb");
+            Assert.Equal("model_1", model1.SuggestedDisplayName);
+            Assert.Equal(ScannedAssetKind.Scene3DModel, model1.Kind);
+
+            var model2 = found.Single(f => f.RelativePath == "model_2/source/scene.fbx");
+            Assert.Equal("model_2", model2.SuggestedDisplayName);
+
+            var plaza = found.Single(f => f.RelativePath == "plaza_stage.glb");
+            Assert.Equal("plaza_stage", plaza.SuggestedDisplayName);
+
+            Assert.Contains(found, f => f.RelativePath == "poses/peace.vpd" && f.Kind == ScannedAssetKind.MmdPoseOrMotion);
+            Assert.Contains(found, f => f.RelativePath == "poses/dance.vmd" && f.Kind == ScannedAssetKind.MmdPoseOrMotion);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void MultiPackAssetResolver_ResolvesVirtualFilesForStandaloneMotions()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"mr_virtual_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var vpdFile = Path.Combine(tempDir, "pose.vpd");
+            File.WriteAllText(vpdFile, "Vocaloid Pose Data file\n");
+
+            var resolver = new MultiPackAssetResolver();
+            resolver.RegisterVirtualFile("user_mmd_motions", "clips/pose_1.vpd", vpdFile);
+
+            Assert.True(resolver.TryResolveFilePath("user_mmd_motions", "clips/pose_1.vpd", out var resolved));
+            Assert.Equal(Path.GetFullPath(vpdFile), resolved);
+            Assert.True(resolver.TryReadBytes("user_mmd_motions", "clips/pose_1.vpd", out var data));
+            Assert.NotEmpty(data);
+
+            File.Delete(vpdFile);
+            Assert.False(resolver.TryResolveFilePath("user_mmd_motions", "clips/pose_1.vpd", out _));
+
+            resolver.ClearVirtualFiles("user_mmd_motions");
+            Assert.False(resolver.TryReadBytes("user_mmd_motions", "clips/pose_1.vpd", out _));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    private static void WriteVmdBoneFrame(
+        BinaryWriter bw,
+        string boneName,
+        uint frame,
+        Vector3 trans,
+        Quaternion rot,
+        byte x1,
+        byte y1,
+        byte x2,
+        byte y2)
+    {
+        var nameBytes = new byte[15];
+        Encoding.ASCII.GetBytes(boneName).CopyTo(nameBytes, 0);
+        bw.Write(nameBytes);
+        bw.Write(frame);
+        bw.Write(trans.X);
+        bw.Write(trans.Y);
+        bw.Write(trans.Z);
+        bw.Write(rot.X);
+        bw.Write(rot.Y);
+        bw.Write(rot.Z);
+        bw.Write(rot.W);
+
+        var interp = new byte[64];
+        for (var ch = 0; ch < 4; ch++)
+        {
+            interp[ch] = x1;
+            interp[4 + ch] = y1;
+            interp[8 + ch] = x2;
+            interp[12 + ch] = y2;
+        }
+
+        bw.Write(interp);
+    }
+
+    private static void WriteVmdMorphFrame(BinaryWriter bw, string morphName, uint frame, float weight)
+    {
+        var nameBytes = new byte[15];
+        Encoding.ASCII.GetBytes(morphName).CopyTo(nameBytes, 0);
+        bw.Write(nameBytes);
+        bw.Write(frame);
+        bw.Write(weight);
+    }
+}

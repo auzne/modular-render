@@ -182,6 +182,17 @@ public sealed record MmdModelDocument
         => new(mmdDir.X, mmdDir.Y, -mmdDir.Z);
 
     /// <summary>
+    /// Converts a rotation quaternion from MMD left-handed (DirectX) coordinates to Godot/glTF
+    /// right-handed coordinates (<c>(-x, -y, z, w)</c>, normalized).
+    /// </summary>
+    public static Quaternion ToGodotQuaternion(Quaternion mmdQuat)
+    {
+        var q = new Quaternion(-mmdQuat.X, -mmdQuat.Y, mmdQuat.Z, mmdQuat.W);
+        var lenSq = q.LengthSquared();
+        return lenSq > 1e-12f && float.IsFinite(lenSq) ? Quaternion.Normalize(q) : Quaternion.Identity;
+    }
+
+    /// <summary>
     /// Returns all unique, normalized relative texture paths referenced by materials in this model.
     /// </summary>
     public IReadOnlyList<string> GetReferencedRelativeTexturePaths()

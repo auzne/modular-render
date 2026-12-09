@@ -49,6 +49,8 @@ public sealed class ViewportTransformController
     private readonly CharacterStageController? _characterStage;
     private readonly PropStageController? _propStage;
     private readonly SceneryStageController? _sceneryStage;
+    private readonly Func<bool>? _isPlaybackRunning;
+    private readonly Action<string, bool>? _reportStatus;
 
     private readonly Node3D _guideRoot;
     private readonly MeshInstance3D _axisLineMesh;
@@ -82,7 +84,9 @@ public sealed class ViewportTransformController
         Action refreshLiveViewport,
         CharacterStageController? characterStage = null,
         PropStageController? propStage = null,
-        SceneryStageController? sceneryStage = null)
+        SceneryStageController? sceneryStage = null,
+        Func<bool>? isPlaybackRunning = null,
+        Action<string, bool>? reportStatus = null)
     {
         _viewportContainer = viewportContainer ?? throw new ArgumentNullException(nameof(viewportContainer));
         ArgumentNullException.ThrowIfNull(sceneParent);
@@ -96,6 +100,8 @@ public sealed class ViewportTransformController
         _characterStage = characterStage;
         _propStage = propStage;
         _sceneryStage = sceneryStage;
+        _isPlaybackRunning = isPlaybackRunning;
+        _reportStatus = reportStatus;
 
         _guideRoot = new Node3D { Name = "ViewportTransformGuide", Visible = false };
         sceneParent.AddChild(_guideRoot);
@@ -249,6 +255,12 @@ public sealed class ViewportTransformController
     {
         if (mode == TransformMode.None)
             return false;
+
+        if (_isPlaybackRunning?.Invoke() == true)
+        {
+            _reportStatus?.Invoke("Pause playback before moving, rotating, or scaling objects.", false);
+            return false;
+        }
 
         if (!TryReadTargetTransform(_getSelection(), out var sel, out var name, out var currentT, out var pivotWorld))
             return false;
@@ -582,7 +594,7 @@ public sealed class ViewportTransformController
             return null;
 
         var t = (_pivotWorld - rayOrigin).Dot(planeNormal) / denom;
-        if (t < 0f || t > 250f)
+        if (t < 0f || t > 2000f)
             return null;
 
         return rayOrigin + (rayDir * t);
@@ -770,20 +782,23 @@ public sealed class ViewportTransformController
         if (_mode == TransformMode.Move && _constraint is AxisConstraint.AxisX or AxisConstraint.AxisY or AxisConstraint.AxisZ)
         {
             _guideRoot.Position = _pivotWorld;
+            var camDist = MathF.Max(4f, (_camera.GlobalPosition - _pivotWorld).Length());
+            var lengthScale = Math.Clamp(camDist / 10f, 1f, 30f);
+            var thicknessScale = Math.Clamp(camDist / 8f, 1f, 8f);
             switch (_constraint)
             {
                 case AxisConstraint.AxisX:
-                    _axisLineMesh.Scale = new Vector3(1f, 1f, 1f);
+                    _axisLineMesh.Scale = new Vector3(lengthScale, thicknessScale, thicknessScale);
                     _axisLineMesh.Rotation = Vector3.Zero;
                     SetAxisColor(new Color(0.98f, 0.30f, 0.30f, 0.92f));
                     break;
                 case AxisConstraint.AxisY:
-                    _axisLineMesh.Scale = new Vector3(1f, 1f, 1f);
+                    _axisLineMesh.Scale = new Vector3(lengthScale, thicknessScale, thicknessScale);
                     _axisLineMesh.Rotation = new Vector3(0f, 0f, Mathf.Pi * 0.5f);
                     SetAxisColor(new Color(0.32f, 0.94f, 0.42f, 0.92f));
                     break;
                 case AxisConstraint.AxisZ:
-                    _axisLineMesh.Scale = new Vector3(1f, 1f, 1f);
+                    _axisLineMesh.Scale = new Vector3(lengthScale, thicknessScale, thicknessScale);
                     _axisLineMesh.Rotation = new Vector3(0f, Mathf.Pi * 0.5f, 0f);
                     SetAxisColor(new Color(0.32f, 0.62f, 1.0f, 0.92f));
                     break;

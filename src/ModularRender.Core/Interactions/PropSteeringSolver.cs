@@ -31,13 +31,15 @@ public static class PropSteeringSolver
         int completedLoops,
         SceneTransform initialTransform,
         bool enableRootMotion,
-        IReadOnlyDictionary<string, SceneProp>? propsById)
+        IReadOnlyDictionary<string, SceneProp>? propsById,
+        bool scaleRootMotionWithCharacterScale = false)
     {
         ArgumentNullException.ThrowIfNull(rootLayerTrack);
 
         var scale = float.IsFinite(initialTransform.Scale) && initialTransform.Scale > 0f
             ? initialTransform.Scale
             : 1f;
+        var motionScale = scaleRootMotionWithCharacterScale ? scale : 1f;
 
         // Fast path when no props exist or no segments target a prop anchor.
         if (propsById is null || propsById.Count == 0 || !HasAnyPropTarget(rootLayerTrack))
@@ -46,7 +48,7 @@ public static class PropSteeringSolver
                 ? (completedLoops * CompiledCharacterTrack.IntegrateRootDisplacement(rootLayerTrack, rootLayerTrack.TotalDuration)) +
                   CompiledCharacterTrack.IntegrateRootDisplacement(rootLayerTrack, localTime)
                 : 0f;
-            var pos = initialTransform.Position + (initialTransform.GetForwardVector() * (forwardMeters * scale));
+            var pos = initialTransform.Position + (initialTransform.GetForwardVector() * (forwardMeters * motionScale));
             return new SteeredRootResult(
                 new SceneTransform(pos, initialTransform.YawDegrees, scale),
                 []);
@@ -60,7 +62,7 @@ public static class PropSteeringSolver
                 ? (completedLoops * CompiledCharacterTrack.IntegrateRootDisplacement(rootLayerTrack, rootLayerTrack.TotalDuration)) +
                   CompiledCharacterTrack.IntegrateRootDisplacement(rootLayerTrack, localTime)
                 : 0f;
-            var pos = initialTransform.Position + (initialTransform.GetForwardVector() * (forwardMeters * scale));
+            var pos = initialTransform.Position + (initialTransform.GetForwardVector() * (forwardMeters * motionScale));
             return new SteeredRootResult(
                 new SceneTransform(pos, initialTransform.YawDegrees, scale),
                 []);
@@ -83,7 +85,7 @@ public static class PropSteeringSolver
                 {
                     var freeMeters = IntegrateSegmentRange(segments, cursorTime, stepEnd);
                     var fwd = new SceneTransform(curPos, curYaw, scale).GetForwardVector();
-                    curPos += fwd * (freeMeters * scale);
+                    curPos += fwd * (freeMeters * motionScale);
                 }
 
                 if (localTime <= plan.SteerStartTime)
@@ -119,7 +121,7 @@ public static class PropSteeringSolver
                 var dxDirect = approachPos.X - startPos.X;
                 var dzDirect = approachPos.Z - startPos.Z;
                 var directDist = MathF.Sqrt((dxDirect * dxDirect) + (dzDirect * dzDirect));
-                var scaledTotalDisp = totalDisp * scale;
+                var scaledTotalDisp = totalDisp * motionScale;
 
                 // When the character walks/runs away and loops back to the same (or very nearby) prop anchor
                 // (e.g., stood up from Chair 1, walked+ran 4m, and sits back in Chair 1), follow a smooth
@@ -250,7 +252,7 @@ public static class PropSteeringSolver
         {
             var tailMeters = IntegrateSegmentRange(segments, cursorTime, localTime);
             var fwd = new SceneTransform(curPos, curYaw, scale).GetForwardVector();
-            curPos += fwd * (tailMeters * scale);
+            curPos += fwd * (tailMeters * motionScale);
         }
 
         return new SteeredRootResult(new SceneTransform(curPos, curYaw, scale), []);

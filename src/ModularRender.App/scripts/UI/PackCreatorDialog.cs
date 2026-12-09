@@ -99,8 +99,8 @@ public sealed partial class PackCreatorDialog : Window
         _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
 
         Title = Loc.T("pack_creator.title", "Animation Pack Creator & Validator (.mrpack / .mranim)");
-        Size = new Vector2I(960, 660);
-        MinSize = new Vector2I(760, 520);
+        Size = new Vector2I(1180, 820);
+        MinSize = new Vector2I(860, 620);
         Visible = false;
         Transient = true;
         Exclusive = false;
@@ -294,7 +294,28 @@ public sealed partial class PackCreatorDialog : Window
             InitializeBlankDraft();
 
         RunValidationAndDisplay();
-        PopupCentered();
+
+        var desired = new Vector2I(1180, 820);
+        var minContent = GetContentsMinimumSize();
+        var contentW = (int)MathF.Ceiling(minContent.X) + 32;
+        var contentH = (int)MathF.Ceiling(minContent.Y) + 32;
+        var targetW = Math.Max(desired.X, contentW);
+        var targetH = Math.Max(desired.Y, contentH);
+
+        if (!_isHeadless)
+        {
+            var screenIdx = DisplayServer.WindowGetCurrentScreen();
+            var usable = DisplayServer.ScreenGetUsableRect(screenIdx);
+            if (usable.Size.X > 400 && usable.Size.Y > 300)
+            {
+                targetW = Math.Min(targetW, (int)(usable.Size.X * 0.92f));
+                targetH = Math.Min(targetH, (int)(usable.Size.Y * 0.90f));
+            }
+        }
+
+        var targetSize = new Vector2I(Math.Max(MinSize.X, targetW), Math.Max(MinSize.Y, targetH));
+        Size = targetSize;
+        PopupCentered(targetSize);
     }
 
     private void RebuildTemplateOptions()
@@ -793,8 +814,8 @@ public sealed partial class PackCreatorDialog : Window
     {
         OpenFileDialog(
             FileDialog.FileModeEnum.OpenFile,
-            "Select Animation Clip (.glb / .gltf / .fbx)",
-            ["*.glb, *.gltf, *.fbx ; 3D Animation File (glTF / FBX)"],
+            "Select Animation / Pose Clip (.glb / .gltf / .fbx / .vpd / .vmd)",
+            ["*.glb, *.gltf, *.fbx, *.vpd, *.vmd ; 3D Animation / Pose File (glTF / FBX / MMD VPD / VMD)"],
             null,
             selectedPath =>
             {

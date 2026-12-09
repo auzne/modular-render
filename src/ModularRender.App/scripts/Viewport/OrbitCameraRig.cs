@@ -19,9 +19,14 @@ public sealed class OrbitCameraRig
     private bool _dragging;
     private bool _panning;
 
+    private const float MinOrbitDistance = 0.25f;
+    private const float MaxOrbitDistance = 300.0f;
+
     public OrbitCameraRig(Camera3D camera)
     {
         _camera = camera ?? throw new ArgumentNullException(nameof(camera));
+        if (_camera.Far < 4000f)
+            _camera.Far = 4000f;
         ApplyTransform();
     }
 
@@ -88,7 +93,7 @@ public sealed class OrbitCameraRig
         }
 
         _target = pivot;
-        _distance = Mathf.Clamp(dist, 0.6f, 24.0f);
+        _distance = Mathf.Clamp(dist, MinOrbitDistance, MaxOrbitDistance);
         _pitchRadians = Mathf.Clamp(Mathf.Asin(Mathf.Clamp(offset.Y / Mathf.Max(0.001f, dist), -0.99f, 0.99f)), -0.45f, 1.35f);
         _yawRadians = Mathf.Atan2(offset.X, offset.Z);
     }
@@ -130,13 +135,13 @@ public sealed class OrbitCameraRig
         if (mouseButton.ButtonIndex == MouseButton.WheelUp)
         {
             ManualInteractionStarted?.Invoke();
-            _distance = Mathf.Clamp(_distance * 0.9f, 0.7f, 22.0f);
+            _distance = Mathf.Clamp(_distance * 0.88f, MinOrbitDistance, MaxOrbitDistance);
             ApplyTransform();
         }
         else if (mouseButton.ButtonIndex == MouseButton.WheelDown)
         {
             ManualInteractionStarted?.Invoke();
-            _distance = Mathf.Clamp(_distance * 1.11f, 0.7f, 22.0f);
+            _distance = Mathf.Clamp(_distance * 1.14f, MinOrbitDistance, MaxOrbitDistance);
             ApplyTransform();
         }
     }

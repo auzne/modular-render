@@ -28,7 +28,7 @@ public sealed record ImportedCharacterRecord
 /// </summary>
 public sealed class UserCharacterLibrary
 {
-    private const int MaxEntries = 64;
+    private const int MaxEntries = 512;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -90,6 +90,59 @@ public sealed class UserCharacterLibrary
 
         Save();
         return record;
+    }
+
+    public bool Rename(string id, string newDisplayName)
+    {
+        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(newDisplayName))
+            return false;
+
+        var idx = _entries.FindIndex(e => string.Equals(e.Id, id, StringComparison.Ordinal));
+        if (idx < 0)
+            return false;
+
+        var cleanName = newDisplayName.Trim();
+        if (string.Equals(_entries[idx].DisplayName, cleanName, StringComparison.Ordinal))
+            return false;
+
+        _entries[idx] = _entries[idx] with { DisplayName = cleanName };
+        Save();
+        return true;
+    }
+
+    public ImportedCharacterRecord? Relink(string id, string newFilePath, string? formatLabel = null)
+    {
+        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(newFilePath))
+            return null;
+
+        var idx = _entries.FindIndex(e => string.Equals(e.Id, id, StringComparison.Ordinal));
+        if (idx < 0)
+            return null;
+
+        var fullPath = Path.GetFullPath(newFilePath);
+        var resolvedFormat = string.IsNullOrWhiteSpace(formatLabel)
+            ? Path.GetExtension(fullPath).TrimStart('.').ToUpperInvariant()
+            : formatLabel.Trim();
+
+        // Remove any other duplicate entry already pointing at the target path.
+        for (var i = _entries.Count - 1; i >= 0; i--)
+        {
+            if (i != idx && string.Equals(_entries[i].FilePath, fullPath, StringComparison.OrdinalIgnoreCase))
+            {
+                _entries.RemoveAt(i);
+                if (i < idx)
+                    idx--;
+            }
+        }
+
+        var updated = _entries[idx] with
+        {
+            FilePath = fullPath,
+            FormatLabel = string.IsNullOrWhiteSpace(resolvedFormat) ? _entries[idx].FormatLabel : resolvedFormat
+        };
+        _entries[idx] = updated;
+        Save();
+        return updated;
     }
 
     public bool Remove(string filePath)
