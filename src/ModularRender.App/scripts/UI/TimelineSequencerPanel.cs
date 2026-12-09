@@ -232,11 +232,12 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         toolbar.AddChild(new Label { Text = Loc.T("timeline.zoom", "Zoom:") });
         _zoomSlider = new HSlider
         {
-            MinValue = 55.0,
-            MaxValue = 250.0,
+            MinValue = 30.0,
+            MaxValue = 360.0,
             Step = 5.0,
             Value = _pixelsPerSecond,
-            CustomMinimumSize = new Vector2(95, 0)
+            CustomMinimumSize = new Vector2(95, 0),
+            TooltipText = "Timeline horizontal zoom (or Ctrl/Cmd + Mouse Wheel over timeline)"
         };
         toolbar.AddChild(_zoomSlider);
 
@@ -287,6 +288,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _canvas.ContextMenuRequested += ShowCanvasContextMenu;
         _canvas.AnimationDropped += OnAnimationDroppedOnCanvas;
         _canvas.ScrollWheelRequested += (deltaPx, vertical) => ApplyTimelineScrollDelta(deltaPx, vertical);
+        _canvas.ZoomWheelRequested += (zoomIn, factor, anchorCanvasX) => ApplyTimelineZoomDelta(zoomIn, factor, anchorCanvasX);
         _horizontalScroll.GuiInput += @event =>
         {
             if (TryHandleTimelineWheelEvent(@event))
@@ -891,8 +893,15 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
         if (mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
         {
-            var sign = mb.ButtonIndex == MouseButton.WheelDown ? 1 : -1;
             var factor = mb.Factor > 0f ? mb.Factor : 1f;
+            if (mb.IsCommandOrControlPressed())
+            {
+                var anchorCanvasX = _horizontalScroll.ScrollHorizontal + _horizontalScroll.GetLocalMousePosition().X;
+                ApplyTimelineZoomDelta(zoomIn: mb.ButtonIndex == MouseButton.WheelUp, factor, anchorCanvasX);
+                return true;
+            }
+
+            var sign = mb.ButtonIndex == MouseButton.WheelDown ? 1 : -1;
             var scrollHorizontal = _invertScrollAxes ? !mb.ShiftPressed : mb.ShiftPressed;
             if (scrollHorizontal)
             {
@@ -918,6 +927,34 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         }
 
         return false;
+    }
+
+    private void ApplyTimelineZoomDelta(bool zoomIn, float wheelFactor, float anchorCanvasX)
+    {
+        var oldPps = _pixelsPerSecond;
+        var minPps = (float)_zoomSlider.MinValue;
+        var maxPps = (float)_zoomSlider.MaxValue;
+        var step = MathF.Max(1f, (float)_zoomSlider.Step);
+
+        var clampedFactor = Math.Clamp(wheelFactor, 0.25f, 4f);
+        var mult = MathF.Pow(1.16f, clampedFactor);
+        var rawTarget = zoomIn ? oldPps * mult : oldPps / mult;
+        if (MathF.Abs(rawTarget - oldPps) < step)
+            rawTarget = zoomIn ? oldPps + step : oldPps - step;
+
+        var snappedTarget = Math.Clamp(MathF.Round(rawTarget / step) * step, minPps, maxPps);
+        if (MathF.Abs(snappedTarget - oldPps) < 0.01f)
+            return;
+
+        var anchorViewportX = anchorCanvasX - _horizontalScroll.ScrollHorizontal;
+        var anchorTime = oldPps > 1e-3f ? MathF.Max(0f, anchorCanvasX / oldPps) : 0f;
+
+        _zoomSlider.Value = snappedTarget;
+
+        var targetScrollX = (int)MathF.Round((anchorTime * _pixelsPerSecond) - anchorViewportX);
+        var hBar = _horizontalScroll.GetHScrollBar();
+        var maxH = hBar is not null ? (int)MathF.Max(0f, (float)(hBar.MaxValue - hBar.Page)) : int.MaxValue;
+        _horizontalScroll.ScrollHorizontal = Math.Clamp(targetScrollX, 0, Math.Max(0, maxH));
     }
 
     private void ApplyTimelineScrollDelta(int deltaPx, bool vertical)
@@ -2850,6 +2887,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         public event Action<SequencerRowDescriptor?, float>? ContextMenuRequested;
         public event Action<string, SequencerRowDescriptor?, float>? AnimationDropped;
         public event Action<int, bool>? ScrollWheelRequested;
+        public event Action<bool, float, float>? ZoomWheelRequested;
 
         public bool InvertScrollAxes { get; set; }
 
@@ -3080,8 +3118,15 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
                 case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown, Pressed: true } wheel:
                 {
-                    var sign = wheel.ButtonIndex == MouseButton.WheelDown ? 1 : -1;
                     var factor = wheel.Factor > 0f ? wheel.Factor : 1f;
+                    if (wheel.IsCommandOrControlPressed())
+                    {
+                        ZoomWheelRequested?.Invoke(wheel.ButtonIndex == MouseButton.WheelUp, factor, wheel.Position.X);
+                        AcceptEvent();
+                        break;
+                    }
+
+                    var sign = wheel.ButtonIndex == MouseButton.WheelDown ? 1 : -1;
                     var scrollHorizontal = InvertScrollAxes ? !wheel.ShiftPressed : wheel.ShiftPressed;
                     if (scrollHorizontal)
                     {

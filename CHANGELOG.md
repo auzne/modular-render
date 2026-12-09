@@ -7,7 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Timeline `Ctrl/Cmd + Scroll` Horizontal Zoom (`TimelineSequencerPanel`)**: Holding `Ctrl` (or `Cmd` on macOS) while scrolling the mouse wheel over the Timeline now zooms horizontally (`30–360 px/s`) anchored to the timestamp under the mouse cursor.
+
+### Changed
+- **Chained CI -> CD GitHub Actions Pipeline (`.github/workflows/ci.yml`, `.github/workflows/cd.yml`, `docs/export-and-packaging.md`)**:
+  - Renamed `.github/workflows/release-alpha.yml` to `.github/workflows/cd.yml` and triggered CD via `workflow_run` after `CI` completes successfully (plus `workflow_dispatch` support).
+  - Uploaded Release build artifacts from CI (`ci-build-<os>`) with NuGet caching and reused them in CD packaging jobs (along with shared Godot Linux binary caching), removing duplicate Core unit test runs during release packaging.
+
+### Fixed
+- **Version Bump Changelog Spacing (`tools/bump_version.py`, `CHANGELOG.md`)**: Fixed `update_changelog` consuming the empty line between the newly inserted version heading (`## [X.Y.Z] - YYYY-MM-DD`) and the first section header (`### Added`), and restored the blank line under `0.15.0`.
+
 ## [0.15.0] - 2026-12-08
+
 ### Added
 - **Instantaneous Timeline Transform Cues for Characters, Props & Sceneries (`SceneTransformCue`, `TransformCueEvaluator`, `UpsertTransformCueCommand`, `UpdateTransformCueCommand`, `RemoveTransformCueCommand`, `PropSteeringSolver`, `CompiledTimeline`, `ViewportTransformController`, `PropStageController`, `SceneryStageController`, `DeterministicSceneRenderer`, `SelectionHighlightController`, `TimelineSequencerPanel`, `SequencerInspectorPanel`, `MainWorkspace`)**:
   - Moving (`G`), rotating (`R`), or scaling (`S`) any Character, Prop, or Scenery in the viewport — or editing Pos/Yaw/Scale in the Properties Inspector — when the playhead is past `t = 0.00s` now creates an instantaneous `SceneTransformCue` at that timestamp (with a 1-click **Go to 0.00s** button in Properties to edit the Initial Transform).

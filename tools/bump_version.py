@@ -162,7 +162,7 @@ def update_changelog(text: str, new_ver: str, release_date: str, allow_empty: bo
     if re.search(rf"^## \[{re.escape(new_ver)}\]", text, flags=re.MULTILINE):
         raise RuntimeError(f"CHANGELOG.md already contains a section for [{new_ver}].")
 
-    unreleased_match = re.search(r"^## \[Unreleased\]\s*$", text, flags=re.MULTILINE)
+    unreleased_match = re.search(r"^## \[Unreleased\][ \t]*$", text, flags=re.MULTILINE)
     if not unreleased_match:
         raise RuntimeError("Could not find '## [Unreleased]' heading in CHANGELOG.md.")
 
@@ -175,8 +175,9 @@ def update_changelog(text: str, new_ver: str, release_date: str, allow_empty: bo
             "Add release notes first or re-run with --allow-empty-changelog."
         )
 
-    insertion = f"## [Unreleased]\n\n## [{new_ver}] - {release_date}"
-    return text[: unreleased_match.start()] + insertion + text[unreleased_match.end():]
+    remainder = after_unreleased.lstrip("\r\n")
+    insertion = f"## [Unreleased]\n\n## [{new_ver}] - {release_date}\n\n"
+    return text[: unreleased_match.start()] + insertion + remainder
 
 
 def run_git(args: list[str], capture: bool = False) -> subprocess.CompletedProcess[str]:

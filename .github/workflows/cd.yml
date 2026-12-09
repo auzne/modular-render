@@ -1,18 +1,23 @@
-name: Release Alpha Builds
+name: CD
 
 on:
-  push:
-    tags:
-      - "v*"
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Optional version label for manual artifact packaging (e.g. v0.6.0-alpha)"
+        description: "Optional version label for manual artifact packaging (e.g. v0.15.0)"
         required: false
         default: "alpha-dev"
+      ci_run_id:
+        description: "Optional CI workflow run ID to reuse compiled Release build artifacts from"
+        required: false
+        default: ""
 
 permissions:
   contents: write
+  actions: read
 
 env:
   DOTNET_CLI_TELEMETRY_OPTOUT: 1
@@ -20,63 +25,130 @@ env:
   GODOT_VERSION: 4.7.2
 
 jobs:
+  resolve-release:
+    name: Resolve Release Target
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    outputs:
+      should_package: ${{ steps.resolve.outputs.should_package }}
+      is_tag: ${{ steps.resolve.outputs.is_tag }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      head_sha: ${{ steps.resolve.outputs.head_sha }}
+      ci_run_id: ${{ steps.resolve.outputs.ci_run_id }}
+
+    steps:
+      - name: Checkout target commit and tags
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Resolve version tag and CI artifact source
+        id: resolve
+        shell: bash
+        run: |
+          set -euo pipefail
+          HEAD_SHA="$(git rev-parse HEAD)"
+          echo "head_sha=${HEAD_SHA}" >> "$GITHUB_OUTPUT"
+
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+            CI_RUN_ID="${{ github.event.workflow_run.id }}"
+            TAG="$(git tag --points-at HEAD --list 'v*' --sort=-v:refname | head -n 1 || true)"
+            if [ -n "$TAG" ]; then
+              echo "Detected release tag '${TAG}' on CI commit ${HEAD_SHA} (reusing CI run ${CI_RUN_ID})."
+              echo "should_package=true" >> "$GITHUB_OUTPUT"
+              echo "is_tag=true" >> "$GITHUB_OUTPUT"
+              echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+              echo "ci_run_id=${CI_RUN_ID}" >> "$GITHUB_OUTPUT"
+            else
+              echo "No v* tag points at ${HEAD_SHA}; skipping CD packaging."
+              echo "should_package=false" >> "$GITHUB_OUTPUT"
+              echo "is_tag=false" >> "$GITHUB_OUTPUT"
+              echo "tag=" >> "$GITHUB_OUTPUT"
+              echo "ci_run_id=" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            TAG="${{ github.event.inputs.release_tag }}"
+            CI_RUN_ID="${{ github.event.inputs.ci_run_id }}"
+            echo "Manual workflow_dispatch packaging with label '${TAG}'."
+            echo "should_package=true" >> "$GITHUB_OUTPUT"
+            echo "is_tag=false" >> "$GITHUB_OUTPUT"
+            echo "tag=${TAG:-alpha-dev}" >> "$GITHUB_OUTPUT"
+            echo "ci_run_id=${CI_RUN_ID}" >> "$GITHUB_OUTPUT"
+          fi
+
   package-linux:
     name: Package Linux Alpha (x86_64)
+    needs: [resolve-release]
+    if: needs.resolve-release.outputs.should_package == 'true'
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve-release.outputs.head_sha }}
 
       - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "10.0.x"
 
-      - name: Resolve version label
-        id: version
-        shell: bash
-        run: |
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            TAG="${GITHUB_REF#refs/tags/}"
-          else
-            TAG="${{ github.event.inputs.release_tag }}"
-          fi
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Godot .NET binary and export templates
-        id: cache-godot
+      - name: Cache NuGet packages
         uses: actions/cache@v5
         with:
-          path: |
-            ~/.cache/godot-mono-${{ env.GODOT_VERSION }}
-            ~/.local/share/godot/export_templates/${{ env.GODOT_VERSION }}.stable.mono
-          key: godot-mono-release-linux-x86_64-${{ env.GODOT_VERSION }}
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
 
-      - name: Download Godot ${{ env.GODOT_VERSION }} (.NET) and export templates
-        if: steps.cache-godot.outputs.cache-hit != 'true'
+      - name: Reuse Release build artifacts from CI
+        if: needs.resolve-release.outputs.ci_run_id != ''
+        uses: actions/download-artifact@v7
+        with:
+          name: ci-build-ubuntu-latest
+          run-id: ${{ needs.resolve-release.outputs.ci_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: src
+
+      - name: Cache Godot .NET binary (shared with CI)
+        id: cache-godot-bin
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/godot-mono-${{ env.GODOT_VERSION }}
+          key: godot-mono-linux-x86_64-${{ env.GODOT_VERSION }}
+
+      - name: Download Godot ${{ env.GODOT_VERSION }} (.NET)
+        if: steps.cache-godot-bin.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
           CACHE_DIR="$HOME/.cache/godot-mono-${GODOT_VERSION}"
-          TPL_DIR="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable.mono"
-          mkdir -p "$CACHE_DIR" "$TPL_DIR"
-
+          mkdir -p "$CACHE_DIR"
           EDITOR_ZIP="Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64.zip"
           curl -fSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/${EDITOR_ZIP}" -o "/tmp/${EDITOR_ZIP}"
           unzip -q "/tmp/${EDITOR_ZIP}" -d "$CACHE_DIR"
           rm -f "/tmp/${EDITOR_ZIP}"
 
+      - name: Cache Godot export templates
+        id: cache-godot-templates
+        uses: actions/cache@v5
+        with:
+          path: ~/.local/share/godot/export_templates/${{ env.GODOT_VERSION }}.stable.mono
+          key: godot-mono-export-templates-linux-${{ env.GODOT_VERSION }}
+
+      - name: Download Godot ${{ env.GODOT_VERSION }} export templates
+        if: steps.cache-godot-templates.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TPL_DIR="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable.mono"
+          mkdir -p "$TPL_DIR"
           TPL_TPZ="Godot_v${GODOT_VERSION}-stable_mono_export_templates.tpz"
           curl -fSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/${TPL_TPZ}" -o "/tmp/${TPL_TPZ}"
           unzip -q "/tmp/${TPL_TPZ}" -d "/tmp/godot_tpl"
           mv /tmp/godot_tpl/templates/* "$TPL_DIR/"
           rm -rf "/tmp/${TPL_TPZ}" "/tmp/godot_tpl"
-
-      - name: Run Core unit tests
-        run: |
-          dotnet restore ModularRender.sln
-          dotnet test src/ModularRender.Core.Tests/ModularRender.Core.Tests.csproj --configuration Release
 
       - name: Generate CI export_presets.cfg and export Linux x86_64 binary
         shell: bash
@@ -87,15 +159,21 @@ jobs:
           NUPKG_DIR="$(find "$CACHE_DIR" -maxdepth 4 -type d -path '*/GodotSharp/Tools/nupkgs' | head -n 1)"
           chmod +x "$GODOT_BIN"
 
-          if [ -n "$NUPKG_DIR" ]; then
-            dotnet restore src/ModularRender.App/ModularRender.App.csproj \
-              --source "$NUPKG_DIR" \
-              --source https://api.nuget.org/v3/index.json
+          if [ -f "src/ModularRender.App/.godot/mono/temp/bin/Release/ModularRender.App.dll" ]; then
+            echo "Reusing compiled Release assemblies from CI (skipping duplicate build & unit tests)."
+          else
+            if [ -n "$NUPKG_DIR" ]; then
+              dotnet restore src/ModularRender.App/ModularRender.App.csproj \
+                --source "$NUPKG_DIR" \
+                --source https://api.nuget.org/v3/index.json
+            else
+              dotnet restore src/ModularRender.App/ModularRender.App.csproj
+            fi
+            dotnet build src/ModularRender.App/ModularRender.App.csproj --no-restore --configuration Release
           fi
 
-          dotnet build src/ModularRender.App/ModularRender.App.csproj --no-restore --configuration Release
-
-          STAGE_DIR="$GITHUB_WORKSPACE/dist/modular-render-${{ steps.version.outputs.tag }}-linux-x86_64"
+          TAG="${{ needs.resolve-release.outputs.tag }}"
+          STAGE_DIR="$GITHUB_WORKSPACE/dist/modular-render-${TAG}-linux-x86_64"
           mkdir -p "$STAGE_DIR"
 
           cat > src/ModularRender.App/export_presets.cfg <<EOF
@@ -126,8 +204,8 @@ jobs:
           test -f /tmp/alpha_smoke/frame_000001.png
 
           mkdir -p dist/artifacts
-          tar -C dist -czf "dist/artifacts/modular-render-${{ steps.version.outputs.tag }}-linux-x86_64.tar.gz" \
-            "modular-render-${{ steps.version.outputs.tag }}-linux-x86_64"
+          tar -C dist -czf "dist/artifacts/modular-render-${TAG}-linux-x86_64.tar.gz" \
+            "modular-render-${TAG}-linux-x86_64"
 
       - name: Upload Linux alpha archive
         uses: actions/upload-artifact@v6
@@ -137,27 +215,37 @@ jobs:
 
   package-windows:
     name: Package Windows Alpha (x86_64)
+    needs: [resolve-release]
+    if: needs.resolve-release.outputs.should_package == 'true'
     runs-on: windows-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve-release.outputs.head_sha }}
 
       - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "10.0.x"
 
-      - name: Resolve version label
-        id: version
-        shell: pwsh
-        run: |
-          if ("${{ github.ref }}" -like "refs/tags/*") {
-            $tag = "${{ github.ref }}".Substring("refs/tags/".Length)
-          } else {
-            $tag = "${{ github.event.inputs.release_tag }}"
-          }
-          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+      - name: Cache NuGet packages
+        uses: actions/cache@v5
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Reuse Release build artifacts from CI
+        if: needs.resolve-release.outputs.ci_run_id != ''
+        uses: actions/download-artifact@v7
+        with:
+          name: ci-build-windows-latest
+          run-id: ${{ needs.resolve-release.outputs.ci_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: src
 
       - name: Cache Godot .NET binary and export templates
         id: cache-godot
@@ -192,12 +280,6 @@ jobs:
           Copy-Item -Path (Join-Path $tplExtract "templates\*") -Destination $tplDir -Recurse -Force
           Remove-Item $tplZip, $tplExtract -Recurse -Force
 
-      - name: Run Core unit tests
-        shell: pwsh
-        run: |
-          dotnet restore ModularRender.sln
-          dotnet test src/ModularRender.Core.Tests/ModularRender.Core.Tests.csproj --configuration Release
-
       - name: Generate CI export_presets.cfg and export Windows x86_64 binary
         shell: pwsh
         run: |
@@ -209,13 +291,18 @@ jobs:
           }
           $nupkgDir = Get-ChildItem -Path $cacheDir -Recurse -Directory | Where-Object { $_.FullName -like "*GodotSharp\Tools\nupkgs" } | Select-Object -First 1 -ExpandProperty FullName
 
-          if ($nupkgDir) {
-            dotnet restore src/ModularRender.App/ModularRender.App.csproj --source "$nupkgDir" --source https://api.nuget.org/v3/index.json
+          if (Test-Path "src/ModularRender.App/.godot/mono/temp/bin/Release/ModularRender.App.dll") {
+            Write-Host "Reusing compiled Release assemblies from CI (skipping duplicate build & unit tests)."
+          } else {
+            if ($nupkgDir) {
+              dotnet restore src/ModularRender.App/ModularRender.App.csproj --source "$nupkgDir" --source https://api.nuget.org/v3/index.json
+            } else {
+              dotnet restore src/ModularRender.App/ModularRender.App.csproj
+            }
+            dotnet build src/ModularRender.App/ModularRender.App.csproj --no-restore --configuration Release
           }
 
-          dotnet build src/ModularRender.App/ModularRender.App.csproj --no-restore --configuration Release
-
-          $tag = "${{ steps.version.outputs.tag }}"
+          $tag = "${{ needs.resolve-release.outputs.tag }}"
           $stageDir = Join-Path $env:GITHUB_WORKSPACE "dist\modular-render-$tag-windows-x86_64"
           New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
           $exportExe = (Join-Path $stageDir "modular-render.exe").Replace("\", "/")
@@ -257,28 +344,38 @@ jobs:
 
   package-macos:
     name: Package macOS Alpha (arm64 + x86_64)
+    needs: [resolve-release]
+    if: needs.resolve-release.outputs.should_package == 'true'
     runs-on: macos-latest
     timeout-minutes: 30
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve-release.outputs.head_sha }}
 
       - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "10.0.x"
 
-      - name: Resolve version label
-        id: version
-        shell: bash
-        run: |
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            TAG="${GITHUB_REF#refs/tags/}"
-          else
-            TAG="${{ github.event.inputs.release_tag }}"
-          fi
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+      - name: Cache NuGet packages
+        uses: actions/cache@v5
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Reuse Release build artifacts from CI
+        if: needs.resolve-release.outputs.ci_run_id != ''
+        uses: actions/download-artifact@v7
+        with:
+          name: ci-build-macos-latest
+          run-id: ${{ needs.resolve-release.outputs.ci_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: src
 
       - name: Cache Godot .NET binary and export templates
         id: cache-godot
@@ -309,11 +406,6 @@ jobs:
           mv /tmp/godot_tpl/templates/* "$TPL_DIR/"
           rm -rf "/tmp/${TPL_TPZ}" "/tmp/godot_tpl"
 
-      - name: Run Core unit tests
-        run: |
-          dotnet restore ModularRender.sln
-          dotnet test src/ModularRender.Core.Tests/ModularRender.Core.Tests.csproj --configuration Release
-
       - name: Generate CI export_presets.cfg and export unsigned macOS universal app bundle
         shell: bash
         run: |
@@ -329,15 +421,20 @@ jobs:
 
           chmod +x "$GODOT_BIN"
 
-          if [ -n "$NUPKG_DIR" ]; then
-            dotnet restore src/ModularRender.App/ModularRender.App.csproj \
-              --source "$NUPKG_DIR" \
-              --source https://api.nuget.org/v3/index.json
+          if [ -f "src/ModularRender.App/.godot/mono/temp/bin/Release/ModularRender.App.dll" ]; then
+            echo "Reusing compiled Release assemblies from CI (skipping duplicate build & unit tests)."
+          else
+            if [ -n "$NUPKG_DIR" ]; then
+              dotnet restore src/ModularRender.App/ModularRender.App.csproj \
+                --source "$NUPKG_DIR" \
+                --source https://api.nuget.org/v3/index.json
+            else
+              dotnet restore src/ModularRender.App/ModularRender.App.csproj
+            fi
+            dotnet build src/ModularRender.App/ModularRender.App.csproj --no-restore --configuration Release
           fi
 
-          dotnet build src/ModularRender.App/ModularRender.App.csproj --no-restore --configuration Release
-
-          TAG="${{ steps.version.outputs.tag }}"
+          TAG="${{ needs.resolve-release.outputs.tag }}"
           CLEAN_VER="${TAG#v}"
           STAGE_DIR="$GITHUB_WORKSPACE/dist/modular-render-${TAG}-macos-universal"
           APP_BUNDLE="${STAGE_DIR}/ModularRender.app"
@@ -391,13 +488,15 @@ jobs:
 
   publish-release:
     name: Publish GitHub Alpha Release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [package-linux, package-windows, package-macos]
+    needs: [resolve-release, package-linux, package-windows, package-macos]
+    if: needs.resolve-release.outputs.is_tag == 'true'
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository (for CHANGELOG.md release notes)
         uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve-release.outputs.head_sha }}
 
       - name: Download build artifacts
         uses: actions/download-artifact@v7
@@ -408,7 +507,7 @@ jobs:
       - name: Extract release notes from CHANGELOG.md
         id: changelog
         env:
-          TAG_NAME: ${{ github.ref_name }}
+          TAG_NAME: ${{ needs.resolve-release.outputs.tag }}
         shell: bash
         run: |
           set -euo pipefail
@@ -441,7 +540,7 @@ jobs:
       - name: Create GitHub Release (Immutable-Release Safe)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: ${{ github.ref_name }}
+          TAG_NAME: ${{ needs.resolve-release.outputs.tag }}
           HAS_CHANGELOG_NOTES: ${{ steps.changelog.outputs.has_notes }}
         run: |
           set -euo pipefail
