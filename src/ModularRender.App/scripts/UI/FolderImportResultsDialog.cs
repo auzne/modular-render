@@ -33,6 +33,7 @@ public enum FolderImportResultStatus
 /// One discovered file entry shown in <see cref="FolderImportResultsDialog"/>.
 /// </summary>
 public sealed record FolderImportResultEntry(
+    int Id,
     string DisplayName,
     string RelativePath,
     string FullPath,
@@ -40,6 +41,13 @@ public sealed record FolderImportResultEntry(
     string TypeLabel,
     FolderImportResultStatus Status,
     string Detail);
+
+/// <summary>
+/// One user-approved entry (with its final possibly-renamed display name) returned on Save.
+/// </summary>
+public sealed record FolderImportSelection(
+    int EntryId,
+    string DisplayName);
 
 /// <summary>
 /// Aggregated dry-run scan report for a recursive folder import operation.
@@ -52,11 +60,19 @@ public sealed record FolderImportReport(
 
 /// <summary>
 /// Modal dry-run preview dialog listing every compatible file discovered during a recursive folder import,
-/// with an opt-in Path column (hidden by default), category filter chips, live search, status/reason details,
-/// file reveal, and explicit <b>Save</b> / <b>Cancel</b> confirmation.
+/// with per-item checkboxes (checked by default), inline asset renaming before saving, an opt-in Path column
+/// (hidden by default), category filter chips, live search, and explicit <b>Save</b> / <b>Cancel</b> confirmation.
 /// </summary>
 public sealed partial class FolderImportResultsDialog : Window
 {
+    private sealed class EditableEntryState
+    {
+        public required FolderImportResultEntry Entry { get; init; }
+        public bool Selected { get; set; }
+        public required string DisplayName { get; set; }
+        public bool CanImport => Entry.Status == FolderImportResultStatus.Ready;
+    }
+
     private enum FilterMode
     {
         All,
@@ -67,16 +83,25 @@ public sealed partial class FolderImportResultsDialog : Window
         SkippedOrError
     }
 
-    private const int MenuRevealInExplorer = 1;
-    private const int MenuCopyRelativePath = 2;
-    private const int MenuCopyFullPath = 3;
-    private const int MenuTogglePathColumn = 4;
+    private const int ColCheck = 0;
+    private const int ColName = 1;
+    private const int ColType = 2;
+
+    private const int MenuRename = 1;
+    private const int MenuToggleChecked = 2;
+    private const int MenuRevealInExplorer = 3;
+    private const int MenuCopyRelativePath = 4;
+    private const int MenuCopyFullPath = 5;
+    private const int MenuTogglePathColumn = 6;
 
     private readonly Label _folderLabel;
     private readonly Label _summaryLabel;
     private readonly LineEdit _searchEdit;
+    private readonly Button _renameBtn;
     private readonly Button _showPathToggle;
     private readonly HBoxContainer _filterBar;
+    private readonly Button _selectAllBtn;
+    private readonly Button _selectNoneBtn;
     private readonly Tree _tree;
     private readonly Label _emptyStateLabel;
     private readonly Button _openFolderBtn;
@@ -86,21 +111,23 @@ public sealed partial class FolderImportResultsDialog : Window
     private readonly PopupMenu _contextMenu;
 
     private readonly Dictionary<FilterMode, Button> _filterButtons = [];
-    private readonly Dictionary<int, FolderImportResultEntry> _entryByToken = [];
+    private readonly List<EditableEntryState> _entryStates = [];
+    private readonly Dictionary<int, EditableEntryState> _stateByEntryId = [];
 
     private FolderImportReport? _report;
-    private Action? _onSave;
+    private Action<IReadOnlyList<FolderImportSelection>>? _onSave;
     private Action? _onCancel;
     private FilterMode _activeFilter = FilterMode.All;
-    private FolderImportResultEntry? _contextEntry;
-    private int _nextToken = 1;
+    private EditableEntryState? _contextState;
+    private TreeItem? _contextItem;
     private bool _showPathColumn;
+    private bool _suppressItemEdited;
 
     public FolderImportResultsDialog()
     {
         Title = "Import Folder Preview";
-        Size = new Vector2I(780, 540);
-        MinSize = new Vector2I(580, 380);
+        Size = new Vector2I(820, 560);
+        MinSize = new Vector2I(600, 400);
         Exclusive = false;
         Visible = false;
         CloseRequested += HandleCancel;
@@ -158,7 +185,7 @@ public sealed partial class FolderImportResultsDialog : Window
         };
         headerBox.AddChild(_summaryLabel);
 
-        // Search & Show Path toggle bar
+        // Search, Rename, and Show Path toolbar
         var controlsRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         controlsRow.AddThemeConstantOverride("separation", 6);
         root.AddChild(controlsRow);
@@ -172,6 +199,15 @@ public sealed partial class FolderImportResultsDialog : Window
         _searchEdit.TextChanged += _ => RebuildTree();
         controlsRow.AddChild(_searchEdit);
 
+        _renameBtn = new Button
+        {
+            Text = "Rename",
+            Disabled = true,
+            TooltipText = "Rename the selected asset before saving (F2 or double-click Name)"
+        };
+        _renameBtn.Pressed += BeginRenameSelectedItem;
+        controlsRow.AddChild(_renameBtn);
+
         _showPathToggle = new Button
         {
             Text = "Show Path",
@@ -182,7 +218,8 @@ public sealed partial class FolderImportResultsDialog : Window
         _showPathToggle.Toggled += SetPathColumnVisible;
         controlsRow.AddChild(_showPathToggle);
 
-        _filterBar = new HBoxContainer();
+        // Category filter chips + Select All / None
+        _filterBar = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         _filterBar.AddThemeConstantOverride("separation", 4);
         root.AddChild(_filterBar);
 
@@ -193,20 +230,39 @@ public sealed partial class FolderImportResultsDialog : Window
         AddFilterButton(FilterMode.Mmd, "MMD");
         AddFilterButton(FilterMode.SkippedOrError, "Skipped / Errors");
 
-        // Results list tree (Path column hidden by default)
+        _filterBar.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
+
+        _selectAllBtn = new Button
+        {
+            Text = "Select All",
+            TooltipText = "Check all visible importable items"
+        };
+        _selectAllBtn.Pressed += () => SetVisibleItemsChecked(true);
+        _filterBar.AddChild(_selectAllBtn);
+
+        _selectNoneBtn = new Button
+        {
+            Text = "Select None",
+            TooltipText = "Uncheck all visible importable items"
+        };
+        _selectNoneBtn.Pressed += () => SetVisibleItemsChecked(false);
+        _filterBar.AddChild(_selectNoneBtn);
+
+        // Results list tree (Checkbox + Name + Type + [optional Path] + Status)
         _tree = new Tree
         {
-            Columns = 3,
+            Columns = 4,
             ColumnTitlesVisible = true,
             HideRoot = true,
-            SelectMode = Tree.SelectModeEnum.Row,
+            SelectMode = Tree.SelectModeEnum.Single,
             AllowRmbSelect = true,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill
         };
         ApplyTreeColumnLayout();
 
-        _tree.ItemActivated += OnTreeItemActivated;
+        _tree.ItemEdited += OnTreeItemEdited;
+        _tree.ItemSelected += UpdateSelectionButtons;
         _tree.ItemMouseSelected += OnTreeItemMouseSelected;
         root.AddChild(_tree);
 
@@ -258,12 +314,15 @@ public sealed partial class FolderImportResultsDialog : Window
         {
             Text = "Save",
             CustomMinimumSize = new Vector2(116, 0),
-            TooltipText = "Add all ready assets to your workspace libraries"
+            TooltipText = "Add all checked assets to your workspace libraries"
         };
         _saveBtn.Pressed += HandleSave;
         footer.AddChild(_saveBtn);
 
         _contextMenu = new PopupMenu();
+        _contextMenu.AddItem("Rename (F2)", MenuRename);
+        _contextMenu.AddItem("Toggle Include", MenuToggleChecked);
+        _contextMenu.AddSeparator();
         _contextMenu.AddItem("Reveal in File Explorer", MenuRevealInExplorer);
         _contextMenu.AddSeparator();
         _contextMenu.AddItem("Copy Relative Path", MenuCopyRelativePath);
@@ -279,10 +338,18 @@ public sealed partial class FolderImportResultsDialog : Window
         if (!Visible)
             return;
 
-        if (@event is InputEventKey key && key.Pressed && !key.Echo && key.Keycode == Key.Escape)
+        if (@event is InputEventKey key && key.Pressed && !key.Echo)
         {
-            HandleCancel();
-            GetViewport()?.SetInputAsHandled();
+            if (key.Keycode == Key.Escape)
+            {
+                HandleCancel();
+                GetViewport()?.SetInputAsHandled();
+            }
+            else if (key.Keycode == Key.F2)
+            {
+                BeginRenameSelectedItem();
+                GetViewport()?.SetInputAsHandled();
+            }
         }
     }
 
@@ -300,13 +367,30 @@ public sealed partial class FolderImportResultsDialog : Window
         RebuildTree();
     }
 
-    public void ShowReport(FolderImportReport report, Action onSave, Action? onCancel = null)
+    public void ShowReport(
+        FolderImportReport report,
+        Action<IReadOnlyList<FolderImportSelection>> onSave,
+        Action? onCancel = null)
     {
         _report = report ?? throw new ArgumentNullException(nameof(report));
         _onSave = onSave ?? throw new ArgumentNullException(nameof(onSave));
         _onCancel = onCancel;
         _activeFilter = FilterMode.All;
         _searchEdit.Text = string.Empty;
+
+        _entryStates.Clear();
+        _stateByEntryId.Clear();
+        foreach (var entry in report.Entries)
+        {
+            var state = new EditableEntryState
+            {
+                Entry = entry,
+                Selected = entry.Status == FolderImportResultStatus.Ready,
+                DisplayName = entry.DisplayName
+            };
+            _entryStates.Add(state);
+            _stateByEntryId[entry.Id] = state;
+        }
 
         var folderName = GetFolderDisplayName(report.RootDirectory);
         Title = $"Import Folder Preview — {folderName}";
@@ -315,34 +399,13 @@ public sealed partial class FolderImportResultsDialog : Window
         _openFolderBtn.Disabled = string.IsNullOrWhiteSpace(report.RootDirectory) || !Directory.Exists(report.RootDirectory);
         _copySummaryBtn.Disabled = report.Entries.Count == 0;
 
-        var total = report.Entries.Count;
-        var charsCount = report.Entries.Count(e => e.Status == FolderImportResultStatus.Ready && e.Category == FolderImportResultCategory.Character);
-        var propsCount = report.Entries.Count(e => e.Status == FolderImportResultStatus.Ready && e.Category == FolderImportResultCategory.PropOrScenery);
-        var packsCount = report.Entries.Count(e => e.Status == FolderImportResultStatus.Ready && e.Category == FolderImportResultCategory.AnimationPack);
-        var mmdCount = report.Entries.Count(e => e.Status == FolderImportResultStatus.Ready && e.Category == FolderImportResultCategory.MmdPoseOrMotion);
-        var skippedCount = report.Entries.Count(e => e.Status != FolderImportResultStatus.Ready);
+        var total = _entryStates.Count;
+        var charsCount = _entryStates.Count(s => s.CanImport && s.Entry.Category == FolderImportResultCategory.Character);
+        var propsCount = _entryStates.Count(s => s.CanImport && s.Entry.Category == FolderImportResultCategory.PropOrScenery);
+        var packsCount = _entryStates.Count(s => s.CanImport && s.Entry.Category == FolderImportResultCategory.AnimationPack);
+        var mmdCount = _entryStates.Count(s => s.CanImport && s.Entry.Category == FolderImportResultCategory.MmdPoseOrMotion);
+        var skippedCount = _entryStates.Count(s => !s.CanImport);
         var readyTotal = charsCount + propsCount + packsCount + mmdCount;
-
-        if (total == 0)
-        {
-            _summaryLabel.Text = $"No compatible assets found. Supported extensions for this scope: {report.SupportedExtensionsHint}.";
-        }
-        else
-        {
-            var breakdown = new List<string>();
-            if (charsCount > 0) breakdown.Add($"{charsCount} Character{(charsCount == 1 ? string.Empty : "s")}");
-            if (propsCount > 0) breakdown.Add($"{propsCount} Prop{(propsCount == 1 ? string.Empty : "s")}");
-            if (packsCount > 0) breakdown.Add($"{packsCount} Pack{(packsCount == 1 ? string.Empty : "s")}");
-            if (mmdCount > 0) breakdown.Add($"{mmdCount} MMD");
-            if (skippedCount > 0) breakdown.Add($"{skippedCount} Skipped/Failed");
-
-            _summaryLabel.Text = $"Found {total} compatible file{(total == 1 ? string.Empty : "s")} — {readyTotal} ready to import"
-                + (breakdown.Count > 0 ? $" ({string.Join(" · ", breakdown)})" : string.Empty)
-                + ". Click Save to add them or Cancel to discard.";
-        }
-
-        _saveBtn.Disabled = readyTotal == 0;
-        _saveBtn.Text = readyTotal > 0 ? $"Save ({readyTotal})" : "Save";
 
         UpdateFilterButton(FilterMode.All, "All", total, alwaysVisible: true);
         UpdateFilterButton(FilterMode.Characters, "Characters", charsCount, alwaysVisible: false);
@@ -354,8 +417,12 @@ public sealed partial class FolderImportResultsDialog : Window
 
         _filterBar.Visible = total > 0;
         _searchEdit.Visible = total > 0;
+        _renameBtn.Visible = total > 0;
         _showPathToggle.Visible = total > 0;
+        _selectAllBtn.Visible = readyTotal > 0;
+        _selectNoneBtn.Visible = readyTotal > 0;
 
+        UpdateSummaryAndSaveState();
         ApplyTreeColumnLayout();
         RebuildTree();
 
@@ -366,13 +433,54 @@ public sealed partial class FolderImportResultsDialog : Window
             _cancelBtn.GrabFocus();
     }
 
+    private void UpdateSummaryAndSaveState()
+    {
+        if (_report is null)
+            return;
+
+        var total = _entryStates.Count;
+        var readyStates = _entryStates.Where(s => s.CanImport).ToArray();
+        var selectedStates = readyStates.Where(s => s.Selected).ToArray();
+        var skippedCount = total - readyStates.Length;
+
+        if (total == 0)
+        {
+            _summaryLabel.Text = $"No compatible assets found. Supported extensions for this scope: {_report.SupportedExtensionsHint}.";
+        }
+        else
+        {
+            var charsCount = selectedStates.Count(s => s.Entry.Category == FolderImportResultCategory.Character);
+            var propsCount = selectedStates.Count(s => s.Entry.Category == FolderImportResultCategory.PropOrScenery);
+            var packsCount = selectedStates.Count(s => s.Entry.Category == FolderImportResultCategory.AnimationPack);
+            var mmdCount = selectedStates.Count(s => s.Entry.Category == FolderImportResultCategory.MmdPoseOrMotion);
+
+            var breakdown = new List<string>();
+            if (charsCount > 0) breakdown.Add($"{charsCount} Character{(charsCount == 1 ? string.Empty : "s")}");
+            if (propsCount > 0) breakdown.Add($"{propsCount} Prop{(propsCount == 1 ? string.Empty : "s")}");
+            if (packsCount > 0) breakdown.Add($"{packsCount} Pack{(packsCount == 1 ? string.Empty : "s")}");
+            if (mmdCount > 0) breakdown.Add($"{mmdCount} MMD");
+            if (skippedCount > 0) breakdown.Add($"{skippedCount} Skipped/Failed");
+
+            var breakdownText = breakdown.Count > 0 ? $" ({string.Join(" · ", breakdown)})" : string.Empty;
+            _summaryLabel.Text = $"Found {total} compatible file{(total == 1 ? string.Empty : "s")} — {selectedStates.Length} of {readyStates.Length} selected{breakdownText}. Double-click a name (or press F2) to rename before saving.";
+        }
+
+        _saveBtn.Disabled = selectedStates.Length == 0;
+        _saveBtn.Text = selectedStates.Length > 0 ? $"Save ({selectedStates.Length})" : "Save";
+    }
+
     private void HandleSave()
     {
         var callback = _onSave;
+        var selections = _entryStates
+            .Where(s => s.CanImport && s.Selected)
+            .Select(s => new FolderImportSelection(s.Entry.Id, s.DisplayName))
+            .ToArray();
+
         _onSave = null;
         _onCancel = null;
         Hide();
-        callback?.Invoke();
+        callback?.Invoke(selections);
     }
 
     private void HandleCancel()
@@ -407,46 +515,54 @@ public sealed partial class FolderImportResultsDialog : Window
     {
         if (_showPathColumn)
         {
-            _tree.Columns = 4;
-            _tree.SetColumnTitle(0, "Name");
-            _tree.SetColumnTitle(1, "Type");
-            _tree.SetColumnTitle(2, "Relative Path");
-            _tree.SetColumnTitle(3, "Status");
+            _tree.Columns = 5;
+            _tree.SetColumnTitle(ColCheck, string.Empty);
+            _tree.SetColumnTitle(ColName, "Name");
+            _tree.SetColumnTitle(ColType, "Type");
+            _tree.SetColumnTitle(3, "Relative Path");
+            _tree.SetColumnTitle(4, "Status");
 
-            _tree.SetColumnExpand(0, true);
-            _tree.SetColumnExpandRatio(0, 26);
-            _tree.SetColumnClipContent(0, true);
+            _tree.SetColumnExpand(ColCheck, false);
+            _tree.SetColumnCustomMinimumWidth(ColCheck, 34);
 
-            _tree.SetColumnExpand(1, false);
-            _tree.SetColumnCustomMinimumWidth(1, 145);
-            _tree.SetColumnClipContent(1, true);
+            _tree.SetColumnExpand(ColName, true);
+            _tree.SetColumnExpandRatio(ColName, 26);
+            _tree.SetColumnClipContent(ColName, true);
 
-            _tree.SetColumnExpand(2, true);
-            _tree.SetColumnExpandRatio(2, 34);
-            _tree.SetColumnClipContent(2, true);
+            _tree.SetColumnExpand(ColType, false);
+            _tree.SetColumnCustomMinimumWidth(ColType, 145);
+            _tree.SetColumnClipContent(ColType, true);
 
             _tree.SetColumnExpand(3, true);
-            _tree.SetColumnExpandRatio(3, 24);
+            _tree.SetColumnExpandRatio(3, 32);
             _tree.SetColumnClipContent(3, true);
+
+            _tree.SetColumnExpand(4, true);
+            _tree.SetColumnExpandRatio(4, 24);
+            _tree.SetColumnClipContent(4, true);
         }
         else
         {
-            _tree.Columns = 3;
-            _tree.SetColumnTitle(0, "Name");
-            _tree.SetColumnTitle(1, "Type");
-            _tree.SetColumnTitle(2, "Status");
+            _tree.Columns = 4;
+            _tree.SetColumnTitle(ColCheck, string.Empty);
+            _tree.SetColumnTitle(ColName, "Name");
+            _tree.SetColumnTitle(ColType, "Type");
+            _tree.SetColumnTitle(3, "Status");
 
-            _tree.SetColumnExpand(0, true);
-            _tree.SetColumnExpandRatio(0, 40);
-            _tree.SetColumnClipContent(0, true);
+            _tree.SetColumnExpand(ColCheck, false);
+            _tree.SetColumnCustomMinimumWidth(ColCheck, 34);
 
-            _tree.SetColumnExpand(1, false);
-            _tree.SetColumnCustomMinimumWidth(1, 165);
-            _tree.SetColumnClipContent(1, true);
+            _tree.SetColumnExpand(ColName, true);
+            _tree.SetColumnExpandRatio(ColName, 40);
+            _tree.SetColumnClipContent(ColName, true);
 
-            _tree.SetColumnExpand(2, true);
-            _tree.SetColumnExpandRatio(2, 36);
-            _tree.SetColumnClipContent(2, true);
+            _tree.SetColumnExpand(ColType, false);
+            _tree.SetColumnCustomMinimumWidth(ColType, 165);
+            _tree.SetColumnClipContent(ColType, true);
+
+            _tree.SetColumnExpand(3, true);
+            _tree.SetColumnExpandRatio(3, 36);
+            _tree.SetColumnClipContent(3, true);
         }
     }
 
@@ -483,100 +599,217 @@ public sealed partial class FolderImportResultsDialog : Window
             btn.SetPressedNoSignal(mode == _activeFilter);
     }
 
+    private void SetVisibleItemsChecked(bool isChecked)
+    {
+        var query = (_searchEdit.Text ?? string.Empty).Trim();
+        var changed = false;
+        foreach (var state in _entryStates)
+        {
+            if (!state.CanImport || !MatchesFilter(state, query))
+                continue;
+
+            if (state.Selected != isChecked)
+            {
+                state.Selected = isChecked;
+                changed = true;
+            }
+        }
+
+        if (!changed)
+            return;
+
+        UpdateSummaryAndSaveState();
+        RebuildTree();
+    }
+
     private void RebuildTree()
     {
-        _tree.Clear();
-        _entryByToken.Clear();
-        _nextToken = 1;
-
-        if (_report is null || _report.Entries.Count == 0)
+        _suppressItemEdited = true;
+        try
         {
-            _tree.Visible = false;
-            _emptyStateLabel.Visible = true;
-            _emptyStateLabel.Text = _report is null
-                ? string.Empty
-                : $"No compatible files were found inside:\n{GetFolderDisplayName(_report.RootDirectory)}\n\nSupported formats: {_report.SupportedExtensionsHint}";
-            return;
-        }
+            _tree.Clear();
+            _renameBtn.Disabled = true;
 
-        var query = (_searchEdit.Text ?? string.Empty).Trim();
-        var filtered = _report.Entries.Where(entry => MatchesFilter(entry, query)).ToArray();
-
-        if (filtered.Length == 0)
-        {
-            _tree.Visible = false;
-            _emptyStateLabel.Visible = true;
-            _emptyStateLabel.Text = "No results match the current filter.";
-            return;
-        }
-
-        _tree.Visible = true;
-        _emptyStateLabel.Visible = false;
-
-        var palette = WorkspaceThemeManager.CurrentPalette;
-        var treeRoot = _tree.CreateItem();
-        var colCount = _showPathColumn ? 4 : 3;
-
-        foreach (var entry in filtered)
-        {
-            var item = _tree.CreateItem(treeRoot);
-            var token = _nextToken++;
-            _entryByToken[token] = entry;
-            item.SetMetadata(0, token);
-
-            var statusText = entry.Status switch
+            if (_report is null || _entryStates.Count == 0)
             {
-                FolderImportResultStatus.Ready => string.IsNullOrWhiteSpace(entry.Detail)
-                    ? "Ready"
-                    : $"Ready — {entry.Detail}",
-                FolderImportResultStatus.Skipped => string.IsNullOrWhiteSpace(entry.Detail)
-                    ? "Skipped"
-                    : $"Skipped — {entry.Detail}",
-                _ => string.IsNullOrWhiteSpace(entry.Detail)
-                    ? "Error"
-                    : $"Error — {entry.Detail}"
-            };
-
-            var statusColor = entry.Status switch
-            {
-                FolderImportResultStatus.Ready => palette.SeveritySuccess,
-                FolderImportResultStatus.Skipped => palette.SeverityWarning,
-                _ => palette.SeverityError
-            };
-
-            item.SetText(0, entry.DisplayName);
-            item.SetText(1, entry.TypeLabel);
-            item.SetCustomColor(0, entry.Status == FolderImportResultStatus.Ready ? palette.TextPrimary : palette.TextSecondary);
-            item.SetCustomColor(1, palette.TextSecondary);
-
-            if (_showPathColumn)
-            {
-                item.SetText(2, entry.RelativePath);
-                item.SetCustomColor(2, palette.TextMuted);
-                item.SetText(3, statusText);
-                item.SetCustomColor(3, statusColor);
-            }
-            else
-            {
-                item.SetText(2, statusText);
-                item.SetCustomColor(2, statusColor);
+                _tree.Visible = false;
+                _emptyStateLabel.Visible = true;
+                _emptyStateLabel.Text = _report is null
+                    ? string.Empty
+                    : $"No compatible files were found inside:\n{GetFolderDisplayName(_report.RootDirectory)}\n\nSupported formats: {_report.SupportedExtensionsHint}";
+                return;
             }
 
-            var tooltip = $"{entry.DisplayName}\nType: {entry.TypeLabel}\nPath: {entry.FullPath}\nStatus: {statusText}";
-            for (var col = 0; col < colCount; col++)
-                item.SetTooltipText(col, tooltip);
+            var query = (_searchEdit.Text ?? string.Empty).Trim();
+            var filtered = _entryStates.Where(state => MatchesFilter(state, query)).ToArray();
+
+            if (filtered.Length == 0)
+            {
+                _tree.Visible = false;
+                _emptyStateLabel.Visible = true;
+                _emptyStateLabel.Text = "No results match the current filter.";
+                return;
+            }
+
+            _tree.Visible = true;
+            _emptyStateLabel.Visible = false;
+
+            var treeRoot = _tree.CreateItem();
+
+            foreach (var state in filtered)
+            {
+                var item = _tree.CreateItem(treeRoot);
+                item.SetMetadata(ColCheck, state.Entry.Id);
+
+                if (state.CanImport)
+                {
+                    item.SetCellMode(ColCheck, TreeItem.TreeCellMode.Check);
+                    item.SetChecked(ColCheck, state.Selected);
+                    item.SetEditable(ColCheck, true);
+                    item.SetEditable(ColName, true);
+                }
+                else
+                {
+                    item.SetText(ColCheck, "—");
+                    item.SetTextAlignment(ColCheck, HorizontalAlignment.Center);
+                    item.SetEditable(ColCheck, false);
+                    item.SetEditable(ColName, false);
+                }
+
+                ApplyRowContentAndColors(item, state);
+            }
+        }
+        finally
+        {
+            _suppressItemEdited = false;
         }
     }
 
-    private bool MatchesFilter(FolderImportResultEntry entry, string query)
+    private void ApplyRowContentAndColors(TreeItem item, EditableEntryState state)
     {
+        var palette = WorkspaceThemeManager.CurrentPalette;
+        var entry = state.Entry;
+        var statusCol = _showPathColumn ? 4 : 3;
+        var colCount = _showPathColumn ? 5 : 4;
+
+        var statusText = entry.Status switch
+        {
+            FolderImportResultStatus.Ready when !state.Selected => "Excluded",
+            FolderImportResultStatus.Ready => string.IsNullOrWhiteSpace(entry.Detail)
+                ? "Ready"
+                : $"Ready — {entry.Detail}",
+            FolderImportResultStatus.Skipped => string.IsNullOrWhiteSpace(entry.Detail)
+                ? "Skipped"
+                : $"Skipped — {entry.Detail}",
+            _ => string.IsNullOrWhiteSpace(entry.Detail)
+                ? "Error"
+                : $"Error — {entry.Detail}"
+        };
+
+        var statusColor = entry.Status switch
+        {
+            FolderImportResultStatus.Ready when !state.Selected => palette.TextMuted,
+            FolderImportResultStatus.Ready => palette.SeveritySuccess,
+            FolderImportResultStatus.Skipped => palette.SeverityWarning,
+            _ => palette.SeverityError
+        };
+
+        var nameColor = state.CanImport && state.Selected
+            ? palette.TextPrimary
+            : palette.TextMuted;
+        var typeColor = state.CanImport && state.Selected
+            ? palette.TextSecondary
+            : palette.TextMuted;
+
+        if (!state.CanImport)
+            item.SetCustomColor(ColCheck, palette.TextMuted);
+
+        item.SetText(ColName, state.DisplayName);
+        item.SetText(ColType, entry.TypeLabel);
+        item.SetCustomColor(ColName, nameColor);
+        item.SetCustomColor(ColType, typeColor);
+
+        if (_showPathColumn)
+        {
+            item.SetText(3, entry.RelativePath);
+            item.SetCustomColor(3, palette.TextMuted);
+        }
+
+        item.SetText(statusCol, statusText);
+        item.SetCustomColor(statusCol, statusColor);
+
+        var renameHint = state.CanImport ? "\nTip: Double-click Name or press F2 to rename" : string.Empty;
+        var tooltip = $"{state.DisplayName}\nType: {entry.TypeLabel}\nPath: {entry.FullPath}\nStatus: {statusText}{renameHint}";
+        for (var col = 0; col < colCount; col++)
+            item.SetTooltipText(col, tooltip);
+    }
+
+    private void OnTreeItemEdited()
+    {
+        if (_suppressItemEdited)
+            return;
+
+        var edited = _tree.GetEdited();
+        if (edited is null || !TryGetState(edited, out var state) || !state.CanImport)
+            return;
+
+        var col = _tree.GetEditedColumn();
+        _suppressItemEdited = true;
+        try
+        {
+            if (col == ColCheck)
+            {
+                state.Selected = edited.IsChecked(ColCheck);
+                ApplyRowContentAndColors(edited, state);
+                UpdateSummaryAndSaveState();
+            }
+            else if (col == ColName)
+            {
+                var proposed = (edited.GetText(ColName) ?? string.Empty).Trim();
+                if (string.IsNullOrWhiteSpace(proposed))
+                {
+                    edited.SetText(ColName, state.DisplayName);
+                }
+                else
+                {
+                    state.DisplayName = proposed;
+                    ApplyRowContentAndColors(edited, state);
+                }
+            }
+        }
+        finally
+        {
+            _suppressItemEdited = false;
+        }
+    }
+
+    private void UpdateSelectionButtons()
+    {
+        var selected = _tree.GetSelected();
+        _renameBtn.Disabled = selected is null || !TryGetState(selected, out var state) || !state.CanImport;
+    }
+
+    private void BeginRenameSelectedItem()
+    {
+        var selected = _tree.GetSelected();
+        if (selected is null || !TryGetState(selected, out var state) || !state.CanImport)
+            return;
+
+        _tree.GrabFocus();
+        _tree.SetSelected(selected, ColName);
+        _tree.EditSelected(true);
+    }
+
+    private bool MatchesFilter(EditableEntryState state, string query)
+    {
+        var entry = state.Entry;
         var passesCategory = _activeFilter switch
         {
-            FilterMode.Characters => entry.Status == FolderImportResultStatus.Ready && entry.Category == FolderImportResultCategory.Character,
-            FilterMode.Props => entry.Status == FolderImportResultStatus.Ready && entry.Category == FolderImportResultCategory.PropOrScenery,
-            FilterMode.Packs => entry.Status == FolderImportResultStatus.Ready && entry.Category == FolderImportResultCategory.AnimationPack,
-            FilterMode.Mmd => entry.Status == FolderImportResultStatus.Ready && entry.Category == FolderImportResultCategory.MmdPoseOrMotion,
-            FilterMode.SkippedOrError => entry.Status != FolderImportResultStatus.Ready,
+            FilterMode.Characters => state.CanImport && entry.Category == FolderImportResultCategory.Character,
+            FilterMode.Props => state.CanImport && entry.Category == FolderImportResultCategory.PropOrScenery,
+            FilterMode.Packs => state.CanImport && entry.Category == FolderImportResultCategory.AnimationPack,
+            FilterMode.Mmd => state.CanImport && entry.Category == FolderImportResultCategory.MmdPoseOrMotion,
+            FilterMode.SkippedOrError => !state.CanImport,
             _ => true
         };
 
@@ -586,33 +819,39 @@ public sealed partial class FolderImportResultsDialog : Window
         if (string.IsNullOrEmpty(query))
             return true;
 
-        return entry.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)
+        return state.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || entry.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)
             || entry.TypeLabel.Contains(query, StringComparison.OrdinalIgnoreCase)
             || entry.RelativePath.Contains(query, StringComparison.OrdinalIgnoreCase)
             || entry.Detail.Contains(query, StringComparison.OrdinalIgnoreCase)
             || entry.Status.ToString().Contains(query, StringComparison.OrdinalIgnoreCase);
     }
 
-    private void OnTreeItemActivated()
-    {
-        var selected = _tree.GetSelected();
-        if (selected is null)
-            return;
-
-        if (TryGetEntry(selected, out var entry))
-            RevealFileInExplorer(entry.FullPath);
-    }
-
     private void OnTreeItemMouseSelected(Vector2 position, long mouseButtonIndex)
     {
+        UpdateSelectionButtons();
+
         if ((MouseButton)mouseButtonIndex != MouseButton.Right)
             return;
 
         var selected = _tree.GetSelected();
-        if (selected is null || !TryGetEntry(selected, out var entry))
+        if (selected is null || !TryGetState(selected, out var state))
             return;
 
-        _contextEntry = entry;
+        _contextState = state;
+        _contextItem = selected;
+
+        var renameIdx = _contextMenu.GetItemIndex(MenuRename);
+        if (renameIdx >= 0)
+            _contextMenu.SetItemDisabled(renameIdx, !state.CanImport);
+
+        var checkIdx = _contextMenu.GetItemIndex(MenuToggleChecked);
+        if (checkIdx >= 0)
+        {
+            _contextMenu.SetItemDisabled(checkIdx, !state.CanImport);
+            _contextMenu.SetItemText(checkIdx, state.Selected ? "Exclude from Import" : "Include in Import");
+        }
+
         var toggleIdx = _contextMenu.GetItemIndex(MenuTogglePathColumn);
         if (toggleIdx >= 0)
             _contextMenu.SetItemChecked(toggleIdx, _showPathColumn);
@@ -631,31 +870,60 @@ public sealed partial class FolderImportResultsDialog : Window
             return;
         }
 
-        if (_contextEntry is null)
+        if (_contextState is null)
             return;
 
         switch (id)
         {
+            case MenuRename:
+                if (_contextItem is not null && _contextState.CanImport)
+                {
+                    _tree.GrabFocus();
+                    _tree.SetSelected(_contextItem, ColName);
+                    _tree.EditSelected(true);
+                }
+                break;
+
+            case MenuToggleChecked:
+                if (_contextItem is not null && _contextState.CanImport)
+                {
+                    _suppressItemEdited = true;
+                    try
+                    {
+                        _contextState.Selected = !_contextState.Selected;
+                        _contextItem.SetChecked(ColCheck, _contextState.Selected);
+                        ApplyRowContentAndColors(_contextItem, _contextState);
+                        UpdateSummaryAndSaveState();
+                    }
+                    finally
+                    {
+                        _suppressItemEdited = false;
+                    }
+                }
+                break;
+
             case MenuRevealInExplorer:
-                RevealFileInExplorer(_contextEntry.FullPath);
+                RevealFileInExplorer(_contextState.Entry.FullPath);
                 break;
+
             case MenuCopyRelativePath:
-                DisplayServer.ClipboardSet(_contextEntry.RelativePath);
+                DisplayServer.ClipboardSet(_contextState.Entry.RelativePath);
                 break;
+
             case MenuCopyFullPath:
-                DisplayServer.ClipboardSet(_contextEntry.FullPath);
+                DisplayServer.ClipboardSet(_contextState.Entry.FullPath);
                 break;
         }
     }
 
-    private bool TryGetEntry(TreeItem item, out FolderImportResultEntry entry)
+    private bool TryGetState(TreeItem item, out EditableEntryState state)
     {
-        entry = null!;
-        var meta = item.GetMetadata(0);
+        state = null!;
+        var meta = item.GetMetadata(ColCheck);
         if (meta.VariantType != Variant.Type.Int)
             return false;
 
-        return _entryByToken.TryGetValue(meta.AsInt32(), out entry!);
+        return _stateByEntryId.TryGetValue(meta.AsInt32(), out state!);
     }
 
     private void OpenRootFolder()
@@ -693,11 +961,13 @@ public sealed partial class FolderImportResultsDialog : Window
         sb.AppendLine(_summaryLabel.Text);
         sb.AppendLine();
 
-        foreach (var entry in _report.Entries)
+        foreach (var state in _entryStates)
         {
+            var entry = state.Entry;
+            var checkTag = state.CanImport ? (state.Selected ? "[x]" : "[ ]") : "[-]";
             var detail = string.IsNullOrWhiteSpace(entry.Detail) ? string.Empty : $" — {entry.Detail}";
             var pathPart = _showPathColumn ? $" | {entry.RelativePath}" : string.Empty;
-            sb.AppendLine($"[{entry.Status}] {entry.TypeLabel} | {entry.DisplayName}{pathPart}{detail}");
+            sb.AppendLine($"{checkTag} [{entry.Status}] {entry.TypeLabel} | {state.DisplayName}{pathPart}{detail}");
         }
 
         DisplayServer.ClipboardSet(sb.ToString());

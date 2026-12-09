@@ -3087,10 +3087,10 @@ public partial class MainWorkspace : Control
         _folderImportDialog.PopupCentered();
     }
 
-    private sealed record PreparedPackImport(string FullPath, AnimationPackManifest Manifest);
-    private sealed record PreparedMotionImport(string FullPath, string DisplayName, bool IsPose, float DurationSeconds, string FormatLabel);
-    private sealed record PreparedCharacterImport(string FullPath, string DisplayName, string? FormatLabel);
-    private sealed record PreparedPropImport(string FullPath, string DisplayName);
+    private sealed record PreparedPackImport(int EntryId, string FullPath, AnimationPackManifest Manifest);
+    private sealed record PreparedMotionImport(int EntryId, string FullPath, string DisplayName, bool IsPose, float DurationSeconds, string FormatLabel);
+    private sealed record PreparedCharacterImport(int EntryId, string FullPath, string DisplayName, string? FormatLabel);
+    private sealed record PreparedPropImport(int EntryId, string FullPath, string DisplayName);
 
     private sealed class PreparedFolderImportBatch
     {
@@ -3106,14 +3106,18 @@ public partial class MainWorkspace : Control
 
     private void ImportCompatibleFilesFromDirectory(string directoryPath, DirectoryImportScope scope)
     {
-        var batch = PrepareFolderImportBatch(directoryPath, scope);
+        var nextEntryId = 1;
+        var batch = PrepareFolderImportBatch(directoryPath, scope, ref nextEntryId);
         if (batch is null)
             return;
 
         PresentFolderImportBatch(batch);
     }
 
-    private PreparedFolderImportBatch? PrepareFolderImportBatch(string directoryPath, DirectoryImportScope scope)
+    private PreparedFolderImportBatch? PrepareFolderImportBatch(
+        string directoryPath,
+        DirectoryImportScope scope,
+        ref int nextEntryId)
     {
         if (string.IsNullOrWhiteSpace(directoryPath) || !Directory.Exists(directoryPath))
         {
@@ -3150,6 +3154,7 @@ public partial class MainWorkspace : Control
         // Pure dry-run scan: parse and classify everything without modifying any library until Save.
         foreach (var file in discovered)
         {
+            var entryId = nextEntryId++;
             var extUpper = file.Extension.TrimStart('.').ToUpperInvariant();
             try
             {
@@ -3163,6 +3168,7 @@ public partial class MainWorkspace : Control
                             batch.SkippedCount++;
                             var errReason = packRes.Errors.Count > 0 ? packRes.Errors[0] : "Invalid animation pack archive";
                             resultEntries.Add(new FolderImportResultEntry(
+                                Id: entryId,
                                 DisplayName: file.SuggestedDisplayName,
                                 RelativePath: file.RelativePath,
                                 FullPath: file.FullPath,
@@ -3177,6 +3183,7 @@ public partial class MainWorkspace : Control
                         {
                             batch.SkippedCount++;
                             resultEntries.Add(new FolderImportResultEntry(
+                                Id: entryId,
                                 DisplayName: packRes.Manifest.Name,
                                 RelativePath: file.RelativePath,
                                 FullPath: file.FullPath,
@@ -3187,8 +3194,9 @@ public partial class MainWorkspace : Control
                             break;
                         }
 
-                        batch.Packs.Add(new PreparedPackImport(file.FullPath, packRes.Manifest));
+                        batch.Packs.Add(new PreparedPackImport(entryId, file.FullPath, packRes.Manifest));
                         resultEntries.Add(new FolderImportResultEntry(
+                            Id: entryId,
                             DisplayName: packRes.Manifest.Name,
                             RelativePath: file.RelativePath,
                             FullPath: file.FullPath,
@@ -3213,12 +3221,14 @@ public partial class MainWorkspace : Control
                             var detail = !doc.IsPose ? $"{doc.DurationSeconds:0.00}s motion" : "Static pose";
 
                             batch.Motions.Add(new PreparedMotionImport(
+                                entryId,
                                 file.FullPath,
                                 displayName,
                                 doc.IsPose,
                                 doc.DurationSeconds,
                                 formatLabel));
                             resultEntries.Add(new FolderImportResultEntry(
+                                Id: entryId,
                                 DisplayName: displayName,
                                 RelativePath: file.RelativePath,
                                 FullPath: file.FullPath,
@@ -3231,6 +3241,7 @@ public partial class MainWorkspace : Control
                         {
                             batch.SkippedCount++;
                             resultEntries.Add(new FolderImportResultEntry(
+                                Id: entryId,
                                 DisplayName: file.SuggestedDisplayName,
                                 RelativePath: file.RelativePath,
                                 FullPath: file.FullPath,
@@ -3249,10 +3260,12 @@ public partial class MainWorkspace : Control
                             ? mapping.VrmVersionLabel
                             : mapping.FormatName;
                         batch.Characters.Add(new PreparedCharacterImport(
+                            entryId,
                             file.FullPath,
                             file.SuggestedDisplayName,
                             formatLabel));
                         resultEntries.Add(new FolderImportResultEntry(
+                            Id: entryId,
                             DisplayName: file.SuggestedDisplayName,
                             RelativePath: file.RelativePath,
                             FullPath: file.FullPath,
@@ -3267,8 +3280,9 @@ public partial class MainWorkspace : Control
                     {
                         if (scope == DirectoryImportScope.PropsAndScenery)
                         {
-                            batch.Props.Add(new PreparedPropImport(file.FullPath, file.SuggestedDisplayName));
+                            batch.Props.Add(new PreparedPropImport(entryId, file.FullPath, file.SuggestedDisplayName));
                             resultEntries.Add(new FolderImportResultEntry(
+                                Id: entryId,
                                 DisplayName: file.SuggestedDisplayName,
                                 RelativePath: file.RelativePath,
                                 FullPath: file.FullPath,
@@ -3304,10 +3318,12 @@ public partial class MainWorkspace : Control
                             if (treatAsCharacter)
                             {
                                 batch.Characters.Add(new PreparedCharacterImport(
+                                    entryId,
                                     file.FullPath,
                                     file.SuggestedDisplayName,
                                     charFormat));
                                 resultEntries.Add(new FolderImportResultEntry(
+                                    Id: entryId,
                                     DisplayName: file.SuggestedDisplayName,
                                     RelativePath: file.RelativePath,
                                     FullPath: file.FullPath,
@@ -3321,6 +3337,7 @@ public partial class MainWorkspace : Control
                                 // Skip unrigged static props when explicitly importing into the Characters tab.
                                 batch.SkippedCount++;
                                 resultEntries.Add(new FolderImportResultEntry(
+                                    Id: entryId,
                                     DisplayName: file.SuggestedDisplayName,
                                     RelativePath: file.RelativePath,
                                     FullPath: file.FullPath,
@@ -3332,8 +3349,9 @@ public partial class MainWorkspace : Control
                         }
                         else
                         {
-                            batch.Props.Add(new PreparedPropImport(file.FullPath, file.SuggestedDisplayName));
+                            batch.Props.Add(new PreparedPropImport(entryId, file.FullPath, file.SuggestedDisplayName));
                             resultEntries.Add(new FolderImportResultEntry(
+                                Id: entryId,
                                 DisplayName: file.SuggestedDisplayName,
                                 RelativePath: file.RelativePath,
                                 FullPath: file.FullPath,
@@ -3350,6 +3368,7 @@ public partial class MainWorkspace : Control
             {
                 batch.SkippedCount++;
                 resultEntries.Add(new FolderImportResultEntry(
+                    Id: entryId,
                     DisplayName: file.SuggestedDisplayName,
                     RelativePath: file.RelativePath,
                     FullPath: file.FullPath,
@@ -3377,9 +3396,10 @@ public partial class MainWorkspace : Control
                 Entries: combinedEntries)
         };
 
+        var nextEntryId = 1;
         foreach (var dir in directories)
         {
-            var single = PrepareFolderImportBatch(dir, scope);
+            var single = PrepareFolderImportBatch(dir, scope, ref nextEntryId);
             if (single is null)
                 continue;
 
@@ -3400,7 +3420,7 @@ public partial class MainWorkspace : Control
     {
         if (_isHeadless)
         {
-            CommitFolderImportBatch(batch);
+            CommitFolderImportBatch(batch, selections: null);
             return;
         }
 
@@ -3412,74 +3432,135 @@ public partial class MainWorkspace : Control
 
         _folderImportResultsDialog.ShowReport(
             batch.Report,
-            onSave: () => CommitFolderImportBatch(batch),
+            onSave: selections => CommitFolderImportBatch(batch, selections),
             onCancel: () => SetStatus($"Cancelled folder import for '{batch.DisplayFolderName}'.", isError: false));
     }
 
-    private void CommitFolderImportBatch(PreparedFolderImportBatch batch)
+    private void CommitFolderImportBatch(
+        PreparedFolderImportBatch batch,
+        IReadOnlyList<FolderImportSelection>? selections)
     {
-        if (batch.ReadyCount == 0)
+        Dictionary<int, string>? selectedNames = null;
+        if (selections is not null)
         {
-            var skippedSuffix = batch.SkippedCount > 0 ? $" ({batch.SkippedCount} skipped)" : string.Empty;
-            SetStatus($"No compatible assets imported from '{batch.DisplayFolderName}'{skippedSuffix}.", isError: batch.SkippedCount > 0);
-            return;
+            selectedNames = new Dictionary<int, string>(selections.Count);
+            foreach (var sel in selections)
+                selectedNames[sel.EntryId] = sel.DisplayName;
         }
 
+        static bool TryResolveSelection(
+            Dictionary<int, string>? map,
+            int entryId,
+            string defaultName,
+            out string finalName)
+        {
+            if (map is null)
+            {
+                finalName = defaultName;
+                return true;
+            }
+
+            if (!map.TryGetValue(entryId, out var chosen))
+            {
+                finalName = defaultName;
+                return false;
+            }
+
+            finalName = string.IsNullOrWhiteSpace(chosen) ? defaultName : chosen.Trim();
+            return true;
+        }
+
+        var importedPacks = 0;
         foreach (var pack in batch.Packs)
         {
-            _animationLibrary.RegisterOrReplacePack(pack.Manifest);
-            _assetResolver.RegisterArchivePack(pack.Manifest.PackId, pack.FullPath);
+            if (!TryResolveSelection(selectedNames, pack.EntryId, pack.Manifest.Name, out var finalName))
+                continue;
+
+            var manifest = string.Equals(pack.Manifest.Name, finalName, StringComparison.Ordinal)
+                ? pack.Manifest
+                : pack.Manifest with { Name = finalName };
+
+            _animationLibrary.RegisterOrReplacePack(manifest);
+            _assetResolver.RegisterArchivePack(manifest.PackId, pack.FullPath);
             _userPackLibrary?.Upsert(
                 pack.FullPath,
-                pack.Manifest.PackId,
-                pack.Manifest.Name,
-                pack.Manifest.Version,
-                pack.Manifest.Animations.Count,
-                pack.Manifest.Characters.Count);
+                manifest.PackId,
+                manifest.Name,
+                manifest.Version,
+                manifest.Animations.Count,
+                manifest.Characters.Count);
+            importedPacks++;
         }
 
+        var importedMotions = 0;
         foreach (var motion in batch.Motions)
         {
+            if (!TryResolveSelection(selectedNames, motion.EntryId, motion.DisplayName, out var finalName))
+                continue;
+
             _gltfRigAdapter.InvalidateClipCache(motion.FullPath);
             _userMotionLibrary?.Upsert(
                 motion.FullPath,
-                motion.DisplayName,
+                finalName,
                 motion.IsPose,
                 motion.DurationSeconds,
                 motion.FormatLabel);
+            importedMotions++;
         }
 
+        var importedChars = 0;
         foreach (var ch in batch.Characters)
         {
+            if (!TryResolveSelection(selectedNames, ch.EntryId, ch.DisplayName, out var finalName))
+                continue;
+
             _userCharacterLibrary?.Upsert(
                 ch.FullPath,
-                ch.DisplayName,
+                finalName,
                 scale: 1.0f,
                 bodyTypes: ["humanoid"],
                 formatLabel: ch.FormatLabel);
+            importedChars++;
         }
 
+        var importedProps = 0;
         foreach (var prop in batch.Props)
         {
-            _userPropLibrary?.Upsert(prop.FullPath, prop.DisplayName, ImportedPropRole.Prop);
+            if (!TryResolveSelection(selectedNames, prop.EntryId, prop.DisplayName, out var finalName))
+                continue;
+
+            _userPropLibrary?.Upsert(prop.FullPath, finalName, ImportedPropRole.Prop);
+            importedProps++;
         }
 
-        if (batch.Motions.Count > 0)
+        var importedTotal = importedPacks + importedMotions + importedChars + importedProps;
+        if (importedTotal == 0)
+        {
+            SetStatus($"No assets saved from '{batch.DisplayFolderName}'.", isError: false);
+            return;
+        }
+
+        if (importedMotions > 0)
             SyncUserMotionsPackIntoLibrary();
 
-        if (batch.Packs.Count > 0 || batch.Motions.Count > 0)
+        if (importedPacks > 0 || importedMotions > 0)
             RebuildCompatibilityGraphAndRefresh();
         else
             _assetBrowserPanel?.Refresh();
 
         var summaryParts = new List<string>();
-        if (batch.Characters.Count > 0) summaryParts.Add($"{batch.Characters.Count} character(s)");
-        if (batch.Props.Count > 0) summaryParts.Add($"{batch.Props.Count} prop(s)");
-        if (batch.Packs.Count > 0) summaryParts.Add($"{batch.Packs.Count} pack(s)");
-        if (batch.Motions.Count > 0) summaryParts.Add($"{batch.Motions.Count} MMD pose/motion(s)");
+        if (importedChars > 0) summaryParts.Add($"{importedChars} character(s)");
+        if (importedProps > 0) summaryParts.Add($"{importedProps} prop(s)");
+        if (importedPacks > 0) summaryParts.Add($"{importedPacks} pack(s)");
+        if (importedMotions > 0) summaryParts.Add($"{importedMotions} MMD pose/motion(s)");
 
-        var skipSuffix = batch.SkippedCount > 0 ? $" ({batch.SkippedCount} skipped)" : string.Empty;
-        var summaryMsg = $"Imported {string.Join(", ", summaryParts)} from '{batch.DisplayFolderName}'{skipSuffix}.";
+        var excludedCount = Math.Max(0, batch.ReadyCount - importedTotal);
+        var extraNotes = new List<string>();
+        if (excludedCount > 0) extraNotes.Add($"{excludedCount} unchecked");
+        if (batch.SkippedCount > 0) extraNotes.Add($"{batch.SkippedCount} skipped");
+        var extraSuffix = extraNotes.Count > 0 ? $" ({string.Join(", ", extraNotes)})" : string.Empty;
+
+        var summaryMsg = $"Imported {string.Join(", ", summaryParts)} from '{batch.DisplayFolderName}'{extraSuffix}.";
         SetStatus(summaryMsg, isError: false);
         _notificationsPanel?.Push(NotificationLevel.Info, "Import Folder", summaryMsg, revealPath: batch.Report.RootDirectory);
     }
