@@ -5,7 +5,7 @@ An open-source 3D rendering and scene-creation software featuring built-in modul
 
 ## Core Requirements
 - **No-code scene authoring**: Node Graph for chaining modular animations & transitions + Timeline for multi-character, camera, lighting, and audio choreography.
-- **Built-in & imported assets**: Ships with CC0 built-in modular animations and character models, and supports importing custom **glTF 2.0 (`.glb`/`.gltf`)**, **VRM 0.x & 1.0 (`.vrm`)**, and native pure-C# **MMD (`.pmx`/`.pmd`)** characters plus **Blender `.glb`/`.gltf` sceneries** behind `CompositeCharacterRigAdapter` / `ICharacterRigAdapter`.
+- **Built-in & imported assets**: Ships with CC0 built-in modular animations and character models, and supports importing custom **glTF 2.0 (`.glb`/`.gltf`)**, **Autodesk FBX (`.fbx`)**, **VRM 0.x & 1.0 (`.vrm`)**, and native pure-C# **MMD (`.pmx`/`.pmd` models + `.vpd`/`.vmd` poses & motions)** plus **custom props & sceneries** behind `CompositeCharacterRigAdapter` / `ICharacterRigAdapter`.
 - **Versatile rendering (3 tiers)**:
   - **Lightweight / Stylized 3D**: Toon, low-poly, anime/VRM-friendly shading that runs fast even on modest hardware.
   - **Real-Time 3D (PBR)**: Game-engine quality fast viewport preview and quick video/image export in Godot 4.
@@ -13,7 +13,7 @@ An open-source 3D rendering and scene-creation software featuring built-in modul
 - **Target outputs**:
   - *Initial*: Real-time interactive playback/preview; rendered video (`MP4`, `WebM`, `MKV`) and image sequences (`PNG`, `EXR`).
   - *Future*: Exportable 3D scenes/animations (`glTF`, `USD`, `FBX`) for external 3D software.
-- **Extensibility**: Local import of custom characters (`.glb`/`.gltf`/`.vrm`/`.pmx`/`.pmd`), Blender sceneries, and portable `.mranim`/`.mrpack` animation packs (with an in-app Pack Creator & Validator) is implemented; a community marketplace/repository is planned for Phase 4.
+- **Extensibility**: Local import of custom characters (`.glb`/`.gltf`/`.fbx`/`.vrm`/`.pmx`/`.pmd`), custom props & sceneries, MMD `.vpd`/`.vmd` motions, recursive folder imports, and portable `.mranim`/`.mrpack` animation packs (with an in-app Pack Creator & Validator) is implemented; a community marketplace/repository is in the future backlog.
 - **Target Platforms**:
   - **Primary**: Linux and Windows (`x86_64`).
   - **Secondary**: macOS (experimental `universal`/`arm64` CI and ad-hoc-signed `.app` alpha builds active since `v0.10.0`; full Developer ID signing/notarization planned for Phase 4).
@@ -28,6 +28,7 @@ An open-source 3D rendering and scene-creation software featuring built-in modul
 - Expanded CC0 Built-in Library, Asset Browser with live 3D previews, Automated Pose Continuity Scoring & Pack Creator/Validator (`v0.9.0`–`v0.9.2`),
 - 30-bone finger/toe retargeting, user-defined `body_types`, Blender-style viewport `G`/`R` transforms, and `.glb`/`.gltf` Scenery Import (`v0.9.3`),
 - Full VRM 0.x/1.0 & native pure-C# MMD (`.pmx`/`.pmd`) support, deterministic SpringBone hair/cloth physics with `BakedBonePoseCache`, experimental macOS CI & alpha builds, Project Files dock, persistent imported character library, mesh-part visibility & timed Part/Physics Cues (`v0.10.0`–`v0.11.0`), and
-- Pure-C# deterministic XPBD Articulated Ragdoll physics with floor/prop/scenery collisions & SpringBone layering (`v0.12.0`).
+- Pure-C# deterministic XPBD Articulated Ragdoll physics with floor/prop/scenery collisions & SpringBone layering (`v0.12.0`), and
+- Detached `Timeline Properties` dock, software-wide Settings & standalone config directories, async GPU hardware video export, native `.fbx` & custom props, Blender-style `G`/`R`/`S` full 3D transforms & instantaneous `SceneTransformCue`s, MMD `.vpd`/`.vmd` motions, dry-run folder import preview, and fallback-free `en` + `pt-BR` localization (`v0.12.1`–`v0.15.2`).
 
-**Next up: Phase 4** — 3D Scene & Animation Export (`glTF`/`USD`/`FBX`), Offline Photorealistic Render Bridge (headless Blender Cycles), Liquid Simulation Support, Community Marketplace, and Executable Signing/Notarization.
+**Next up: Phase 4** — Step 4.0 Workspace UI Modularization, Step 4.1 Character-to-Character Contact Physics, Step 4.2 Custom Shaders (`.gdshader`), Step 4.3 3D Scene & Animation Export (`glTF`/`USD`/`FBX`), Step 4.4 Offline Photorealistic Render Bridge (headless Blender Cycles), Step 4.5 Liquid Simulation Support, and Step 4.6 Executable Signing, Notarization & Full macOS Support.
