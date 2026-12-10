@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Brazilian Portuguese (`pt-BR`) Localization (`Resources/Locales/pt-BR.json`, `LocalizationCatalogTests`)**: Added a complete embedded Brazilian Portuguese (`Português (Brasil)`) localization catalog covering all UI strings across menus, launcher, settings, docks, timeline, inspectors, dialogs, and workspace messages, along with automated key and placeholder parity tests against `en.json`.
+
 ## [0.15.1] - 2026-12-09
 
 ### Added
