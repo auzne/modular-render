@@ -46,7 +46,7 @@
 - **3D Scene & Animation Export** (`glTF`, `USD`, `FBX`) for Blender, Unreal, Unity, etc.
 - **Offline Photorealistic Render Bridge** (e.g., headless Blender Cycles integration using exported scene/animation data, refining **Contact IK**, **SpringBone Hair**, and **Ragdoll** pose caches across offline rendering workflows).
 - **Liquid Simulation Support**: Start with deterministic shader-driven water/liquid surface props + imported baked liquid caches from Blender Mantaflow (`.glb` frame/morph sequence or Alembic `.abc`); later extend with an optional native C++ GDExtension (`src/native/`) SPH/FLIP particle solver with deterministic frame baking and Blender Mantaflow integration via the Offline Render Bridge.
-- Community marketplace/repository integration (pack discovery, versioning, checksum verification), **Executable Signing** (Windows Authenticode, macOS Developer ID signing/notarization, SHA-256 checksums), and full macOS support (promoted from Phase 3 experimental builds).
+- **Executable Signing** (Windows Authenticode, macOS Developer ID signing/notarization, SHA-256 checksums), and full macOS support (promoted from Phase 3 experimental builds).
 
 ## Backlog / Low-Priority Future Ideas
 - **GitHub Wiki** — community-accessible wiki documenting getting started, workspace workflows, shortcuts, and troubleshooting.
@@ -57,3 +57,5 @@
 - **Community Translations (Localization Catalogs)** — non-English JSON locale catalogs (`Resources/Locales/*.json` / external `locales/`) built on top of `LocalizationCatalog` & `Loc`.
 - **Animation Inheritance** — allow animations to inherit from a base animation (e.g., `hand-holding-walk` inheriting `walk` and overriding only affected body-part clips/parameters).
 - **Object Deformation** (e.g., couches/beds deforming under character weight) — low priority; if implemented later, favor deterministic contact-zone blendshapes or vertex-displacement shaders driven by character proximity + optional `weight` metadata rather than non-deterministic soft-body physics.
+- **Community marketplace/repository integration**: pack discovery, versioning, checksum verification.
+
