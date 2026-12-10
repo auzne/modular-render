@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-10
+
 ### Added
 - **Brazilian Portuguese (`pt-BR`) Localization (`Resources/Locales/pt-BR.json`, `LocalizationCatalogTests`)**: Added a complete embedded Brazilian Portuguese (`Português (Brasil)`) localization catalog covering all UI strings across menus, launcher, settings, docks, timeline, inspectors, dialogs, and workspace messages, along with automated key and placeholder parity tests against `en.json`.
 - **Full 3D Rotation & Blender-Style `R` Viewport Rotation (`SceneTransform`, `SceneTransformCue`, `TransformCueEvaluator`, `UpsertTransformCueCommand`, `PropSteeringSolver`, `CompiledTimeline`, `ScenePropColliderExtractor`, `ViewportTransformController`, `CharacterStageController`, `PropStageController`, `SceneryStageController`, `TransitionGhostController`, `SequencerInspectorPanel`, `TimelineSequencerPanel`, `en.json`, `pt-BR.json`)**:

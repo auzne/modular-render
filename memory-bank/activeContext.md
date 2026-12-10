@@ -1,8 +1,8 @@
 # Active Context
 
 ## Current Stage
-**Phase 3 Complete (`v0.15.1` + `[Unreleased]` improvements)**:
-- **`[Unreleased]` (`pt-BR` Localization, Blender-Style 3D Rotation, Paused Transform Cue Fix, CD Main/Master Non-PR Gating, `Directory.Build.props` Version Sync & Phase 4 Contact Physics Roadmap)**:
+**Phase 3 Complete (`v0.15.2`)**:
+- **v0.15.2 (`pt-BR` Localization, Blender-Style 3D Rotation, Paused Transform Cue Fix, CD Main/Master Non-PR Gating, `Directory.Build.props` Version Sync & Phase 4 Contact Physics Roadmap)**:
   - **Brazilian Portuguese (`pt-BR`) Localization (`Resources/Locales/pt-BR.json`, `LocalizationCatalogTests`)**: Added complete embedded Brazilian Portuguese (`Português (Brasil)`) locale catalog with 100% key and format-placeholder parity against `en.json`, enforced by `AppPortugueseBrazilLocaleResource_HasFullKeyAndPlaceholderParityWithEnglish`.
   - **Full 3D Rotation & Blender-Style `R` Viewport Rotation (`SceneTransform`, `SceneTransformCue`, `ViewportTransformController`, `CharacterStageController`, `PropStageController`, `SceneryStageController`, `TransitionGhostController`, `SequencerInspectorPanel`, `PropSteeringSolver`, `CompiledTimeline`, `ScenePropColliderExtractor`, `en.json`, `pt-BR.json`)**: Added `PitchDegrees` (X) and `RollDegrees` (Z) alongside `YawDegrees` (Y) in YXZ Euler order with quaternion helpers, Inspector `Rot X`/`Rot Y`/`Rot Z` controls, full Transform Cue & physics/ragdoll collider propagation, and Blender-style `R` modal rotation (`R` view-axis, `R -> R` trackball, `X`/`Y`/`Z` global → local → view axis cycle with 3D axis guides, numeric input, and `Ctrl` 15° snap).
   - **CD Workflow Gating (`.github/workflows/cd.yml`, `.github/workflows/ci.yml`, `docs/export-and-packaging.md`)**: Restricted `cd.yml` `workflow_run` and CI Release artifact uploads strictly to non-PR `master`/`main` runs from the repository itself.
