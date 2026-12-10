@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Phase 4 Roadmap (`memory-bank/roadmap.md`, `memory-bank/activeContext.md`)**: Added **Character-to-Character Contact Physics (Punches, Shoves & Bumps)** built on the deterministic XPBD ragdoll & `BakedBonePoseCache` pipeline.
 
 ### Fixed
+- **Paused-Timeline Viewport & Inspector Transform Preview Not Updating (`TransformCueEvaluator`, `UpsertTransformCueCommand`, `PropSteeringSolver`, `CompiledTimeline`, `ViewportTransformController`, `SequencerInspectorPanel`, `TimelineSequencerPanel`, `MainWorkspace`)**:
+  - Replaced nearest-centisecond rounding with downward quantization (`TransformCueEvaluator.NormalizeCueTime`), pulled merged nearby cue timestamps backward when editing earlier in the merge window, and snapped `_playbackTime` cleanly on Pause so transform cues created at a paused frame are never placed a few milliseconds in the future relative to the current playhead.
+  - Applied active `SceneTransformCue` overrides across all `PropSteeringSolver` phases (pre-approach, steered walk, arrival/seated dwell, and departure) and respected explicit follower cues inside/after `MultiCharacterSyncGroup` windows so `G` / `R` / `S` live previews and confirmed cues update characters immediately on paused frames.
 - **MSBuild Project Version Sync (`Directory.Build.props`, `tools/bump_version.py`, `AGENTS.md`)**: Updated `Directory.Build.props` `<Version>` to `0.15.1` and added `Directory.Build.props` to `tools/bump_version.py` so future SemVer bumps update the MSBuild project version automatically.
 
 ## [0.15.1] - 2026-12-09

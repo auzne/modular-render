@@ -119,6 +119,19 @@ public sealed record SceneTransformCue
 /// </summary>
 public static class TransformCueEvaluator
 {
+    /// <summary>
+    /// Quantizes a playhead timestamp downward to 0.01s precision so a cue keyed at an arbitrary
+    /// paused frame timestamp (e.g. <c>1.236s</c> -> <c>1.23s</c>) is never placed in the future
+    /// relative to the current playhead.
+    /// </summary>
+    public static float NormalizeCueTime(float timeSeconds)
+    {
+        if (!float.IsFinite(timeSeconds) || timeSeconds <= 0f)
+            return 0f;
+
+        return MathF.Floor((timeSeconds * 100f) + 1e-4f) / 100f;
+    }
+
     public static SceneTransform EvaluateStaticTransform(
         SceneTransform baseTransform,
         IReadOnlyList<SceneTransformCue>? cues,
@@ -208,7 +221,7 @@ public static class TransformCueEvaluator
         float? rollDegrees = null)
     {
         var list = existing is { Count: > 0 } ? existing.ToList() : [];
-        var clampedTime = MathF.Round(MathF.Max(0f, timeSeconds), 2);
+        var clampedTime = NormalizeCueTime(timeSeconds);
         var nearby = FindNearbyCue(list, clampedTime);
 
         SceneTransformCue resultCue;
@@ -217,6 +230,7 @@ public static class TransformCueEvaluator
             var idx = list.FindIndex(c => string.Equals(c.CueId, nearby.CueId, StringComparison.Ordinal));
             resultCue = nearby with
             {
+                StartTime = MathF.Min(nearby.StartTime, clampedTime),
                 Label = explicitLabel ?? nearby.Label,
                 Position = position ?? nearby.Position,
                 PitchDegrees = pitchDegrees ?? nearby.PitchDegrees,

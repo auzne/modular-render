@@ -2213,7 +2213,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         var updated = existing with
         {
             DisplayName = string.IsNullOrWhiteSpace(_propNameEdit.Text) ? existing.DisplayName : _propNameEdit.Text.Trim(),
-            Transform = _getPlayheadTime() <= 0.005f
+            Transform = TransformCueEvaluator.NormalizeCueTime(_getPlayheadTime()) <= 0f
                 ? new SceneTransform(
                     new SceneVec3((float)_propPosXSpin.Value, (float)_propPosYSpin.Value, (float)_propPosZSpin.Value),
                     yawDegrees: (float)_propYawSpin.Value,
@@ -2274,7 +2274,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         var updated = existing with
         {
             DisplayName = string.IsNullOrWhiteSpace(_sceneryNameEdit.Text) ? existing.DisplayName : _sceneryNameEdit.Text.Trim(),
-            Transform = _getPlayheadTime() <= 0.005f
+            Transform = TransformCueEvaluator.NormalizeCueTime(_getPlayheadTime()) <= 0f
                 ? new SceneTransform(
                     new SceneVec3((float)_sceneryPosXSpin.Value, (float)_sceneryPosYSpin.Value, (float)_sceneryPosZSpin.Value),
                     yawDegrees: (float)_sceneryYawSpin.Value,
@@ -2367,7 +2367,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             DisplayName = name,
             BodyTypes = bodyTypesChanged ? bodyTypes : existing.BodyTypes,
             StartOffsetSeconds = (float)_charOffsetSpin.Value,
-            InitialTransform = _getPlayheadTime() <= 0.005f
+            InitialTransform = TransformCueEvaluator.NormalizeCueTime(_getPlayheadTime()) <= 0f
                 ? new SceneTransform(
                     position: new SceneVec3((float)_charPosXSpin.Value, (float)_charPosYSpin.Value, (float)_charPosZSpin.Value),
                     yawDegrees: (float)_charYawSpin.Value,
@@ -3494,10 +3494,11 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
     private static void UpdateTransformCueHintRow(HBoxContainer row, Label label, float playheadTime)
     {
-        var isCueMode = playheadTime > 0.005f;
+        var cueTime = TransformCueEvaluator.NormalizeCueTime(playheadTime);
+        var isCueMode = cueTime > 0f;
         row.Visible = isCueMode;
         if (isCueMode)
-            label.Text = Loc.Format("sequencer_inspector.keying_transform_cue_at", $"{playheadTime:0.00}");
+            label.Text = Loc.Format("sequencer_inspector.keying_transform_cue_at", $"{cueTime:0.00}");
     }
 
     private void ApplyCharacterTransformChannel(bool editPos, bool editRot, bool editScale)
@@ -3505,8 +3506,8 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         if (_suppressEvents || _project is null || _selection.TrackId is not string tid)
             return;
 
-        var playhead = _getPlayheadTime();
-        if (playhead <= 0.005f)
+        var cueTime = TransformCueEvaluator.NormalizeCueTime(_getPlayheadTime());
+        if (cueTime <= 0f)
         {
             ApplyCharacterFromUi();
             return;
@@ -3516,7 +3517,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             _project,
             SceneTransformCueTargetKind.Character,
             tid,
-            playhead,
+            cueTime,
             position: editPos ? new SceneVec3((float)_charPosXSpin.Value, (float)_charPosYSpin.Value, (float)_charPosZSpin.Value) : null,
             yawDegrees: editRot ? (float)_charYawSpin.Value : null,
             scale: editScale ? (float)_charScaleSpin.Value : null,
@@ -3529,8 +3530,8 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         if (_suppressEvents || _project is null || _selection.ItemId is not string pid)
             return;
 
-        var playhead = _getPlayheadTime();
-        if (playhead <= 0.005f)
+        var cueTime = TransformCueEvaluator.NormalizeCueTime(_getPlayheadTime());
+        if (cueTime <= 0f)
         {
             ApplyPropFromUi();
             return;
@@ -3540,7 +3541,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             _project,
             SceneTransformCueTargetKind.Prop,
             pid,
-            playhead,
+            cueTime,
             position: editPos ? new SceneVec3((float)_propPosXSpin.Value, (float)_propPosYSpin.Value, (float)_propPosZSpin.Value) : null,
             yawDegrees: editRot ? (float)_propYawSpin.Value : null,
             scale: editScale ? (float)_propScaleSpin.Value : null,
@@ -3553,8 +3554,8 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         if (_suppressEvents || _project is null || _selection.ItemId is not string scId)
             return;
 
-        var playhead = _getPlayheadTime();
-        if (playhead <= 0.005f)
+        var cueTime = TransformCueEvaluator.NormalizeCueTime(_getPlayheadTime());
+        if (cueTime <= 0f)
         {
             ApplySceneryFromUi();
             return;
@@ -3564,7 +3565,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             _project,
             SceneTransformCueTargetKind.Scenery,
             scId,
-            playhead,
+            cueTime,
             position: editPos ? new SceneVec3((float)_sceneryPosXSpin.Value, (float)_sceneryPosYSpin.Value, (float)_sceneryPosZSpin.Value) : null,
             yawDegrees: editRot ? (float)_sceneryYawSpin.Value : null,
             scale: editScale ? (float)_sceneryScaleSpin.Value : null,

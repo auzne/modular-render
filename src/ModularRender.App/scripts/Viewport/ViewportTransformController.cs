@@ -293,8 +293,8 @@ public sealed class ViewportTransformController
             return false;
 
         var playhead = _getPlayheadTime?.Invoke() ?? 0f;
-        _isKeyingTransformCue = playhead > 0.005f;
-        _keyCueTimeSeconds = MathF.Round(MathF.Max(0f, playhead), 2);
+        _keyCueTimeSeconds = TransformCueEvaluator.NormalizeCueTime(playhead);
+        _isKeyingTransformCue = _keyCueTimeSeconds > 0f;
         _cueTargetKind = cueKind;
         _cueTargetId = cueTargetId;
         _originalCues = _getProject().GetTransformCues(cueKind, cueTargetId);

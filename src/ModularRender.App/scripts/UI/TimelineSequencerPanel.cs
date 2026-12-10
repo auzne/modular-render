@@ -2781,7 +2781,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             _project,
             targetKind,
             ownerId,
-            MathF.Round(MathF.Max(0f, timeSeconds), 2),
+            TransformCueEvaluator.NormalizeCueTime(timeSeconds),
             position: liveTransform.Position,
             yawDegrees: liveTransform.YawDegrees,
             scale: liveTransform.Scale,

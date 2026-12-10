@@ -570,6 +570,160 @@ public sealed class WorkspaceEnhancementsTests
         Assert.True(MathF.Abs(Quaternion.Dot(tiltedBoxes[0].Rotation, prop.Transform.GetRotationQuaternion())) > 0.9999f);
     }
 
+    [Fact]
+    public void TransformCues_ApplyImmediatelyAtUnroundedPausedTime_AndDuringPropSteeringOrSync()
+    {
+        // 1. Unrounded paused timestamp (e.g. 1.236s) floors to 1.23s (never rounds up to 1.24s in the future).
+        Assert.Equal(1.23f, TransformCueEvaluator.NormalizeCueTime(1.236f), precision: 4);
+        Assert.Equal(1.24f, TransformCueEvaluator.NormalizeCueTime(1.24f), precision: 4);
+        Assert.Equal(0f, TransformCueEvaluator.NormalizeCueTime(0.006f), precision: 4);
+
+        var (cues1, cue1) = TransformCueEvaluator.UpsertMergedCue([], 1.25f, new SceneVec3(1f, 0f, 0f), null, null);
+        Assert.Equal(1.25f, cue1.StartTime, precision: 3);
+
+        // Merging from an earlier paused timestamp within the merge window (1.236s -> 1.23s) pulls StartTime
+        // back to 1.23s so the merged cue is immediately visible at 1.236s.
+        var (cues2, cue2) = TransformCueEvaluator.UpsertMergedCue(cues1, 1.236f, null, 75f, null);
+        Assert.Single(cues2);
+        Assert.Equal(1.23f, cue2.StartTime, precision: 3);
+        var evalAtPaused = TransformCueEvaluator.EvaluateStaticTransform(SceneTransform.Identity, cues2, 1.236f);
+        Assert.Equal(75f, evalAtPaused.YawDegrees, precision: 3);
+
+        // 2. Character with a Prop Interaction Plan (walk -> sit on chair) immediately reflects
+        //    Move/Rotate cues placed during steered approach AND during seated dwell.
+        var lib = new AnimationLibrary();
+        lib.RegisterPack(new AnimationPackManifest
+        {
+            SchemaVersion = 1,
+            PackId = "pause_pack",
+            Version = "1.0.0",
+            Name = "Pause Cue Pack",
+            Animations =
+            [
+                new ModularAnimation
+                {
+                    SchemaVersion = 1,
+                    PackId = "pause_pack",
+                    GroupId = "locomotion",
+                    AnimationId = "walk",
+                    Loop = true,
+                    EntryStance = "standing",
+                    ExitStance = "standing",
+                    MotionMode = MotionMode.RootMotion,
+                    RootVelocityMetersPerSecond = 1.5f,
+                    Main = new AnimationClipRef("walk.glb", "walk", 2.0f)
+                },
+                new ModularAnimation
+                {
+                    SchemaVersion = 1,
+                    PackId = "pause_pack",
+                    GroupId = "sitting",
+                    AnimationId = "sit_idle",
+                    Loop = true,
+                    EntryStance = "standing",
+                    ExitStance = "seated",
+                    MotionMode = MotionMode.InPlace,
+                    Main = new AnimationClipRef("sit.glb", "sit", 2.0f)
+                }
+            ]
+        });
+
+        var graph = new SceneFlowGraph("g_chair");
+        graph.AddNode(new SceneFlowNode
+        {
+            NodeId = "n_walk",
+            AnimationId = "pause_pack/locomotion:walk",
+            Parameters = new NodeParameters { LoopCount = 1 }
+        });
+        graph.AddNode(new SceneFlowNode
+        {
+            NodeId = "n_sit",
+            AnimationId = "pause_pack/sitting:sit_idle",
+            Parameters = new NodeParameters
+            {
+                LoopCount = 1,
+                PropAnchorTarget = new PropAnchorTarget
+                {
+                    PropId = "chair_1",
+                    AnchorId = "seat",
+                    AlignYaw = true,
+                    EnableContactIk = true
+                }
+            }
+        });
+        graph.AddLink(new SceneFlowLink { LinkId = "l1", FromNodeId = "n_walk", ToNodeId = "n_sit" });
+        graph.SetEntryNode("n_walk");
+
+        var project = new SceneProject("p_pause", "Paused Transform Cue Test");
+        project.AddProp(SceneProp.CreatePreset("chair_1", ScenePropKind.Chair, new SceneTransform(new SceneVec3(0f, 0f, 3f), 180f, 1f)));
+        project.AddCharacterTrack(new CharacterTrack
+        {
+            TrackId = "lead",
+            DisplayName = "Lead",
+            GraphId = "g_chair",
+            EnableRootMotion = true,
+            InitialTransform = SceneTransform.Identity
+        }, graph);
+
+        var partnerGraph = new SceneFlowGraph("g_partner");
+        partnerGraph.AddNode(new SceneFlowNode
+        {
+            NodeId = "p_walk",
+            AnimationId = "pause_pack/locomotion:walk",
+            Parameters = new NodeParameters { LoopCount = 2 }
+        });
+        partnerGraph.SetEntryNode("p_walk");
+        project.AddCharacterTrack(new CharacterTrack
+        {
+            TrackId = "partner",
+            DisplayName = "Partner",
+            GraphId = "g_partner",
+            EnableRootMotion = true,
+            InitialTransform = new SceneTransform(new SceneVec3(1f, 0f, 0f), 0f, 1f)
+        }, partnerGraph);
+        project.AddSyncGroup(new MultiCharacterSyncGroup
+        {
+            SyncId = "sync_1",
+            Label = "Walk Together",
+            LeaderCharacterTrackId = "lead",
+            FollowerCharacterTrackId = "partner",
+            StartTime = 0.5f,
+            DurationSeconds = 1.5f,
+            RelativeOffset = new SceneVec3(0.8f, 0f, 0f),
+            RelativeYawDegrees = 0f
+        });
+
+        var history = new CommandHistory();
+        // Cue during steered walk at unrounded paused time 1.236s
+        history.Execute(new UpsertTransformCueCommand(
+            project, SceneTransformCueTargetKind.Character, "lead", 1.236f,
+            position: new SceneVec3(2.5f, 0f, 1.0f), pitchDegrees: 20f, yawDegrees: -45f, rollDegrees: 10f), allowMerge: false);
+        // Cue during seated dwell at unrounded paused time 2.847s
+        history.Execute(new UpsertTransformCueCommand(
+            project, SceneTransformCueTargetKind.Character, "lead", 2.847f,
+            position: new SceneVec3(-1.5f, 0.2f, 3.0f), yawDegrees: 45f), allowMerge: false);
+        // Cue on sync follower during active sync window at unrounded paused time 1.158s
+        history.Execute(new UpsertTransformCueCommand(
+            project, SceneTransformCueTargetKind.Character, "partner", 1.158f,
+            position: new SceneVec3(4.0f, 0f, -2.0f), yawDegrees: -120f), allowMerge: false);
+
+        var compiled = TimelineCompiler.Compile(project, lib, CompatibilityGraph.Build(lib));
+
+        var leadDuringWalk = compiled.Evaluate(1.236f).CharactersByTrackId["lead"].WorldTransform;
+        Assert.Equal(20f, leadDuringWalk.PitchDegrees, precision: 3);
+        Assert.Equal(-45f, leadDuringWalk.YawDegrees, precision: 3);
+        Assert.Equal(10f, leadDuringWalk.RollDegrees, precision: 3);
+        Assert.InRange(leadDuringWalk.Position.X, 2.45f, 2.55f);
+
+        var leadDuringSit = compiled.Evaluate(2.847f).CharactersByTrackId["lead"].WorldTransform;
+        Assert.Equal(new SceneVec3(-1.5f, 0.2f, 3.0f), leadDuringSit.Position);
+        Assert.Equal(45f, leadDuringSit.YawDegrees, precision: 3);
+
+        var partnerDuringSync = compiled.Evaluate(1.158f).CharactersByTrackId["partner"].WorldTransform;
+        Assert.Equal(-120f, partnerDuringSync.YawDegrees, precision: 3);
+        Assert.InRange(partnerDuringSync.Position.X, 3.95f, 4.05f);
+    }
+
     private static void WriteVmdBoneFrame(
         BinaryWriter bw,
         string boneName,

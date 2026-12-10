@@ -105,10 +105,12 @@ public static class PropSteeringSolver
         var motionScale = scaleRootMotionWithCharacterScale ? scale : 1f;
         var curPitch = initialTransform.PitchDegrees;
         var curRoll = initialTransform.RollDegrees;
+        IReadOnlyList<SceneTransformCue>? orderedCues = null;
         // When prop steering plans are active, still respect any active scale/tilt cues immediately.
         if (hasCues)
         {
-            var staticAtTime = TransformCueEvaluator.EvaluateStaticTransform(initialTransform, transformCues, sceneTimeSeconds);
+            orderedCues = TransformCueEvaluator.OrderCues(transformCues);
+            var staticAtTime = TransformCueEvaluator.EvaluateStaticTransform(initialTransform, orderedCues, sceneTimeSeconds);
             scale = staticAtTime.Scale;
             curPitch = staticAtTime.PitchDegrees;
             curRoll = staticAtTime.RollDegrees;
@@ -133,6 +135,30 @@ public static class PropSteeringSolver
                     var freeMeters = IntegrateSegmentRange(segments, cursorTime, stepEnd);
                     var fwd = new SceneTransform(curPos, curYaw, scale).GetForwardVector();
                     curPos += fwd * (freeMeters * motionScale);
+                }
+
+                var preWindowStartScene = layerStartOffsetSeconds + cursorTime;
+                var preWindowEndScene = MathF.Min(sceneTimeSeconds, layerStartOffsetSeconds + plan.SteerStartTime);
+                if (orderedCues is not null &&
+                    TryApplyTransformCuesInWindow(
+                        orderedCues,
+                        preWindowStartScene,
+                        preWindowEndScene,
+                        rootLayerTrack,
+                        layerStartOffsetSeconds,
+                        loopLayer,
+                        enableRootMotion,
+                        scaleRootMotionWithCharacterScale,
+                        new SceneTransform(curPos, curYaw, scale, curPitch, curRoll),
+                        out var cuedPre,
+                        out _))
+                {
+                    curPos = cuedPre.Position;
+                    curYaw = cuedPre.YawDegrees;
+                    curPitch = cuedPre.PitchDegrees;
+                    curRoll = cuedPre.RollDegrees;
+                    scale = cuedPre.Scale;
+                    motionScale = scaleRootMotionWithCharacterScale ? scale : 1f;
                 }
 
                 if (localTime <= plan.SteerStartTime)
@@ -220,7 +246,25 @@ public static class PropSteeringSolver
                         loopYaw = tangentYaw;
                     }
 
-                    return new SteeredRootResult(new SceneTransform(loopPos, loopYaw, scale, curPitch, curRoll), []);
+                    var loopTransform = new SceneTransform(loopPos, loopYaw, scale, curPitch, curRoll);
+                    if (orderedCues is not null &&
+                        TryApplyTransformCuesInWindow(
+                            orderedCues,
+                            layerStartOffsetSeconds + plan.SteerStartTime,
+                            sceneTimeSeconds,
+                            rootLayerTrack,
+                            layerStartOffsetSeconds,
+                            loopLayer,
+                            enableRootMotion,
+                            scaleRootMotionWithCharacterScale,
+                            loopTransform,
+                            out var cuedLoop,
+                            out _))
+                    {
+                        loopTransform = cuedLoop;
+                    }
+
+                    return new SteeredRootResult(loopTransform, []);
                 }
 
                 var smoothLinear = TimelineMath.EvaluateCurve(KeyframeInterpolation.SmoothStep, progress);
@@ -242,12 +286,32 @@ public static class PropSteeringSolver
                     steeredYaw = TimelineMath.LerpAngleDegrees(travelYaw, targetYaw, TimelineMath.EvaluateCurve(KeyframeInterpolation.SmoothStep, alignT));
                 }
 
-                return new SteeredRootResult(new SceneTransform(steeredPos, steeredYaw, scale, curPitch, curRoll), []);
+                var steeredTransform = new SceneTransform(steeredPos, steeredYaw, scale, curPitch, curRoll);
+                if (orderedCues is not null &&
+                    TryApplyTransformCuesInWindow(
+                        orderedCues,
+                        layerStartOffsetSeconds + plan.SteerStartTime,
+                        sceneTimeSeconds,
+                        rootLayerTrack,
+                        layerStartOffsetSeconds,
+                        loopLayer,
+                        enableRootMotion,
+                        scaleRootMotionWithCharacterScale,
+                        steeredTransform,
+                        out var cuedSteered,
+                        out _))
+                {
+                    steeredTransform = cuedSteered;
+                }
+
+                return new SteeredRootResult(steeredTransform, []);
             }
 
             // Reached arrival point (or snapped directly if no approach locomotion preceded the anchored node).
             curYaw = targetYaw;
             cursorTime = MathF.Max(cursorTime, plan.ArrivalTime);
+
+            var arrivalSceneTime = layerStartOffsetSeconds + plan.ArrivalTime;
 
             // 3. Arrival stance bridge (e.g., stand_to_sit): smoothly settle from approachPos onto anchorPos and ramp Contact IK 0->1.
             if (hasArrivalBridge && localTime < plan.BridgeEndTime)
@@ -255,9 +319,18 @@ public static class PropSteeringSolver
                 var tBridge = Math.Clamp((localTime - plan.ArrivalTime) / (plan.BridgeEndTime - plan.ArrivalTime), 0f, 1f);
                 var smoothT = TimelineMath.EvaluateCurve(KeyframeInterpolation.SmoothStep, tBridge);
                 var settlePos = SceneVec3.Lerp(approachPos, anchorPos, smoothT);
+                var bridgeTransform = new SceneTransform(settlePos, curYaw, scale, curPitch, curRoll);
                 var ikTargets = BuildAnchorContactIkTargets(plan, settlePos, curYaw, smoothT);
+                if (orderedCues is not null &&
+                    TryApplyStaticCuesInWindow(orderedCues, arrivalSceneTime, sceneTimeSeconds, bridgeTransform, out var cuedBridge, out var posOverridden))
+                {
+                    bridgeTransform = cuedBridge;
+                    if (posOverridden)
+                        ikTargets = [];
+                }
+
                 return new SteeredRootResult(
-                    new SceneTransform(settlePos, curYaw, scale, curPitch, curRoll),
+                    bridgeTransform,
                     ikTargets,
                     ActivePropId: plan.Anchor.PropId,
                     ActiveAnchorId: plan.Anchor.AnchorId);
@@ -268,9 +341,18 @@ public static class PropSteeringSolver
             // 4. Anchored dwell (e.g., sit_idle + contiguous same-stance sit_talk) [plan.BridgeEndTime .. plan.AnchorEndTime]
             if (localTime <= plan.AnchorEndTime)
             {
+                var dwellTransform = new SceneTransform(curPos, curYaw, scale, curPitch, curRoll);
                 var ikTargets = BuildAnchorContactIkTargets(plan, curPos, curYaw, 1.0f);
+                if (orderedCues is not null &&
+                    TryApplyStaticCuesInWindow(orderedCues, arrivalSceneTime, sceneTimeSeconds, dwellTransform, out var cuedDwell, out var posOverridden))
+                {
+                    dwellTransform = cuedDwell;
+                    if (posOverridden)
+                        ikTargets = [];
+                }
+
                 return new SteeredRootResult(
-                    new SceneTransform(curPos, curYaw, scale, curPitch, curRoll),
+                    dwellTransform,
                     ikTargets,
                     ActivePropId: plan.Anchor.PropId,
                     ActiveAnchorId: plan.Anchor.AnchorId);
@@ -282,9 +364,18 @@ public static class PropSteeringSolver
                 var tExit = Math.Clamp((localTime - plan.AnchorEndTime) / (plan.DepartureEndTime - plan.AnchorEndTime), 0f, 1f);
                 var smoothExit = TimelineMath.EvaluateCurve(KeyframeInterpolation.SmoothStep, tExit);
                 var stepOutPos = SceneVec3.Lerp(anchorPos, exitStandPos, smoothExit);
+                var exitTransform = new SceneTransform(stepOutPos, curYaw, scale, curPitch, curRoll);
                 var ikTargets = BuildAnchorContactIkTargets(plan, stepOutPos, curYaw, 1.0f - smoothExit);
+                if (orderedCues is not null &&
+                    TryApplyStaticCuesInWindow(orderedCues, arrivalSceneTime, sceneTimeSeconds, exitTransform, out var cuedExit, out var posOverridden))
+                {
+                    exitTransform = cuedExit;
+                    if (posOverridden)
+                        ikTargets = [];
+                }
+
                 return new SteeredRootResult(
-                    new SceneTransform(stepOutPos, curYaw, scale, curPitch, curRoll),
+                    exitTransform,
                     ikTargets,
                     ActivePropId: plan.Anchor.PropId,
                     ActiveAnchorId: plan.Anchor.AnchorId);
@@ -292,6 +383,22 @@ public static class PropSteeringSolver
 
             curPos = exitStandPos;
             cursorTime = MathF.Max(plan.AnchorEndTime, plan.DepartureEndTime);
+            if (orderedCues is not null &&
+                TryApplyStaticCuesInWindow(
+                    orderedCues,
+                    arrivalSceneTime,
+                    MathF.Min(sceneTimeSeconds, layerStartOffsetSeconds + cursorTime),
+                    new SceneTransform(curPos, curYaw, scale, curPitch, curRoll),
+                    out var cuedAfterPlan,
+                    out _))
+            {
+                curPos = cuedAfterPlan.Position;
+                curYaw = cuedAfterPlan.YawDegrees;
+                curPitch = cuedAfterPlan.PitchDegrees;
+                curRoll = cuedAfterPlan.RollDegrees;
+                scale = cuedAfterPlan.Scale;
+                motionScale = scaleRootMotionWithCharacterScale ? scale : 1f;
+            }
         }
 
         // 4. Trailing free root motion after the final prop interaction.
@@ -302,9 +409,8 @@ public static class PropSteeringSolver
             curPos += fwd * (tailMeters * motionScale);
         }
 
-        if (hasCues)
+        if (orderedCues is not null)
         {
-            var orderedCues = TransformCueEvaluator.OrderCues(transformCues);
             var trailingStartScene = layerStartOffsetSeconds + cursorTime;
             var prevT = trailingStartScene;
             var hasPostPlanCue = false;
@@ -424,6 +530,128 @@ public static class PropSteeringSolver
         }
 
         return new SceneTransform(curPos, curYaw, curScale, curPitch, curRoll);
+    }
+
+    private static bool TryApplyStaticCuesInWindow(
+        IReadOnlyList<SceneTransformCue> orderedCues,
+        float windowStartScene,
+        float windowEndScene,
+        SceneTransform baseTransform,
+        out SceneTransform result,
+        out bool positionOverridden)
+    {
+        var pos = baseTransform.Position;
+        var pitch = baseTransform.PitchDegrees;
+        var yaw = baseTransform.YawDegrees;
+        var roll = baseTransform.RollDegrees;
+        var scale = baseTransform.Scale;
+        var anyApplied = false;
+        positionOverridden = false;
+
+        for (var i = 0; i < orderedCues.Count; i++)
+        {
+            var cue = orderedCues[i];
+            if (cue.StartTime > windowEndScene + 1e-5f)
+                break;
+            if (cue.StartTime < windowStartScene - 1e-5f)
+                continue;
+
+            anyApplied = true;
+            if (cue.Position is SceneVec3 p)
+            {
+                pos = p;
+                positionOverridden = true;
+            }
+            if (cue.PitchDegrees is float px && float.IsFinite(px))
+                pitch = px;
+            if (cue.YawDegrees is float y && float.IsFinite(y))
+                yaw = y;
+            if (cue.RollDegrees is float rz && float.IsFinite(rz))
+                roll = rz;
+            if (cue.Scale is float s && float.IsFinite(s) && s > 0f)
+                scale = s;
+        }
+
+        result = anyApplied
+            ? new SceneTransform(pos, yaw, scale, pitch, roll)
+            : baseTransform;
+        return anyApplied;
+    }
+
+    private static bool TryApplyTransformCuesInWindow(
+        IReadOnlyList<SceneTransformCue> orderedCues,
+        float windowStartScene,
+        float windowEndScene,
+        CompiledTrack rootLayerTrack,
+        float layerStartOffsetSeconds,
+        bool loopLayer,
+        bool enableRootMotion,
+        bool scaleRootMotionWithCharacterScale,
+        SceneTransform baseTransform,
+        out SceneTransform result,
+        out bool positionOverridden)
+    {
+        var pos = baseTransform.Position;
+        var pitch = baseTransform.PitchDegrees;
+        var yaw = baseTransform.YawDegrees;
+        var roll = baseTransform.RollDegrees;
+        var scale = baseTransform.Scale;
+        var anyApplied = false;
+        positionOverridden = false;
+        var prevT = windowStartScene;
+
+        for (var i = 0; i < orderedCues.Count; i++)
+        {
+            var cue = orderedCues[i];
+            if (cue.StartTime > windowEndScene + 1e-5f)
+                break;
+            if (cue.StartTime < windowStartScene - 1e-5f)
+                continue;
+
+            if (anyApplied && enableRootMotion && cue.StartTime > prevT)
+            {
+                var d = EvaluateCumulativeDisplacement(rootLayerTrack, cue.StartTime, layerStartOffsetSeconds, loopLayer)
+                      - EvaluateCumulativeDisplacement(rootLayerTrack, prevT, layerStartOffsetSeconds, loopLayer);
+                if (d > 0f)
+                {
+                    var fwd = new SceneTransform(pos, yaw, scale).GetForwardVector();
+                    pos += fwd * (d * (scaleRootMotionWithCharacterScale ? scale : 1f));
+                }
+            }
+
+            anyApplied = true;
+            if (cue.Position is SceneVec3 p)
+            {
+                pos = p;
+                positionOverridden = true;
+            }
+            if (cue.PitchDegrees is float px && float.IsFinite(px))
+                pitch = px;
+            if (cue.YawDegrees is float y && float.IsFinite(y))
+                yaw = y;
+            if (cue.RollDegrees is float rz && float.IsFinite(rz))
+                roll = rz;
+            if (cue.Scale is float s && float.IsFinite(s) && s > 0f)
+                scale = s;
+
+            prevT = cue.StartTime;
+        }
+
+        if (anyApplied && enableRootMotion && windowEndScene > prevT)
+        {
+            var d = EvaluateCumulativeDisplacement(rootLayerTrack, windowEndScene, layerStartOffsetSeconds, loopLayer)
+                  - EvaluateCumulativeDisplacement(rootLayerTrack, prevT, layerStartOffsetSeconds, loopLayer);
+            if (d > 0f)
+            {
+                var fwd = new SceneTransform(pos, yaw, scale).GetForwardVector();
+                pos += fwd * (d * (scaleRootMotionWithCharacterScale ? scale : 1f));
+            }
+        }
+
+        result = anyApplied
+            ? new SceneTransform(pos, yaw, scale, pitch, roll)
+            : baseTransform;
+        return anyApplied;
     }
 
     private static float EvaluateCumulativeDisplacement(

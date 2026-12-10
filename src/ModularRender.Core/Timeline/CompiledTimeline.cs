@@ -736,12 +736,20 @@ public sealed record CompiledTimeline
 
                 if (posWeight > 1e-4f)
                 {
+                    var (cuedPosInSync, cuedYawInSync) = HasTransformCueChannelInWindow(
+                        followerTrack.Track.TransformCues,
+                        sync.StartTime,
+                        timeSeconds);
                     var targetFollowerTransform = sync.ComputeFollowerTargetTransform(
                         leader.WorldTransform,
                         follower.WorldTransform.Scale);
 
-                    var blendedPos = SceneVec3.Lerp(follower.WorldTransform.Position, targetFollowerTransform.Position, posWeight);
-                    var blendedYaw = TimelineMath.LerpAngleDegrees(follower.WorldTransform.YawDegrees, targetFollowerTransform.YawDegrees, posWeight);
+                    var blendedPos = cuedPosInSync
+                        ? follower.WorldTransform.Position
+                        : SceneVec3.Lerp(follower.WorldTransform.Position, targetFollowerTransform.Position, posWeight);
+                    var blendedYaw = cuedYawInSync
+                        ? follower.WorldTransform.YawDegrees
+                        : TimelineMath.LerpAngleDegrees(follower.WorldTransform.YawDegrees, targetFollowerTransform.YawDegrees, posWeight);
                     var syncedTransform = follower.WorldTransform with
                     {
                         Position = blendedPos,
@@ -768,9 +776,17 @@ public sealed record CompiledTimeline
             }
 
             // 3. Post-sync spatial continuity (timeSeconds > sync.EndTime):
-            // Keep the follower continuing smoothly from its sync-end position & heading rather than teleporting back.
+            // Keep the follower continuing smoothly from its sync-end position & heading rather than teleporting back,
+            // unless the user placed an explicit post-sync transform cue on that channel.
             if (!sync.ReturnToTrackAfterSync)
             {
+                var (cuedPosAfterSync, cuedYawAfterSync) = HasTransformCueChannelInWindow(
+                    followerTrack.Track.TransformCues,
+                    sync.EndTime,
+                    timeSeconds);
+                if (cuedPosAfterSync && cuedYawAfterSync)
+                    continue;
+
                 var leaderAtEnd = leaderTrack.Evaluate(sync.EndTime, propsById).WorldTransform;
                 var syncEndTransform = sync.ComputeFollowerTargetTransform(leaderAtEnd, follower.WorldTransform.Scale);
                 var baseAtEnd = followerTrack.Evaluate(sync.EndTime, propsById).WorldTransform;
@@ -783,8 +799,8 @@ public sealed record CompiledTimeline
 
                 var continuedTransform = follower.WorldTransform with
                 {
-                    Position = syncEndTransform.Position + rotatedDelta,
-                    YawDegrees = NormalizeDegrees(syncEndTransform.YawDegrees + rawDeltaYaw)
+                    Position = cuedPosAfterSync ? follower.WorldTransform.Position : syncEndTransform.Position + rotatedDelta,
+                    YawDegrees = cuedYawAfterSync ? follower.WorldTransform.YawDegrees : NormalizeDegrees(syncEndTransform.YawDegrees + rawDeltaYaw)
                 };
 
                 UpdateEvaluatedCharacterTransform(follower.TrackId, continuedTransform, charList, charById);
@@ -792,6 +808,31 @@ public sealed record CompiledTimeline
         }
 
         return active;
+    }
+
+    private static (bool HasMove, bool HasYaw) HasTransformCueChannelInWindow(
+        IReadOnlyList<SceneTransformCue>? cues,
+        float windowStartSeconds,
+        float windowEndSeconds)
+    {
+        if (cues is null || cues.Count == 0)
+            return (false, false);
+
+        var hasMove = false;
+        var hasYaw = false;
+        for (var i = 0; i < cues.Count; i++)
+        {
+            var cue = cues[i];
+            if (cue.StartTime < windowStartSeconds - 1e-5f || cue.StartTime > windowEndSeconds + 1e-5f)
+                continue;
+
+            if (cue.Position.HasValue)
+                hasMove = true;
+            if (cue.YawDegrees.HasValue)
+                hasYaw = true;
+        }
+
+        return (hasMove, hasYaw);
     }
 
     internal static bool TryFindPreSyncLocomotionWindow(

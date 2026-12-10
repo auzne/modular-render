@@ -2310,6 +2310,12 @@ public partial class MainWorkspace : Control
     private void TogglePlayPause()
     {
         _isPlaying = !_isPlaying;
+        if (!_isPlaying)
+        {
+            _playbackTime = TransformCueEvaluator.NormalizeCueTime(_playbackTime);
+            ApplyPlaybackTime(_playbackTime);
+        }
+
         UpdateTransportUi();
     }
 

@@ -1157,7 +1157,7 @@ public sealed class UpsertTransformCueCommand : IEditCommand
         ArgumentException.ThrowIfNullOrWhiteSpace(targetId);
         _targetKind = targetKind;
         _targetId = targetId;
-        _timeSeconds = MathF.Round(MathF.Max(0f, timeSeconds), 2);
+        _timeSeconds = TransformCueEvaluator.NormalizeCueTime(timeSeconds);
         _position = position;
         _pitchDegrees = pitchDegrees;
         _yawDegrees = yawDegrees;
