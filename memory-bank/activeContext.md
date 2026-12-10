@@ -1,8 +1,8 @@
 # Active Context
 
 ## Current Stage
-**Phase 4 In Progress (`v0.15.2` + `[Unreleased]` — Step 4.6 Completed)**:
-- **`[Unreleased]` (Release Checksums, GPG Signing, Build Provenance & Language Restart Prompt)**:
+**Phase 4 In Progress (`v0.16.0`)**:
+- **v0.16.0 (Release Checksums, GPG Signing, Build Provenance & Language Restart Prompt)**:
   - **Step 4.6 — Release Checksums, GPG Signing & Build Provenance (`.github/workflows/cd.yml`, `KEYS.asc`, `docs/export-and-packaging.md`, `README.md`)**: Added deterministic `SHA256SUMS.txt`, optional secret-key detached GPG signing (`SHA256SUMS.txt.asc` via `RELEASE_GPG_PRIVATE_KEY` / `RELEASE_GPG_PASSPHRASE` with CI self-verification) + committed public key `KEYS.asc`, official `actions/attest-build-provenance@v4` attestations, and verification/key-setup docs (skipping paid Windows CA / Apple Developer ID notarization).
   - **Language Change Restart Prompt (`AppSettingsOverlay`, `en.json`, `pt-BR.json`)**: Added confirmation dialog (`Restart Now` / `Later`) and persistent restart banner when changing interface language.
 - **v0.15.2 (`pt-BR` Localization, Blender-Style 3D Rotation, Paused Transform Cue Fix, CD Main/Master Non-PR Gating, `Directory.Build.props` Version Sync & Phase 4 Contact Physics Roadmap)**:
