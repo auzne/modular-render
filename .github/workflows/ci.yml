@@ -81,7 +81,7 @@ jobs:
         run: dotnet test src/ModularRender.Core.Tests/ModularRender.Core.Tests.csproj --no-build --configuration Release --verbosity normal
 
       - name: Upload Release build artifacts for CD reuse
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
         uses: actions/upload-artifact@v6
         with:
           name: ci-build-${{ matrix.os }}

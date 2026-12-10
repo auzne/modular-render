@@ -90,7 +90,7 @@ godot-mono --headless --path src/ModularRender.App -- \
 
 ## 4. Alpha Build Packaging (Linux, Windows & Experimental macOS)
 
-Alpha standalone packages for Linux (`x86_64` `.tar.gz`), Windows (`x86_64` `.zip`), and experimental unsigned macOS Universal (`arm64` + `x86_64` `.zip`) are built automatically by [`.github/workflows/cd.yml`](../.github/workflows/cd.yml) after [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) succeeds on valid SemVer `v*`-tagged commits (reusing CI's compiled Release artifacts and skipping duplicate unit tests), as well as on manual `workflow_dispatch` runs (requiring a `ci_run_id` and a valid SemVer `release_tag` or SemVer tag ref, and publishing a GitHub Release when run from a matching tag).
+Alpha standalone packages for Linux (`x86_64` `.tar.gz`), Windows (`x86_64` `.zip`), and experimental unsigned macOS Universal (`arm64` + `x86_64` `.zip`) are built automatically by [`.github/workflows/cd.yml`](../.github/workflows/cd.yml) after [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) succeeds on non-PR `push` commits to `main`/`master` carrying a valid SemVer `v*` tag (reusing CI's compiled Release artifacts and skipping duplicate unit tests), as well as on manual `workflow_dispatch` runs (requiring a `ci_run_id` and a valid SemVer `release_tag` or SemVer tag ref, and publishing a GitHub Release when run from a matching tag).
 
 Each package bundles:
 - The exported Godot 4.7 (.NET) desktop executable (`modular-render.x86_64`, `modular-render.exe`, or `ModularRender.app`) and `.pck` / managed assemblies.
