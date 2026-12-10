@@ -2,8 +2,8 @@
 
 ## Current Stage
 **Phase 4 In Progress (`v0.15.2` + `[Unreleased]` — Step 4.6 Completed)**:
-- **`[Unreleased]`**:
-  - **Step 4.6 — Release Checksums, GPG Signing & Build Provenance (`.github/workflows/cd.yml`, `docs/export-and-packaging.md`, `README.md`)**: Added deterministic `SHA256SUMS.txt`, optional secret-key detached GPG signing (`SHA256SUMS.txt.asc` via `RELEASE_GPG_PRIVATE_KEY` / `RELEASE_GPG_PASSPHRASE` with CI self-verification), official `actions/attest-build-provenance@v4` attestations, and verification/key-setup docs (skipping paid Windows CA / Apple Developer ID notarization).
+- **`[Unreleased]` (Release Checksums, GPG Signing, Build Provenance & Language Restart Prompt)**:
+  - **Step 4.6 — Release Checksums, GPG Signing & Build Provenance (`.github/workflows/cd.yml`, `KEYS.asc`, `docs/export-and-packaging.md`, `README.md`)**: Added deterministic `SHA256SUMS.txt`, optional secret-key detached GPG signing (`SHA256SUMS.txt.asc` via `RELEASE_GPG_PRIVATE_KEY` / `RELEASE_GPG_PASSPHRASE` with CI self-verification) + committed public key `KEYS.asc`, official `actions/attest-build-provenance@v4` attestations, and verification/key-setup docs (skipping paid Windows CA / Apple Developer ID notarization).
   - **Language Change Restart Prompt (`AppSettingsOverlay`, `en.json`, `pt-BR.json`)**: Added confirmation dialog (`Restart Now` / `Later`) and persistent restart banner when changing interface language.
 - **v0.15.2 (`pt-BR` Localization, Blender-Style 3D Rotation, Paused Transform Cue Fix, CD Main/Master Non-PR Gating, `Directory.Build.props` Version Sync & Phase 4 Contact Physics Roadmap)**:
   - **Brazilian Portuguese (`pt-BR`) Localization (`Resources/Locales/pt-BR.json`, `LocalizationCatalogTests`)**: Added complete embedded Brazilian Portuguese (`Português (Brasil)`) locale catalog with 100% key and format-placeholder parity against `en.json`, enforced by `AppPortugueseBrazilLocaleResource_HasFullKeyAndPlaceholderParityWithEnglish`.
@@ -111,4 +111,4 @@ Full solution builds with 0 warnings/0 errors across `Debug` & `Release`, 133/13
 4. **Step 4.3 — 3D Scene & Animation Export (`glTF`, `USD`, `FBX`)**: Full scene + baked pose/physics export for external 3D tools and Blender Cycles.
 5. **Step 4.4 — Offline Photorealistic Render Bridge**: Headless Blender Cycles integration consuming Step 4.3 exports & baked physics caches.
 6. **Step 4.5 — Liquid Simulation Support**: Shader-driven liquid surfaces + Mantaflow baked cache import, optionally followed by a C++ GDExtension SPH/FLIP solver.
-7. ~~**Step 4.6 — Release Checksums, GPG Signing & Build Provenance**~~ *(Completed — add `RELEASE_GPG_PRIVATE_KEY` secret & commit `KEYS.asc` whenever ready to activate GPG signatures.)*
+7. ~~**Step 4.6 — Release Checksums, GPG Signing & Build Provenance**~~ *(Completed in `v0.16.0` with `KEYS.asc` committed and CI signing wired.)*
