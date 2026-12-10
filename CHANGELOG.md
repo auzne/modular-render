@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Release Checksums, GPG Signing & GitHub Build Provenance (`.github/workflows/cd.yml`, `docs/export-and-packaging.md`, `README.md`)**: Automated generation and publication of deterministic `SHA256SUMS.txt` checksums for all release archives, optional detached GPG signing (`SHA256SUMS.txt.asc` via `RELEASE_GPG_PRIVATE_KEY` / `RELEASE_GPG_PASSPHRASE` repository secrets with in-workflow self-verification), official GitHub Artifact Build Provenance Attestations (`actions/attest-build-provenance@v4`), and end-user/maintainer verification & key-setup documentation.
 - **Language Change Restart Prompt (`AppSettingsOverlay`, `en.json`, `pt-BR.json`)**: Changing the interface language in Settings now prompts the user with a confirmation dialog offering to restart Modular Render immediately (**Restart Now** / **Later**) to reload all menus and panels in the selected language, and keeps an inline restart banner + footer **Restart Now** button visible if deferred.
 
 ## [0.15.2] - 2026-12-10

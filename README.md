@@ -16,10 +16,14 @@ An open-source, cross-platform 3D rendering and scene-creation studio featuring 
 - **Deterministic Export, Portable Archives & Headless CLI `--render` Mode**: Save portable `.mrender` ZIP projects (built-in-referenced + custom-embedded by default, or **Save Self-Contained / Bundle All**), and export `PNG` (8-bit), `EXR` (HDR linear), or FFmpeg-piped `MP4`, `WebM`, and `MKV` (`Ctrl/Cmd+E`) interactively or via headless CLI. See [docs/export-and-packaging.md](docs/export-and-packaging.md).
 
 ## Upcoming (Phase 4 Roadmap)
+- **Workspace UI Modularization** (Step 4.0 refactor of large UI panels before new Phase 4 authoring surfaces)
+- **Character-to-Character Contact Physics** (coupled multi-character XPBD ragdoll & `BakedBonePoseCache` for strikes, shoves & bumps)
+- **Custom Shaders (`.gdshader`)** (runtime material overrides, next-pass overlays, post-processing, and auto-parsed uniform inspectors)
 - **3D Scene & Animation Export** (`glTF`, `USD`, `FBX`) for Blender, Unreal, Unity, etc.
 - **Offline Photorealistic Render Bridge** (headless Blender Cycles integration refining Contact IK, SpringBone, and Ragdoll caches)
 - **Liquid Simulation Support** (shader-driven surfaces, baked Mantaflow caches, and optional native C++ GDExtension SPH/FLIP solver)
-- **Community Pack Marketplace**, **Executable Signing/Notarization**, and full macOS support
+
+> **Release Verification:** Automated releases publish `SHA256SUMS.txt`, optional GPG signatures (`SHA256SUMS.txt.asc`), and GitHub Build Provenance Attestations — see [docs/export-and-packaging.md](docs/export-and-packaging.md) for verification instructions and unsigned Windows/macOS launch notes.
 
 ## Technology Stack
 - **Engine**: Godot 4.7+ (.NET)

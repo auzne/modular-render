@@ -97,11 +97,60 @@ Each package bundles:
 - All built-in CC0 character & animation packs under `assets/builtin-packs/` (embedded inside `ModularRender.app/Contents/Resources/assets/` on macOS so dragging the app to `/Applications` stays self-contained) plus `assets/examples/starter_demo.mrender`.
 - `LICENSE`, `ASSETS_LICENSE.md`, `README.md`, and this guide.
 
-### Experimental macOS (`arm64`) First-Launch Notes
-- Apple Silicon alpha builds are **ad-hoc signed only** (not Apple Developer ID signed/notarized yet — full signing/notarization is scheduled for Phase 4).
-- On first launch after downloading from GitHub Releases, clear the macOS quarantine attribute before opening `ModularRender.app`:
+### Verifying Release Integrity (SHA-256, GPG & GitHub Build Provenance)
+Every automated GitHub Release publishes:
+- **`SHA256SUMS.txt`** — deterministic SHA-256 checksums for all Linux, Windows, and macOS release archives.
+- **`SHA256SUMS.txt.asc`** — detached ASCII-armored GPG signature of `SHA256SUMS.txt` (published whenever `RELEASE_GPG_PRIVATE_KEY` is configured in GitHub Secrets).
+- **GitHub Artifact Build Provenance Attestations** (`actions/attest-build-provenance@v4`) — cryptographically proving each release archive and `SHA256SUMS.txt` was built directly by this repository's CD workflow.
+
+#### 1. Verify SHA-256 Checksum
+```bash
+# Linux
+sha256sum --ignore-missing -c SHA256SUMS.txt
+
+# macOS
+shasum -a 256 --ignore-missing -c SHA256SUMS.txt
+```
+```powershell
+# Windows (PowerShell)
+Get-FileHash .\modular-render-vX.Y.Z-windows-x86_64.zip -Algorithm SHA256
+# Compare the printed Hash against the matching line in SHA256SUMS.txt
+```
+
+#### 2. Verify GPG Signature (when `SHA256SUMS.txt.asc` is present)
+```bash
+gpg --import KEYS.asc
+gpg --verify SHA256SUMS.txt.asc SHA256SUMS.txt
+```
+
+#### 3. Verify GitHub Build Provenance Attestation
+Requires the [GitHub CLI (`gh`)](https://cli.github.com/):
+```bash
+gh attestation verify modular-render-vX.Y.Z-linux-x86_64.tar.gz --repo <owner>/modular-render
+```
+
+### Unsigned Windows & Experimental macOS First-Launch Notes
+Modular Render is an open-source project built via GitHub Actions without paid Windows CA (Authenticode) or Apple Developer ID / Notarization certificates. Always verify the downloaded archive's checksum/signature/attestation above before bypassing OS warnings:
+- **Windows (Defender SmartScreen)**: On first run, Windows may show *"Windows protected your PC"*. Click **More info → Run anyway** after verifying the file hash.
+- **macOS (`arm64` / `x86_64` Universal, ad-hoc signed)**: On first launch after downloading from GitHub Releases, clear the quarantine attribute before opening `ModularRender.app`:
   ```bash
   xattr -cr ModularRender.app
   open ModularRender.app
   ```
 - For `MP4`/`WebM`/`MKV` video exports on macOS, install FFmpeg via Homebrew (`brew install ffmpeg`) — `ModularRender.app` automatically checks `/opt/homebrew/bin/ffmpeg` even when launched from Finder. (`PNG` and `EXR` image sequence exports work out of the box without FFmpeg.)
+
+### Maintainer Setup: Release GPG Signing Key
+To enable automated `SHA256SUMS.txt.asc` signing in [`.github/workflows/cd.yml`](../.github/workflows/cd.yml):
+1. Generate a dedicated Ed25519 release signing key locally on Linux:
+   ```bash
+   gpg --quick-generate-key "Modular Render Release Signing <your-email@example.com>" ed25519 sign never
+   ```
+2. Find its fingerprint and export the public key to the repository root (`KEYS.asc`) so users can verify releases:
+   ```bash
+   gpg --list-secret-keys --keyid-format LONG
+   gpg --armor --export <FINGERPRINT> > KEYS.asc
+   ```
+3. Export the ASCII-armored private key and add two **Repository Secrets** in GitHub (**Settings → Secrets and variables → Actions**):
+   - `RELEASE_GPG_PRIVATE_KEY`: full output of `gpg --armor --export-secret-keys <FINGERPRINT>`
+   - `RELEASE_GPG_PASSPHRASE`: the key passphrase (leave unset if the dedicated CI signing key has no passphrase)
+4. Commit and push `KEYS.asc`. Subsequent SemVer releases will automatically publish `SHA256SUMS.txt.asc` alongside `SHA256SUMS.txt` and GitHub build provenance attestations.

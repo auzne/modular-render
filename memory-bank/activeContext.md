@@ -1,8 +1,10 @@
 # Active Context
 
 ## Current Stage
-**Phase 3 Complete (`v0.15.2` + `[Unreleased]` language-change restart prompt)**:
-- **`[Unreleased]`**: Added language-change restart confirmation prompt (`Restart Now` / `Later`) and persistent restart banner in `AppSettingsOverlay` (`en.json`, `pt-BR.json`).
+**Phase 4 In Progress (`v0.15.2` + `[Unreleased]` — Step 4.6 Completed)**:
+- **`[Unreleased]`**:
+  - **Step 4.6 — Release Checksums, GPG Signing & Build Provenance (`.github/workflows/cd.yml`, `docs/export-and-packaging.md`, `README.md`)**: Added deterministic `SHA256SUMS.txt`, optional secret-key detached GPG signing (`SHA256SUMS.txt.asc` via `RELEASE_GPG_PRIVATE_KEY` / `RELEASE_GPG_PASSPHRASE` with CI self-verification), official `actions/attest-build-provenance@v4` attestations, and verification/key-setup docs (skipping paid Windows CA / Apple Developer ID notarization).
+  - **Language Change Restart Prompt (`AppSettingsOverlay`, `en.json`, `pt-BR.json`)**: Added confirmation dialog (`Restart Now` / `Later`) and persistent restart banner when changing interface language.
 - **v0.15.2 (`pt-BR` Localization, Blender-Style 3D Rotation, Paused Transform Cue Fix, CD Main/Master Non-PR Gating, `Directory.Build.props` Version Sync & Phase 4 Contact Physics Roadmap)**:
   - **Brazilian Portuguese (`pt-BR`) Localization (`Resources/Locales/pt-BR.json`, `LocalizationCatalogTests`)**: Added complete embedded Brazilian Portuguese (`Português (Brasil)`) locale catalog with 100% key and format-placeholder parity against `en.json`, enforced by `AppPortugueseBrazilLocaleResource_HasFullKeyAndPlaceholderParityWithEnglish`.
   - **Full 3D Rotation & Blender-Style `R` Viewport Rotation (`SceneTransform`, `SceneTransformCue`, `ViewportTransformController`, `CharacterStageController`, `PropStageController`, `SceneryStageController`, `TransitionGhostController`, `SequencerInspectorPanel`, `PropSteeringSolver`, `CompiledTimeline`, `ScenePropColliderExtractor`, `en.json`, `pt-BR.json`)**: Added `PitchDegrees` (X) and `RollDegrees` (Z) alongside `YawDegrees` (Y) in YXZ Euler order with quaternion helpers, Inspector `Rot X`/`Rot Y`/`Rot Z` controls, full Transform Cue & physics/ragdoll collider propagation, and Blender-style `R` modal rotation (`R` view-axis, `R -> R` trackball, `X`/`Y`/`Z` global → local → view axis cycle with 3D axis guides, numeric input, and `Ctrl` 15° snap).
@@ -109,4 +111,4 @@ Full solution builds with 0 warnings/0 errors across `Debug` & `Release`, 133/13
 4. **Step 4.3 — 3D Scene & Animation Export (`glTF`, `USD`, `FBX`)**: Full scene + baked pose/physics export for external 3D tools and Blender Cycles.
 5. **Step 4.4 — Offline Photorealistic Render Bridge**: Headless Blender Cycles integration consuming Step 4.3 exports & baked physics caches.
 6. **Step 4.5 — Liquid Simulation Support**: Shader-driven liquid surfaces + Mantaflow baked cache import, optionally followed by a C++ GDExtension SPH/FLIP solver.
-7. **Step 4.6 — Executable Signing, Notarization & Full macOS Support**: Windows Authenticode, macOS Developer ID signing/notarization, SHA-256 checksums, and first-class macOS release promotion.
+7. ~~**Step 4.6 — Release Checksums, GPG Signing & Build Provenance**~~ *(Completed — add `RELEASE_GPG_PRIVATE_KEY` secret & commit `KEYS.asc` whenever ready to activate GPG signatures.)*
