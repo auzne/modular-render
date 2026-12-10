@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Language Change Restart Prompt (`AppSettingsOverlay`, `en.json`, `pt-BR.json`)**: Changing the interface language in Settings now prompts the user with a confirmation dialog offering to restart Modular Render immediately (**Restart Now** / **Later**) to reload all menus and panels in the selected language, and keeps an inline restart banner + footer **Restart Now** button visible if deferred.
+
 ## [0.15.2] - 2026-12-10
 
 ### Added

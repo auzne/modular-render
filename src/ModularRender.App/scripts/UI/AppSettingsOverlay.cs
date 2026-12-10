@@ -21,6 +21,7 @@ public sealed partial class AppSettingsOverlay : Control
     private readonly bool _isHeadless;
     private readonly GraphicsBackendMode? _runningBackend;
     private readonly string _runningMethodRaw;
+    private readonly string _startupLocaleCode;
 
     private readonly Button _graphicsTabBtn;
     private readonly Button _workspaceTabBtn;
@@ -49,6 +50,8 @@ public sealed partial class AppSettingsOverlay : Control
     private readonly CheckBox _showPropGizmosCheck;
     private readonly OptionButton _localeOption;
     private readonly List<string> _localeCodes = [];
+    private readonly PanelContainer _localeRestartBanner;
+    private readonly Label _localeRestartBannerLabel;
 
     // Export & Tools
     private readonly OptionButton _videoEncoderOption;
@@ -62,6 +65,7 @@ public sealed partial class AppSettingsOverlay : Control
 
     // Footer
     private readonly Button _restartNowButton;
+    private ConfirmationDialog? _languageRestartDialog;
     private FileDialog? _pickerDialog;
     private bool _suppressUiEvents;
 
@@ -72,6 +76,7 @@ public sealed partial class AppSettingsOverlay : Control
         _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
         _runningMethodRaw = QueryCurrentRenderingMethod();
         _runningBackend = AppSettings.FromGodotRenderingMethod(_runningMethodRaw);
+        _startupLocaleCode = string.IsNullOrWhiteSpace(Loc.CurrentLocale) ? "en" : Loc.CurrentLocale;
 
         Name = "AppSettingsOverlay";
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -373,6 +378,28 @@ public sealed partial class AppSettingsOverlay : Control
             Loc.T("settings.language_desc"),
             _localeOption));
 
+        _localeRestartBanner = new PanelContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Visible = false
+        };
+        _localeRestartBanner.AddThemeStyleboxOverride(
+            "panel",
+            WorkspaceThemeManager.CreateFlatBox(
+                new Color(0.24f, 0.19f, 0.08f, 1.0f),
+                palette.SeverityWarning,
+                borderWidth: 1,
+                cornerRadius: 5,
+                padH: 12,
+                padV: 8));
+        _localeRestartBannerLabel = new Label
+        {
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Modulate = palette.SeverityWarning
+        };
+        _localeRestartBanner.AddChild(_localeRestartBannerLabel);
+        workspaceBox.AddChild(_localeRestartBanner);
+
         // --- Page 2: Export & Tools ---
         var exportBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
         exportBox.AddThemeConstantOverride("separation", 12);
@@ -612,7 +639,7 @@ public sealed partial class AppSettingsOverlay : Control
             _ffmpegPathEdit.Text = settings.FfmpegExecutablePath ?? string.Empty;
             _defaultExportDirEdit.Text = settings.DefaultExportDirectory ?? string.Empty;
 
-            UpdateRestartBanner(settings.GraphicsBackend);
+            UpdateRestartBanner(settings.GraphicsBackend, settings.LocaleCode);
             UpdateFfmpegStatusLabel(settings.FfmpegExecutablePath);
         }
         finally
@@ -626,6 +653,7 @@ public sealed partial class AppSettingsOverlay : Control
         if (_suppressUiEvents)
             return;
 
+        var previousLocale = _store.Current.LocaleCode;
         var selectedLocale = _localeOption.Selected >= 0 && _localeOption.Selected < _localeCodes.Count
             ? _localeCodes[_localeOption.Selected]
             : "en";
@@ -654,17 +682,29 @@ public sealed partial class AppSettingsOverlay : Control
         };
 
         var saved = _store.Save(updated);
-        UpdateRestartBanner(saved.GraphicsBackend);
         UpdateFfmpegStatusLabel(saved.FfmpegExecutablePath);
         TriggerHardwareProbe(saved.FfmpegExecutablePath);
         SettingsChanged?.Invoke(saved);
+        UpdateRestartBanner(saved.GraphicsBackend, saved.LocaleCode);
+
+        var localeChanged = !string.Equals(previousLocale, saved.LocaleCode, StringComparison.OrdinalIgnoreCase);
+        var localeDiffersFromStartup = !string.Equals(_startupLocaleCode, saved.LocaleCode, StringComparison.OrdinalIgnoreCase);
+        if (localeChanged && localeDiffersFromStartup && !_isHeadless)
+            PromptRestartForLanguage(saved.LocaleCode);
     }
 
     private void OnResetDefaultsPressed()
     {
+        var previousLocale = _store.Current.LocaleCode;
         var saved = _store.ResetToDefaults();
         SyncUiFromSettings(saved);
         SettingsChanged?.Invoke(saved);
+        UpdateRestartBanner(saved.GraphicsBackend, saved.LocaleCode);
+
+        var localeChanged = !string.Equals(previousLocale, saved.LocaleCode, StringComparison.OrdinalIgnoreCase);
+        var localeDiffersFromStartup = !string.Equals(_startupLocaleCode, saved.LocaleCode, StringComparison.OrdinalIgnoreCase);
+        if (localeChanged && localeDiffersFromStartup && !_isHeadless)
+            PromptRestartForLanguage(saved.LocaleCode);
     }
 
     private static void OpenConfigFolder(string directoryPath)
@@ -683,19 +723,52 @@ public sealed partial class AppSettingsOverlay : Control
         }
     }
 
-    private void UpdateRestartBanner(GraphicsBackendMode selectedBackend)
+    private void UpdateRestartBanner(GraphicsBackendMode selectedBackend, string selectedLocaleCode)
     {
-        var needsRestart = !_isHeadless && _runningBackend is GraphicsBackendMode live && live != selectedBackend;
-        _restartBanner.Visible = needsRestart;
-        _restartNowButton.Visible = needsRestart;
+        var needsBackendRestart = !_isHeadless && _runningBackend is GraphicsBackendMode live && live != selectedBackend;
+        var needsLocaleRestart = !_isHeadless &&
+            !string.Equals(_startupLocaleCode, selectedLocaleCode, StringComparison.OrdinalIgnoreCase);
 
-        if (needsRestart)
+        _restartBanner.Visible = needsBackendRestart;
+        if (needsBackendRestart)
         {
             var targetName = selectedBackend == GraphicsBackendMode.Vulkan
                 ? "Vulkan (Forward+)"
                 : "OpenGL (Compatibility)";
             _restartBannerLabel.Text = Loc.Format("settings.restart_required", targetName);
         }
+
+        _localeRestartBanner.Visible = needsLocaleRestart;
+        if (needsLocaleRestart)
+            _localeRestartBannerLabel.Text = Loc.Format("settings.language_restart_required", FormatLocaleDisplayName(selectedLocaleCode));
+
+        _restartNowButton.Visible = needsBackendRestart || needsLocaleRestart;
+    }
+
+    private void PromptRestartForLanguage(string localeCode)
+    {
+        if (_languageRestartDialog is null)
+        {
+            _languageRestartDialog = new ConfirmationDialog();
+            _languageRestartDialog.Confirmed += () => RestartRequested?.Invoke();
+            AddChild(_languageRestartDialog);
+        }
+
+        var displayName = FormatLocaleDisplayName(localeCode);
+        _languageRestartDialog.Title = Loc.T("settings.language_restart_dialog_title");
+        _languageRestartDialog.DialogText = Loc.Format("settings.language_restart_dialog_body", displayName);
+        _languageRestartDialog.OkButtonText = Loc.T("settings.restart_now");
+        _languageRestartDialog.CancelButtonText = Loc.T("settings.restart_later");
+        _languageRestartDialog.PopupCentered(new Vector2I(460, 170));
+    }
+
+    private static string FormatLocaleDisplayName(string localeCode)
+    {
+        var meta = Loc.AvailableLocales.FirstOrDefault(
+            l => string.Equals(l.LocaleCode, localeCode, StringComparison.OrdinalIgnoreCase));
+        return meta is not null
+            ? $"{meta.DisplayName} ({meta.LocaleCode})"
+            : localeCode;
     }
 
     private void UpdateFfmpegStatusLabel(string? configuredPath)
