@@ -1,7 +1,9 @@
 # Active Context
 
 ## Current Stage
-**Phase 3 Complete (`v0.15.1`)**:
+**Phase 3 Complete (`v0.15.1`, unreleased `pt-BR` localization on `feat/pt-br-localization`)**:
+- **Unreleased (`feat/pt-br-localization`)**:
+  - **Brazilian Portuguese (`pt-BR`) Localization (`Resources/Locales/pt-BR.json`, `LocalizationCatalogTests`)**: Added complete embedded Brazilian Portuguese (`Português (Brasil)`) locale catalog with 100% key and format-placeholder parity against `en.json`, enforced by `AppPortugueseBrazilLocaleResource_HasFullKeyAndPlaceholderParityWithEnglish`.
 - **v0.15.1 (Folder Import Results Dialog, Timeline `Ctrl+Scroll` Zoom, CI -> CD Workflow Refactor & `bump_version.py` Fix)**:
   - **Fallback-Free Localization & Complete `en.json` Resource Coverage (`LocalizationRegistry`, `Loc`, `en.json`, `LocalizationCatalogTests`)**: Removed inline fallback parameters from `LocalizationRegistry` and `Loc` (missing keys now return `string.Empty`), externalized hardcoded UI strings and missing keys across all dialogs/panels/workspace prompts into `Resources/Locales/en.json` (~975 keys), and added an automated test asserting every `Loc.T`/`Loc.Format` key exists in `en.json`.
   - **Dry-Run Folder Import Preview Dialog (`FolderImportResultsDialog`, `ResizableColumnTree`, `MainWorkspace`)**: Recursive folder imports now run a dry-run scan and open a preview dialog listing every discovered file with a leading include checkbox (on by default + **Select All**/**Select None**), inline renaming before saving (double-click Name, `F2`, **Rename**, or context menu), draggable resizable column headers, classified type/format, and ready/skip/error details (with the Path column hidden by default and toggleable via **Show Path**), plus live search, category filter buttons, file explorer reveal, **Open Folder**, **Copy List**, and explicit **Save** / **Cancel** confirmation.

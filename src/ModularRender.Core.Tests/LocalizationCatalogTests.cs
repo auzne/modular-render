@@ -114,6 +114,73 @@ public sealed class LocalizationCatalogTests
             $"Found {missingKeys.Count} localization key(s) referenced in C# but missing from en.json: {string.Join(", ", missingKeys)}");
     }
 
+    [Fact]
+    public void AppPortugueseBrazilLocaleResource_HasFullKeyAndPlaceholderParityWithEnglish()
+    {
+        var repoRoot = FindRepoRoot();
+        var localesDir = Path.Combine(repoRoot, "src", "ModularRender.App", "Resources", "Locales");
+        var enPath = Path.Combine(localesDir, "en.json");
+        var ptBrPath = Path.Combine(localesDir, "pt-BR.json");
+
+        Assert.True(File.Exists(ptBrPath), $"Expected Brazilian Portuguese locale catalog at '{ptBrPath}'.");
+
+        var enCatalog = LocalizationCatalog.LoadFromFile(enPath);
+        var ptBrCatalog = LocalizationCatalog.LoadFromFile(ptBrPath);
+
+        Assert.Equal("pt-BR", ptBrCatalog.Metadata.LocaleCode);
+        Assert.Equal("Português (Brasil)", ptBrCatalog.Metadata.DisplayName);
+        Assert.Equal(enCatalog.Count, ptBrCatalog.Count);
+
+        var placeholderRegex = new Regex(@"\{(\d+)(?::[^}]+)?\}", RegexOptions.Compiled);
+
+        foreach (var filePath in Directory.EnumerateFiles(localesDir, "*.json", SearchOption.TopDirectoryOnly))
+        {
+            if (string.Equals(Path.GetFileName(filePath), "en.json", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var catalog = LocalizationCatalog.LoadFromFile(filePath);
+            var localeName = Path.GetFileName(filePath);
+
+            var missingKeys = enCatalog.Entries.Keys
+                .Where(k => !catalog.TryGetString(k, out _))
+                .OrderBy(k => k, StringComparer.Ordinal)
+                .ToList();
+            var extraKeys = catalog.Entries.Keys
+                .Where(k => !enCatalog.TryGetString(k, out _))
+                .OrderBy(k => k, StringComparer.Ordinal)
+                .ToList();
+            var emptyKeys = catalog.Entries
+                .Where(kv => string.IsNullOrWhiteSpace(kv.Value))
+                .Select(kv => kv.Key)
+                .OrderBy(k => k, StringComparer.Ordinal)
+                .ToList();
+
+            Assert.True(
+                missingKeys.Count == 0,
+                $"{localeName} is missing {missingKeys.Count} key(s) present in en.json: {string.Join(", ", missingKeys)}");
+            Assert.True(
+                extraKeys.Count == 0,
+                $"{localeName} has {extraKeys.Count} extra key(s) not present in en.json: {string.Join(", ", extraKeys)}");
+            Assert.True(
+                emptyKeys.Count == 0,
+                $"{localeName} has {emptyKeys.Count} empty translation(s): {string.Join(", ", emptyKeys)}");
+
+            var placeholderMismatches = new List<string>();
+            foreach (var (key, enValue) in enCatalog.Entries)
+            {
+                var localizedValue = catalog.Entries[key];
+                var enPlaceholders = placeholderRegex.Matches(enValue).Select(m => m.Value).OrderBy(v => v, StringComparer.Ordinal).ToArray();
+                var locPlaceholders = placeholderRegex.Matches(localizedValue).Select(m => m.Value).OrderBy(v => v, StringComparer.Ordinal).ToArray();
+                if (!enPlaceholders.SequenceEqual(locPlaceholders, StringComparer.Ordinal))
+                    placeholderMismatches.Add($"{key} (expected [{string.Join(", ", enPlaceholders)}], got [{string.Join(", ", locPlaceholders)}])");
+            }
+
+            Assert.True(
+                placeholderMismatches.Count == 0,
+                $"{localeName} has format placeholder mismatch(es): {string.Join("; ", placeholderMismatches)}");
+        }
+    }
+
     private static string FindRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
