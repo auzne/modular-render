@@ -22,6 +22,7 @@ SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
+DIRECTORY_BUILD_PROPS = REPO_ROOT / "Directory.Build.props"
 PROJECT_GODOT = REPO_ROOT / "src/ModularRender.App/project.godot"
 MAIN_WORKSPACE = REPO_ROOT / "src/ModularRender.App/scripts/MainWorkspace.cs"
 APP_SETTINGS_OVERLAY = REPO_ROOT / "src/ModularRender.App/scripts/UI/AppSettingsOverlay.cs"
@@ -31,6 +32,7 @@ ACTIVE_CONTEXT = REPO_ROOT / "memory-bank/activeContext.md"
 PROJECT_BRIEF = REPO_ROOT / "memory-bank/projectbrief.md"
 
 MANAGED_FILES = [
+    DIRECTORY_BUILD_PROPS,
     PROJECT_GODOT,
     MAIN_WORKSPACE,
     APP_SETTINGS_OVERLAY,
@@ -85,6 +87,15 @@ def replace_exact(text: str, pattern: str, replacement: str, label: str, expecte
     if count < expected_min:
         raise RuntimeError(f"Expected at least {expected_min} match(es) for {label}, found {count}.")
     return new_text
+
+
+def update_directory_build_props(text: str, old_ver: str, new_ver: str) -> str:
+    return replace_exact(
+        text,
+        rf'(<Version>){re.escape(old_ver)}(</Version>)',
+        rf"\g<1>{new_ver}\g<2>",
+        "Directory.Build.props <Version>",
+    )
 
 
 def update_project_godot(text: str, old_ver: str, new_ver: str) -> str:
@@ -202,7 +213,7 @@ def ensure_clean_worktree() -> None:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
-        description="Bump Modular Render version across project.godot, C# fallbacks, README, CHANGELOG, and memory-bank."
+        description="Bump Modular Render version across Directory.Build.props, project.godot, C# fallbacks, README, CHANGELOG, and memory-bank."
     )
     parser.add_argument(
         "target",
@@ -254,6 +265,9 @@ def main(argv: list[str]) -> int:
                 raise RuntimeError(f"Git tag 'v{new_ver}' already exists.")
 
         updates: dict[Path, str] = {
+            DIRECTORY_BUILD_PROPS: update_directory_build_props(
+                DIRECTORY_BUILD_PROPS.read_text(encoding="utf-8"), current_ver, new_ver
+            ),
             PROJECT_GODOT: update_project_godot(PROJECT_GODOT.read_text(encoding="utf-8"), current_ver, new_ver),
             MAIN_WORKSPACE: update_main_workspace(MAIN_WORKSPACE.read_text(encoding="utf-8"), current_ver, new_ver),
             APP_SETTINGS_OVERLAY: update_app_settings_overlay(
