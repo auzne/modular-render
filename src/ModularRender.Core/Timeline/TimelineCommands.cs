@@ -1133,7 +1133,9 @@ public sealed class UpsertTransformCueCommand : IEditCommand
     private readonly string _targetId;
     private float _timeSeconds;
     private SceneVec3? _position;
+    private float? _pitchDegrees;
     private float? _yawDegrees;
+    private float? _rollDegrees;
     private float? _scale;
     private string? _explicitLabel;
     private IReadOnlyList<SceneTransformCue>? _previousCues;
@@ -1147,7 +1149,9 @@ public sealed class UpsertTransformCueCommand : IEditCommand
         SceneVec3? position = null,
         float? yawDegrees = null,
         float? scale = null,
-        string? explicitLabel = null)
+        string? explicitLabel = null,
+        float? pitchDegrees = null,
+        float? rollDegrees = null)
     {
         _project = project ?? throw new ArgumentNullException(nameof(project));
         ArgumentException.ThrowIfNullOrWhiteSpace(targetId);
@@ -1155,7 +1159,9 @@ public sealed class UpsertTransformCueCommand : IEditCommand
         _targetId = targetId;
         _timeSeconds = MathF.Round(MathF.Max(0f, timeSeconds), 2);
         _position = position;
+        _pitchDegrees = pitchDegrees;
         _yawDegrees = yawDegrees;
+        _rollDegrees = rollDegrees;
         _scale = scale;
         _explicitLabel = explicitLabel;
     }
@@ -1174,7 +1180,9 @@ public sealed class UpsertTransformCueCommand : IEditCommand
             _position,
             _yawDegrees,
             _scale,
-            explicitLabel: _explicitLabel);
+            explicitLabel: _explicitLabel,
+            pitchDegrees: _pitchDegrees,
+            rollDegrees: _rollDegrees);
         _resultingCue = cue;
         _project.SetTransformCues(_targetKind, _targetId, updatedList);
     }
@@ -1194,7 +1202,9 @@ public sealed class UpsertTransformCueCommand : IEditCommand
             MathF.Abs(_timeSeconds - other._timeSeconds) <= SceneTransformCue.MergeWindowSeconds + 1e-5f)
         {
             _position = other._position ?? _position;
+            _pitchDegrees = other._pitchDegrees ?? _pitchDegrees;
             _yawDegrees = other._yawDegrees ?? _yawDegrees;
+            _rollDegrees = other._rollDegrees ?? _rollDegrees;
             _scale = other._scale ?? _scale;
             _explicitLabel = other._explicitLabel ?? _explicitLabel;
             return true;

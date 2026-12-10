@@ -103,7 +103,10 @@ public sealed class PropStageController
         {
             var t = sample.PropTransformsById.TryGetValue(propId, out var evalT) ? evalT : rp.Prop.Transform;
             var scale = float.IsFinite(t.Scale) && t.Scale > 0f ? t.Scale : 1f;
-            var basis = Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(t.YawDegrees), 0f)).Scaled(Vector3.One * scale);
+            var basis = Basis.FromEuler(
+                    new Vector3(Mathf.DegToRad(t.PitchDegrees), Mathf.DegToRad(t.YawDegrees), Mathf.DegToRad(t.RollDegrees)),
+                    EulerOrder.Yxz)
+                .Scaled(Vector3.One * scale);
             rp.RootNode.Transform = new Transform3D(basis, new Vector3(t.Position.X, t.Position.Y, t.Position.Z));
         }
     }
@@ -289,7 +292,10 @@ public sealed class PropStageController
 
         var t = prop.Transform;
         var scale = float.IsFinite(t.Scale) && t.Scale > 0f ? t.Scale : 1f;
-        var basis = Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(t.YawDegrees), 0f)).Scaled(Vector3.One * scale);
+        var basis = Basis.FromEuler(
+                new Vector3(Mathf.DegToRad(t.PitchDegrees), Mathf.DegToRad(t.YawDegrees), Mathf.DegToRad(t.RollDegrees)),
+                EulerOrder.Yxz)
+            .Scaled(Vector3.One * scale);
         runtime.RootNode.Transform = new Transform3D(basis, new Vector3(t.Position.X, t.Position.Y, t.Position.Z));
         runtime.Material.AlbedoColor = new Color(prop.Color.R, prop.Color.G, prop.Color.B, prop.Color.A);
 

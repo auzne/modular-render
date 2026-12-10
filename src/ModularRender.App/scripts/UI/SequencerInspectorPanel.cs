@@ -110,7 +110,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     private readonly SpinBox _charPosXSpin;
     private readonly SpinBox _charPosYSpin;
     private readonly SpinBox _charPosZSpin;
+    private readonly SpinBox _charPitchSpin;
     private readonly SpinBox _charYawSpin;
+    private readonly SpinBox _charRollSpin;
     private readonly SpinBox _charScaleSpin;
     private readonly HBoxContainer _charTransformCueHintRow;
     private readonly Label _charTransformCueHintLabel;
@@ -274,7 +276,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     private readonly SpinBox _propPosXSpin;
     private readonly SpinBox _propPosYSpin;
     private readonly SpinBox _propPosZSpin;
+    private readonly SpinBox _propPitchSpin;
     private readonly SpinBox _propYawSpin;
+    private readonly SpinBox _propRollSpin;
     private readonly SpinBox _propScaleSpin;
     private readonly Control _propSeatHeightRow;
     private readonly SpinBox _propSeatHeightSpin;
@@ -291,7 +295,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     private readonly SpinBox _sceneryPosXSpin;
     private readonly SpinBox _sceneryPosYSpin;
     private readonly SpinBox _sceneryPosZSpin;
+    private readonly SpinBox _sceneryPitchSpin;
     private readonly SpinBox _sceneryYawSpin;
+    private readonly SpinBox _sceneryRollSpin;
     private readonly SpinBox _sceneryScaleSpin;
     private readonly CheckBox _sceneryVisibleCheck;
     private readonly CheckBox _sceneryHideFloorCheck;
@@ -308,7 +314,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     private readonly SpinBox _transformCuePosYSpin;
     private readonly SpinBox _transformCuePosZSpin;
     private readonly CheckBox _transformCueRotateCheck;
+    private readonly SpinBox _transformCuePitchSpin;
     private readonly SpinBox _transformCueYawSpin;
+    private readonly SpinBox _transformCueRollSpin;
     private readonly CheckBox _transformCueScaleCheck;
     private readonly SpinBox _transformCueScaleSpin;
     private readonly Button _transformCueJumpBtn;
@@ -399,23 +407,31 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _charBox.AddChild(_charTransformCueHintRow);
 
         _charPosXSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
-        _charPosXSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: true, editYaw: false, editScale: false);
+        _charPosXSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: true, editRot: false, editScale: false);
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_x"), _charPosXSpin));
 
         _charPosYSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.05, Suffix = "m", AllowGreater = true, AllowLesser = true };
-        _charPosYSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: true, editYaw: false, editScale: false);
+        _charPosYSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: true, editRot: false, editScale: false);
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_y"), _charPosYSpin));
 
         _charPosZSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
-        _charPosZSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: true, editYaw: false, editScale: false);
+        _charPosZSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: true, editRot: false, editScale: false);
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_z"), _charPosZSpin));
 
+        _charPitchSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _charPitchSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: false, editRot: true, editScale: false);
+        _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_x"), _charPitchSpin));
+
         _charYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
-        _charYawSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: false, editYaw: true, editScale: false);
-        _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_facing_yaw"), _charYawSpin));
+        _charYawSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: false, editRot: true, editScale: false);
+        _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_y"), _charYawSpin));
+
+        _charRollSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _charRollSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: false, editRot: true, editScale: false);
+        _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_z"), _charRollSpin));
 
         _charScaleSpin = new SpinBox { MinValue = 0.05, MaxValue = 10.0, Step = 0.05, Value = 1.0, Suffix = "x", AllowGreater = true };
-        _charScaleSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: false, editYaw: false, editScale: true);
+        _charScaleSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: false, editRot: false, editScale: true);
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_scale"), _charScaleSpin));
 
         _charAddTransformCueBtn = new Button
@@ -1377,23 +1393,31 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _propBox.AddChild(_propTransformCueHintRow);
 
         _propPosXSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
-        _propPosXSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: true, editYaw: false, editScale: false);
+        _propPosXSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: true, editRot: false, editScale: false);
         _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_x"), _propPosXSpin));
 
         _propPosYSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.05, Suffix = "m", AllowGreater = true, AllowLesser = true };
-        _propPosYSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: true, editYaw: false, editScale: false);
+        _propPosYSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: true, editRot: false, editScale: false);
         _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_y"), _propPosYSpin));
 
         _propPosZSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
-        _propPosZSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: true, editYaw: false, editScale: false);
+        _propPosZSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: true, editRot: false, editScale: false);
         _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_z"), _propPosZSpin));
 
+        _propPitchSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _propPitchSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: false, editRot: true, editScale: false);
+        _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_x"), _propPitchSpin));
+
         _propYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
-        _propYawSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: false, editYaw: true, editScale: false);
-        _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_facing_yaw"), _propYawSpin));
+        _propYawSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: false, editRot: true, editScale: false);
+        _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_y"), _propYawSpin));
+
+        _propRollSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _propRollSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: false, editRot: true, editScale: false);
+        _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_z"), _propRollSpin));
 
         _propScaleSpin = new SpinBox { MinValue = 0.001, MaxValue = 100.0, Step = 0.05, Value = 1.0, Suffix = "x", AllowGreater = true };
-        _propScaleSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: false, editYaw: false, editScale: true);
+        _propScaleSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: false, editRot: false, editScale: true);
         _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_scale"), _propScaleSpin));
 
         _propAddTransformCueBtn = new Button
@@ -1448,23 +1472,31 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _sceneryBox.AddChild(_sceneryTransformCueHintRow);
 
         _sceneryPosXSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
-        _sceneryPosXSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: true, editYaw: false, editScale: false);
+        _sceneryPosXSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: true, editRot: false, editScale: false);
         _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_x"), _sceneryPosXSpin));
 
         _sceneryPosYSpin = new SpinBox { MinValue = -50.0, MaxValue = 50.0, Step = 0.05, Suffix = "m", AllowGreater = true, AllowLesser = true };
-        _sceneryPosYSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: true, editYaw: false, editScale: false);
+        _sceneryPosYSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: true, editRot: false, editScale: false);
         _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_y"), _sceneryPosYSpin));
 
         _sceneryPosZSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
-        _sceneryPosZSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: true, editYaw: false, editScale: false);
+        _sceneryPosZSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: true, editRot: false, editScale: false);
         _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_z"), _sceneryPosZSpin));
 
+        _sceneryPitchSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _sceneryPitchSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: false, editRot: true, editScale: false);
+        _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_x"), _sceneryPitchSpin));
+
         _sceneryYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
-        _sceneryYawSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: false, editYaw: true, editScale: false);
-        _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_yaw"), _sceneryYawSpin));
+        _sceneryYawSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: false, editRot: true, editScale: false);
+        _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_y"), _sceneryYawSpin));
+
+        _sceneryRollSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _sceneryRollSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: false, editRot: true, editScale: false);
+        _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_z"), _sceneryRollSpin));
 
         _sceneryScaleSpin = new SpinBox { MinValue = 0.001, MaxValue = 100.0, Step = 0.05, Value = 1.0, Suffix = "x", AllowGreater = true };
-        _sceneryScaleSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: false, editYaw: false, editScale: true);
+        _sceneryScaleSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: false, editRot: false, editScale: true);
         _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_scale"), _sceneryScaleSpin));
 
         _sceneryAddTransformCueBtn = new Button
@@ -1615,9 +1647,17 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         };
         _transformCueBox.AddChild(_transformCueRotateCheck);
 
+        _transformCuePitchSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _transformCuePitchSpin.ValueChanged += _ => ApplyTransformCueFromUi();
+        _transformCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_x"), _transformCuePitchSpin));
+
         _transformCueYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
         _transformCueYawSpin.ValueChanged += _ => ApplyTransformCueFromUi();
-        _transformCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_yaw"), _transformCueYawSpin));
+        _transformCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_y"), _transformCueYawSpin));
+
+        _transformCueRollSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _transformCueRollSpin.ValueChanged += _ => ApplyTransformCueFromUi();
+        _transformCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_z"), _transformCueRollSpin));
 
         _transformCueBox.AddChild(new HSeparator());
 
@@ -1816,7 +1856,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _charPosXSpin.Value = liveTransform.Position.X;
         _charPosYSpin.Value = liveTransform.Position.Y;
         _charPosZSpin.Value = liveTransform.Position.Z;
+        _charPitchSpin.Value = liveTransform.PitchDegrees;
         _charYawSpin.Value = liveTransform.YawDegrees;
+        _charRollSpin.Value = liveTransform.RollDegrees;
         _charScaleSpin.Value = liveTransform.Scale;
         _charLoopCheck.ButtonPressed = track.LoopTrack;
         _charRootMotionCheck.ButtonPressed = track.EnableRootMotion;
@@ -2090,7 +2132,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _propPosXSpin.Value = liveTransform.Position.X;
         _propPosYSpin.Value = liveTransform.Position.Y;
         _propPosZSpin.Value = liveTransform.Position.Z;
+        _propPitchSpin.Value = liveTransform.PitchDegrees;
         _propYawSpin.Value = liveTransform.YawDegrees;
+        _propRollSpin.Value = liveTransform.RollDegrees;
         _propScaleSpin.Value = liveTransform.Scale;
         _propVisibleCheck.ButtonPressed = prop.Visible;
 
@@ -2173,7 +2217,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
                 ? new SceneTransform(
                     new SceneVec3((float)_propPosXSpin.Value, (float)_propPosYSpin.Value, (float)_propPosZSpin.Value),
                     yawDegrees: (float)_propYawSpin.Value,
-                    scale: (float)_propScaleSpin.Value)
+                    scale: (float)_propScaleSpin.Value,
+                    pitchDegrees: (float)_propPitchSpin.Value,
+                    rollDegrees: (float)_propRollSpin.Value)
                 : existing.Transform,
             Visible = _propVisibleCheck.ButtonPressed,
             Anchors = anchors
@@ -2208,7 +2254,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _sceneryPosXSpin.Value = liveTransform.Position.X;
         _sceneryPosYSpin.Value = liveTransform.Position.Y;
         _sceneryPosZSpin.Value = liveTransform.Position.Z;
+        _sceneryPitchSpin.Value = liveTransform.PitchDegrees;
         _sceneryYawSpin.Value = liveTransform.YawDegrees;
+        _sceneryRollSpin.Value = liveTransform.RollDegrees;
         _sceneryScaleSpin.Value = liveTransform.Scale;
         _sceneryVisibleCheck.ButtonPressed = scenery.Visible;
         _sceneryHideFloorCheck.ButtonPressed = scenery.HideReferenceFloor;
@@ -2230,7 +2278,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
                 ? new SceneTransform(
                     new SceneVec3((float)_sceneryPosXSpin.Value, (float)_sceneryPosYSpin.Value, (float)_sceneryPosZSpin.Value),
                     yawDegrees: (float)_sceneryYawSpin.Value,
-                    scale: (float)_sceneryScaleSpin.Value)
+                    scale: (float)_sceneryScaleSpin.Value,
+                    pitchDegrees: (float)_sceneryPitchSpin.Value,
+                    rollDegrees: (float)_sceneryRollSpin.Value)
                 : existing.Transform,
             Visible = _sceneryVisibleCheck.ButtonPressed,
             HideReferenceFloor = _sceneryHideFloorCheck.ButtonPressed
@@ -2321,7 +2371,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
                 ? new SceneTransform(
                     position: new SceneVec3((float)_charPosXSpin.Value, (float)_charPosYSpin.Value, (float)_charPosZSpin.Value),
                     yawDegrees: (float)_charYawSpin.Value,
-                    scale: (float)_charScaleSpin.Value)
+                    scale: (float)_charScaleSpin.Value,
+                    pitchDegrees: (float)_charPitchSpin.Value,
+                    rollDegrees: (float)_charRollSpin.Value)
                 : existing.InitialTransform,
             LoopTrack = _charLoopCheck.ButtonPressed,
             EnableRootMotion = _charRootMotionCheck.ButtonPressed,
@@ -3448,7 +3500,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             label.Text = Loc.Format("sequencer_inspector.keying_transform_cue_at", $"{playheadTime:0.00}");
     }
 
-    private void ApplyCharacterTransformChannel(bool editPos, bool editYaw, bool editScale)
+    private void ApplyCharacterTransformChannel(bool editPos, bool editRot, bool editScale)
     {
         if (_suppressEvents || _project is null || _selection.TrackId is not string tid)
             return;
@@ -3466,11 +3518,13 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             tid,
             playhead,
             position: editPos ? new SceneVec3((float)_charPosXSpin.Value, (float)_charPosYSpin.Value, (float)_charPosZSpin.Value) : null,
-            yawDegrees: editYaw ? (float)_charYawSpin.Value : null,
-            scale: editScale ? (float)_charScaleSpin.Value : null));
+            yawDegrees: editRot ? (float)_charYawSpin.Value : null,
+            scale: editScale ? (float)_charScaleSpin.Value : null,
+            pitchDegrees: editRot ? (float)_charPitchSpin.Value : null,
+            rollDegrees: editRot ? (float)_charRollSpin.Value : null));
     }
 
-    private void ApplyPropTransformChannel(bool editPos, bool editYaw, bool editScale)
+    private void ApplyPropTransformChannel(bool editPos, bool editRot, bool editScale)
     {
         if (_suppressEvents || _project is null || _selection.ItemId is not string pid)
             return;
@@ -3488,11 +3542,13 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             pid,
             playhead,
             position: editPos ? new SceneVec3((float)_propPosXSpin.Value, (float)_propPosYSpin.Value, (float)_propPosZSpin.Value) : null,
-            yawDegrees: editYaw ? (float)_propYawSpin.Value : null,
-            scale: editScale ? (float)_propScaleSpin.Value : null));
+            yawDegrees: editRot ? (float)_propYawSpin.Value : null,
+            scale: editScale ? (float)_propScaleSpin.Value : null,
+            pitchDegrees: editRot ? (float)_propPitchSpin.Value : null,
+            rollDegrees: editRot ? (float)_propRollSpin.Value : null));
     }
 
-    private void ApplySceneryTransformChannel(bool editPos, bool editYaw, bool editScale)
+    private void ApplySceneryTransformChannel(bool editPos, bool editRot, bool editScale)
     {
         if (_suppressEvents || _project is null || _selection.ItemId is not string scId)
             return;
@@ -3510,8 +3566,10 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             scId,
             playhead,
             position: editPos ? new SceneVec3((float)_sceneryPosXSpin.Value, (float)_sceneryPosYSpin.Value, (float)_sceneryPosZSpin.Value) : null,
-            yawDegrees: editYaw ? (float)_sceneryYawSpin.Value : null,
-            scale: editScale ? (float)_sceneryScaleSpin.Value : null));
+            yawDegrees: editRot ? (float)_sceneryYawSpin.Value : null,
+            scale: editScale ? (float)_sceneryScaleSpin.Value : null,
+            pitchDegrees: editRot ? (float)_sceneryPitchSpin.Value : null,
+            rollDegrees: editRot ? (float)_sceneryRollSpin.Value : null));
     }
 
     private void RefreshTransformCueInspector()
@@ -3549,7 +3607,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _transformCuePosZSpin.Value = pos.Z;
 
         _transformCueRotateCheck.ButtonPressed = cue.HasRotate;
+        _transformCuePitchSpin.Value = cue.PitchDegrees ?? fallbackTransform.PitchDegrees;
         _transformCueYawSpin.Value = cue.YawDegrees ?? fallbackTransform.YawDegrees;
+        _transformCueRollSpin.Value = cue.RollDegrees ?? fallbackTransform.RollDegrees;
 
         _transformCueScaleCheck.ButtonPressed = cue.HasScale;
         _transformCueScaleSpin.Value = cue.Scale ?? fallbackTransform.Scale;
@@ -3584,7 +3644,10 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _transformCuePosXSpin.Editable = moveOn;
         _transformCuePosYSpin.Editable = moveOn;
         _transformCuePosZSpin.Editable = moveOn;
-        _transformCueYawSpin.Editable = _transformCueRotateCheck.ButtonPressed;
+        var rotOn = _transformCueRotateCheck.ButtonPressed;
+        _transformCuePitchSpin.Editable = rotOn;
+        _transformCueYawSpin.Editable = rotOn;
+        _transformCueRollSpin.Editable = rotOn;
         _transformCueScaleSpin.Editable = _transformCueScaleCheck.ButtonPressed;
     }
 
@@ -3606,8 +3669,14 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             Position = _transformCueMoveCheck.ButtonPressed
                 ? new SceneVec3((float)_transformCuePosXSpin.Value, (float)_transformCuePosYSpin.Value, (float)_transformCuePosZSpin.Value)
                 : null,
+            PitchDegrees = _transformCueRotateCheck.ButtonPressed
+                ? (float)_transformCuePitchSpin.Value
+                : null,
             YawDegrees = _transformCueRotateCheck.ButtonPressed
                 ? (float)_transformCueYawSpin.Value
+                : null,
+            RollDegrees = _transformCueRotateCheck.ButtonPressed
+                ? (float)_transformCueRollSpin.Value
                 : null,
             Scale = _transformCueScaleCheck.ButtonPressed
                 ? (float)_transformCueScaleSpin.Value

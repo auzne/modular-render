@@ -2784,7 +2784,9 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             MathF.Round(MathF.Max(0f, timeSeconds), 2),
             position: liveTransform.Position,
             yawDegrees: liveTransform.YawDegrees,
-            scale: liveTransform.Scale);
+            scale: liveTransform.Scale,
+            pitchDegrees: liveTransform.PitchDegrees,
+            rollDegrees: liveTransform.RollDegrees);
         _history.Execute(cmd, allowMerge: false);
         if (cmd.ResultingCue is SceneTransformCue created)
         {

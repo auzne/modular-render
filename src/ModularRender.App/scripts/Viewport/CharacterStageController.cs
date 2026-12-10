@@ -237,7 +237,9 @@ public sealed class CharacterStageController
                 actor.Rig.ApplyHiddenMeshParts(cueState.HiddenMeshParts);
 
             var wt = charState.WorldTransform;
-            var rootBasis = Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(wt.YawDegrees), 0f))
+            var rootBasis = Basis.FromEuler(
+                    new Vector3(Mathf.DegToRad(wt.PitchDegrees), Mathf.DegToRad(wt.YawDegrees), Mathf.DegToRad(wt.RollDegrees)),
+                    EulerOrder.Yxz)
                 .Scaled(Vector3.One * wt.Scale);
             var rootWorld = new Transform3D(rootBasis, new Vector3(wt.Position.X, wt.Position.Y, wt.Position.Z));
             actor.Rig.RootNode.Transform = rootWorld;
@@ -565,7 +567,9 @@ public sealed class CharacterStageController
                         return;
 
                     var wt = charState.WorldTransform;
-                    var rootBasis = Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(wt.YawDegrees), 0f))
+                    var rootBasis = Basis.FromEuler(
+                            new Vector3(Mathf.DegToRad(wt.PitchDegrees), Mathf.DegToRad(wt.YawDegrees), Mathf.DegToRad(wt.RollDegrees)),
+                            EulerOrder.Yxz)
                         .Scaled(Vector3.One * wt.Scale);
                     var rootWorld = new Transform3D(rootBasis, new Vector3(wt.Position.X, wt.Position.Y, wt.Position.Z));
                     var skelWorld = rootWorld * actor.SkeletonLocalToRoot;
@@ -661,7 +665,9 @@ public sealed class CharacterStageController
                     return;
 
                 var wt = charState.WorldTransform;
-                var rootBasis = Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(wt.YawDegrees), 0f))
+                var rootBasis = Basis.FromEuler(
+                        new Vector3(Mathf.DegToRad(wt.PitchDegrees), Mathf.DegToRad(wt.YawDegrees), Mathf.DegToRad(wt.RollDegrees)),
+                        EulerOrder.Yxz)
                     .Scaled(Vector3.One * wt.Scale);
                 var rootWorld = new Transform3D(rootBasis, new Vector3(wt.Position.X, wt.Position.Y, wt.Position.Z));
                 var skelWorld = rootWorld * actor.SkeletonLocalToRoot;
@@ -699,7 +705,9 @@ public sealed class CharacterStageController
           .Append(actor.Track.InitialTransform.Position.X.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
           .Append(actor.Track.InitialTransform.Position.Y.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
           .Append(actor.Track.InitialTransform.Position.Z.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+          .Append(actor.Track.InitialTransform.PitchDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
           .Append(actor.Track.InitialTransform.YawDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
+          .Append(actor.Track.InitialTransform.RollDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
           .Append(actor.Track.InitialTransform.Scale.ToString("F3", CultureInfo.InvariantCulture)).Append('|')
           .Append(actor.Track.EnableRootMotion ? '1' : '0').Append('|')
           .Append(actor.Track.ScaleRootMotionWithCharacterScale ? '1' : '0').Append('|')
@@ -725,7 +733,9 @@ public sealed class CharacterStageController
           .Append(actor.Track.InitialTransform.Position.X.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
           .Append(actor.Track.InitialTransform.Position.Y.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
           .Append(actor.Track.InitialTransform.Position.Z.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+          .Append(actor.Track.InitialTransform.PitchDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
           .Append(actor.Track.InitialTransform.YawDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
+          .Append(actor.Track.InitialTransform.RollDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
           .Append(actor.Track.InitialTransform.Scale.ToString("F3", CultureInfo.InvariantCulture)).Append('|')
           .Append(actor.Track.EnableRootMotion ? '1' : '0').Append('|')
           .Append(actor.Track.ScaleRootMotionWithCharacterScale ? '1' : '0').Append('|')

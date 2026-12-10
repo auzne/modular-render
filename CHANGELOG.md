@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Brazilian Portuguese (`pt-BR`) Localization (`Resources/Locales/pt-BR.json`, `LocalizationCatalogTests`)**: Added a complete embedded Brazilian Portuguese (`Português (Brasil)`) localization catalog covering all UI strings across menus, launcher, settings, docks, timeline, inspectors, dialogs, and workspace messages, along with automated key and placeholder parity tests against `en.json`.
+- **Full 3D Rotation & Blender-Style `R` Viewport Rotation (`SceneTransform`, `SceneTransformCue`, `TransformCueEvaluator`, `UpsertTransformCueCommand`, `PropSteeringSolver`, `CompiledTimeline`, `ScenePropColliderExtractor`, `ViewportTransformController`, `CharacterStageController`, `PropStageController`, `SceneryStageController`, `TransitionGhostController`, `SequencerInspectorPanel`, `TimelineSequencerPanel`, `en.json`, `pt-BR.json`)**:
+  - Extended `SceneTransform` and `SceneTransformCue` with `PitchDegrees` (`pitch_degrees`, X) and `RollDegrees` (`roll_degrees`, Z) alongside `YawDegrees` (`yaw_degrees`, Y) using right-handed `YXZ` Euler order (`R_y(yaw) * R_x(pitch) * R_z(roll)`), with quaternion conversion helpers, full root-motion & ragdoll collider propagation, and `Rot X` / `Rot Y` / `Rot Z` spinboxes across Character, Prop, Scenery, and Transform Cue Inspectors.
+  - Upgraded modal `R` viewport rotation to match Blender: **`R`** rotates around the camera view axis by default (enabling vertical/screen-plane rotation from any viewing angle), **`R` → `R`** toggles free **Trackball** rotation (vertical + horizontal mouse drag), **`X` / `Y` / `Z`** cycles **Global Axis → Local Axis → View Axis** with 3D world/local axis guide lines, and numeric degree entry + `Ctrl` 15° snapping + `SceneTransformCue` keying work across all three axes.
+
+### Changed
+- **CD Workflow Branch & PR Gating (`.github/workflows/cd.yml`, `.github/workflows/ci.yml`, `docs/export-and-packaging.md`)**: Restricted `cd.yml` `workflow_run` triggers and `resolve-release` gating to non-PR `push` runs from the repository's `master`/`main` branch, and restricted CI Release artifact uploads to non-PR `master`/`main` runs.
+- **Phase 4 Roadmap (`memory-bank/roadmap.md`, `memory-bank/activeContext.md`)**: Added **Character-to-Character Contact Physics (Punches, Shoves & Bumps)** built on the deterministic XPBD ragdoll & `BakedBonePoseCache` pipeline.
+
+### Fixed
+- **MSBuild Project Version Sync (`Directory.Build.props`, `tools/bump_version.py`, `AGENTS.md`)**: Updated `Directory.Build.props` `<Version>` to `0.15.1` and added `Directory.Build.props` to `tools/bump_version.py` so future SemVer bumps update the MSBuild project version automatically.
 
 ## [0.15.1] - 2026-12-09
 

@@ -121,36 +121,109 @@ public readonly record struct SceneColor(
 }
 
 /// <summary>
-/// Engine-agnostic 3D placement (position, Y-up facing yaw in degrees, and uniform scale).
-/// At <c>YawDegrees == 0</c>, forward points along <c>+Z</c> in right-handed Y-up space.
+/// Engine-agnostic 3D placement (position, YXZ Euler rotation in degrees: pitch/yaw/roll, and uniform scale).
+/// At zero rotation, forward points along <c>+Z</c> in right-handed Y-up space.
+/// Rotation order matches Godot's <c>EulerOrder.Yxz</c> and <c>Quaternion.CreateFromYawPitchRoll</c>
+/// (<c>R = R_y(yaw) * R_x(pitch) * R_z(roll)</c>).
 /// </summary>
 public readonly record struct SceneTransform
 {
     public SceneTransform()
     {
         Position = SceneVec3.Zero;
+        PitchDegrees = 0f;
         YawDegrees = 0f;
+        RollDegrees = 0f;
         Scale = 1f;
     }
 
     [JsonConstructor]
-    public SceneTransform(SceneVec3 position, float yawDegrees = 0f, float scale = 1f)
+    public SceneTransform(
+        SceneVec3 position,
+        float yawDegrees = 0f,
+        float scale = 1f,
+        float pitchDegrees = 0f,
+        float rollDegrees = 0f)
     {
         Position = position;
+        PitchDegrees = pitchDegrees;
         YawDegrees = yawDegrees;
+        RollDegrees = rollDegrees;
         Scale = scale;
     }
 
     [JsonPropertyName("position")]
     public SceneVec3 Position { get; init; } = SceneVec3.Zero;
 
+    [JsonPropertyName("pitch_degrees")]
+    public float PitchDegrees { get; init; }
+
     [JsonPropertyName("yaw_degrees")]
     public float YawDegrees { get; init; }
+
+    [JsonPropertyName("roll_degrees")]
+    public float RollDegrees { get; init; }
 
     [JsonPropertyName("scale")]
     public float Scale { get; init; } = 1f;
 
-    public static SceneTransform Identity => new(SceneVec3.Zero, 0f, 1f);
+    public static SceneTransform Identity => new(SceneVec3.Zero, 0f, 1f, 0f, 0f);
+
+    /// <summary>
+    /// Full 3D rotation quaternion in right-handed Y-up space (<c>R_y(yaw) * R_x(pitch) * R_z(roll)</c>).
+    /// </summary>
+    public Quaternion GetRotationQuaternion()
+    {
+        const float DegToRad = MathF.PI / 180f;
+        var pitch = float.IsFinite(PitchDegrees) ? PitchDegrees * DegToRad : 0f;
+        var yaw = float.IsFinite(YawDegrees) ? YawDegrees * DegToRad : 0f;
+        var roll = float.IsFinite(RollDegrees) ? RollDegrees * DegToRad : 0f;
+        return Quaternion.Normalize(Quaternion.CreateFromYawPitchRoll(yaw, pitch, roll));
+    }
+
+    /// <summary>
+    /// Decomposes a right-handed rotation quaternion into YXZ Euler degrees
+    /// (<c>PitchDegrees</c>, <c>YawDegrees</c>, <c>RollDegrees</c>) matching Godot's <c>Basis.GetEuler(EulerOrder.Yxz)</c>.
+    /// </summary>
+    public static (float PitchDegrees, float YawDegrees, float RollDegrees) ToEulerYxzDegrees(Quaternion rotation)
+    {
+        const float RadToDeg = 180f / MathF.PI;
+        var q = Quaternion.Normalize(rotation);
+        var m = Matrix4x4.CreateFromQuaternion(q);
+
+        // System.Numerics Matrix4x4 uses row-vector convention (transpose of column-vector R_y * R_x * R_z):
+        // M32 = -sin(pitch), M31 = sin(yaw)*cos(pitch), M33 = cos(yaw)*cos(pitch),
+        // M12 = cos(pitch)*sin(roll), M22 = cos(pitch)*cos(roll).
+        var sinPitch = Math.Clamp(-m.M32, -1f, 1f);
+        var pitchRad = MathF.Asin(sinPitch);
+
+        float yawRad;
+        float rollRad;
+        if (MathF.Abs(sinPitch) < 0.99999f)
+        {
+            yawRad = MathF.Atan2(m.M31, m.M33);
+            rollRad = MathF.Atan2(m.M12, m.M22);
+        }
+        else
+        {
+            yawRad = MathF.Atan2(-m.M13, m.M11);
+            rollRad = 0f;
+        }
+
+        return (
+            NormalizeDegrees(pitchRad * RadToDeg),
+            NormalizeDegrees(yawRad * RadToDeg),
+            NormalizeDegrees(rollRad * RadToDeg));
+    }
+
+    /// <summary>
+    /// Creates a <see cref="SceneTransform"/> from position, full 3D rotation quaternion, and scale.
+    /// </summary>
+    public static SceneTransform FromRotationQuaternion(SceneVec3 position, Quaternion rotation, float scale = 1f)
+    {
+        var (pitch, yaw, roll) = ToEulerYxzDegrees(rotation);
+        return new SceneTransform(position, yaw, scale, pitch, roll);
+    }
 
     /// <summary>
     /// Unit horizontal forward vector (<c>+Z</c> when <see cref="YawDegrees"/> is <c>0</c>).
@@ -168,6 +241,12 @@ public readonly record struct SceneTransform
     {
         var rad = YawDegrees * (MathF.PI / 180f);
         return new SceneVec3(MathF.Cos(rad), 0f, -MathF.Sin(rad));
+    }
+
+    private static float NormalizeDegrees(float deg)
+    {
+        var n = ((deg % 360f) + 540f) % 360f - 180f;
+        return MathF.Abs(n) < 1e-4f ? 0f : n;
     }
 }
 

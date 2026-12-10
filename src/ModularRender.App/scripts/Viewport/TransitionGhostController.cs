@@ -113,7 +113,9 @@ public sealed class TransitionGhostController
         var seamSceneTime = activeLayer.StartTime + seamLocalTrackTime;
         var seamState = activeCharacterTrack.Evaluate(seamSceneTime);
         var wt = seamState.WorldTransform;
-        var basis = Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(wt.YawDegrees), 0f))
+        var basis = Basis.FromEuler(
+                new Vector3(Mathf.DegToRad(wt.PitchDegrees), Mathf.DegToRad(wt.YawDegrees), Mathf.DegToRad(wt.RollDegrees)),
+                EulerOrder.Yxz)
             .Scaled(Vector3.One * wt.Scale);
         var seamTransform = new Transform3D(basis, new Vector3(wt.Position.X, wt.Position.Y, wt.Position.Z));
 

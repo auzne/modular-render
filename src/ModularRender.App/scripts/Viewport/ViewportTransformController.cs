@@ -14,7 +14,7 @@ namespace ModularRender.App.Viewport;
 /// <list type="bullet">
 /// <item>Left-click raycast picking of Characters and Props directly in the 3D viewport</item>
 /// <item><c>G</c> (Grab/Move) on XZ plane with <c>X</c>/<c>Y</c>/<c>Z</c> axis locks, <c>Shift+X/Y/Z</c> plane locks, numeric meter input, and <c>Ctrl</c> grid snapping</item>
-/// <item><c>R</c> (Rotate) around world Y (yaw) with numeric degree input and <c>Ctrl</c> 15° snapping</item>
+/// <item><c>R</c> (Rotate) Blender-style: view-axis by default, <c>R</c> again for trackball, <c>X</c>/<c>Y</c>/<c>Z</c> for global/local axis locks, numeric degree input, and <c>Ctrl</c> 15° snapping</item>
 /// <item><c>S</c> (Scale) uniformly around pivot with radial mouse distance, numeric scale factor input, and <c>Ctrl</c> snapping</item>
 /// <item><c>LMB</c>/<c>Enter</c> to commit as a single Undoable command, <c>RMB</c>/<c>Esc</c> to cancel</item>
 /// </list>
@@ -37,6 +37,18 @@ public sealed class ViewportTransformController
         AxisZ,
         PlaneYZ,
         PlaneXY
+    }
+
+    public enum RotationConstraint
+    {
+        ViewAxis,
+        Trackball,
+        AxisX,
+        AxisY,
+        AxisZ,
+        LocalAxisX,
+        LocalAxisY,
+        LocalAxisZ
     }
 
     private readonly SubViewportContainer _viewportContainer;
@@ -62,10 +74,12 @@ public sealed class ViewportTransformController
 
     private TransformMode _mode = TransformMode.None;
     private AxisConstraint _constraint = AxisConstraint.PlaneXZ;
+    private RotationConstraint _rotationConstraint = RotationConstraint.ViewAxis;
     private SequencerSelection _targetSelection;
     private string _targetName = string.Empty;
     private SceneTransform _originalTransform;
     private SceneTransform _currentTransform;
+    private Quaternion _originalRotation = Quaternion.Identity;
     private bool _isKeyingTransformCue;
     private float _keyCueTimeSeconds;
     private SceneTransformCueTargetKind _cueTargetKind;
@@ -75,6 +89,10 @@ public sealed class ViewportTransformController
     private Vector3 _startWorldHit;
     private Vector2 _pivotScreen;
     private float _startScreenAngle;
+    private float _prevScreenAngle;
+    private float _accumulatedScreenAngle;
+    private float _lastRotateDeltaDeg;
+    private Vector2 _trackballStartMousePos;
     private float _startScreenDistance;
     private Vector2 _lastMousePos;
     private string _numericBuffer = string.Empty;
@@ -283,10 +301,19 @@ public sealed class ViewportTransformController
 
         _mode = mode;
         _constraint = AxisConstraint.PlaneXZ;
+        _rotationConstraint = RotationConstraint.ViewAxis;
         _targetSelection = sel;
         _targetName = name;
         _originalTransform = currentT;
         _currentTransform = currentT;
+        _originalRotation = Basis.FromEuler(
+                new Vector3(
+                    Mathf.DegToRad(currentT.PitchDegrees),
+                    Mathf.DegToRad(currentT.YawDegrees),
+                    Mathf.DegToRad(currentT.RollDegrees)),
+                EulerOrder.Yxz)
+            .GetRotationQuaternion()
+            .Normalized();
         _pivotWorld = pivotWorld;
         _numericBuffer = string.Empty;
 
@@ -304,6 +331,10 @@ public sealed class ViewportTransformController
         _pivotScreen = _camera.UnprojectPosition(_pivotWorld);
         var rel = _lastMousePos - _pivotScreen;
         _startScreenAngle = MathF.Atan2(rel.Y, rel.X);
+        _prevScreenAngle = _startScreenAngle;
+        _accumulatedScreenAngle = 0f;
+        _lastRotateDeltaDeg = 0f;
+        _trackballStartMousePos = _lastMousePos;
         _startScreenDistance = MathF.Max(28f, rel.Length());
         _startWorldHit = ProjectMouseToMoveConstraint(_lastMousePos, _constraint) ?? _pivotWorld;
 
@@ -347,7 +378,9 @@ public sealed class ViewportTransformController
         if (wasCueMode)
         {
             var posChannel = finishedMode == TransformMode.Move ? finalTransform.Position : (SceneVec3?)null;
+            var pitchChannel = finishedMode == TransformMode.Rotate ? finalTransform.PitchDegrees : (float?)null;
             var yawChannel = finishedMode == TransformMode.Rotate ? finalTransform.YawDegrees : (float?)null;
+            var rollChannel = finishedMode == TransformMode.Rotate ? finalTransform.RollDegrees : (float?)null;
             var scaleChannel = finishedMode == TransformMode.Scale ? finalTransform.Scale : (float?)null;
             var cmd = new UpsertTransformCueCommand(
                 project,
@@ -356,7 +389,9 @@ public sealed class ViewportTransformController
                 cueTime,
                 position: posChannel,
                 yawDegrees: yawChannel,
-                scale: scaleChannel);
+                scale: scaleChannel,
+                pitchDegrees: pitchChannel,
+                rollDegrees: rollChannel);
             _history.Execute(cmd, allowMerge: false);
             var badge = cmd.ResultingCue?.TypeBadge ?? finishedMode.ToString();
             _reportStatus?.Invoke($"Keyed Transform Cue ({badge}) @ {cueTime:0.00}s.", false);
@@ -434,6 +469,10 @@ public sealed class ViewportTransformController
                 BeginTransform(TransformMode.Rotate);
                 return true;
 
+            case Key.R when _mode == TransformMode.Rotate:
+                ToggleTrackballRotation();
+                return true;
+
             case Key.S when _mode != TransformMode.Scale:
                 CancelTransform();
                 BeginTransform(TransformMode.Scale);
@@ -449,6 +488,18 @@ public sealed class ViewportTransformController
 
             case Key.Z when _mode == TransformMode.Move:
                 ToggleMoveConstraint(keyEvent.ShiftPressed ? AxisConstraint.PlaneXY : AxisConstraint.AxisZ);
+                return true;
+
+            case Key.X when _mode == TransformMode.Rotate:
+                CycleRotateAxisConstraint(RotationConstraint.AxisX, RotationConstraint.LocalAxisX);
+                return true;
+
+            case Key.Y when _mode == TransformMode.Rotate:
+                CycleRotateAxisConstraint(RotationConstraint.AxisY, RotationConstraint.LocalAxisY);
+                return true;
+
+            case Key.Z when _mode == TransformMode.Rotate:
+                CycleRotateAxisConstraint(RotationConstraint.AxisZ, RotationConstraint.LocalAxisZ);
                 return true;
 
             case Key.Backspace:
@@ -493,6 +544,75 @@ public sealed class ViewportTransformController
         ApplyNumericOrMouse(ctrlSnap: false);
     }
 
+    private void CycleRotateAxisConstraint(RotationConstraint worldAxis, RotationConstraint localAxis)
+    {
+        _rotationConstraint = _rotationConstraint == worldAxis
+            ? localAxis
+            : _rotationConstraint == localAxis
+                ? RotationConstraint.ViewAxis
+                : worldAxis;
+
+        ResetRotationTrackingReference();
+        UpdateGuideVisual();
+        ApplyNumericOrMouse(ctrlSnap: false);
+    }
+
+    private void ToggleTrackballRotation()
+    {
+        _rotationConstraint = _rotationConstraint == RotationConstraint.Trackball
+            ? RotationConstraint.ViewAxis
+            : RotationConstraint.Trackball;
+
+        ResetRotationTrackingReference();
+        UpdateGuideVisual();
+        ApplyNumericOrMouse(ctrlSnap: false);
+    }
+
+    private void ResetRotationTrackingReference()
+    {
+        var rel = _lastMousePos - _pivotScreen;
+        _startScreenAngle = MathF.Atan2(rel.Y, rel.X);
+        _prevScreenAngle = _startScreenAngle;
+        _accumulatedScreenAngle = 0f;
+        _lastRotateDeltaDeg = 0f;
+        _trackballStartMousePos = _lastMousePos;
+    }
+
+    private Vector3 ResolveRotationAxisWorld(RotationConstraint constraint)
+    {
+        return constraint switch
+        {
+            RotationConstraint.AxisX => Vector3.Right,
+            RotationConstraint.AxisY => Vector3.Up,
+            RotationConstraint.AxisZ => Vector3.Back,
+            RotationConstraint.LocalAxisX => (_originalRotation * Vector3.Right).Normalized(),
+            RotationConstraint.LocalAxisY => (_originalRotation * Vector3.Up).Normalized(),
+            RotationConstraint.LocalAxisZ => (_originalRotation * Vector3.Back).Normalized(),
+            _ => (-_camera.GlobalBasis.Z).Normalized()
+        };
+    }
+
+    private void ApplyRotationQuaternion(Quaternion finalRotation)
+    {
+        var eulerRad = new Basis(finalRotation.Normalized()).GetEuler(EulerOrder.Yxz);
+        var pitch = CleanDisplayDegrees(Mathf.RadToDeg(eulerRad.X));
+        var yaw = CleanDisplayDegrees(Mathf.RadToDeg(eulerRad.Y));
+        var roll = CleanDisplayDegrees(Mathf.RadToDeg(eulerRad.Z));
+        _currentTransform = _originalTransform with
+        {
+            PitchDegrees = pitch,
+            YawDegrees = yaw,
+            RollDegrees = roll
+        };
+    }
+
+    private static float CleanDisplayDegrees(float deg)
+    {
+        var normalized = NormalizeDegrees(deg);
+        var rounded = MathF.Round(normalized, 1);
+        return MathF.Abs(rounded) < 0.05f ? 0f : rounded;
+    }
+
     private void ApplyNumericOrMouse(bool ctrlSnap)
     {
         if (string.IsNullOrEmpty(_numericBuffer))
@@ -517,8 +637,10 @@ public sealed class ViewportTransformController
             }
             else if (_mode == TransformMode.Rotate)
             {
-                var yaw = NormalizeDegrees(_originalTransform.YawDegrees + numVal);
-                _currentTransform = _originalTransform with { YawDegrees = yaw };
+                var axisWorld = ResolveRotationAxisWorld(_rotationConstraint);
+                _lastRotateDeltaDeg = numVal;
+                var deltaQ = new Quaternion(axisWorld, Mathf.DegToRad(numVal));
+                ApplyRotationQuaternion(deltaQ * _originalRotation);
             }
             else if (_mode == TransformMode.Scale)
             {
@@ -573,22 +695,61 @@ public sealed class ViewportTransformController
         }
         else if (_mode == TransformMode.Rotate)
         {
-            var rel = mousePos - _pivotScreen;
-            if (rel.LengthSquared() < 9f)
-                return;
+            if (_rotationConstraint == RotationConstraint.Trackball)
+            {
+                var mouseDelta = mousePos - _trackballStartMousePos;
+                const float degPerPixel = 0.55f;
+                var horizDeg = mouseDelta.X * degPerPixel;
+                var vertDeg = mouseDelta.Y * degPerPixel;
+                if (ctrlSnap)
+                {
+                    horizDeg = MathF.Round(horizDeg / 15f) * 15f;
+                    vertDeg = MathF.Round(vertDeg / 15f) * 15f;
+                }
 
-            var angle = MathF.Atan2(rel.Y, rel.X);
-            var deltaRad = angle - _startScreenAngle;
-            // Wrap deltaRad to [-pi, pi]
-            while (deltaRad > Mathf.Pi) deltaRad -= Mathf.Tau;
-            while (deltaRad < -Mathf.Pi) deltaRad += Mathf.Tau;
+                var camUp = _camera.GlobalBasis.Y.Normalized();
+                var camRight = _camera.GlobalBasis.X.Normalized();
+                var qHoriz = new Quaternion(camUp, Mathf.DegToRad(horizDeg));
+                var qVert = new Quaternion(camRight, Mathf.DegToRad(vertDeg));
+                _lastRotateDeltaDeg = MathF.Sqrt((horizDeg * horizDeg) + (vertDeg * vertDeg));
+                ApplyRotationQuaternion(qVert * qHoriz * _originalRotation);
+            }
+            else
+            {
+                var rel = mousePos - _pivotScreen;
+                if (rel.LengthSquared() < 9f)
+                    return;
 
-            var deltaDeg = -Mathf.RadToDeg(deltaRad);
-            if (ctrlSnap)
-                deltaDeg = MathF.Round(deltaDeg / 15f) * 15f;
+                var angle = MathF.Atan2(rel.Y, rel.X);
+                var step = angle - _prevScreenAngle;
+                while (step > Mathf.Pi) step -= Mathf.Tau;
+                while (step < -Mathf.Pi) step += Mathf.Tau;
+                _prevScreenAngle = angle;
+                _accumulatedScreenAngle += step;
 
-            var newYaw = MathF.Round(NormalizeDegrees(_originalTransform.YawDegrees + deltaDeg), 1);
-            _currentTransform = _originalTransform with { YawDegrees = newYaw };
+                var axisWorld = ResolveRotationAxisWorld(_rotationConstraint);
+                float deltaDeg;
+                if (_rotationConstraint == RotationConstraint.ViewAxis)
+                {
+                    // ViewAxis points into the screen (-camera.GlobalBasis.Z), so clockwise screen angle
+                    // (+_accumulatedScreenAngle) tracks the cursor 1-to-1 around the pivot.
+                    deltaDeg = Mathf.RadToDeg(_accumulatedScreenAngle);
+                }
+                else
+                {
+                    // Align drag direction with the camera's view of the constrained axis (Blender convention).
+                    var camTowardViewer = _camera.GlobalBasis.Z.Normalized();
+                    var sign = axisWorld.Dot(camTowardViewer) >= 0f ? -1f : 1f;
+                    deltaDeg = sign * Mathf.RadToDeg(_accumulatedScreenAngle);
+                }
+
+                if (ctrlSnap)
+                    deltaDeg = MathF.Round(deltaDeg / 15f) * 15f;
+
+                _lastRotateDeltaDeg = deltaDeg;
+                var deltaQ = new Quaternion(axisWorld, Mathf.DegToRad(deltaDeg));
+                ApplyRotationQuaternion(deltaQ * _originalRotation);
+            }
         }
         else if (_mode == TransformMode.Scale)
         {
@@ -847,14 +1008,18 @@ public sealed class ViewportTransformController
         if (isCueMode)
         {
             var posChannel = activeMode == TransformMode.Move ? transform.Position : (SceneVec3?)null;
+            var pitchChannel = activeMode == TransformMode.Rotate ? transform.PitchDegrees : (float?)null;
             var yawChannel = activeMode == TransformMode.Rotate ? transform.YawDegrees : (float?)null;
+            var rollChannel = activeMode == TransformMode.Rotate ? transform.RollDegrees : (float?)null;
             var scaleChannel = activeMode == TransformMode.Scale ? transform.Scale : (float?)null;
             var (previewList, _) = TransformCueEvaluator.UpsertMergedCue(
                 originalCues,
                 cueTimeSeconds,
                 posChannel,
                 yawChannel,
-                scaleChannel);
+                scaleChannel,
+                pitchDegrees: pitchChannel,
+                rollDegrees: rollChannel);
             project.SetTransformCues(cueKind, cueTargetId, previewList);
             return;
         }
@@ -909,11 +1074,29 @@ public sealed class ViewportTransformController
         }
         else if (_mode == TransformMode.Rotate)
         {
-            _guideRoot.Position = _pivotWorld;
-            _axisLineMesh.Scale = new Vector3(0.25f, 1f, 1f);
-            _axisLineMesh.Rotation = new Vector3(0f, 0f, Mathf.Pi * 0.5f);
-            SetAxisColor(new Color(0.32f, 0.94f, 0.42f, 0.85f));
-            _guideRoot.Visible = true;
+            if (_rotationConstraint is RotationConstraint.ViewAxis or RotationConstraint.Trackball)
+            {
+                _guideRoot.Visible = false;
+            }
+            else
+            {
+                _guideRoot.Position = _pivotWorld;
+                var camDist = MathF.Max(4f, (_camera.GlobalPosition - _pivotWorld).Length());
+                var lengthScale = Math.Clamp(camDist / 10f, 1f, 30f);
+                var thicknessScale = Math.Clamp(camDist / 8f, 1f, 8f);
+                var axisWorld = ResolveRotationAxisWorld(_rotationConstraint);
+                _axisLineMesh.Basis = BuildBasisAlignedAlongX(axisWorld)
+                    .Scaled(new Vector3(lengthScale, thicknessScale, thicknessScale));
+
+                var color = _rotationConstraint switch
+                {
+                    RotationConstraint.AxisX or RotationConstraint.LocalAxisX => new Color(0.98f, 0.30f, 0.30f, 0.92f),
+                    RotationConstraint.AxisY or RotationConstraint.LocalAxisY => new Color(0.32f, 0.94f, 0.42f, 0.92f),
+                    _ => new Color(0.32f, 0.62f, 1.0f, 0.92f)
+                };
+                SetAxisColor(color);
+                _guideRoot.Visible = true;
+            }
         }
         else if (_mode == TransformMode.Scale)
         {
@@ -927,6 +1110,15 @@ public sealed class ViewportTransformController
         {
             _guideRoot.Visible = false;
         }
+    }
+
+    private static Basis BuildBasisAlignedAlongX(Vector3 axisX)
+    {
+        var x = axisX.LengthSquared() > 1e-6f ? axisX.Normalized() : Vector3.Right;
+        var upRef = MathF.Abs(x.Dot(Vector3.Up)) < 0.95f ? Vector3.Up : Vector3.Back;
+        var z = x.Cross(upRef).Normalized();
+        var y = z.Cross(x).Normalized();
+        return new Basis(x, y, z);
     }
 
     private void SetAxisColor(Color color)
@@ -958,9 +1150,19 @@ public sealed class ViewportTransformController
         }
         else if (_mode == TransformMode.Rotate)
         {
-            var dyaw = _currentTransform.YawDegrees - _originalTransform.YawDegrees;
+            var axisTag = _rotationConstraint switch
+            {
+                RotationConstraint.Trackball => "Trackball",
+                RotationConstraint.AxisX => "X",
+                RotationConstraint.AxisY => "Y",
+                RotationConstraint.AxisZ => "Z",
+                RotationConstraint.LocalAxisX => "Local X",
+                RotationConstraint.LocalAxisY => "Local Y",
+                RotationConstraint.LocalAxisZ => "Local Z",
+                _ => "View"
+            };
             _hudLabel.Text =
-                $"Rotate '{_targetName}'{cueTag} [Y]  Yaw: {_currentTransform.YawDegrees:0.0}deg (d{dyaw:+0.0;-0.0;0.0}deg){numTag}   |   Type angle · Ctrl 15deg snap · LMB/Enter confirm · RMB/Esc cancel";
+                $"Rotate '{_targetName}'{cueTag} [{axisTag}]  X:{_currentTransform.PitchDegrees:0.0}deg  Y:{_currentTransform.YawDegrees:0.0}deg  Z:{_currentTransform.RollDegrees:0.0}deg (d{_lastRotateDeltaDeg:+0.0;-0.0;0.0}deg){numTag}   |   X/Y/Z axis (2x local) · R trackball · Type angle · Ctrl 15deg snap · LMB/Enter confirm · RMB/Esc cancel";
         }
         else if (_mode == TransformMode.Scale)
         {

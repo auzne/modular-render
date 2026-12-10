@@ -446,6 +446,130 @@ public sealed class WorkspaceEnhancementsTests
         Assert.Single(project.GetTransformCues(SceneTransformCueTargetKind.Character, "char_1"));
     }
 
+    [Fact]
+    public void SceneTransform_Full3DRotation_QuaternionEulerRoundTrip_AndTransformCuePersistence()
+    {
+        // 1. Verify YXZ Euler <-> Quaternion round-trip across general 3D angles (including pitch & roll)
+        //    and gimbal-lock boundaries (+/-90 deg pitch).
+        var cases = new (float Pitch, float Yaw, float Roll)[]
+        {
+            (0f, 0f, 0f),
+            (45f, 0f, 0f),
+            (0f, 90f, 0f),
+            (0f, 0f, -35f),
+            (32.5f, -115f, 22.5f),
+            (-60f, 140f, -75f),
+            (90f, 30f, 0f),
+            (-90f, -45f, 0f)
+        };
+
+        foreach (var (pitch, yaw, roll) in cases)
+        {
+            var t = new SceneTransform(new SceneVec3(1f, 2f, 3f), yawDegrees: yaw, scale: 1.5f, pitchDegrees: pitch, rollDegrees: roll);
+            var q = t.GetRotationQuaternion();
+            var roundTripped = SceneTransform.FromRotationQuaternion(t.Position, q, t.Scale);
+            var q2 = roundTripped.GetRotationQuaternion();
+
+            // Quaternions q and -q represent the identical 3D rotation.
+            Assert.True(MathF.Abs(Quaternion.Dot(q, q2)) > 0.9999f,
+                $"Quaternion round-trip diverged for ({pitch}, {yaw}, {roll}): got ({roundTripped.PitchDegrees}, {roundTripped.YawDegrees}, {roundTripped.RollDegrees}).");
+        }
+
+        // 2. Verify vertical pitch/roll cues evaluate, survive JSON round-trip, and preserve pitch/roll during root motion.
+        var lib = new AnimationLibrary();
+        lib.RegisterPack(new AnimationPackManifest
+        {
+            SchemaVersion = 1,
+            PackId = "rot_pack",
+            Version = "1.0.0",
+            Name = "Rotation Test Pack",
+            Animations =
+            [
+                new ModularAnimation
+                {
+                    SchemaVersion = 1,
+                    PackId = "rot_pack",
+                    GroupId = "locomotion",
+                    AnimationId = "walk_rot",
+                    Loop = true,
+                    EntryStance = "standing",
+                    ExitStance = "standing",
+                    MotionMode = MotionMode.RootMotion,
+                    RootVelocityMetersPerSecond = 2.0f,
+                    Main = new AnimationClipRef("walk.glb", "walk", 1.0f),
+                    NeutralPoints = [0.5f]
+                }
+            ]
+        });
+
+        var graph = new SceneFlowGraph("g_rot");
+        graph.AddNode(new SceneFlowNode
+        {
+            NodeId = "n1",
+            AnimationId = "rot_pack/locomotion:walk_rot",
+            Parameters = new NodeParameters { LoopCount = 2 }
+        });
+        graph.SetEntryNode("n1");
+
+        var project = new SceneProject("p_rot", "3D Rotation Test");
+        project.AddCharacterTrack(new CharacterTrack
+        {
+            TrackId = "char_rot",
+            DisplayName = "Tilted Walker",
+            GraphId = "g_rot",
+            EnableRootMotion = true,
+            InitialTransform = new SceneTransform(SceneVec3.Zero, yawDegrees: 0f, scale: 1f, pitchDegrees: 15f, rollDegrees: -10f)
+        }, graph);
+        project.AddProp(SceneProp.CreatePreset(
+            "prop_tilted",
+            ScenePropKind.Table,
+            new SceneTransform(new SceneVec3(0f, 1f, 0f), yawDegrees: 0f, scale: 1f, pitchDegrees: 45f, rollDegrees: 20f)));
+
+        var history = new CommandHistory();
+        history.Execute(new UpsertTransformCueCommand(
+            project,
+            SceneTransformCueTargetKind.Character,
+            "char_rot",
+            1.0f,
+            pitchDegrees: -30f,
+            yawDegrees: 90f,
+            rollDegrees: 25f), allowMerge: false);
+
+        var cue = Assert.Single(project.GetTransformCues(SceneTransformCueTargetKind.Character, "char_rot"));
+        Assert.True(cue.HasRotate);
+        Assert.Equal("Rot", cue.TypeBadge);
+        Assert.Contains("Rx-30.00", TransformCueEvaluator.ComputeFingerprint([cue]));
+        Assert.Contains("Rz25.00", TransformCueEvaluator.ComputeFingerprint([cue]));
+
+        var reloaded = SceneProject.FromJson(project.ToJson());
+        var compiled = TimelineCompiler.Compile(reloaded, lib, CompatibilityGraph.Build(lib));
+
+        var at05 = compiled.Evaluate(0.5f).CharactersByTrackId["char_rot"].WorldTransform;
+        Assert.Equal(15f, at05.PitchDegrees, precision: 3);
+        Assert.Equal(0f, at05.YawDegrees, precision: 3);
+        Assert.Equal(-10f, at05.RollDegrees, precision: 3);
+
+        var at15 = compiled.Evaluate(1.5f).CharactersByTrackId["char_rot"].WorldTransform;
+        Assert.Equal(-30f, at15.PitchDegrees, precision: 3);
+        Assert.Equal(90f, at15.YawDegrees, precision: 3);
+        Assert.Equal(25f, at15.RollDegrees, precision: 3);
+
+        var prop = reloaded.TryGetProp("prop_tilted");
+        Assert.NotNull(prop);
+        Assert.Equal(45f, prop!.Transform.PitchDegrees, precision: 3);
+        Assert.Equal(20f, prop.Transform.RollDegrees, precision: 3);
+
+        // 3. Ragdoll prop collider extractor uses full 3D rotation & includes pitch/roll in fingerprint.
+        var uprightProp = prop with { Transform = new SceneTransform(prop.Transform.Position, 0f, 1f, 0f, 0f) };
+        var fpTilted = ModularRender.Core.Physics.ScenePropColliderExtractor.ComputePropsFingerprint([prop]);
+        var fpUpright = ModularRender.Core.Physics.ScenePropColliderExtractor.ComputePropsFingerprint([uprightProp]);
+        Assert.NotEqual(fpUpright, fpTilted);
+
+        var tiltedBoxes = ModularRender.Core.Physics.ScenePropColliderExtractor.ExtractPropColliders([prop]);
+        Assert.NotEmpty(tiltedBoxes);
+        Assert.True(MathF.Abs(Quaternion.Dot(tiltedBoxes[0].Rotation, prop.Transform.GetRotationQuaternion())) > 0.9999f);
+    }
+
     private static void WriteVmdBoneFrame(
         BinaryWriter bw,
         string boneName,

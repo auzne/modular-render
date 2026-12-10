@@ -105,7 +105,10 @@ public sealed class SceneryStageController
         {
             var t = sample.SceneryTransformsById.TryGetValue(sceneryId, out var evalT) ? evalT : rs.Scenery.Transform;
             var scale = float.IsFinite(t.Scale) && t.Scale > 0f ? t.Scale : 1f;
-            var basis = Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(t.YawDegrees), 0f)).Scaled(Vector3.One * scale);
+            var basis = Basis.FromEuler(
+                    new Vector3(Mathf.DegToRad(t.PitchDegrees), Mathf.DegToRad(t.YawDegrees), Mathf.DegToRad(t.RollDegrees)),
+                    EulerOrder.Yxz)
+                .Scaled(Vector3.One * scale);
             rs.RootNode.Transform = new Transform3D(basis, new Vector3(t.Position.X, t.Position.Y, t.Position.Z));
         }
     }
@@ -200,7 +203,9 @@ public sealed class SceneryStageController
               .Append(s.Transform.Position.X.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
               .Append(s.Transform.Position.Y.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
               .Append(s.Transform.Position.Z.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+              .Append(s.Transform.PitchDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
               .Append(s.Transform.YawDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
+              .Append(s.Transform.RollDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
               .Append(s.Transform.Scale.ToString("F3", CultureInfo.InvariantCulture)).Append(';');
         }
 
@@ -292,7 +297,10 @@ public sealed class SceneryStageController
         runtime.RootNode.Visible = scenery.Visible;
         var t = scenery.Transform;
         var scale = float.IsFinite(t.Scale) && t.Scale > 0f ? t.Scale : 1f;
-        var basis = Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(t.YawDegrees), 0f)).Scaled(Vector3.One * scale);
+        var basis = Basis.FromEuler(
+                new Vector3(Mathf.DegToRad(t.PitchDegrees), Mathf.DegToRad(t.YawDegrees), Mathf.DegToRad(t.RollDegrees)),
+                EulerOrder.Yxz)
+            .Scaled(Vector3.One * scale);
         runtime.RootNode.Transform = new Transform3D(basis, new Vector3(t.Position.X, t.Position.Y, t.Position.Z));
     }
 

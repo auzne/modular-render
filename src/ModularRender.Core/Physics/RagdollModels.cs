@@ -422,7 +422,9 @@ public static class ScenePropColliderExtractor
               .Append(p.Transform.Position.X.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
               .Append(p.Transform.Position.Y.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
               .Append(p.Transform.Position.Z.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+              .Append(p.Transform.PitchDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
               .Append(p.Transform.YawDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
+              .Append(p.Transform.RollDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
               .Append(p.Transform.Scale.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
               .Append(seatH.ToString("F3", CultureInfo.InvariantCulture)).Append(';');
         }
@@ -434,8 +436,7 @@ public static class ScenePropColliderExtractor
     {
         var t = prop.Transform;
         var scale = float.IsFinite(t.Scale) && t.Scale > 0f ? t.Scale : 1f;
-        var yawRad = t.YawDegrees * (MathF.PI / 180f);
-        var rot = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yawRad);
+        var rot = t.GetRotationQuaternion();
         var origin = new Vector3(t.Position.X, t.Position.Y, t.Position.Z);
 
         void AddLocalBox(Vector3 size, Vector3 localCenter)

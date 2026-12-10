@@ -291,7 +291,7 @@ public sealed record CompiledCharacterTrack
         else
         {
             worldTransform = TransformCueEvaluator.EvaluateStaticTransform(
-                new SceneTransform(Track.InitialTransform.Position, Track.InitialTransform.YawDegrees, scale),
+                Track.InitialTransform with { Scale = scale },
                 Track.TransformCues,
                 sceneTimeSeconds);
         }
@@ -714,10 +714,11 @@ public sealed record CompiledTimeline
 
                     var posDelta = targetAtStart.Position - followerAtStart.Position;
                     var yawDelta = ShortestAngleDeltaDegrees(followerAtStart.YawDegrees, targetAtStart.YawDegrees);
-                    var steeredTransform = new SceneTransform(
-                        follower.WorldTransform.Position + (posDelta * smooth),
-                        NormalizeDegrees(follower.WorldTransform.YawDegrees + (yawDelta * smooth)),
-                        follower.WorldTransform.Scale);
+                    var steeredTransform = follower.WorldTransform with
+                    {
+                        Position = follower.WorldTransform.Position + (posDelta * smooth),
+                        YawDegrees = NormalizeDegrees(follower.WorldTransform.YawDegrees + (yawDelta * smooth))
+                    };
 
                     UpdateEvaluatedCharacterTransform(follower.TrackId, steeredTransform, charList, charById);
                 }
@@ -741,7 +742,11 @@ public sealed record CompiledTimeline
 
                     var blendedPos = SceneVec3.Lerp(follower.WorldTransform.Position, targetFollowerTransform.Position, posWeight);
                     var blendedYaw = TimelineMath.LerpAngleDegrees(follower.WorldTransform.YawDegrees, targetFollowerTransform.YawDegrees, posWeight);
-                    var syncedTransform = new SceneTransform(blendedPos, blendedYaw, follower.WorldTransform.Scale);
+                    var syncedTransform = follower.WorldTransform with
+                    {
+                        Position = blendedPos,
+                        YawDegrees = blendedYaw
+                    };
                     UpdateEvaluatedCharacterTransform(follower.TrackId, syncedTransform, charList, charById);
                 }
 
@@ -776,10 +781,11 @@ public sealed record CompiledTimeline
                 var headingOffset = ShortestAngleDeltaDegrees(baseAtEnd.YawDegrees, syncEndTransform.YawDegrees);
                 var rotatedDelta = RotateXZDegrees(rawDeltaPos, headingOffset);
 
-                var continuedTransform = new SceneTransform(
-                    syncEndTransform.Position + rotatedDelta,
-                    NormalizeDegrees(syncEndTransform.YawDegrees + rawDeltaYaw),
-                    follower.WorldTransform.Scale);
+                var continuedTransform = follower.WorldTransform with
+                {
+                    Position = syncEndTransform.Position + rotatedDelta,
+                    YawDegrees = NormalizeDegrees(syncEndTransform.YawDegrees + rawDeltaYaw)
+                };
 
                 UpdateEvaluatedCharacterTransform(follower.TrackId, continuedTransform, charList, charById);
             }

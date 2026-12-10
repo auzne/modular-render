@@ -45,8 +45,14 @@ public sealed record SceneTransformCue
     [JsonPropertyName("position")]
     public SceneVec3? Position { get; init; }
 
+    [JsonPropertyName("pitch_degrees")]
+    public float? PitchDegrees { get; init; }
+
     [JsonPropertyName("yaw_degrees")]
     public float? YawDegrees { get; init; }
+
+    [JsonPropertyName("roll_degrees")]
+    public float? RollDegrees { get; init; }
 
     [JsonPropertyName("scale")]
     public float? Scale { get; init; }
@@ -55,7 +61,7 @@ public sealed record SceneTransformCue
     public bool HasMove => Position.HasValue;
 
     [JsonIgnore]
-    public bool HasRotate => YawDegrees.HasValue;
+    public bool HasRotate => PitchDegrees.HasValue || YawDegrees.HasValue || RollDegrees.HasValue;
 
     [JsonIgnore]
     public bool HasScale => Scale.HasValue;
@@ -96,8 +102,12 @@ public sealed record SceneTransformCue
             errors.Add($"{ownerLabel} transform cue_id must not be empty.");
         if (!float.IsFinite(StartTime) || StartTime < 0f)
             errors.Add($"{ownerLabel} transform cue '{CueId}' start_time must be >= 0.");
+        if (PitchDegrees is float pitch && !float.IsFinite(pitch))
+            errors.Add($"{ownerLabel} transform cue '{CueId}' pitch_degrees must be finite.");
         if (YawDegrees is float yaw && !float.IsFinite(yaw))
             errors.Add($"{ownerLabel} transform cue '{CueId}' yaw_degrees must be finite.");
+        if (RollDegrees is float roll && !float.IsFinite(roll))
+            errors.Add($"{ownerLabel} transform cue '{CueId}' roll_degrees must be finite.");
         if (Scale is float scale && (!float.IsFinite(scale) || scale <= 0f))
             errors.Add($"{ownerLabel} transform cue '{CueId}' scale must be > 0.");
         return errors;
@@ -115,11 +125,13 @@ public static class TransformCueEvaluator
         float sceneTimeSeconds)
     {
         var pos = baseTransform.Position;
+        var pitch = baseTransform.PitchDegrees;
         var yaw = baseTransform.YawDegrees;
+        var roll = baseTransform.RollDegrees;
         var scale = float.IsFinite(baseTransform.Scale) && baseTransform.Scale > 0f ? baseTransform.Scale : 1f;
 
         if (cues is null || cues.Count == 0)
-            return new SceneTransform(pos, yaw, scale);
+            return new SceneTransform(pos, yaw, scale, pitch, roll);
 
         var ordered = OrderCues(cues);
         for (var i = 0; i < ordered.Count; i++)
@@ -130,13 +142,17 @@ public static class TransformCueEvaluator
 
             if (cue.Position is SceneVec3 p)
                 pos = p;
+            if (cue.PitchDegrees is float px && float.IsFinite(px))
+                pitch = px;
             if (cue.YawDegrees is float y && float.IsFinite(y))
                 yaw = y;
+            if (cue.RollDegrees is float rz && float.IsFinite(rz))
+                roll = rz;
             if (cue.Scale is float s && float.IsFinite(s) && s > 0f)
                 scale = s;
         }
 
-        return new SceneTransform(pos, yaw, scale);
+        return new SceneTransform(pos, yaw, scale, pitch, roll);
     }
 
     public static IReadOnlyList<SceneTransformCue> OrderCues(IReadOnlyList<SceneTransformCue>? cues)
@@ -187,7 +203,9 @@ public static class TransformCueEvaluator
         float? yawDegrees,
         float? scale,
         Func<string>? cueIdFactory = null,
-        string? explicitLabel = null)
+        string? explicitLabel = null,
+        float? pitchDegrees = null,
+        float? rollDegrees = null)
     {
         var list = existing is { Count: > 0 } ? existing.ToList() : [];
         var clampedTime = MathF.Round(MathF.Max(0f, timeSeconds), 2);
@@ -201,7 +219,9 @@ public static class TransformCueEvaluator
             {
                 Label = explicitLabel ?? nearby.Label,
                 Position = position ?? nearby.Position,
+                PitchDegrees = pitchDegrees ?? nearby.PitchDegrees,
                 YawDegrees = yawDegrees ?? nearby.YawDegrees,
+                RollDegrees = rollDegrees ?? nearby.RollDegrees,
                 Scale = scale ?? nearby.Scale
             };
             list[idx] = resultCue;
@@ -215,7 +235,9 @@ public static class TransformCueEvaluator
                 StartTime = clampedTime,
                 Label = explicitLabel,
                 Position = position,
+                PitchDegrees = pitchDegrees,
                 YawDegrees = yawDegrees,
+                RollDegrees = rollDegrees,
                 Scale = scale
             };
             list.Add(resultCue);
@@ -271,8 +293,12 @@ public static class TransformCueEvaluator
                 sb.Append('P').Append(p.X.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
                   .Append(p.Y.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
                   .Append(p.Z.ToString("F3", CultureInfo.InvariantCulture));
+            if (cue.PitchDegrees is float px)
+                sb.Append("Rx").Append(px.ToString("F2", CultureInfo.InvariantCulture));
             if (cue.YawDegrees is float y)
                 sb.Append('R').Append(y.ToString("F2", CultureInfo.InvariantCulture));
+            if (cue.RollDegrees is float rz)
+                sb.Append("Rz").Append(rz.ToString("F2", CultureInfo.InvariantCulture));
             if (cue.Scale is float s)
                 sb.Append('S').Append(s.ToString("F4", CultureInfo.InvariantCulture));
             sb.Append(';');

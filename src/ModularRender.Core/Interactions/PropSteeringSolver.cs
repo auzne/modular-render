@@ -69,7 +69,7 @@ public static class PropSteeringSolver
                 : 0f;
             var pos = initialTransform.Position + (initialTransform.GetForwardVector() * (forwardMeters * motionScaleFast));
             return new SteeredRootResult(
-                new SceneTransform(pos, initialTransform.YawDegrees, scale),
+                new SceneTransform(pos, initialTransform.YawDegrees, scale, initialTransform.PitchDegrees, initialTransform.RollDegrees),
                 []);
         }
 
@@ -98,16 +98,20 @@ public static class PropSteeringSolver
                 : 0f;
             var pos = initialTransform.Position + (initialTransform.GetForwardVector() * (forwardMeters * motionScaleNoPlan));
             return new SteeredRootResult(
-                new SceneTransform(pos, initialTransform.YawDegrees, scale),
+                new SceneTransform(pos, initialTransform.YawDegrees, scale, initialTransform.PitchDegrees, initialTransform.RollDegrees),
                 []);
         }
 
         var motionScale = scaleRootMotionWithCharacterScale ? scale : 1f;
-        // When prop steering plans are active, still respect any active scale cues immediately.
+        var curPitch = initialTransform.PitchDegrees;
+        var curRoll = initialTransform.RollDegrees;
+        // When prop steering plans are active, still respect any active scale/tilt cues immediately.
         if (hasCues)
         {
             var staticAtTime = TransformCueEvaluator.EvaluateStaticTransform(initialTransform, transformCues, sceneTimeSeconds);
             scale = staticAtTime.Scale;
+            curPitch = staticAtTime.PitchDegrees;
+            curRoll = staticAtTime.RollDegrees;
             motionScale = scaleRootMotionWithCharacterScale ? scale : 1f;
         }
 
@@ -132,7 +136,7 @@ public static class PropSteeringSolver
                 }
 
                 if (localTime <= plan.SteerStartTime)
-                    return new SteeredRootResult(new SceneTransform(curPos, curYaw, scale), []);
+                    return new SteeredRootResult(new SceneTransform(curPos, curYaw, scale, curPitch, curRoll), []);
 
                 cursorTime = plan.SteerStartTime;
             }
@@ -216,7 +220,7 @@ public static class PropSteeringSolver
                         loopYaw = tangentYaw;
                     }
 
-                    return new SteeredRootResult(new SceneTransform(loopPos, loopYaw, scale), []);
+                    return new SteeredRootResult(new SceneTransform(loopPos, loopYaw, scale, curPitch, curRoll), []);
                 }
 
                 var smoothLinear = TimelineMath.EvaluateCurve(KeyframeInterpolation.SmoothStep, progress);
@@ -238,7 +242,7 @@ public static class PropSteeringSolver
                     steeredYaw = TimelineMath.LerpAngleDegrees(travelYaw, targetYaw, TimelineMath.EvaluateCurve(KeyframeInterpolation.SmoothStep, alignT));
                 }
 
-                return new SteeredRootResult(new SceneTransform(steeredPos, steeredYaw, scale), []);
+                return new SteeredRootResult(new SceneTransform(steeredPos, steeredYaw, scale, curPitch, curRoll), []);
             }
 
             // Reached arrival point (or snapped directly if no approach locomotion preceded the anchored node).
@@ -253,7 +257,7 @@ public static class PropSteeringSolver
                 var settlePos = SceneVec3.Lerp(approachPos, anchorPos, smoothT);
                 var ikTargets = BuildAnchorContactIkTargets(plan, settlePos, curYaw, smoothT);
                 return new SteeredRootResult(
-                    new SceneTransform(settlePos, curYaw, scale),
+                    new SceneTransform(settlePos, curYaw, scale, curPitch, curRoll),
                     ikTargets,
                     ActivePropId: plan.Anchor.PropId,
                     ActiveAnchorId: plan.Anchor.AnchorId);
@@ -266,7 +270,7 @@ public static class PropSteeringSolver
             {
                 var ikTargets = BuildAnchorContactIkTargets(plan, curPos, curYaw, 1.0f);
                 return new SteeredRootResult(
-                    new SceneTransform(curPos, curYaw, scale),
+                    new SceneTransform(curPos, curYaw, scale, curPitch, curRoll),
                     ikTargets,
                     ActivePropId: plan.Anchor.PropId,
                     ActiveAnchorId: plan.Anchor.AnchorId);
@@ -280,7 +284,7 @@ public static class PropSteeringSolver
                 var stepOutPos = SceneVec3.Lerp(anchorPos, exitStandPos, smoothExit);
                 var ikTargets = BuildAnchorContactIkTargets(plan, stepOutPos, curYaw, 1.0f - smoothExit);
                 return new SteeredRootResult(
-                    new SceneTransform(stepOutPos, curYaw, scale),
+                    new SceneTransform(stepOutPos, curYaw, scale, curPitch, curRoll),
                     ikTargets,
                     ActivePropId: plan.Anchor.PropId,
                     ActiveAnchorId: plan.Anchor.AnchorId);
@@ -333,7 +337,9 @@ public static class PropSteeringSolver
                 }
 
                 if (cue.Position is SceneVec3 p) curPos = p;
+                if (cue.PitchDegrees is float px && float.IsFinite(px)) curPitch = px;
                 if (cue.YawDegrees is float y && float.IsFinite(y)) curYaw = y;
+                if (cue.RollDegrees is float rz && float.IsFinite(rz)) curRoll = rz;
                 if (cue.Scale is float s && float.IsFinite(s) && s > 0f) scale = s;
                 prevT = cue.StartTime;
             }
@@ -347,7 +353,7 @@ public static class PropSteeringSolver
             }
         }
 
-        return new SteeredRootResult(new SceneTransform(curPos, curYaw, scale), []);
+        return new SteeredRootResult(new SceneTransform(curPos, curYaw, scale, curPitch, curRoll), []);
     }
 
     private static SceneTransform EvaluateFreeRootMotionWithCues(
@@ -361,7 +367,9 @@ public static class PropSteeringSolver
         IReadOnlyList<SceneTransformCue> transformCues)
     {
         var curPos = initialTransform.Position;
+        var curPitch = initialTransform.PitchDegrees;
         var curYaw = initialTransform.YawDegrees;
+        var curRoll = initialTransform.RollDegrees;
         var curScale = float.IsFinite(initialTransform.Scale) && initialTransform.Scale > 0f
             ? initialTransform.Scale
             : 1f;
@@ -392,8 +400,12 @@ public static class PropSteeringSolver
 
             if (cue.Position is SceneVec3 p)
                 curPos = p;
+            if (cue.PitchDegrees is float px && float.IsFinite(px))
+                curPitch = px;
             if (cue.YawDegrees is float y && float.IsFinite(y))
                 curYaw = y;
+            if (cue.RollDegrees is float rz && float.IsFinite(rz))
+                curRoll = rz;
             if (cue.Scale is float s && float.IsFinite(s) && s > 0f)
                 curScale = s;
 
@@ -411,7 +423,7 @@ public static class PropSteeringSolver
             }
         }
 
-        return new SceneTransform(curPos, curYaw, curScale);
+        return new SceneTransform(curPos, curYaw, curScale, curPitch, curRoll);
     }
 
     private static float EvaluateCumulativeDisplacement(
