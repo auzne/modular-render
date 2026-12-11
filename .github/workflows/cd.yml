@@ -119,7 +119,7 @@ jobs:
           fi
 
   package-linux:
-    name: Package Linux Alpha (x86_64)
+    name: Package Linux (x86_64)
     needs: [resolve-release]
     if: needs.resolve-release.outputs.should_package == 'true'
     runs-on: ubuntu-latest
@@ -242,14 +242,14 @@ jobs:
           chmod +x "${STAGE_DIR}/modular-render.x86_64"
 
           # Smoke-test exported Linux binary with Headless CLI deterministic PNG render
-          "${STAGE_DIR}/modular-render.x86_64" --headless -- --render demo --out /tmp/alpha_smoke/frame.png --fps 10 --width 128 --height 72 --end 0.2 --format png
-          test -f /tmp/alpha_smoke/frame_000001.png
+          "${STAGE_DIR}/modular-render.x86_64" --headless -- --render demo --out /tmp/release_smoke/frame.png --fps 10 --width 128 --height 72 --end 0.2 --format png
+          test -f /tmp/release_smoke/frame_000001.png
 
           mkdir -p dist/artifacts
           tar -C dist -czf "dist/artifacts/modular-render-${TAG}-linux-x86_64.tar.gz" \
             "modular-render-${TAG}-linux-x86_64"
 
-      - name: Upload Linux alpha archive
+      - name: Upload Linux archive
         uses: actions/upload-artifact@v6
         with:
           name: modular-render-linux-x86_64
@@ -257,7 +257,7 @@ jobs:
           retention-days: 2
 
   package-windows:
-    name: Package Windows Alpha (x86_64)
+    name: Package Windows (x86_64)
     needs: [resolve-release]
     if: needs.resolve-release.outputs.should_package == 'true'
     runs-on: windows-latest
@@ -380,7 +380,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $artifactsDir | Out-Null
           Compress-Archive -Path $stageDir -DestinationPath (Join-Path $artifactsDir "modular-render-$tag-windows-x86_64.zip") -Force
 
-      - name: Upload Windows alpha archive
+      - name: Upload Windows archive
         uses: actions/upload-artifact@v6
         with:
           name: modular-render-windows-x86_64
@@ -388,7 +388,7 @@ jobs:
           retention-days: 2
 
   package-macos:
-    name: Package macOS Alpha (arm64 + x86_64)
+    name: Package macOS (arm64 + x86_64)
     needs: [resolve-release]
     if: needs.resolve-release.outputs.should_package == 'true'
     runs-on: macos-latest
@@ -451,7 +451,7 @@ jobs:
           mv /tmp/godot_tpl/templates/* "$TPL_DIR/"
           rm -rf "/tmp/${TPL_TPZ}" "/tmp/godot_tpl"
 
-      - name: Generate CI export_presets.cfg and export unsigned macOS universal app bundle
+      - name: Generate CI export_presets.cfg and export macOS universal app bundle
         shell: bash
         run: |
           set -euo pipefail
@@ -514,18 +514,18 @@ jobs:
           cp -R assets/examples/* "${RESOURCES_ASSETS}/examples/"
           cp LICENSE ASSETS_LICENSE.md README.md docs/export-and-packaging.md "${STAGE_DIR}/"
 
-          # Apply ad-hoc signature required by Apple Silicon (arm64) to execute unsigned binaries locally
+          # Apply ad-hoc signature required by Apple Silicon (arm64) to execute binaries locally
           codesign --force --deep --sign - "${APP_BUNDLE}"
 
           # Smoke-test exported macOS universal binary with Headless CLI deterministic PNG render
           EXPORTED_BIN="$(find "${APP_BUNDLE}/Contents/MacOS" -maxdepth 1 -type f -perm +111 | head -n 1)"
-          "${EXPORTED_BIN}" --headless -- --render demo --out /tmp/alpha_smoke_macos/frame.png --fps 10 --width 128 --height 72 --end 0.2 --format png
-          test -f /tmp/alpha_smoke_macos/frame_000001.png
+          "${EXPORTED_BIN}" --headless -- --render demo --out /tmp/release_smoke_macos/frame.png --fps 10 --width 128 --height 72 --end 0.2 --format png
+          test -f /tmp/release_smoke_macos/frame_000001.png
 
           mkdir -p dist/artifacts
           ditto -c -k --sequesterRsrc --keepParent "${STAGE_DIR}" "dist/artifacts/modular-render-${TAG}-macos-universal.zip"
 
-      - name: Upload macOS experimental alpha archive
+      - name: Upload macOS archive
         uses: actions/upload-artifact@v6
         with:
           name: modular-render-macos-universal
@@ -533,7 +533,7 @@ jobs:
           retention-days: 2
 
   publish-release:
-    name: Publish GitHub Alpha Release
+    name: Publish GitHub Release
     needs: [resolve-release, package-linux, package-windows, package-macos]
     if: needs.resolve-release.outputs.is_tag == 'true'
     runs-on: ubuntu-latest

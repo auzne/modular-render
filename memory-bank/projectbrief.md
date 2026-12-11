@@ -16,7 +16,7 @@ An open-source 3D rendering and scene-creation software featuring built-in modul
 - **Extensibility**: Local import of custom characters (`.glb`/`.gltf`/`.fbx`/`.vrm`/`.pmx`/`.pmd`), custom props & sceneries, MMD `.vpd`/`.vmd` motions, recursive folder imports, and portable `.mranim`/`.mrpack` animation packs (with an in-app Pack Creator & Validator) is implemented; a community marketplace/repository is in the future backlog.
 - **Target Platforms**:
   - **Primary**: Linux and Windows (`x86_64`).
-  - **Secondary**: macOS (experimental `universal`/`arm64` CI and ad-hoc-signed `.app` alpha builds active since `v0.10.0`; paid Apple Developer ID/notarization and Windows CA certs are not planned — releases ship with `SHA256SUMS.txt`, optional GPG signatures, and GitHub build provenance attestations).
+  - **Secondary**: macOS (`universal`/`arm64` CI and ad-hoc-signed `.app` builds active since `v0.10.0`; paid Apple Developer ID/notarization and Windows CA certs are not planned — releases ship with `SHA256SUMS.txt`, optional GPG signatures, and GitHub build provenance attestations).
 - **License & Business Model**: Open source, no monetization planned.
   - **Code**: **GPL-3.0** (with explicit exception that user-created scenes and rendered outputs are not bound by GPL).
   - **Built-in Assets**: **CC0 1.0 (Public Domain)** so users face zero attribution or copyleft friction in their renders/projects.
@@ -27,7 +27,7 @@ An open-source 3D rendering and scene-creation software featuring built-in modul
 - Prop Interaction Anchors, analytical Contact IK & Multi-Character Sync Locks (`v0.8.0`–`v0.8.2`),
 - Expanded CC0 Built-in Library, Asset Browser with live 3D previews, Automated Pose Continuity Scoring & Pack Creator/Validator (`v0.9.0`–`v0.9.2`),
 - 30-bone finger/toe retargeting, user-defined `body_types`, Blender-style viewport `G`/`R` transforms, and `.glb`/`.gltf` Scenery Import (`v0.9.3`),
-- Full VRM 0.x/1.0 & native pure-C# MMD (`.pmx`/`.pmd`) support, deterministic SpringBone hair/cloth physics with `BakedBonePoseCache`, experimental macOS CI & alpha builds, Project Files dock, persistent imported character library, mesh-part visibility & timed Part/Physics Cues (`v0.10.0`–`v0.11.0`), and
+- Full VRM 0.x/1.0 & native pure-C# MMD (`.pmx`/`.pmd`) support, deterministic SpringBone hair/cloth physics with `BakedBonePoseCache`, macOS CI & universal builds, Project Files dock, persistent imported character library, mesh-part visibility & timed Part/Physics Cues (`v0.10.0`–`v0.11.0`), and
 - Pure-C# deterministic XPBD Articulated Ragdoll physics with floor/prop/scenery collisions & SpringBone layering (`v0.12.0`), and
 - Detached `Timeline Properties` dock, software-wide Settings & standalone config directories, async GPU hardware video export, native `.fbx` & custom props, Blender-style `G`/`R`/`S` full 3D transforms & instantaneous `SceneTransformCue`s, MMD `.vpd`/`.vmd` motions, dry-run folder import preview, and fallback-free `en` + `pt-BR` localization (`v0.12.1`–`v0.15.2`).
 

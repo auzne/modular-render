@@ -2,9 +2,9 @@
 
 An open-source, cross-platform 3D rendering and scene-creation studio featuring built-in modular animations and character models. Build full 3D scenes without scripting using a **Node Graph + Timeline Hybrid** workflow.
 
-> **Current Status:** **v0.16.0 Alpha (Phase 3 Complete — VRM 0.x/1.0, Native MMD `.pmx`/`.pmd` & Autodesk `.fbx` Support, Deterministic SpringBone Hair/Cloth & XPBD Articulated Ragdoll Physics, Timed Part/Physics Cues, Multi-Layer Compositing, Direct Timeline Animation Placement, Audio Lip-Sync, Prop Anchors & Contact IK, Custom Props & Scenery Import, Blender-Style `G`/`R`/`S` Viewport Transforms, Persistent Asset Libraries, Async GPU-Accelerated Video Export, Software-Wide Settings, Asset Browser & Project Files Dock, and Experimental macOS Universal Builds)** — see [CHANGELOG.md](CHANGELOG.md) and [memory-bank/roadmap.md](memory-bank/roadmap.md).
+> **Current Status:** **v0.16.0 (Phase 3 Complete — VRM 0.x/1.0, Native MMD `.pmx`/`.pmd` & Autodesk `.fbx` Support, Deterministic SpringBone Hair/Cloth & XPBD Articulated Ragdoll Physics, Timed Part/Physics Cues, Multi-Layer Compositing, Direct Timeline Animation Placement, Audio Lip-Sync, Prop Anchors & Contact IK, Custom Props & Scenery Import, Blender-Style `G`/`R`/`S` Viewport Transforms, Persistent Asset Libraries, Async GPU-Accelerated Video Export, Software-Wide Settings, Asset Browser & Project Files Dock, and macOS Universal Builds)** — see [CHANGELOG.md](CHANGELOG.md) and [memory-bank/roadmap.md](memory-bank/roadmap.md).
 
-## Key Features (Available in Alpha)
+## Key Features
 - **No-Code Modular Animation Graph**: Chain modular animations visually in a Godot `GraphEdit` with automatic `enter`/`exit` transitions, multi-point `neutral_points` switching, crossfade blending, creator-defined typed animation parameters (`float`/`bool`/`enum`), atomic clipboard (`Ctrl/Cmd+C/V/X/D`), and project-wide Undo/Redo.
 - **Smart Auto-Connector, Pose Continuity & Visual Compatibility Map**: Browse valid group connections on an interactive directed graph, automatically bridge incompatible stances via shortest-path or seeded Random Bridge (with tag constraints and **Expand into Nodes**), inspect automated **Pose Continuity** quality badges (`Smooth` / `Minor Pop` / `Hard Cut`), and tune seams live with translucent **Amber/Cyan Transition Ghost** onion-skin previews (`O`).
 - **Multi-Layer Timeline Sequencer & Audio Auto Lip-Sync**: Coordinate multiple characters with ordered `BodyPartMask` timeline layers (upper-body/facial compositing over locomotion with `BODY_PART_CONFLICT` diagnostics), audio tracks with deterministic **Auto Lip-Sync** (pure-C# WAV envelope analyzer + Rhubarb Lip Sync JSON cues driving VRM/ARKit/Oculus/MMD vowel morphs or jaw/head fallback), and **Director Assist** smart cameras (*Establishing Wide*, *Medium Tracking*, *Over-the-Shoulder*, *Close-Up Portrait*, *Hero Orbit*) targeting posed `Head`/`Chest` bones with smooth free-orbit handoff (`C`).
@@ -23,13 +23,13 @@ An open-source, cross-platform 3D rendering and scene-creation studio featuring 
 - **Offline Photorealistic Render Bridge** (headless Blender Cycles integration refining Contact IK, SpringBone, and Ragdoll caches)
 - **Liquid Simulation Support** (shader-driven surfaces, baked Mantaflow caches, and optional native C++ GDExtension SPH/FLIP solver)
 
-> **Release Verification:** Automated releases publish `SHA256SUMS.txt`, optional GPG signatures (`SHA256SUMS.txt.asc`), and GitHub Build Provenance Attestations — see [docs/export-and-packaging.md](docs/export-and-packaging.md) for verification instructions and unsigned Windows/macOS launch notes.
+> **Release Verification:** Automated releases publish `SHA256SUMS.txt`, optional GPG signatures (`SHA256SUMS.txt.asc`), and GitHub Build Provenance Attestations — see [docs/export-and-packaging.md](docs/export-and-packaging.md) for verification instructions and Windows/macOS first-launch notes.
 
 ## Technology Stack
 - **Engine**: Godot 4.7+ (.NET)
 - **Languages**: C# (.NET 10) primary + C++ (GDExtension) for future native modules
 - **Architecture**: Pure-C# decoupled domain core (`src/ModularRender.Core`) + Godot 4 `.NET` editor/runtime (`src/ModularRender.App`) + native C++ modules (`src/native`)
-- **Platforms**: Linux (`x86_64`), Windows (`x86_64`), and experimental unsigned macOS Universal (`arm64` + `x86_64`) alpha builds
+- **Platforms**: Linux (`x86_64`), Windows (`x86_64`), and macOS Universal (`arm64` + `x86_64`)
 
 ## Repository Layout
 - `src/ModularRender.Core/` — Engine-agnostic C# domain library (modular animation schema, compatibility graph, solver, timeline compiler, SpringBone & XPBD Ragdoll physics, VRM/MMD parsers, prop steering & Contact IK, pose continuity, lip-sync, ZIP packaging, FFmpeg CLI encoder, CLI parser).

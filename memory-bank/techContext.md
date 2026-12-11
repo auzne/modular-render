@@ -1,7 +1,7 @@
 # Technology Context
 
 ## Confirmed Decisions
-- **Core Engine**: **Godot 4 (.NET build)** — standalone cross-platform desktop app targeting Linux & Windows (`x86_64`) primary, with experimental macOS (`universal` / `arm64`) CI & alpha builds active since `v0.10.0`.
+- **Core Engine**: **Godot 4 (.NET build)** — standalone cross-platform desktop app targeting Linux, Windows (`x86_64`), and macOS (`universal` / `arm64`) builds.
 - **Languages**:
   - **C# (`.NET 10`)**: Primary language for application logic, UI/editor, Node Graph, Timeline, modular animation graph solver, deterministic physics (`SpringBoneSolver` & `RagdollSolver`), and engine-agnostic serialization (enables fast standalone xUnit testing of core domain libraries). Built with `<ImplicitUsings>disable</ImplicitUsings>` and explicit `using` directives (`System.*` sorted first).
   - **C++ (GDExtension)**: Native/performance-critical modules (e.g., future native video/EXR encoders, heavy liquid particle solvers, or offline path-tracing bridges).
