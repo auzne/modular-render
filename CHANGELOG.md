@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-11
+
 ### Added
 - **Character-to-Character Contact Physics — Punches, Shoves & Bumps (`ContactPhysicsModels`, `MultiCharacterContactSolver`, `RagdollSolver`, `CharacterTrack`, `CharacterStageController`, `SequencerInspectorPanel.Character`, `TimelineSequencerPanel.CanvasDraw`, `MainWorkspace`, `en.json`, `pt-BR.json`)**:
   - Added per-character `CharacterContactPhysicsSettings` (`contact_physics`) and a pure-C# deterministic coupled multi-character XPBD solver (`MultiCharacterContactSolver`) stepping all participating characters simultaneously with exact segment-vs-segment capsule collision detection, broadphase culling, and mass-weighted directional impulse transfer into `BakedBonePoseCache`.

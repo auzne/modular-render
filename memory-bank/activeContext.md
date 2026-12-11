@@ -1,7 +1,7 @@
 # Active Context
 
 ## Current Stage
-**Phase 4 In Progress (`v0.16.0` + `[Unreleased]` Steps 4.0–4.1)**:
+**Phase 4 In Progress (`v0.16.1`)**:
 - **Step 4.1 — Character-to-Character Contact Physics (Punches, Shoves & Bumps)**:
   - **Coupled Multi-Character XPBD Contact & Ragdoll Engine (`ContactPhysicsModels`, `MultiCharacterContactSolver`, `RagdollSolver`, `CharacterTrack`, `CharacterStageController`)**: Added per-character `CharacterContactPhysicsSettings` (`contact_physics`) and a deterministic fixed-timestep coupled multi-character XPBD solver (`MultiCharacterContactSolver`) with exact Ericson segment-vs-segment capsule collision detection, mass-weighted directional impulse transfer, three-tier reactions (`Bump` soft collision avoidance, localized `ActiveRecoil` with smooth recovery, and automatic `Knockdown` into full XPBD ragdoll), `ActiveRecoilOnly`/`FullRagdollOnImpact`/`KinematicOnly` modes, `IgnoreSyncedPartners` suppression during `MultiCharacterSyncGroup`s, automatic ragdoll-vs-ragdoll and animated-vs-ragdoll shoving/collisions, and SpringBone hair/cloth layering on top of baked contact poses.
   - **Character Inspector, Timeline Impact Markers & Localization (`SequencerInspectorPanel.Character`, `TimelineSequencerPanel.CanvasDraw`, `MainWorkspace`, `en.json`, `pt-BR.json`)**: Added Character Inspector Contact Physics controls with live bake/impact summary, 4 quick presets (**Fighter**, **Heavy Striker**, **Glass Jaw**, **Soft Bump**), **Re-Bake Contact Physics**, color-coded Timeline impact diamond markers (`Bump` / `Hit:<Region>` / `KO:<Region>`), and full `en`/`pt-BR` localization parity.
