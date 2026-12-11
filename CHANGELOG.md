@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Workspace UI Modularization (`TimelineSequencerPanel`, `SequencerInspectorPanel`, `MainWorkspace`)**: Split the three largest App UI classes into focused, behavior-preserving partial modules (`scripts/UI/Timeline/*.cs`, `scripts/UI/Inspector/*.cs`, and `scripts/Workspace/*.cs`) to prepare clean extension points for Phase 4 features.
+- **CD Workflow Run Title & Artifact Retention (`.github/workflows/cd.yml`)**: Added dynamic `run-name` so `workflow_run`-triggered CD runs display the triggering CI run's commit title (with tag/ref fallback for manual dispatches), and set `retention-days: 2` on CD packaged platform archives (alongside `retention-days: 1` on CI build artifacts).
 
 ### Fixed
 - **Director Assist Camera Teleport on Character Transform Cues (`DirectorAssistSolver`, `CompiledTimeline`)**: Clamped the Director Assist intra-shot smoothing window to the latest active `SceneTransformCue` timestamp on the tracked character (or its active multi-character sync leader), so following camera shots teleport cleanly with the character instead of physically gliding/swinging across pre-teleport coordinates.

@@ -1,4 +1,5 @@
 name: CD
+run-name: "${{ github.event.workflow_run.display_title || (inputs.release_tag != '' && format('CD ({0})', inputs.release_tag)) || format('CD ({0})', github.ref_name) }}"
 
 on:
   workflow_run:
@@ -253,6 +254,7 @@ jobs:
         with:
           name: modular-render-linux-x86_64
           path: dist/artifacts/*.tar.gz
+          retention-days: 2
 
   package-windows:
     name: Package Windows Alpha (x86_64)
@@ -383,6 +385,7 @@ jobs:
         with:
           name: modular-render-windows-x86_64
           path: dist/artifacts/*.zip
+          retention-days: 2
 
   package-macos:
     name: Package macOS Alpha (arm64 + x86_64)
@@ -527,6 +530,7 @@ jobs:
         with:
           name: modular-render-macos-universal
           path: dist/artifacts/*.zip
+          retention-days: 2
 
   publish-release:
     name: Publish GitHub Alpha Release
