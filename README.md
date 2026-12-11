@@ -12,11 +12,11 @@ The application source code, Godot 4 (.NET) desktop studio, built-in CC0 packs, 
 - **Website Changelog (`github/pages`)**: [CHANGELOG.md](CHANGELOG.md)
 
 ## Repository Layout
-- `src/index.html` — Single HTML page with hardcoded English (`en`) as the default locale.
-- `src/i18n.js` — Lightweight vanilla JS localization loader (lazy-loads non-default languages, persists selection in both `?lang=` query parameter and `localStorage`).
-- `src/locales/pt-br.json` — Brazilian Portuguese (`pt-BR`) translation catalog loaded only when selected.
-- `src/styles.css` — Shared flat stylesheet layered on top of Bootstrap 5.
-- `src/.nojekyll` — Disables Jekyll processing when deploying `src/` to GitHub Pages.
+- `index.html` — Single HTML page with hardcoded English (`en`) as the default locale.
+- `js/i18n.js` — Lightweight vanilla JS localization loader (lazy-loads non-default languages, persists selection in both `?lang=` query parameter and `localStorage`).
+- `locales/pt-br.json` — Brazilian Portuguese (`pt-BR`) translation catalog loaded only when selected.
+- `css/styles.css` — Shared flat stylesheet layered on top of Bootstrap 5.
+- `.nojekyll` — Disables Jekyll processing when deploying the repository root to GitHub Pages.
 - `CHANGELOG.md` — Website changelog following Keep a Changelog 1.1.0.
 - `AGENTS.md` — Branch rules, design constraints, commit conventions, and maintenance instructions.
 - `.gitattributes` / `.editorconfig` — Cross-platform LF line-ending and formatting rules.
@@ -25,14 +25,14 @@ The application source code, Godot 4 (.NET) desktop studio, built-in CC0 packs, 
 ## Design & Technical Notes
 - **Static & Lightweight**: Plain HTML, CSS, and vanilla JavaScript using Bootstrap 5 (via jsDelivr CDN) as the only external library.
 - **Visual Style**: Flat solid colors only — no gradient colors and no emojis.
-- **Lazy-Loaded Localization**: English is hardcoded directly in `src/index.html` so no translation files are downloaded by default. Selecting another language from the footer switcher fetches only that locale's JSON file on demand (`src/locales/<lang>.json`), caches it in memory, and saves the selection in both the URL query string (`?lang=pt-br` / `?lang=en`) and `localStorage` (`modular-render.lang`).
+- **Lazy-Loaded Localization**: English is hardcoded directly in `index.html` so no translation files are downloaded by default. Selecting another language from the footer switcher fetches only that locale's JSON file on demand (`locales/<lang>.json`), caches it in memory, and saves the selection in both the URL query string (`?lang=pt-br` / `?lang=en`) and `localStorage` (`modular-render.lang`).
 - **Repository Badges**: Uses flat-square `shields.io` badges for latest release, stars, forks, total commits, last commit on `master`, CI status, and license.
 
 ## Local Preview
-Serve `src/` over a local HTTP server (required so `fetch()` can load `locales/*.json` without browser `file://` CORS restrictions):
+Serve the repository root over a local HTTP server (required so `fetch()` can load `locales/*.json` without browser `file://` CORS restrictions):
 
 ```bash
-python -m http.server --directory src 8000
+python -m http.server 8000
 ```
 
 Then visit `http://localhost:8000/` (English default) or `http://localhost:8000/?lang=pt-br` (Português do Brasil).

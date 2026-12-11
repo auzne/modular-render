@@ -5,16 +5,16 @@ This branch (`github/pages`) exists exclusively for developing and hosting the s
 
 - **Source of Truth**: The application source code, Godot 4 (.NET) desktop studio, built-in packs, and project documentation live on the `master` branch.
 - **Do Not Copy `master` Files Here**: Never copy application source files, binaries, packs, or `memory-bank/` files from `master` into `github/pages`. When updating website copy to reflect project changes, inspect `master` read-only (for example via `git show master:README.md` or `git show master:CHANGELOG.md`).
-- **Website Root**: All static site files live under `src/` (`src/index.html`, `src/styles.css`, `src/i18n.js`, `src/locales/*.json`, `src/.nojekyll`).
+- **Website Root**: All static site files live at the repository root (`index.html`, `css/styles.css`, `js/i18n.js`, `locales/*.json`, `.nojekyll`).
 
 ## Website Design & Technical Rules
 1. **Simplicity First**: Keep the site static (plain HTML, CSS, and minimal vanilla JS) with **Bootstrap 5** (CDN with SRI hashes) as the only allowed library. Do not introduce build toolchains, bundlers, icon fonts, or extra JS/CSS frameworks without user confirmation.
 2. **No Emojis & No Gradients**: Do not use emojis or gradient colors (`linear-gradient`, `radial-gradient`, `conic-gradient`) anywhere in HTML, CSS, JS, or badges. Always use flat styles (such as `style=flat-square`) for `shields.io` badges.
 3. **Single-HTML Lazy-Loaded Localization**:
-   - English (`en`) is hardcoded directly in `src/index.html` as the default locale — do not duplicate HTML files per language and do not create an `en.json` file.
-   - Translatable elements in `src/index.html` use `data-i18n` (plain text), `data-i18n-html` (inline markup such as `<code>` or `<strong>`), or `data-i18n-attr` (`attr:key` pairs for `alt`, `aria-label`, `content`, etc.).
-   - Non-default languages live in `src/locales/<lang>.json` (currently `src/locales/pt-br.json`) and are fetched lazily by `src/i18n.js` only when requested, then cached in memory.
-   - Keep every locale JSON file in full key parity with the `data-i18n*` attributes in `src/index.html`.
+   - English (`en`) is hardcoded directly in `index.html` as the default locale — do not duplicate HTML files per language and do not create an `en.json` file.
+   - Translatable elements in `index.html` use `data-i18n` (plain text), `data-i18n-html` (inline markup such as `<code>` or `<strong>`), or `data-i18n-attr` (`attr:key` pairs for `alt`, `aria-label`, `content`, etc.).
+   - Non-default languages live in `locales/<lang>.json` (currently `locales/pt-br.json`) and are fetched lazily by `js/i18n.js` only when requested, then cached in memory.
+   - Keep every locale JSON file in full key parity with the `data-i18n*` attributes in `index.html`.
    - Language selection lives in the footer at the lower end of the page and is persisted in both the URL query parameter (`?lang=...`) and `localStorage` (`modular-render.lang`), with URL query taking precedence over `localStorage` on page load.
 4. **Repository & Release Links**: Keep repository links (`https://github.com/danilo-zambon/modular-render`), latest release links (`https://github.com/danilo-zambon/modular-render/releases/latest`), and repository statistics badges accurate and pointing to `master` where branch-specific.
 
