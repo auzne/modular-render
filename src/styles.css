@@ -122,3 +122,45 @@ body {
 .site-footer a:focus {
   text-decoration: underline;
 }
+
+.footer-divider {
+  border-top: 1px solid #343a40;
+}
+
+.lang-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.lang-link {
+  display: inline-block;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid #495057;
+  border-radius: 0.2rem;
+  color: #dee2e6;
+  background-color: transparent;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.lang-link:hover,
+.lang-link:focus {
+  border-color: #adb5bd;
+  color: #ffffff;
+  text-decoration: none;
+}
+
+.lang-link.active {
+  background-color: #f8f9fa;
+  border-color: #f8f9fa;
+  color: #212529;
+  font-weight: 600;
+}
+
+.lang-link.active:hover,
+.lang-link.active:focus {
+  color: #212529;
+}
