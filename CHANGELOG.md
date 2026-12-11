@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Character-to-Character Contact Physics — Punches, Shoves & Bumps (`ContactPhysicsModels`, `MultiCharacterContactSolver`, `RagdollSolver`, `CharacterTrack`, `CharacterStageController`, `SequencerInspectorPanel.Character`, `TimelineSequencerPanel.CanvasDraw`, `MainWorkspace`, `en.json`, `pt-BR.json`)**:
+  - Added per-character `CharacterContactPhysicsSettings` (`contact_physics`) and a pure-C# deterministic coupled multi-character XPBD solver (`MultiCharacterContactSolver`) stepping all participating characters simultaneously with exact segment-vs-segment capsule collision detection, broadphase culling, and mass-weighted directional impulse transfer into `BakedBonePoseCache`.
+  - Implemented three-tier contact responses — soft low-speed **Bump** collision avoidance, localized **Active Recoil** with smooth recovery back to animation, and automatic **Knockdown** into full XPBD ragdoll above threshold — alongside `ActiveRecoilOnly`, `FullRagdollOnImpact`, and immovable `KinematicOnly` modes, automatic `IgnoreSyncedPartners` suppression during `MultiCharacterSyncGroup`s, coupled ragdoll-vs-ragdoll and animated-vs-ragdoll shoving/collisions, and automatic SpringBone hair/cloth layering on top of baked contact poses.
+  - Added a **Contact Physics** section in the Character Inspector (live impact counts, 1-click **Fighter** / **Heavy Striker** / **Glass Jaw** / **Soft Bump** presets, **Re-Bake Contact Physics**, Undo/Redo) and color-coded Timeline impact diamond markers (`Bump` / `Hit:<Region>` / `KO:<Region>`) with full `en` and `pt-BR` localization.
+
 ### Changed
 - **Workspace UI Modularization (`TimelineSequencerPanel`, `SequencerInspectorPanel`, `MainWorkspace`)**: Split the three largest App UI classes into focused, behavior-preserving partial modules (`scripts/UI/Timeline/*.cs`, `scripts/UI/Inspector/*.cs`, and `scripts/Workspace/*.cs`) to prepare clean extension points for Phase 4 features.
 - **CD Workflow Run Title, Artifact Retention & Release Naming (`.github/workflows/cd.yml`, `docs/export-and-packaging.md`, `README.md`, `memory-bank/`)**: Added dynamic `run-name` so `workflow_run`-triggered CD runs display the triggering CI run's commit title (with tag/ref fallback for manual dispatches), set `retention-days: 2` on CD packaged platform archives (alongside `retention-days: 1` on CI build artifacts), and removed `experimental`, `alpha`, and `unsigned` qualifiers from CI/CD job/step names and documentation.

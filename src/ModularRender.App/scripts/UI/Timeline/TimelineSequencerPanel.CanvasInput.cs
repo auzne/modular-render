@@ -60,6 +60,7 @@ public sealed partial class TimelineSequencerPanel
         public event Action<bool, float, float>? ZoomWheelRequested;
 
         public bool InvertScrollAxes { get; set; }
+        public Func<IReadOnlyList<ContactImpactEvent>>? ContactImpactProvider { get; set; }
 
         public void BindData(
             SceneProject project,

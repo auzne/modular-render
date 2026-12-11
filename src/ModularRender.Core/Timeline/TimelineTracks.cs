@@ -374,6 +374,13 @@ public sealed record CharacterTrack
     public IReadOnlyList<CharacterRagdollSpan> RagdollSpans { get; init; } = [];
 
     /// <summary>
+    /// Deterministic character-to-character contact physics settings (punches, shoves, bumps,
+    /// localized active-ragdoll recoil, and automatic knockdown into XPBD ragdoll).
+    /// </summary>
+    [JsonPropertyName("contact_physics")]
+    public CharacterContactPhysicsSettings ContactPhysics { get; init; } = new();
+
+    /// <summary>
     /// Returns the ordered timelines for this character (index <c>0</c> = highest priority).
     /// Synthesizes a single Timeline 0 from the legacy scalar fields when <see cref="Timelines"/> is empty.
     /// </summary>
@@ -448,6 +455,9 @@ public sealed record CharacterTrack
                 errors.AddRange(span.Validate(TrackId));
             }
         }
+
+        if (ContactPhysics is not null)
+            errors.AddRange(ContactPhysics.Validate(TrackId));
 
         return errors;
     }

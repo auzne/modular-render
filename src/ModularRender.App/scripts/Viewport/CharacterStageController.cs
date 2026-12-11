@@ -36,7 +36,20 @@ public readonly record struct RagdollActorStatus(
     int SceneryTriangleCount);
 
 /// <summary>
-/// Live secondary-motion &amp; mesh-part inventory summary for a runtime character actor (used by Character &amp; Cue Inspectors).
+/// Live deterministic character-to-character contact physics summary for a runtime character actor.
+/// </summary>
+public readonly record struct ContactPhysicsActorStatus(
+    bool Enabled,
+    bool IsCoupledModeActive,
+    bool IsBaked,
+    int ReceivedImpactCount,
+    int BumpCount,
+    int RecoilCount,
+    int KnockdownCount,
+    int SceneImpactCount);
+
+/// <summary>
+/// Live secondary-motion, ragdoll, contact-physics &amp; mesh-part inventory summary for a runtime character actor.
 /// </summary>
 public readonly record struct SecondaryMotionActorStatus(
     bool HasSimulationData,
@@ -50,7 +63,8 @@ public readonly record struct SecondaryMotionActorStatus(
     IReadOnlyList<SecondaryMotionChainInfo> Chains,
     IReadOnlyList<string> MeshPartNames,
     IReadOnlyList<CharacterMeshPartPreset> MeshPartPresets,
-    RagdollActorStatus RagdollStatus = default);
+    RagdollActorStatus RagdollStatus = default,
+    ContactPhysicsActorStatus ContactPhysicsStatus = default);
 
 /// <summary>
 /// Manages multiple runtime 3D character rigs inside the <see cref="SubViewport"/>,
@@ -68,6 +82,9 @@ public sealed class CharacterStageController
     private readonly Dictionary<string, RuntimeActor> _actors = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CharacterBoneAnchors> _boneAnchorBuffer = new(StringComparer.Ordinal);
     private CompiledTimeline? _lastCompiledTimeline;
+    private string _expectedCoupledContactKey = string.Empty;
+    private CoupledCharacterBakeResult _coupledBakeResult = CoupledCharacterBakeResult.Empty;
+    private int _manualContactRevision;
 
     public CharacterStageController(
         Node sceneParent,
@@ -83,6 +100,12 @@ public sealed class CharacterStageController
     }
 
     public IReadOnlyDictionary<string, CharacterBoneAnchors> LatestBoneAnchors => _boneAnchorBuffer;
+
+    /// <summary>
+    /// Chronological contact impacts detected during the latest coupled multi-character bake
+    /// (for Timeline impact markers &amp; Inspector summaries).
+    /// </summary>
+    public IReadOnlyList<ContactImpactEvent> LatestContactImpacts => _coupledBakeResult.ImpactEvents;
 
     /// <summary>
     /// Optional provider supplying world-space prop boxes &amp; scenery triangles for deterministic Step 3.5 ragdoll baking.
@@ -166,12 +189,47 @@ public sealed class CharacterStageController
 
             actor.Track = track;
             actor.Player.SetTrack(compiledChar.CompiledGraphTrack.HasErrors ? null : compiledChar.CompiledGraphTrack);
+        }
+
+        var anyContactEnabled = false;
+        var anyRagdollEnabled = false;
+        for (var i = 0; i < compiledTimeline.CharacterTracks.Count; i++)
+        {
+            var t = compiledTimeline.CharacterTracks[i].Track;
+            if (t.ContactPhysics is { Enabled: true })
+                anyContactEnabled = true;
+            if (RagdollSpanEvaluator.HasAnyEnabledSpan(t))
+                anyRagdollEnabled = true;
+        }
+
+        var useCoupledContactMode = compiledTimeline.CharacterTracks.Count >= 2 && (anyContactEnabled || anyRagdollEnabled);
+        var sharedColliderFingerprint = (anyContactEnabled || anyRagdollEnabled)
+            ? (WorldColliderProvider?.Invoke().Fingerprint ?? string.Empty)
+            : string.Empty;
+
+        var expectedCoupledKey = useCoupledContactMode
+            ? ComputeCoupledContactCacheKey(compiledTimeline, sharedColliderFingerprint)
+            : string.Empty;
+
+        if (!string.Equals(_expectedCoupledContactKey, expectedCoupledKey, StringComparison.Ordinal))
+        {
+            _expectedCoupledContactKey = expectedCoupledKey;
+            _coupledBakeResult = CoupledCharacterBakeResult.Empty;
+        }
+
+        foreach (var compiledChar in compiledTimeline.CharacterTracks)
+        {
+            var track = compiledChar.Track;
+            if (!_actors.TryGetValue(track.TrackId, out var actor))
+                continue;
 
             var colliderFingerprint = RagdollSpanEvaluator.HasAnyEnabledSpan(track)
-                ? (WorldColliderProvider?.Invoke().Fingerprint ?? string.Empty)
+                ? sharedColliderFingerprint
                 : string.Empty;
 
-            var expectedRagdollKey = ComputeRagdollCacheKey(actor, compiledChar, compiledTimeline.TotalDuration, colliderFingerprint);
+            var expectedRagdollKey = useCoupledContactMode
+                ? expectedCoupledKey
+                : ComputeRagdollCacheKey(actor, compiledChar, compiledTimeline.TotalDuration, colliderFingerprint);
             if (!string.Equals(actor.ExpectedRagdollKey, expectedRagdollKey, StringComparison.Ordinal))
             {
                 actor.ExpectedRagdollKey = expectedRagdollKey;
@@ -203,14 +261,21 @@ public sealed class CharacterStageController
             sample.CharacterStates.Count,
             StringComparer.Ordinal);
 
-        // Pass 0a: Auto-bake deterministic Ragdoll spans on demand whenever invalidated.
-        foreach (var charState in sample.CharacterStates)
+        // Pass 0a: Auto-bake deterministic coupled multi-character Contact Physics + Ragdoll (or single-actor Ragdoll).
+        if (!string.IsNullOrEmpty(_expectedCoupledContactKey))
         {
-            if (!_actors.TryGetValue(charState.TrackId, out var actor))
-                continue;
+            EnsureCoupledContactBaked();
+        }
+        else
+        {
+            foreach (var charState in sample.CharacterStates)
+            {
+                if (!_actors.TryGetValue(charState.TrackId, out var actor))
+                    continue;
 
-            if (charState.IsVisible && !charState.IsMuted)
-                EnsureRagdollBaked(actor);
+                if (charState.IsVisible && !charState.IsMuted)
+                    EnsureRagdollBaked(actor);
+            }
         }
 
         // Pass 0b: Auto-bake deterministic secondary motion (SpringBone) on demand whenever invalidated
@@ -273,8 +338,8 @@ public sealed class CharacterStageController
             }
 
             var totalDurForSync = _lastCompiledTimeline?.TotalDuration ?? 0f;
-            if (RagdollSpanEvaluator.EvaluateAtTime(leaderEntry.Actor.Track, sample.TimeSeconds, totalDurForSync).IsActive ||
-                RagdollSpanEvaluator.EvaluateAtTime(followerEntry.Actor.Track, sample.TimeSeconds, totalDurForSync).IsActive)
+            if (IsActorDynamicallySimulatedAtTime(leaderEntry.Actor, sample.TimeSeconds, totalDurForSync) ||
+                IsActorDynamicallySimulatedAtTime(followerEntry.Actor, sample.TimeSeconds, totalDurForSync))
             {
                 continue;
             }
@@ -385,11 +450,17 @@ public sealed class CharacterStageController
     }
 
     /// <summary>
-    /// Invalidates cached deterministic ragdoll spans (and dependent SpringBone caches) for one or all characters
-    /// so the next evaluation re-bakes ragdoll + hair/cloth from scratch.
+    /// Invalidates cached deterministic ragdoll spans, coupled multi-character contact physics,
+    /// and dependent SpringBone caches so the next evaluation re-bakes from scratch.
     /// </summary>
     public void ForceRebakeRagdoll(string? trackId = null)
     {
+        if (!string.IsNullOrEmpty(_expectedCoupledContactKey))
+        {
+            ForceRebakeContactPhysics();
+            return;
+        }
+
         if (!string.IsNullOrWhiteSpace(trackId))
         {
             if (_actors.TryGetValue(trackId, out var actor))
@@ -418,6 +489,30 @@ public sealed class CharacterStageController
         }
     }
 
+    /// <summary>
+    /// Invalidates the scene-wide coupled contact/ragdoll physics bake (and all dependent SpringBone caches).
+    /// </summary>
+    public void ForceRebakeContactPhysics()
+    {
+        _manualContactRevision++;
+        _coupledBakeResult = CoupledCharacterBakeResult.Empty;
+        if (!string.IsNullOrEmpty(_expectedCoupledContactKey))
+            _expectedCoupledContactKey = $"{_expectedCoupledContactKey}#crev{_manualContactRevision}";
+
+        foreach (var actor in _actors.Values)
+        {
+            actor.ManualRagdollRevision++;
+            actor.BakedRagdollSpans.Clear();
+            actor.BakedRagdollKey = string.Empty;
+            actor.ExpectedRagdollKey = !string.IsNullOrEmpty(_expectedCoupledContactKey)
+                ? _expectedCoupledContactKey
+                : $"{actor.ExpectedRagdollKey}#rrev{actor.ManualRagdollRevision}";
+            actor.ManualBakeRevision++;
+            actor.BakedSecondaryMotion = null;
+            actor.ExpectedBakeKey = $"{actor.ExpectedBakeKey}#rev{actor.ManualBakeRevision}";
+        }
+    }
+
     public bool TryGetSecondaryMotionStatus(string trackId, out SecondaryMotionActorStatus status)
     {
         if (_actors.TryGetValue(trackId, out var actor))
@@ -436,6 +531,7 @@ public sealed class CharacterStageController
                 meshPartNames[i] = actor.Rig.MeshParts[i].PartName;
 
             var ragdollStatus = BuildRagdollStatus(actor);
+            var contactStatus = BuildContactPhysicsStatus(actor);
 
             status = new SecondaryMotionActorStatus(
                 HasSimulationData: rigDef.HasSimulationData,
@@ -449,7 +545,8 @@ public sealed class CharacterStageController
                 Chains: chains,
                 MeshPartNames: meshPartNames,
                 MeshPartPresets: actor.Rig.MeshPartPresets,
-                RagdollStatus: ragdollStatus);
+                RagdollStatus: ragdollStatus,
+                ContactPhysicsStatus: contactStatus);
             return true;
         }
 
@@ -465,6 +562,22 @@ public sealed class CharacterStageController
         {
             if (spans[i].Enabled)
                 enabledCount++;
+        }
+
+        var isCoupled = !string.IsNullOrEmpty(_expectedCoupledContactKey);
+        if (isCoupled)
+        {
+            var coupledBaked = string.Equals(_coupledBakeResult.CacheKey, _expectedCoupledContactKey, StringComparison.Ordinal);
+            var hasCoupledTrack = _coupledBakeResult.TracksByCharacterId.TryGetValue(actor.TrackId, out var cTrack);
+            return new RagdollActorStatus(
+                SpanCount: spans.Count,
+                EnabledSpanCount: enabledCount,
+                IsBaked: coupledBaked && (hasCoupledTrack || enabledCount == 0),
+                BakedSpanCount: coupledBaked ? enabledCount : 0,
+                TotalBakedFrames: hasCoupledTrack ? cTrack!.Cache.FrameCount : 0,
+                SimulatedBoneCount: hasCoupledTrack ? cTrack!.Cache.BoneCount : 0,
+                PropColliderCount: actor.LastRagdollPropColliderCount,
+                SceneryTriangleCount: actor.LastRagdollSceneryTriangleCount);
         }
 
         var totalFrames = 0;
@@ -487,8 +600,80 @@ public sealed class CharacterStageController
             SceneryTriangleCount: actor.LastRagdollSceneryTriangleCount);
     }
 
+    private ContactPhysicsActorStatus BuildContactPhysicsStatus(RuntimeActor actor)
+    {
+        var enabled = actor.Track.ContactPhysics?.Enabled ?? false;
+        var isCoupled = !string.IsNullOrEmpty(_expectedCoupledContactKey);
+        var isBaked = isCoupled && string.Equals(_coupledBakeResult.CacheKey, _expectedCoupledContactKey, StringComparison.Ordinal);
+
+        var received = 0;
+        var bumps = 0;
+        var recoils = 0;
+        var knockdowns = 0;
+        var events = _coupledBakeResult.ImpactEvents;
+        for (var i = 0; i < events.Count; i++)
+        {
+            var evt = events[i];
+            if (!string.Equals(evt.ReceiverTrackId, actor.TrackId, StringComparison.Ordinal))
+                continue;
+
+            received++;
+            switch (evt.ReactionKind)
+            {
+                case ContactReactionKind.Bump:
+                    bumps++;
+                    break;
+                case ContactReactionKind.ActiveRecoil:
+                    recoils++;
+                    break;
+                case ContactReactionKind.Knockdown:
+                    knockdowns++;
+                    break;
+            }
+        }
+
+        return new ContactPhysicsActorStatus(
+            Enabled: enabled,
+            IsCoupledModeActive: isCoupled,
+            IsBaked: isBaked,
+            ReceivedImpactCount: received,
+            BumpCount: bumps,
+            RecoilCount: recoils,
+            KnockdownCount: knockdowns,
+            SceneImpactCount: events.Count);
+    }
+
+    private bool IsActorDynamicallySimulatedAtTime(RuntimeActor actor, float timeSeconds, float totalTimelineDuration)
+    {
+        if (!string.IsNullOrEmpty(_expectedCoupledContactKey) &&
+            _coupledBakeResult.TracksByCharacterId.TryGetValue(actor.TrackId, out var coupledTrack) &&
+            coupledTrack.SampleBlendWeight(timeSeconds) > 0.05f)
+        {
+            return true;
+        }
+
+        return RagdollSpanEvaluator.EvaluateAtTime(actor.Track, timeSeconds, totalTimelineDuration).IsActive;
+    }
+
     private void ApplyBakedRagdollAtTime(RuntimeActor actor, float timeSeconds, float totalTimelineDuration)
     {
+        if (!string.IsNullOrEmpty(_expectedCoupledContactKey))
+        {
+            if (!_coupledBakeResult.TracksByCharacterId.TryGetValue(actor.TrackId, out var coupledTrack) ||
+                coupledTrack.Cache.IsEmpty)
+            {
+                return;
+            }
+
+            var weight = coupledTrack.SampleBlendWeight(timeSeconds);
+            if (weight <= 1e-4f)
+                return;
+
+            if (actor.Player.ApplyBakedBonePoseCache(coupledTrack.Cache, timeSeconds, weight) > 0)
+                actor.Player.ApplyBoneInheritanceRules();
+            return;
+        }
+
         if (actor.BakedRagdollSpans.Count == 0)
             return;
 
@@ -501,6 +686,79 @@ public sealed class CharacterStageController
 
         if (actor.Player.ApplyBakedBonePoseCache(cache, timeSeconds, eval.BlendWeight) > 0)
             actor.Player.ApplyBoneInheritanceRules();
+    }
+
+    private void EnsureCoupledContactBaked()
+    {
+        if (_lastCompiledTimeline is null || string.IsNullOrEmpty(_expectedCoupledContactKey))
+            return;
+
+        if (string.Equals(_coupledBakeResult.CacheKey, _expectedCoupledContactKey, StringComparison.Ordinal))
+            return;
+
+        var timeline = _lastCompiledTimeline;
+        var duration = MathF.Max(0f, timeline.TotalDuration);
+        var colliders = WorldColliderProvider?.Invoke() ?? RagdollWorldColliderSet.Empty;
+
+        var actorInputs = new List<ContactPhysicsActorInput>(timeline.CharacterTracks.Count);
+        var participatingActors = new List<RuntimeActor>(timeline.CharacterTracks.Count);
+
+        for (var i = 0; i < timeline.CharacterTracks.Count; i++)
+        {
+            var ct = timeline.CharacterTracks[i].Track;
+            if (!ct.Visible || ct.Muted || !_actors.TryGetValue(ct.TrackId, out var actor))
+                continue;
+
+            actor.LastRagdollPropColliderCount = colliders.PropBoxes.Count;
+            actor.LastRagdollSceneryTriangleCount = colliders.SceneryTriangles.Count;
+            participatingActors.Add(actor);
+            actorInputs.Add(new ContactPhysicsActorInput(
+                ct.TrackId,
+                ct.ContactPhysics ?? new CharacterContactPhysicsSettings(),
+                ct.RagdollSpans ?? [],
+                actor.RagdollSkeletonAdapter));
+        }
+
+        if (actorInputs.Count == 0)
+        {
+            _coupledBakeResult = new CoupledCharacterBakeResult(
+                _expectedCoupledContactKey,
+                new Dictionary<string, CoupledCharacterBakedTrack>(StringComparer.Ordinal),
+                []);
+            return;
+        }
+
+        var solver = new MultiCharacterContactSolver();
+        _coupledBakeResult = solver.BakeScene(
+            _expectedCoupledContactKey,
+            actorInputs,
+            timeline.SyncGroups,
+            colliders,
+            duration,
+            sampleTime =>
+            {
+                var eval = timeline.Evaluate(sampleTime);
+                for (var a = 0; a < participatingActors.Count; a++)
+                {
+                    var actor = participatingActors[a];
+                    if (!eval.CharactersByTrackId.TryGetValue(actor.TrackId, out var charState))
+                        continue;
+
+                    var wt = charState.WorldTransform;
+                    var rootBasis = Basis.FromEuler(
+                            new Vector3(Mathf.DegToRad(wt.PitchDegrees), Mathf.DegToRad(wt.YawDegrees), Mathf.DegToRad(wt.RollDegrees)),
+                            EulerOrder.Yxz)
+                        .Scaled(Vector3.One * wt.Scale);
+                    var rootWorld = new Transform3D(rootBasis, new Vector3(wt.Position.X, wt.Position.Y, wt.Position.Z));
+                    var skelWorld = rootWorld * actor.SkeletonLocalToRoot;
+
+                    actor.RagdollSkeletonAdapter.UpdateWorldTransform(skelWorld, wt.Scale);
+                    if (charState.IsVisible && !charState.IsMuted)
+                        actor.Player.ApplyEvaluatedState(charState, skelWorld, wt.Scale);
+                    else
+                        actor.Rig.Skeleton.ResetBonePoses();
+                }
+            });
     }
 
     private void EnsureRagdollBaked(RuntimeActor actor)
@@ -684,6 +942,52 @@ public sealed class CharacterStageController
                 }
             },
             isChainActiveAtTime);
+    }
+
+    private string ComputeCoupledContactCacheKey(
+        CompiledTimeline timeline,
+        string colliderFingerprint)
+    {
+        var sb = new StringBuilder(512);
+        sb.Append("coupled#").Append(_manualContactRevision).Append('|')
+          .Append(timeline.TotalDuration.ToString("F3", CultureInfo.InvariantCulture)).Append('|')
+          .Append(colliderFingerprint).Append('|');
+
+        for (var i = 0; i < timeline.SyncGroups.Count; i++)
+        {
+            var sg = timeline.SyncGroups[i];
+            sb.Append("SG:").Append(sg.SyncId).Append(':')
+              .Append(sg.LeaderCharacterTrackId).Append('>')
+              .Append(sg.FollowerCharacterTrackId).Append('@')
+              .Append(sg.StartTime.ToString("F3", CultureInfo.InvariantCulture)).Append('-')
+              .Append(sg.EndTime.ToString("F3", CultureInfo.InvariantCulture)).Append(';');
+        }
+
+        for (var i = 0; i < timeline.CharacterTracks.Count; i++)
+        {
+            var compiledChar = timeline.CharacterTracks[i];
+            var track = compiledChar.Track;
+            _actors.TryGetValue(track.TrackId, out var actor);
+            sb.Append("C:").Append(track.TrackId).Append('|')
+              .Append(actor?.ModelPath ?? string.Empty).Append('|')
+              .Append(track.Visible ? 'V' : 'H').Append(track.Muted ? 'M' : 'A').Append('|')
+              .Append((track.ContactPhysics ?? new CharacterContactPhysicsSettings()).ComputeFingerprint()).Append('|')
+              .Append(RagdollSpanEvaluator.ComputeSpansFingerprint(track, timeline.TotalDuration)).Append('|')
+              .Append(track.InitialTransform.Position.X.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+              .Append(track.InitialTransform.Position.Y.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+              .Append(track.InitialTransform.Position.Z.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+              .Append(track.InitialTransform.PitchDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
+              .Append(track.InitialTransform.YawDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
+              .Append(track.InitialTransform.RollDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
+              .Append(track.InitialTransform.Scale.ToString("F3", CultureInfo.InvariantCulture)).Append('|')
+              .Append(track.EnableRootMotion ? '1' : '0').Append('|')
+              .Append(track.ScaleRootMotionWithCharacterScale ? '1' : '0').Append('|')
+              .Append(TransformCueEvaluator.ComputeFingerprint(track.TransformCues)).Append('|');
+            AppendLayersFingerprint(sb, compiledChar);
+            sb.Append("||");
+        }
+
+        return sb.ToString();
     }
 
     private static string ComputeRagdollCacheKey(

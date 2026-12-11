@@ -379,6 +379,7 @@ public partial class MainWorkspace
 
             ApplyPlaybackTime(_playbackTime);
             _sequencerPanel.RefreshInspector();
+            _sequencerPanel.QueueCanvasRedraw();
         }
         finally
         {

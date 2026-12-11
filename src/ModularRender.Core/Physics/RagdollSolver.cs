@@ -36,10 +36,10 @@ public interface IRagdollSkeletonAdapter
 /// </summary>
 public sealed class RagdollSolver
 {
-    private const float StandardGravity = 9.81f;
-    private const float MaxInheritedSpeed = 24.0f;
-    private const float SpatialGridCellSize = 0.50f;
-    private const int ConstraintIterations = 6;
+    internal const float StandardGravity = 9.81f;
+    internal const float MaxInheritedSpeed = 24.0f;
+    internal const float SpatialGridCellSize = 0.50f;
+    internal const int ConstraintIterations = 6;
 
     /// <summary>
     /// Deterministically simulates and bakes a single <see cref="CharacterRagdollSpan"/> from
@@ -268,123 +268,154 @@ public sealed class RagdollSolver
         // 3. Iterative XPBD constraint & collision projection.
         for (var iter = 0; iter < ConstraintIterations; iter++)
         {
-            // 3a. Distance constraints (exact bone lengths + pelvis/ribcage core structural trusses).
-            for (var c = 0; c < rig.DistanceConstraints.Count; c++)
-            {
-                var dc = rig.DistanceConstraints[c];
-                var pA = particles[dc.IndexA];
-                var pB = particles[dc.IndexB];
+            ProjectRigConstraintsAndWorld(
+                rig,
+                collideFloor,
+                floorHeight,
+                propBoxes,
+                sceneryGrid,
+                selfCollision);
+        }
 
-                var delta = pB.Position - pA.Position;
-                var dist = delta.Length();
-                if (dist < 1e-6f)
+        // 4. Derive post-constraint velocities & apply contact restitution + Coulomb friction.
+        FinalizeRigVelocities(rig, dt, friction, bounciness);
+    }
+
+    internal static void ProjectRigConstraintsAndWorld(
+        RuntimeRagdollRig rig,
+        bool collideFloor,
+        float floorHeight,
+        IReadOnlyList<RagdollOrientedBoxCollider> propBoxes,
+        SpatialTriangleGrid? sceneryGrid,
+        bool selfCollision)
+    {
+        var particles = rig.Particles;
+        var count = particles.Count;
+
+        // 3a. Distance constraints (exact bone lengths + pelvis/ribcage core structural trusses).
+        for (var c = 0; c < rig.DistanceConstraints.Count; c++)
+        {
+            var dc = rig.DistanceConstraints[c];
+            var pA = particles[dc.IndexA];
+            var pB = particles[dc.IndexB];
+
+            var delta = pB.Position - pA.Position;
+            var dist = delta.Length();
+            if (dist < 1e-6f)
+                continue;
+
+            float targetDist;
+            if (dc.IsRange)
+            {
+                if (dist >= dc.MinLength && dist <= dc.MaxLength)
+                    continue;
+                targetDist = dist < dc.MinLength ? dc.MinLength : dc.MaxLength;
+            }
+            else
+            {
+                targetDist = dc.RestLength;
+            }
+
+            var wSum = pA.InverseMass + pB.InverseMass;
+            if (wSum <= 1e-7f)
+                continue;
+
+            var corrMag = ((dist - targetDist) / dist) * dc.Stiffness;
+            var corr = delta * corrMag;
+            pA.Position += corr * (pA.InverseMass / wSum);
+            pB.Position -= corr * (pB.InverseMass / wSum);
+        }
+
+        // 3b. Anatomical joint angle limits (knees, elbows, spine/neck swing cones).
+        ProjectAnatomicalJointLimits(rig);
+
+        // 3c. Self-collision between non-adjacent body parts.
+        if (selfCollision)
+        {
+            for (var s = 0; s < rig.SelfCollisionPairs.Count; s++)
+            {
+                var (ia, ib) = rig.SelfCollisionPairs[s];
+                var pA = particles[ia];
+                var pB = particles[ib];
+                var diff = pB.Position - pA.Position;
+                var minDist = (pA.Radius + pB.Radius) * 0.85f;
+                var distSq = diff.LengthSquared();
+                if (distSq >= minDist * minDist || distSq < 1e-10f)
                     continue;
 
-                float targetDist;
-                if (dc.IsRange)
-                {
-                    if (dist >= dc.MinLength && dist <= dc.MaxLength)
-                        continue;
-                    targetDist = dist < dc.MinLength ? dc.MinLength : dc.MaxLength;
-                }
-                else
-                {
-                    targetDist = dc.RestLength;
-                }
-
+                var dist = MathF.Sqrt(distSq);
                 var wSum = pA.InverseMass + pB.InverseMass;
                 if (wSum <= 1e-7f)
                     continue;
 
-                var corrMag = ((dist - targetDist) / dist) * dc.Stiffness;
-                var corr = delta * corrMag;
-                pA.Position += corr * (pA.InverseMass / wSum);
-                pB.Position -= corr * (pB.InverseMass / wSum);
+                var push = (diff / dist) * (minDist - dist) * 0.65f;
+                pA.Position -= push * (pA.InverseMass / wSum);
+                pB.Position += push * (pB.InverseMass / wSum);
             }
+        }
 
-            // 3b. Anatomical joint angle limits (knees, elbows, spine/neck swing cones).
-            ProjectAnatomicalJointLimits(rig);
+        // 3d. World collisions (Floor, Oriented Prop Boxes, Scenery Triangles).
+        for (var i = 0; i < count; i++)
+        {
+            var p = particles[i];
 
-            // 3c. Self-collision between non-adjacent body parts.
-            if (selfCollision)
+            if (collideFloor)
             {
-                for (var s = 0; s < rig.SelfCollisionPairs.Count; s++)
+                var minY = floorHeight + p.Radius;
+                if (p.Position.Y < minY)
                 {
-                    var (ia, ib) = rig.SelfCollisionPairs[s];
-                    var pA = particles[ia];
-                    var pB = particles[ib];
-                    var diff = pB.Position - pA.Position;
-                    var minDist = (pA.Radius + pB.Radius) * 0.85f;
-                    var distSq = diff.LengthSquared();
-                    if (distSq >= minDist * minDist || distSq < 1e-10f)
-                        continue;
-
-                    var dist = MathF.Sqrt(distSq);
-                    var wSum = pA.InverseMass + pB.InverseMass;
-                    if (wSum <= 1e-7f)
-                        continue;
-
-                    var push = (diff / dist) * (minDist - dist) * 0.65f;
-                    pA.Position -= push * (pA.InverseMass / wSum);
-                    pB.Position += push * (pB.InverseMass / wSum);
+                    p.Position = new Vector3(p.Position.X, minY, p.Position.Z);
+                    p.ContactNormal += Vector3.UnitY;
+                    p.HadContact = true;
                 }
             }
 
-            // 3d. World collisions (Floor, Oriented Prop Boxes, Scenery Triangles).
-            for (var i = 0; i < count; i++)
-            {
-                var p = particles[i];
-
-                if (collideFloor)
-                {
-                    var minY = floorHeight + p.Radius;
-                    if (p.Position.Y < minY)
-                    {
-                        p.Position = new Vector3(p.Position.X, minY, p.Position.Z);
-                        p.ContactNormal += Vector3.UnitY;
-                        p.HadContact = true;
-                    }
-                }
-
-                if (propBoxes.Count > 0)
-                    ResolveSpherePropBoxes(p, propBoxes);
-
-                if (sceneryGrid is not null)
-                    ResolveSphereScenery(p, sceneryGrid);
-            }
-
-            // Segment midpoint collision against prop boxes so limbs don't slice through chair/table edges.
             if (propBoxes.Count > 0)
-            {
-                for (var segIdx = 0; segIdx < rig.LimbSegments.Count; segIdx++)
-                {
-                    var seg = rig.LimbSegments[segIdx];
-                    var pA = particles[seg.IndexA];
-                    var pB = particles[seg.IndexB];
-                    var mid = (pA.Position + pB.Position) * 0.5f;
-                    var midRadius = MathF.Min(pA.Radius, pB.Radius) * 0.90f;
+                ResolveSpherePropBoxes(p, propBoxes);
 
-                    for (var b = 0; b < propBoxes.Count; b++)
+            if (sceneryGrid is not null)
+                ResolveSphereScenery(p, sceneryGrid);
+        }
+
+        // Segment midpoint collision against prop boxes so limbs don't slice through chair/table edges.
+        if (propBoxes.Count > 0)
+        {
+            for (var segIdx = 0; segIdx < rig.LimbSegments.Count; segIdx++)
+            {
+                var seg = rig.LimbSegments[segIdx];
+                var pA = particles[seg.IndexA];
+                var pB = particles[seg.IndexB];
+                var mid = (pA.Position + pB.Position) * 0.5f;
+                var midRadius = MathF.Min(pA.Radius, pB.Radius) * 0.90f;
+
+                for (var b = 0; b < propBoxes.Count; b++)
+                {
+                    if (TryPushSphereOutOfBox(mid, midRadius, propBoxes[b], out var push, out var normal))
                     {
-                        if (TryPushSphereOutOfBox(mid, midRadius, propBoxes[b], out var push, out var normal))
+                        var wSum = pA.InverseMass + pB.InverseMass;
+                        if (wSum > 1e-7f)
                         {
-                            var wSum = pA.InverseMass + pB.InverseMass;
-                            if (wSum > 1e-7f)
-                            {
-                                pA.Position += push * 0.5f;
-                                pB.Position += push * 0.5f;
-                                pA.ContactNormal += normal;
-                                pB.ContactNormal += normal;
-                                pA.HadContact = true;
-                                pB.HadContact = true;
-                            }
+                            pA.Position += push * 0.5f;
+                            pB.Position += push * 0.5f;
+                            pA.ContactNormal += normal;
+                            pB.ContactNormal += normal;
+                            pA.HadContact = true;
+                            pB.HadContact = true;
                         }
                     }
                 }
             }
         }
+    }
 
-        // 4. Derive post-constraint velocities & apply contact restitution + Coulomb friction.
+    internal static void FinalizeRigVelocities(
+        RuntimeRagdollRig rig,
+        float dt,
+        float friction,
+        float bounciness)
+    {
+        var particles = rig.Particles;
+        var count = particles.Count;
         var invDt = 1f / dt;
         for (var i = 0; i < count; i++)
         {
@@ -750,7 +781,7 @@ public sealed class RagdollSolver
         return a + (ab * vn) + (ac * wn);
     }
 
-    private static void ReconstructSkeletonPoseFromParticles(
+    internal static void ReconstructSkeletonPoseFromParticles(
         RuntimeRagdollRig rig,
         IRagdollSkeletonAdapter skeleton)
     {
@@ -851,7 +882,7 @@ public sealed class RagdollSolver
         }
     }
 
-    private static void RecordCurrentPoseToCache(
+    internal static void RecordCurrentPoseToCache(
         RuntimeRagdollRig rig,
         IRagdollSkeletonAdapter skeleton,
         BakedBonePoseCacheBuilder builder,
@@ -865,7 +896,7 @@ public sealed class RagdollSolver
         }
     }
 
-    private static void SampleParticlePositionsFromSkeleton(
+    internal static void SampleParticlePositionsFromSkeleton(
         RuntimeRagdollRig rig,
         IRagdollSkeletonAdapter skeleton,
         Vector3[] output)
@@ -890,7 +921,7 @@ public sealed class RagdollSolver
         }
     }
 
-    private static RuntimeRagdollRig? BuildRig(IRagdollSkeletonAdapter skeleton)
+    internal static RuntimeRagdollRig? BuildRig(IRagdollSkeletonAdapter skeleton, float massScale = 1.0f)
     {
         var hipsIdx = skeleton.FindCanonicalBone(HumanoidBone.Hips);
         if (hipsIdx < 0)
@@ -932,7 +963,8 @@ public sealed class RagdollSolver
         var particles = new List<RagdollParticle>(24);
         var particleByBone = new Dictionary<int, int>();
 
-        int AddBoneParticle(int boneIdx, float mass, float baseRadius, ParticleRole role)
+        var safeMassScale = Math.Clamp(float.IsFinite(massScale) ? massScale : 1.0f, 0.2f, 5.0f);
+        int AddBoneParticle(int boneIdx, float mass, float baseRadius, ParticleRole role, ContactBodyRegion region)
         {
             if (boneIdx < 0)
                 return -1;
@@ -943,14 +975,15 @@ public sealed class RagdollSolver
             particles.Add(new RagdollParticle(
                 boneIdx,
                 skeleton.GetBoneWorldPosition(boneIdx),
-                mass,
+                mass * safeMassScale,
                 baseRadius * bodyScale,
-                role));
+                role,
+                region));
             particleByBone[boneIdx] = idx;
             return idx;
         }
 
-        int AddVirtualTip(int anchorBoneIdx, int parentParticleIdx, Vector3 fallbackDirWorld, float lengthMeters, float mass, float baseRadius, ParticleRole role)
+        int AddVirtualTip(int anchorBoneIdx, int parentParticleIdx, Vector3 fallbackDirWorld, float lengthMeters, float mass, float baseRadius, ParticleRole role, ContactBodyRegion region)
         {
             if (anchorBoneIdx < 0 || parentParticleIdx < 0)
                 return -1;
@@ -967,20 +1000,21 @@ public sealed class RagdollSolver
             particles.Add(new RagdollParticle(
                 boneIndex: -1,
                 tipWorld,
-                mass,
+                mass * safeMassScale,
                 baseRadius * bodyScale,
                 role,
+                region,
                 virtualAnchorBoneIndex: anchorBoneIdx,
                 virtualLocalOffset: localOffset));
             return idx;
         }
 
         // Core trunk particles
-        var pHips = AddBoneParticle(hipsIdx, 14.0f, 0.125f, ParticleRole.Hips);
-        var pSpine = AddBoneParticle(spineIdx, 10.0f, 0.120f, ParticleRole.Torso);
-        var pChest = AddBoneParticle(chestIdx, 13.5f, 0.140f, ParticleRole.Torso);
-        var pNeck = AddBoneParticle(neckIdx, 2.5f, 0.062f, ParticleRole.Torso);
-        var pHead = AddBoneParticle(headIdx, 5.0f, 0.105f, ParticleRole.Head);
+        var pHips = AddBoneParticle(hipsIdx, 14.0f, 0.125f, ParticleRole.Hips, ContactBodyRegion.Hips);
+        var pSpine = AddBoneParticle(spineIdx, 10.0f, 0.120f, ParticleRole.Torso, ContactBodyRegion.Torso);
+        var pChest = AddBoneParticle(chestIdx, 13.5f, 0.140f, ParticleRole.Torso, ContactBodyRegion.Torso);
+        var pNeck = AddBoneParticle(neckIdx, 2.5f, 0.062f, ParticleRole.Torso, ContactBodyRegion.Torso);
+        var pHead = AddBoneParticle(headIdx, 5.0f, 0.105f, ParticleRole.Head, ContactBodyRegion.Head);
 
         // Compute trunk up direction for virtual head top
         var torsoTopP = pChest >= 0 ? pChest : (pSpine >= 0 ? pSpine : pHips);
@@ -989,16 +1023,16 @@ public sealed class RagdollSolver
             : Vector3.UnitY;
         if (upRef.LengthSquared() < 1e-5f)
             upRef = Vector3.UnitY;
-        var pHeadTop = AddVirtualTip(headIdx, pHead, upRef, 0.16f, 2.0f, 0.095f, ParticleRole.Head);
+        var pHeadTop = AddVirtualTip(headIdx, pHead, upRef, 0.16f, 2.0f, 0.095f, ParticleRole.Head, ContactBodyRegion.Head);
 
         // Legs
-        var pLUpperLeg = AddBoneParticle(lUpperLegIdx, 8.5f, 0.085f, ParticleRole.Limb);
-        var pLLowerLeg = AddBoneParticle(lLowerLegIdx, 5.0f, 0.065f, ParticleRole.Limb);
-        var pLFoot = AddBoneParticle(lFootIdx, 2.0f, 0.055f, ParticleRole.Limb);
+        var pLUpperLeg = AddBoneParticle(lUpperLegIdx, 8.5f, 0.085f, ParticleRole.Limb, ContactBodyRegion.LeftLeg);
+        var pLLowerLeg = AddBoneParticle(lLowerLegIdx, 5.0f, 0.065f, ParticleRole.Limb, ContactBodyRegion.LeftLeg);
+        var pLFoot = AddBoneParticle(lFootIdx, 2.0f, 0.055f, ParticleRole.Limb, ContactBodyRegion.LeftLeg);
 
-        var pRUpperLeg = AddBoneParticle(rUpperLegIdx, 8.5f, 0.085f, ParticleRole.Limb);
-        var pRLowerLeg = AddBoneParticle(rLowerLegIdx, 5.0f, 0.065f, ParticleRole.Limb);
-        var pRFoot = AddBoneParticle(rFootIdx, 2.0f, 0.055f, ParticleRole.Limb);
+        var pRUpperLeg = AddBoneParticle(rUpperLegIdx, 8.5f, 0.085f, ParticleRole.Limb, ContactBodyRegion.RightLeg);
+        var pRLowerLeg = AddBoneParticle(rLowerLegIdx, 5.0f, 0.065f, ParticleRole.Limb, ContactBodyRegion.RightLeg);
+        var pRFoot = AddBoneParticle(rFootIdx, 2.0f, 0.055f, ParticleRole.Limb, ContactBodyRegion.RightLeg);
 
         // Determine pelvis-forward direction from Hips->TorsoUp and LeftHip->RightHip
         var torsoUpIdx = pSpine >= 0 ? pSpine : (pChest >= 0 ? pChest : (pHead >= 0 ? pHead : pHeadTop));
@@ -1029,25 +1063,25 @@ public sealed class RagdollSolver
             initForward = Vector3.UnitZ;
         initForward = Vector3.Normalize(initForward);
 
-        var pLFootTip = AddVirtualTip(lFootIdx, pLFoot, initForward, 0.14f, 1.0f, 0.045f, ParticleRole.Limb);
-        var pRFootTip = AddVirtualTip(rFootIdx, pRFoot, initForward, 0.14f, 1.0f, 0.045f, ParticleRole.Limb);
+        var pLFootTip = AddVirtualTip(lFootIdx, pLFoot, initForward, 0.14f, 1.0f, 0.045f, ParticleRole.Limb, ContactBodyRegion.LeftLeg);
+        var pRFootTip = AddVirtualTip(rFootIdx, pRFoot, initForward, 0.14f, 1.0f, 0.045f, ParticleRole.Limb, ContactBodyRegion.RightLeg);
 
         // Arms
-        var pLUpperArm = AddBoneParticle(lUpperArmIdx, 3.5f, 0.065f, ParticleRole.Limb);
-        var pLLowerArm = AddBoneParticle(lLowerArmIdx, 2.3f, 0.055f, ParticleRole.Limb);
-        var pLHand = AddBoneParticle(lHandIdx, 1.1f, 0.046f, ParticleRole.Limb);
+        var pLUpperArm = AddBoneParticle(lUpperArmIdx, 3.5f, 0.065f, ParticleRole.Limb, ContactBodyRegion.LeftArm);
+        var pLLowerArm = AddBoneParticle(lLowerArmIdx, 2.3f, 0.055f, ParticleRole.Limb, ContactBodyRegion.LeftArm);
+        var pLHand = AddBoneParticle(lHandIdx, 1.1f, 0.046f, ParticleRole.Limb, ContactBodyRegion.LeftArm);
         var lHandDir = (pLHand >= 0 && pLLowerArm >= 0)
             ? particles[pLHand].Position - particles[pLLowerArm].Position
             : -initRight;
-        var pLHandTip = AddVirtualTip(lHandIdx, pLHand, lHandDir, 0.12f, 0.6f, 0.038f, ParticleRole.Limb);
+        var pLHandTip = AddVirtualTip(lHandIdx, pLHand, lHandDir, 0.12f, 0.6f, 0.038f, ParticleRole.Limb, ContactBodyRegion.LeftArm);
 
-        var pRUpperArm = AddBoneParticle(rUpperArmIdx, 3.5f, 0.065f, ParticleRole.Limb);
-        var pRLowerArm = AddBoneParticle(rLowerArmIdx, 2.3f, 0.055f, ParticleRole.Limb);
-        var pRHand = AddBoneParticle(rHandIdx, 1.1f, 0.046f, ParticleRole.Limb);
+        var pRUpperArm = AddBoneParticle(rUpperArmIdx, 3.5f, 0.065f, ParticleRole.Limb, ContactBodyRegion.RightArm);
+        var pRLowerArm = AddBoneParticle(rLowerArmIdx, 2.3f, 0.055f, ParticleRole.Limb, ContactBodyRegion.RightArm);
+        var pRHand = AddBoneParticle(rHandIdx, 1.1f, 0.046f, ParticleRole.Limb, ContactBodyRegion.RightArm);
         var rHandDir = (pRHand >= 0 && pRLowerArm >= 0)
             ? particles[pRHand].Position - particles[pRLowerArm].Position
             : initRight;
-        var pRHandTip = AddVirtualTip(rHandIdx, pRHand, rHandDir, 0.12f, 0.6f, 0.038f, ParticleRole.Limb);
+        var pRHandTip = AddVirtualTip(rHandIdx, pRHand, rHandDir, 0.12f, 0.6f, 0.038f, ParticleRole.Limb, ContactBodyRegion.RightArm);
 
         // Build constraints & simulated bone descriptors in topological order.
         var distanceConstraints = new List<DistanceConstraint>(48);
@@ -1310,6 +1344,42 @@ public sealed class RagdollSolver
         if (pRHand >= 0 && pRHandTip >= 0)
             AddSimulatedBone(pRHand, pRHandTip, rArmL >= 0 ? rArmL : armParent);
 
+        // Build character-vs-character contact capsules covering trunk, head, arms/hands, and legs/feet.
+        var contactCapsules = new List<ContactCapsule>(16);
+        void AddCapsule(int a, int b, float radiusScale, ContactBodyRegion region, bool isStrikeExtremity = false)
+        {
+            if (a < 0 || b < 0 || a == b)
+                return;
+            var radius = MathF.Max(particles[a].Radius, particles[b].Radius) * radiusScale;
+            contactCapsules.Add(new ContactCapsule(a, b, radius, region, isStrikeExtremity));
+        }
+
+        if (pHips >= 0 && pChest >= 0)
+            AddCapsule(pHips, pChest, 1.05f, ContactBodyRegion.Torso);
+        else if (pHips >= 0 && pSpine >= 0)
+            AddCapsule(pHips, pSpine, 1.05f, ContactBodyRegion.Torso);
+
+        if (pHead >= 0 && pHeadTop >= 0)
+            AddCapsule(pHead, pHeadTop, 1.05f, ContactBodyRegion.Head);
+        else if (pNeck >= 0 && pHead >= 0)
+            AddCapsule(pNeck, pHead, 1.0f, ContactBodyRegion.Head);
+
+        AddCapsule(pLUpperArm, pLLowerArm, 0.95f, ContactBodyRegion.LeftArm);
+        AddCapsule(pLLowerArm, pLHand, 0.95f, ContactBodyRegion.LeftArm, isStrikeExtremity: true);
+        AddCapsule(pLHand, pLHandTip, 1.15f, ContactBodyRegion.LeftArm, isStrikeExtremity: true);
+
+        AddCapsule(pRUpperArm, pRLowerArm, 0.95f, ContactBodyRegion.RightArm);
+        AddCapsule(pRLowerArm, pRHand, 0.95f, ContactBodyRegion.RightArm, isStrikeExtremity: true);
+        AddCapsule(pRHand, pRHandTip, 1.15f, ContactBodyRegion.RightArm, isStrikeExtremity: true);
+
+        AddCapsule(pLUpperLeg, pLLowerLeg, 0.95f, ContactBodyRegion.LeftLeg);
+        AddCapsule(pLLowerLeg, pLFoot, 0.95f, ContactBodyRegion.LeftLeg, isStrikeExtremity: true);
+        AddCapsule(pLFoot, pLFootTip, 1.10f, ContactBodyRegion.LeftLeg, isStrikeExtremity: true);
+
+        AddCapsule(pRUpperLeg, pRLowerLeg, 0.95f, ContactBodyRegion.RightLeg);
+        AddCapsule(pRLowerLeg, pRFoot, 0.95f, ContactBodyRegion.RightLeg, isStrikeExtremity: true);
+        AddCapsule(pRFoot, pRFootTip, 1.10f, ContactBodyRegion.RightLeg, isStrikeExtremity: true);
+
         return new RuntimeRagdollRig(
             particles,
             distanceConstraints,
@@ -1318,6 +1388,7 @@ public sealed class RagdollSolver
             elbowHinges,
             selfPairs,
             limbSegments,
+            contactCapsules,
             simBones,
             pHips,
             torsoUpIdx,
@@ -1333,7 +1404,7 @@ public sealed class RagdollSolver
             pelvisLocalForward);
     }
 
-    private static float ComputeImpulseWeight(ParticleRole role, RagdollImpulseTarget target)
+    internal static float ComputeImpulseWeight(ParticleRole role, RagdollImpulseTarget target)
     {
         return target switch
         {
@@ -1362,7 +1433,7 @@ public sealed class RagdollSolver
         };
     }
 
-    private static Quaternion ComputeCoreFrame(
+    internal static Quaternion ComputeCoreFrame(
         Vector3 origin,
         Vector3 upPoint,
         Vector3 leftPoint,
@@ -1414,7 +1485,7 @@ public sealed class RagdollSolver
         return Quaternion.Normalize(q);
     }
 
-    private enum ParticleRole
+    internal enum ParticleRole
     {
         Hips,
         Torso,
@@ -1422,7 +1493,14 @@ public sealed class RagdollSolver
         Limb
     }
 
-    private sealed class RagdollParticle
+    internal readonly record struct ContactCapsule(
+        int IndexA,
+        int IndexB,
+        float Radius,
+        ContactBodyRegion Region,
+        bool IsStrikeExtremity);
+
+    internal sealed class RagdollParticle
     {
         public RagdollParticle(
             int boneIndex,
@@ -1430,6 +1508,7 @@ public sealed class RagdollSolver
             float mass,
             float radius,
             ParticleRole role,
+            ContactBodyRegion region = ContactBodyRegion.FullBody,
             int virtualAnchorBoneIndex = -1,
             Vector3 virtualLocalOffset = default)
         {
@@ -1439,6 +1518,7 @@ public sealed class RagdollSolver
             InverseMass = mass > 1e-4f ? 1f / mass : 0f;
             Radius = MathF.Max(0.02f, radius);
             Role = role;
+            Region = region;
             VirtualAnchorBoneIndex = virtualAnchorBoneIndex;
             VirtualLocalOffset = virtualLocalOffset;
         }
@@ -1449,6 +1529,7 @@ public sealed class RagdollSolver
         public float InverseMass { get; }
         public float Radius { get; }
         public ParticleRole Role { get; }
+        public ContactBodyRegion Region { get; }
         public Vector3 Position { get; set; }
         public Vector3 PrevPosition { get; set; }
         public Vector3 Velocity { get; set; }
@@ -1456,7 +1537,7 @@ public sealed class RagdollSolver
         public bool HadContact { get; set; }
     }
 
-    private readonly record struct DistanceConstraint(
+    internal readonly record struct DistanceConstraint(
         int IndexA,
         int IndexB,
         float RestLength,
@@ -1465,18 +1546,18 @@ public sealed class RagdollSolver
         float Stiffness,
         bool IsRange);
 
-    private readonly record struct SwingConeConstraint(
+    internal readonly record struct SwingConeConstraint(
         int GrandParentIndex,
         int JointIndex,
         int ChildIndex,
         float MaxAngleRadians);
 
-    private readonly record struct HingeConstraint(
+    internal readonly record struct HingeConstraint(
         int UpperIndex,
         int MidIndex,
         int LowerIndex);
 
-    private sealed class SimulatedBone
+    internal sealed class SimulatedBone
     {
         public SimulatedBone(
             int boneIndex,
@@ -1511,7 +1592,7 @@ public sealed class RagdollSolver
         public Quaternion LastDeltaFromPrev { get; set; } = Quaternion.Identity;
     }
 
-    private sealed class RuntimeRagdollRig
+    internal sealed class RuntimeRagdollRig
     {
         public RuntimeRagdollRig(
             List<RagdollParticle> particles,
@@ -1521,6 +1602,7 @@ public sealed class RagdollSolver
             List<HingeConstraint> elbowHinges,
             List<(int, int)> selfCollisionPairs,
             List<(int IndexA, int IndexB)> limbSegments,
+            List<ContactCapsule> contactCapsules,
             List<SimulatedBone> simulatedBones,
             int hipsParticleIndex,
             int torsoUpParticleIndex,
@@ -1542,6 +1624,7 @@ public sealed class RagdollSolver
             ElbowHinges = elbowHinges;
             SelfCollisionPairs = selfCollisionPairs;
             LimbSegments = limbSegments;
+            ContactCapsules = contactCapsules;
             SimulatedBones = simulatedBones;
             HipsParticleIndex = hipsParticleIndex;
             TorsoUpParticleIndex = torsoUpParticleIndex;
@@ -1564,6 +1647,7 @@ public sealed class RagdollSolver
         public List<HingeConstraint> ElbowHinges { get; }
         public List<(int, int)> SelfCollisionPairs { get; }
         public List<(int IndexA, int IndexB)> LimbSegments { get; }
+        public List<ContactCapsule> ContactCapsules { get; }
         public List<SimulatedBone> SimulatedBones { get; }
         public int HipsParticleIndex { get; }
         public int TorsoUpParticleIndex { get; }
@@ -1582,7 +1666,7 @@ public sealed class RagdollSolver
     /// <summary>
     /// Uniform 3D spatial hash grid for fast deterministic triangle broadphase queries on imported scenery meshes.
     /// </summary>
-    private sealed class SpatialTriangleGrid
+    internal sealed class SpatialTriangleGrid
     {
         private readonly float _invCellSize;
         private readonly Dictionary<(int X, int Y, int Z), List<int>> _cells = [];

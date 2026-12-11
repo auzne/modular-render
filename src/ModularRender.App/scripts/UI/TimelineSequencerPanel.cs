@@ -393,6 +393,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _inspector.JumpToTimeRequested += t => ScrubRequested?.Invoke(t);
         _inspector.RebakeSecondaryMotionRequested += trackId => RebakeSecondaryMotionRequested?.Invoke(trackId);
         _inspector.RebakeRagdollRequested += trackId => RebakeRagdollRequested?.Invoke(trackId);
+        _inspector.RebakeContactPhysicsRequested += () => RebakeContactPhysicsRequested?.Invoke();
         _inspector.SelectionDeleted += () =>
         {
             ApplySelection(default);
@@ -423,6 +424,15 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     public event Action<SequencerSelection>? SelectionChanged;
     public event Action<string>? RebakeSecondaryMotionRequested;
     public event Action<string>? RebakeRagdollRequested;
+    public event Action? RebakeContactPhysicsRequested;
+
+    public Func<IReadOnlyList<ContactImpactEvent>>? ContactImpactProvider
+    {
+        get => _canvas.ContactImpactProvider;
+        set => _canvas.ContactImpactProvider = value;
+    }
+
+    public void QueueCanvasRedraw() => _canvas.QueueRedraw();
 
     public Func<string, SecondaryMotionActorStatus?>? SecondaryMotionStatusProvider
     {

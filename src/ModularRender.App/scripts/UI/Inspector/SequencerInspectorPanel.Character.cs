@@ -62,10 +62,34 @@ public sealed partial class SequencerInspectorPanel
     private IReadOnlyList<CharacterMeshPartPreset> _currentMeshPresets = [];
     private bool _meshPartsExpanded = true;
 
+    private static readonly ContactPhysicsReactionMode[] ContactReactionModeOrder =
+    [
+        ContactPhysicsReactionMode.ThreeTier,
+        ContactPhysicsReactionMode.ActiveRecoilOnly,
+        ContactPhysicsReactionMode.FullRagdollOnImpact,
+        ContactPhysicsReactionMode.KinematicOnly
+    ];
+
     private Button _addCharStateCueBtn = null!;
     private Button _addCharRagdollSpanBtn = null!;
     private Button _addCharLayerBtn = null!;
     private Button _removeCharBtn = null!;
+
+    // Character-to-Character Contact Physics section (Step 4.1)
+    private Label _charContactStatusLabel = null!;
+    private CheckBox _charContactEnabledCheck = null!;
+    private VBoxContainer _charContactDetailsBox = null!;
+    private OptionButton _charContactModeOption = null!;
+    private SpinBox _charContactMassSpin = null!;
+    private SpinBox _charContactImpactSpin = null!;
+    private SpinBox _charContactRecoilSpeedSpin = null!;
+    private SpinBox _charContactKnockdownSpin = null!;
+    private SpinBox _charContactStiffnessSpin = null!;
+    private SpinBox _charContactRecoverySpin = null!;
+    private CheckBox _charContactHoldKnockdownCheck = null!;
+    private SpinBox _charContactKnockdownDurSpin = null!;
+    private CheckBox _charContactIgnoreSyncCheck = null!;
+    private Button _charRebakeContactBtn = null!;
 
 
     // Character Timeline Layer section
@@ -363,6 +387,130 @@ public sealed partial class SequencerInspectorPanel
         _charBox.AddChild(_charMeshPartsSection);
         _charBox.AddChild(new HSeparator());
 
+        // --- Character-to-Character Contact Physics (Step 4.1) ---
+        _charBox.AddChild(new Label
+        {
+            Text = Loc.T("sequencer_inspector.contact_section_header"),
+            Modulate = new Color(0.95f, 0.78f, 0.52f)
+        });
+
+        _charContactStatusLabel = new Label
+        {
+            Text = Loc.T("sequencer_inspector.contact_status_disabled"),
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Modulate = new Color(0.72f, 0.78f, 0.86f)
+        };
+        _charBox.AddChild(_charContactStatusLabel);
+
+        _charContactEnabledCheck = new CheckBox
+        {
+            Text = Loc.T("sequencer_inspector.contact_enabled"),
+            TooltipText = Loc.T("sequencer_inspector.contact_enabled_tooltip")
+        };
+        _charContactEnabledCheck.Toggled += _ => ApplyCharacterFromUi();
+        _charBox.AddChild(_charContactEnabledCheck);
+
+        _charContactDetailsBox = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Visible = false
+        };
+        _charBox.AddChild(_charContactDetailsBox);
+
+        _charContactModeOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _charContactModeOption.AddItem(Loc.T("sequencer_inspector.contact_mode_three_tier"), 0);
+        _charContactModeOption.AddItem(Loc.T("sequencer_inspector.contact_mode_recoil_only"), 1);
+        _charContactModeOption.AddItem(Loc.T("sequencer_inspector.contact_mode_full_ragdoll"), 2);
+        _charContactModeOption.AddItem(Loc.T("sequencer_inspector.contact_mode_kinematic"), 3);
+        _charContactModeOption.ItemSelected += _ => ApplyCharacterFromUi();
+        _charContactDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.contact_reaction_mode"), _charContactModeOption));
+
+        var contactPresetsRow = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var fighterPresetBtn = new Button { Text = Loc.T("sequencer_inspector.contact_preset_fighter") };
+        fighterPresetBtn.Pressed += () => ApplyContactPhysicsPreset(new CharacterContactPhysicsSettings { Enabled = true });
+        contactPresetsRow.AddChild(fighterPresetBtn);
+
+        var strikerPresetBtn = new Button { Text = Loc.T("sequencer_inspector.contact_preset_striker") };
+        strikerPresetBtn.Pressed += () => ApplyContactPhysicsPreset(new CharacterContactPhysicsSettings
+        {
+            Enabled = true,
+            ReactionMode = ContactPhysicsReactionMode.KinematicOnly,
+            MassKg = 95f,
+            ImpactMultiplier = 2.0f
+        });
+        contactPresetsRow.AddChild(strikerPresetBtn);
+
+        var glassPresetBtn = new Button { Text = Loc.T("sequencer_inspector.contact_preset_glass") };
+        glassPresetBtn.Pressed += () => ApplyContactPhysicsPreset(new CharacterContactPhysicsSettings
+        {
+            Enabled = true,
+            ReactionMode = ContactPhysicsReactionMode.ThreeTier,
+            MassKg = 55f,
+            RecoilSpeedThreshold = 0.9f,
+            KnockdownImpulseThreshold = 1.9f,
+            RecoilMuscleStiffness = 0.40f
+        });
+        contactPresetsRow.AddChild(glassPresetBtn);
+
+        var bumpPresetBtn = new Button { Text = Loc.T("sequencer_inspector.contact_preset_bump") };
+        bumpPresetBtn.Pressed += () => ApplyContactPhysicsPreset(new CharacterContactPhysicsSettings
+        {
+            Enabled = true,
+            ReactionMode = ContactPhysicsReactionMode.ActiveRecoilOnly,
+            ImpactMultiplier = 0.75f,
+            RecoilSpeedThreshold = 1.6f,
+            RecoilMuscleStiffness = 0.80f,
+            RecoverySeconds = 0.45f
+        });
+        contactPresetsRow.AddChild(bumpPresetBtn);
+        _charContactDetailsBox.AddChild(contactPresetsRow);
+
+        _charContactMassSpin = new SpinBox { MinValue = 15.0, MaxValue = 300.0, Step = 5.0, Suffix = "kg" };
+        _charContactMassSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charContactDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.contact_mass"), _charContactMassSpin));
+
+        _charContactImpactSpin = new SpinBox { MinValue = 0.1, MaxValue = 5.0, Step = 0.05, Suffix = "x" };
+        _charContactImpactSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charContactDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.contact_impact_mult"), _charContactImpactSpin));
+
+        _charContactRecoilSpeedSpin = new SpinBox { MinValue = 0.1, MaxValue = 15.0, Step = 0.1, Suffix = "m/s" };
+        _charContactRecoilSpeedSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charContactDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.contact_recoil_speed"), _charContactRecoilSpeedSpin));
+
+        _charContactKnockdownSpin = new SpinBox { MinValue = 0.3, MaxValue = 25.0, Step = 0.1, Suffix = "m/s" };
+        _charContactKnockdownSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charContactDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.contact_knockdown_thresh"), _charContactKnockdownSpin));
+
+        _charContactStiffnessSpin = new SpinBox { MinValue = 0.05, MaxValue = 1.0, Step = 0.05 };
+        _charContactStiffnessSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charContactDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.contact_recoil_stiffness"), _charContactStiffnessSpin));
+
+        _charContactRecoverySpin = new SpinBox { MinValue = 0.1, MaxValue = 5.0, Step = 0.05, Suffix = "s" };
+        _charContactRecoverySpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charContactDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.contact_recovery"), _charContactRecoverySpin));
+
+        _charContactHoldKnockdownCheck = new CheckBox { Text = Loc.T("sequencer_inspector.contact_hold_knockdown") };
+        _charContactHoldKnockdownCheck.Toggled += _ => ApplyCharacterFromUi();
+        _charContactDetailsBox.AddChild(_charContactHoldKnockdownCheck);
+
+        _charContactKnockdownDurSpin = new SpinBox { MinValue = 0.25, MaxValue = 20.0, Step = 0.25, Suffix = "s" };
+        _charContactKnockdownDurSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charContactDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.contact_knockdown_dur"), _charContactKnockdownDurSpin));
+
+        _charContactIgnoreSyncCheck = new CheckBox { Text = Loc.T("sequencer_inspector.contact_ignore_sync") };
+        _charContactIgnoreSyncCheck.Toggled += _ => ApplyCharacterFromUi();
+        _charContactDetailsBox.AddChild(_charContactIgnoreSyncCheck);
+
+        _charRebakeContactBtn = new Button
+        {
+            Text = Loc.T("sequencer_inspector.rebake_contact"),
+            TooltipText = Loc.T("sequencer_inspector.rebake_contact_tooltip")
+        };
+        _charRebakeContactBtn.Pressed += () => RebakeContactPhysicsRequested?.Invoke();
+        _charContactDetailsBox.AddChild(_charRebakeContactBtn);
+
+        _charBox.AddChild(new HSeparator());
+
         _addCharStateCueBtn = new Button
         {
             Text = Loc.T("sequencer_inspector.add_part_cue"),
@@ -572,6 +720,58 @@ public sealed partial class SequencerInspectorPanel
             _charMeshPartsSection.Visible = false;
         }
 
+        var contact = track.ContactPhysics ?? new CharacterContactPhysicsSettings();
+        _charContactEnabledCheck.ButtonPressed = contact.Enabled;
+        _charContactDetailsBox.Visible = contact.Enabled;
+        var modeIdx = Array.IndexOf(ContactReactionModeOrder, contact.ReactionMode);
+        _charContactModeOption.Selected = modeIdx >= 0 ? modeIdx : 0;
+        _charContactMassSpin.Value = contact.MassKg;
+        _charContactImpactSpin.Value = contact.ImpactMultiplier;
+        _charContactRecoilSpeedSpin.Value = contact.RecoilSpeedThreshold;
+        _charContactKnockdownSpin.Value = contact.KnockdownImpulseThreshold;
+        _charContactStiffnessSpin.Value = contact.RecoilMuscleStiffness;
+        _charContactRecoverySpin.Value = contact.RecoverySeconds;
+        _charContactHoldKnockdownCheck.ButtonPressed = contact.HoldKnockdownUntilEnd;
+        _charContactKnockdownDurSpin.Value = contact.KnockdownDurationSeconds;
+        _charContactKnockdownDurSpin.Editable = !contact.HoldKnockdownUntilEnd;
+        _charContactIgnoreSyncCheck.ButtonPressed = contact.IgnoreSyncedPartners;
+
+        if (!contact.Enabled)
+        {
+            _charContactStatusLabel.Text = Loc.T("sequencer_inspector.contact_status_disabled");
+            _charContactStatusLabel.Modulate = new Color(0.68f, 0.76f, 0.84f);
+        }
+        else if (_project.CharacterTracks.Count < 2)
+        {
+            _charContactStatusLabel.Text = Loc.T("sequencer_inspector.contact_status_single");
+            _charContactStatusLabel.Modulate = new Color(0.95f, 0.80f, 0.42f);
+        }
+        else if (physStatus is SecondaryMotionActorStatus csParent && csParent.ContactPhysicsStatus.IsBaked)
+        {
+            var cs = csParent.ContactPhysicsStatus;
+            if (cs.ReceivedImpactCount > 0)
+            {
+                _charContactStatusLabel.Text = Loc.Format(
+                    "sequencer_inspector.contact_status_baked_hits",
+                    cs.ReceivedImpactCount,
+                    cs.BumpCount,
+                    cs.RecoilCount,
+                    cs.KnockdownCount,
+                    cs.SceneImpactCount);
+                _charContactStatusLabel.Modulate = new Color(0.98f, 0.72f, 0.42f);
+            }
+            else
+            {
+                _charContactStatusLabel.Text = Loc.Format("sequencer_inspector.contact_status_baked_none", cs.SceneImpactCount);
+                _charContactStatusLabel.Modulate = new Color(0.55f, 0.90f, 0.72f);
+            }
+        }
+        else
+        {
+            _charContactStatusLabel.Text = Loc.T("sequencer_inspector.contact_status_pending");
+            _charContactStatusLabel.Modulate = new Color(0.86f, 0.84f, 0.62f);
+        }
+
         _removeCharBtn.Disabled = _project.CharacterTracks.Count <= 1;
     }
 
@@ -662,11 +862,54 @@ public sealed partial class SequencerInspectorPanel
                 WindVelocity = new SceneVec3((float)_charPhysicsWindXSpin.Value, existing.SecondaryMotion?.WindVelocity.Y ?? 0f, (float)_charPhysicsWindZSpin.Value),
                 WindTurbulence = (float)_charPhysicsTurbulenceSpin.Value,
                 SimulationFps = Math.Clamp((int)Math.Round(_charPhysicsFpsSpin.Value), 24, 120)
+            },
+            ContactPhysics = (existing.ContactPhysics ?? new CharacterContactPhysicsSettings()) with
+            {
+                Enabled = _charContactEnabledCheck.ButtonPressed,
+                ReactionMode = _charContactModeOption.Selected >= 0 && _charContactModeOption.Selected < ContactReactionModeOrder.Length
+                    ? ContactReactionModeOrder[_charContactModeOption.Selected]
+                    : ContactPhysicsReactionMode.ThreeTier,
+                MassKg = (float)_charContactMassSpin.Value,
+                ImpactMultiplier = (float)_charContactImpactSpin.Value,
+                RecoilSpeedThreshold = (float)_charContactRecoilSpeedSpin.Value,
+                KnockdownImpulseThreshold = (float)_charContactKnockdownSpin.Value,
+                RecoilMuscleStiffness = (float)_charContactStiffnessSpin.Value,
+                RecoverySeconds = (float)_charContactRecoverySpin.Value,
+                HoldKnockdownUntilEnd = _charContactHoldKnockdownCheck.ButtonPressed,
+                KnockdownDurationSeconds = (float)_charContactKnockdownDurSpin.Value,
+                IgnoreSyncedPartners = _charContactIgnoreSyncCheck.ButtonPressed
             }
         };
 
         if (bodyTypesChanged || updated != existing)
             _history.Execute(new UpdateCharacterTrackCommand(_project, updated));
+    }
+
+    private void ApplyContactPhysicsPreset(CharacterContactPhysicsSettings preset)
+    {
+        if (_project is null || _selection.TrackId is not string tid)
+            return;
+
+        var existing = _project.TryGetCharacterTrack(tid);
+        if (existing is null)
+            return;
+
+        var merged = (existing.ContactPhysics ?? new CharacterContactPhysicsSettings()) with
+        {
+            Enabled = preset.Enabled,
+            ReactionMode = preset.ReactionMode,
+            MassKg = preset.MassKg,
+            ImpactMultiplier = preset.ImpactMultiplier,
+            RecoilSpeedThreshold = preset.RecoilSpeedThreshold,
+            KnockdownImpulseThreshold = preset.KnockdownImpulseThreshold,
+            RecoilMuscleStiffness = preset.RecoilMuscleStiffness,
+            RecoverySeconds = preset.RecoverySeconds,
+            HoldKnockdownUntilEnd = preset.HoldKnockdownUntilEnd,
+            KnockdownDurationSeconds = preset.KnockdownDurationSeconds,
+            IgnoreSyncedPartners = preset.IgnoreSyncedPartners
+        };
+
+        _history.Execute(new UpdateCharacterTrackCommand(_project, existing with { ContactPhysics = merged }), allowMerge: false);
     }
 
     private void RebuildPhysicsChainsTree(

@@ -77,11 +77,13 @@ public sealed partial class TimelineSequencerPanel
                     case SequencerRowKind.Character when row.CompiledCharacter is CompiledCharacterTrack cct && row.CompiledLayer is CompiledCharacterTimelineLayer singleLayer:
                         DrawCharacterLayerLane(font, cct, singleLayer, yTop);
                         DrawTransformCueAlignmentTicks(cct.Track.TransformCues, yTop);
+                        DrawContactImpactMarkers(font, cct.Track.TrackId, yTop);
                         break;
 
                     case SequencerRowKind.CharacterGroupHeader when row.CompiledCharacter is CompiledCharacterTrack groupCct:
                         DrawCharacterGroupSummaryLane(font, groupCct, yTop);
                         DrawTransformCueAlignmentTicks(groupCct.Track.TransformCues, yTop);
+                        DrawContactImpactMarkers(font, groupCct.Track.TrackId, yTop);
                         break;
 
                     case SequencerRowKind.CharacterLayer when row.CompiledCharacter is CompiledCharacterTrack layerCct && row.CompiledLayer is CompiledCharacterTimelineLayer compiledLayer:
@@ -422,6 +424,64 @@ public sealed partial class TimelineSequencerPanel
                             ],
                             new Color(1.0f, 0.86f, 0.38f));
                     }
+                }
+            }
+        }
+
+        private void DrawContactImpactMarkers(Font? font, string characterTrackId, float yTop)
+        {
+            var impacts = ContactImpactProvider?.Invoke();
+            if (impacts is null || impacts.Count == 0)
+                return;
+
+            var lastLabelEndX = float.NegativeInfinity;
+            for (var i = 0; i < impacts.Count; i++)
+            {
+                var evt = impacts[i];
+                if (!string.Equals(evt.ReceiverTrackId, characterTrackId, StringComparison.Ordinal))
+                    continue;
+
+                var x = evt.TimeSeconds * _pixelsPerSecond;
+                var color = evt.ReactionKind switch
+                {
+                    ContactReactionKind.Knockdown => new Color(0.96f, 0.28f, 0.30f, 0.96f),
+                    ContactReactionKind.ActiveRecoil => new Color(0.98f, 0.58f, 0.20f, 0.95f),
+                    _ => new Color(0.96f, 0.84f, 0.32f, 0.90f)
+                };
+
+                // Vertical impact tick + top diamond badge on the character lane.
+                DrawLine(new Vector2(x, yTop + 2f), new Vector2(x, yTop + TrackRowHeight - 2f), new Color(color.R, color.G, color.B, 0.60f), 1.5f);
+                var cy = yTop + 8f;
+                const float r = 5f;
+                DrawColoredPolygon(
+                    [
+                        new Vector2(x, cy - r),
+                        new Vector2(x + r, cy),
+                        new Vector2(x, cy + r),
+                        new Vector2(x - r, cy)
+                    ],
+                    color);
+
+                if (font is not null && x > lastLabelEndX + 4f)
+                {
+                    var badge = evt.ReactionKind switch
+                    {
+                        ContactReactionKind.Knockdown => $"KO:{evt.ReceiverRegion}",
+                        ContactReactionKind.ActiveRecoil => $"Hit:{evt.ReceiverRegion}",
+                        _ => "Bump"
+                    };
+                    var badgeW = MathF.Max(34f, (badge.Length * 5.6f) + 6f);
+                    DrawRect(new Rect2(x + 6f, yTop + 2f, badgeW, 13f), new Color(0.08f, 0.09f, 0.12f, 0.86f));
+                    DrawRect(new Rect2(x + 6f, yTop + 2f, badgeW, 13f), color, filled: false, width: 1f);
+                    DrawString(
+                        font,
+                        new Vector2(x + 9f, yTop + 12f),
+                        badge,
+                        HorizontalAlignment.Left,
+                        badgeW - 4f,
+                        10,
+                        color);
+                    lastLabelEndX = x + 6f + badgeW;
                 }
             }
         }

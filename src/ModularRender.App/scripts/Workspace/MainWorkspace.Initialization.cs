@@ -398,6 +398,7 @@ public partial class MainWorkspace
             _characterStage is not null && _characterStage.TryGetSecondaryMotionStatus(trackId, out var status)
                 ? status
                 : null;
+        _sequencerPanel.ContactImpactProvider = () => _characterStage?.LatestContactImpacts ?? [];
         _sequencerPanel.InspectorPanel.EvaluationSampleProvider = () => _lastEvaluationSample;
         _sequencerPanel.RebakeSecondaryMotionRequested += trackId =>
         {
@@ -414,10 +415,23 @@ public partial class MainWorkspace
             _characterStage?.ForceRebakeRagdoll(trackId);
             ApplyPlaybackTime(_playbackTime);
             _sequencerPanel?.RefreshInspector();
+            _sequencerPanel?.QueueCanvasRedraw();
             _notificationsPanel?.Push(
                 NotificationLevel.Success,
                 "Ragdoll Physics Re-Baked",
                 $"Re-baked deterministic Ragdoll (and layered SpringBone) cache for '{trackId}'.");
+        };
+        _sequencerPanel.RebakeContactPhysicsRequested += () =>
+        {
+            _characterStage?.ForceRebakeContactPhysics();
+            ApplyPlaybackTime(_playbackTime);
+            _sequencerPanel?.RefreshInspector();
+            _sequencerPanel?.QueueCanvasRedraw();
+            var impactCount = _characterStage?.LatestContactImpacts.Count ?? 0;
+            _notificationsPanel?.Push(
+                NotificationLevel.Success,
+                "Contact Physics Re-Baked",
+                $"Re-baked deterministic coupled multi-character Contact Physics ({impactCount} impact(s) detected).");
         };
         _sequencerPanel.CameraFollowChanged += enabled =>
         {
