@@ -16,7 +16,7 @@ This branch (`github/pages`) exists exclusively for developing and hosting the s
    - Non-default languages live in `locales/<lang>.json` (currently `locales/pt-br.json`) and are fetched lazily by `js/i18n.js` only when requested, then cached in memory.
    - Keep every locale JSON file in full key parity with the `data-i18n*` attributes in `index.html`.
    - Language selection lives in the footer at the lower end of the page and is persisted in both the URL query parameter (`?lang=...`) and `localStorage` (`modular-render.lang`), with URL query taking precedence over `localStorage` on page load.
-4. **Repository & Release Links**: Keep repository links (`https://github.com/danilo-zambon/modular-render`), latest release links (`https://github.com/danilo-zambon/modular-render/releases/latest`), and repository statistics badges accurate and pointing to `master` where branch-specific.
+4. **Repository & Release Links**: Keep repository links (`https://github.com/auzne/modular-render`), latest release links (`https://github.com/auzne/modular-render/releases/latest`), and repository statistics badges accurate and pointing to `master` where branch-specific.
 
 ## Commit Conventions
 Follow **Conventional Commits** matching the `master` branch history:

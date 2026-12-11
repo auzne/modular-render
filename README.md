@@ -1,14 +1,14 @@
 # modular-render (GitHub Pages)
 
-Static website source for **[modular-render](https://github.com/danilo-zambon/modular-render)**, maintained on the `github/pages` branch.
+Static website source for **[modular-render](https://github.com/auzne/modular-render)**, maintained on the `github/pages` branch.
 
-The application source code, Godot 4 (.NET) desktop studio, built-in CC0 packs, and documentation live on the [`master`](https://github.com/danilo-zambon/modular-render/tree/master) branch. Do not copy application source files or assets from `master` into this branch.
+The application source code, Godot 4 (.NET) desktop studio, built-in CC0 packs, and documentation live on the [`master`](https://github.com/auzne/modular-render/tree/master) branch. Do not copy application source files or assets from `master` into this branch.
 
 ## Links
-- **Repository**: https://github.com/danilo-zambon/modular-render
-- **Latest Release**: https://github.com/danilo-zambon/modular-render/releases/latest
-- **All Releases**: https://github.com/danilo-zambon/modular-render/releases
-- **Application Changelog (`master`)**: https://github.com/danilo-zambon/modular-render/blob/master/CHANGELOG.md
+- **Repository**: https://github.com/auzne/modular-render
+- **Latest Release**: https://github.com/auzne/modular-render/releases/latest
+- **All Releases**: https://github.com/auzne/modular-render/releases
+- **Application Changelog (`master`)**: https://github.com/auzne/modular-render/blob/master/CHANGELOG.md
 - **Website Changelog (`github/pages`)**: [CHANGELOG.md](CHANGELOG.md)
 
 ## Repository Layout
