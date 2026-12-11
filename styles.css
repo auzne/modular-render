@@ -1,0 +1,124 @@
+:root {
+  --mr-bg-subtle: #f8f9fa;
+  --mr-border: #dee2e6;
+  --mr-text-muted: #59636e;
+  --mr-code-bg: #1f2328;
+  --mr-code-fg: #f0f3f6;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  color: #212529;
+  background-color: #ffffff;
+}
+
+.navbar-brand {
+  font-family: var(--bs-font-monospace);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.hero-section {
+  background-color: var(--mr-bg-subtle);
+  border-bottom: 1px solid var(--mr-border);
+}
+
+.section-subtle {
+  background-color: var(--mr-bg-subtle);
+  border-top: 1px solid var(--mr-border);
+  border-bottom: 1px solid var(--mr-border);
+}
+
+.section-heading {
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.eyebrow {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--mr-text-muted);
+}
+
+.badge-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.badge-strip a {
+  display: inline-flex;
+  line-height: 1;
+  text-decoration: none;
+}
+
+.badge-strip img {
+  height: 20px;
+  width: auto;
+  display: block;
+}
+
+.feature-card {
+  border: 1px solid var(--mr-border);
+  border-radius: 0.25rem;
+  background-color: #ffffff;
+}
+
+.feature-card .card-title {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.feature-card .card-text {
+  font-size: 0.9375rem;
+  color: var(--mr-text-muted);
+}
+
+.code-block {
+  background-color: var(--mr-code-bg);
+  color: var(--mr-code-fg);
+  border: 1px solid #30363d;
+  border-radius: 0.25rem;
+  padding: 1rem 1.25rem;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  overflow-x: auto;
+}
+
+.code-block code {
+  color: inherit;
+}
+
+.step-index {
+  display: inline-block;
+  min-width: 1.75rem;
+  font-family: var(--bs-font-monospace);
+  font-weight: 600;
+  color: #0d6efd;
+}
+
+.spec-label {
+  width: 32%;
+}
+
+.site-footer {
+  background-color: #212529;
+  color: #adb5bd;
+}
+
+.site-footer a {
+  color: #f8f9fa;
+  text-decoration: none;
+}
+
+.site-footer a:hover,
+.site-footer a:focus {
+  text-decoration: underline;
+}
