@@ -1,0 +1,834 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Godot;
+using ModularRender.App.UI;
+using ModularRender.Core.Animations;
+using ModularRender.Core.Interactions;
+using ModularRender.Core.Packaging;
+using ModularRender.Core.Packs;
+using ModularRender.Core.Rigging;
+using ModularRender.Core.SceneGraph;
+using ModularRender.Core.Timeline;
+
+namespace ModularRender.App;
+
+public partial class MainWorkspace
+{
+    private void ApplyCharacterModelToActiveTrack(PackCharacterAsset characterAsset)
+    {
+        if (RejectEditWhilePlaying())
+            return;
+
+        var targetTrackId = _activeCharacterTrackId ?? _project.CharacterTracks.FirstOrDefault()?.TrackId;
+        if (targetTrackId is null || _project.TryGetCharacterTrack(targetTrackId) is not CharacterTrack existing)
+            return;
+
+        var updated = existing with
+        {
+            PackId = characterAsset.PackId,
+            CharacterAssetPath = characterAsset.Entry.File,
+            BodyTypes = characterAsset.Entry.BodyTypes.Count > 0 ? characterAsset.Entry.BodyTypes : existing.BodyTypes,
+            InitialTransform = existing.InitialTransform with { Scale = characterAsset.Entry.DefaultScale }
+        };
+
+        _commandHistory.Execute(new UpdateCharacterTrackCommand(_project, updated), allowMerge: false);
+        SetStatus(Loc.Format("workspace.applied_char_to_track", characterAsset.Entry.DisplayName, existing.DisplayName), isError: false);
+    }
+
+    private static CharacterImportDialog.ImportedCharacterSpec ToImportedSpec(ImportedCharacterRecord record)
+        => new(record.FilePath, record.DisplayName, record.Scale, record.BodyTypes, record.FormatLabel);
+
+    private void RememberImportedCharacter(CharacterImportDialog.ImportedCharacterSpec spec)
+    {
+        _userCharacterLibrary?.Upsert(
+            spec.FilePath,
+            spec.DisplayName,
+            spec.Scale,
+            spec.BodyTypes,
+            spec.FormatLabel);
+        _assetBrowserPanel?.Refresh();
+    }
+
+    private void SaveImportedCharacterToLibrary(CharacterImportDialog.ImportedCharacterSpec spec)
+    {
+        RememberImportedCharacter(spec);
+        SetStatus(Loc.Format("workspace.saved_char_to_library", spec.DisplayName), isError: false);
+    }
+
+    private void RemoveImportedCharacterFromLibrary(ImportedCharacterRecord record)
+    {
+        if (_userCharacterLibrary is not null && _userCharacterLibrary.Remove(record.FilePath))
+        {
+            _assetBrowserPanel?.Refresh();
+            SetStatus(Loc.Format("workspace.removed_char_from_library", record.DisplayName), isError: false);
+        }
+    }
+
+    private void ApplyImportedCharacterToActiveTrack(CharacterImportDialog.ImportedCharacterSpec spec)
+    {
+        if (RejectEditWhilePlaying())
+            return;
+
+        RememberImportedCharacter(spec);
+        var targetTrackId = _activeCharacterTrackId ?? _project.CharacterTracks.FirstOrDefault()?.TrackId;
+        if (targetTrackId is null || _project.TryGetCharacterTrack(targetTrackId) is not CharacterTrack existing)
+            return;
+
+        var updated = existing with
+        {
+            PackId = null,
+            CharacterAssetPath = spec.FilePath,
+            BodyTypes = spec.BodyTypes,
+            InitialTransform = existing.InitialTransform with { Scale = spec.Scale }
+        };
+
+        _commandHistory.Execute(new UpdateCharacterTrackCommand(_project, updated), allowMerge: false);
+        SetStatus(Loc.Format("workspace.applied_imported_model", spec.DisplayName, existing.DisplayName), isError: false);
+    }
+
+    private void SpawnImportedCharacterTrack(CharacterImportDialog.ImportedCharacterSpec spec)
+    {
+        if (RejectEditWhilePlaying())
+            return;
+
+        RememberImportedCharacter(spec);
+        var idx = _addedActorCounter++;
+        var trackId = $"char_actor_{idx}";
+        var graphId = $"graph_actor_{idx}";
+
+        var existingCount = _project.CharacterTracks.Count;
+        var side = existingCount % 2 == 0 ? -1f : 1f;
+        var ring = (existingCount + 1) / 2;
+        var pos = new SceneVec3(side * 1.15f * ring, 0f, -0.4f * ring);
+        var yaw = side < 0f ? 20f : -20f;
+        var tint = CharacterAccentPalette[existingCount % CharacterAccentPalette.Length];
+
+        var newGraph = new SceneFlowGraph(graphId);
+        newGraph.AddNode(new SceneFlowNode
+        {
+            NodeId = "n_stand",
+            AnimationId = "builtin_starter/idle:stand_relaxed",
+            Label = "Relaxed Stand",
+            Position = new GraphPosition(40f, 110f),
+            Parameters = new NodeParameters { DurationSeconds = 2.0f }
+        });
+        newGraph.SetEntryNode("n_stand");
+
+        var newTrack = new CharacterTrack
+        {
+            TrackId = trackId,
+            DisplayName = spec.DisplayName,
+            GraphId = graphId,
+            PackId = null,
+            CharacterAssetPath = spec.FilePath,
+            BodyTypes = spec.BodyTypes,
+            StartOffsetSeconds = MathF.Round(_playbackTime, 2),
+            InitialTransform = new SceneTransform(pos, yawDegrees: yaw, scale: spec.Scale),
+            TintColor = tint
+        };
+
+        _activeCharacterTrackId = trackId;
+        _commandHistory.Execute(new AddCharacterTrackCommand(_project, newTrack, newGraph), allowMerge: false);
+        SetStatus(Loc.Format("workspace.imported_char", spec.DisplayName, Path.GetFileName(spec.FilePath)), isError: false);
+    }
+
+    private void AddScenePropFromBrowser(ScenePropKind kind)
+    {
+        if (RejectEditWhilePlaying())
+            return;
+
+        var propIdx = _project.Props.Count + 1;
+        var propId = $"prop_{kind.ToString().ToLowerInvariant()}_{propIdx}";
+        while (_project.TryGetProp(propId) is not null)
+            propId = $"prop_{kind.ToString().ToLowerInvariant()}_{++propIdx}";
+
+        var offsetX = (propIdx - 1) * 0.9f;
+        var prop = SceneProp.CreatePreset(
+            propId,
+            kind,
+            new SceneTransform(new SceneVec3(offsetX, 0f, 1.5f), yawDegrees: 180f, scale: 1.0f));
+        _commandHistory.Execute(new AddScenePropCommand(_project, prop), allowMerge: false);
+        _sequencerPanel?.SelectItem(new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: propId));
+    }
+
+    private void PromptImportCustomProp()
+    {
+        if (_propFileDialog is null)
+        {
+            _propFileDialog = new FileDialog
+            {
+                Title = Loc.T("workspace.import_prop_title"),
+                FileMode = FileDialog.FileModeEnum.OpenFile,
+                Access = FileDialog.AccessEnum.Filesystem,
+                UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
+                Filters = ["*.glb, *.gltf, *.fbx ; 3D Props (glTF 2.0 / FBX)"],
+                Size = new Vector2I(760, 500)
+            };
+            _propFileDialog.FileSelected += ImportCustomPropFromFile;
+            AddChild(_propFileDialog);
+        }
+        else
+        {
+            _propFileDialog.UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true);
+        }
+
+        _propFileDialog.PopupCentered();
+    }
+
+    private void ImportCustomPropFromFile(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        {
+            SetStatus(Loc.Format("workspace.prop_not_found", filePath), isError: true);
+            return;
+        }
+
+        var fullPath = Path.GetFullPath(filePath);
+        var displayName = Path.GetFileNameWithoutExtension(fullPath);
+        if (string.IsNullOrWhiteSpace(displayName))
+            displayName = $"Prop {_project.Props.Count + 1}";
+
+        _userPropLibrary?.Upsert(fullPath, displayName, ImportedPropRole.Prop);
+        SpawnCustomMeshProp(fullPath, displayName, scale: 1.0f);
+        _assetBrowserPanel?.Refresh();
+    }
+
+    private void SpawnImportedPropFromLibrary(ImportedPropRecord record)
+    {
+        if (!File.Exists(record.FilePath))
+        {
+            SetStatus(Loc.Format("workspace.prop_not_found", record.FilePath), isError: true);
+            return;
+        }
+
+        SpawnCustomMeshProp(record.FilePath, record.DisplayName, record.Scale);
+    }
+
+    private void SpawnCustomMeshProp(string filePath, string displayName, float scale)
+    {
+        if (RejectEditWhilePlaying())
+            return;
+
+        var idx = _project.Props.Count + 1;
+        var propId = $"prop_{idx}";
+        while (_project.TryGetProp(propId) is not null)
+            propId = $"prop_{++idx}";
+
+        var offsetX = (_project.Props.Count % 2 == 0 ? 1f : -1f) * (0.9f + (_project.Props.Count / 2) * 0.8f);
+        var prop = SceneProp.CreatePreset(
+            propId,
+            ScenePropKind.CustomMesh,
+            new SceneTransform(new SceneVec3(offsetX, 0f, 1.2f), yawDegrees: 0f, scale: Math.Clamp(scale, 0.05f, 100f)),
+            displayName) with
+        {
+            CustomAssetPath = Path.GetFullPath(filePath)
+        };
+
+        _commandHistory.Execute(new AddScenePropCommand(_project, prop), allowMerge: false);
+        _sequencerPanel?.SelectItem(new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: propId));
+        SetStatus(Loc.Format("workspace.imported_prop", displayName, Path.GetFileName(filePath)), isError: false);
+    }
+
+    private void SpawnImportedSceneryFromLibrary(ImportedPropRecord record)
+    {
+        if (!File.Exists(record.FilePath))
+        {
+            SetStatus(Loc.Format("workspace.scenery_not_found", record.FilePath), isError: true);
+            return;
+        }
+
+        ImportSceneryFromFile(record.FilePath);
+    }
+
+    private void RemoveImportedPropFromLibrary(ImportedPropRecord record)
+    {
+        if (_userPropLibrary is not null && _userPropLibrary.Remove(record.FilePath))
+        {
+            _assetBrowserPanel?.Refresh();
+            SetStatus(Loc.Format("workspace.removed_prop", record.DisplayName), isError: false);
+        }
+    }
+
+    private void RememberImportedPackArchive(string archivePath, AnimationPackManifest manifest)
+    {
+        if (_userPackLibrary is null || _builtinPackIds.Contains(manifest.PackId))
+            return;
+
+        _userPackLibrary.Upsert(
+            archivePath,
+            manifest.PackId,
+            manifest.Name,
+            manifest.Version,
+            manifest.Animations.Count,
+            manifest.Characters.Count);
+        _assetBrowserPanel?.Refresh();
+    }
+
+    private void RemoveImportedPackFromLibrary(ImportedPackRecord record)
+    {
+        if (_userPackLibrary is null)
+            return;
+
+        var removedStore = _userPackLibrary.Remove(record.PackId) || _userPackLibrary.Remove(record.FilePath);
+        var unloaded = false;
+        if (!_builtinPackIds.Contains(record.PackId))
+        {
+            unloaded = _animationLibrary.UnregisterPack(record.PackId);
+            _assetResolver.UnregisterPack(record.PackId);
+        }
+
+        if (removedStore || unloaded)
+        {
+            RebuildCompatibilityGraphAndRefresh();
+            SetStatus(Loc.Format("workspace.removed_pack", record.DisplayName), isError: false);
+        }
+    }
+
+    private void PromptImportScenery()
+    {
+        if (_sceneryFileDialog is null)
+        {
+            _sceneryFileDialog = new FileDialog
+            {
+                Title = Loc.T("workspace.import_scenery_title"),
+                FileMode = FileDialog.FileModeEnum.OpenFile,
+                Access = FileDialog.AccessEnum.Filesystem,
+                UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
+                Filters = ["*.glb, *.gltf, *.fbx ; 3D Scenery (glTF 2.0 / FBX)"],
+                Size = new Vector2I(760, 500)
+            };
+            _sceneryFileDialog.FileSelected += ImportSceneryFromFile;
+            AddChild(_sceneryFileDialog);
+        }
+        else
+        {
+            _sceneryFileDialog.UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true);
+        }
+
+        _sceneryFileDialog.PopupCentered();
+    }
+
+    private void ImportSceneryFromFile(string filePath)
+    {
+        if (RejectEditWhilePlaying())
+            return;
+
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        {
+            SetStatus(Loc.Format("workspace.scenery_not_found", filePath), isError: true);
+            return;
+        }
+
+        var idx = _project.Sceneries.Count + 1;
+        var sceneryId = $"scenery_{idx}";
+        while (_project.TryGetScenery(sceneryId) is not null)
+            sceneryId = $"scenery_{++idx}";
+
+        var displayName = Path.GetFileNameWithoutExtension(filePath);
+        if (string.IsNullOrWhiteSpace(displayName))
+            displayName = $"Scenery {idx}";
+
+        var fullPath = Path.GetFullPath(filePath);
+        _userPropLibrary?.Upsert(fullPath, displayName, ImportedPropRole.Scenery);
+
+        var scenery = new SceneScenery
+        {
+            SceneryId = sceneryId,
+            DisplayName = displayName,
+            AssetPath = fullPath,
+            Transform = SceneTransform.Identity,
+            Visible = true,
+            HideReferenceFloor = true
+        };
+
+        _commandHistory.Execute(new AddSceneSceneryCommand(_project, scenery), allowMerge: false);
+        _sequencerPanel?.SelectItem(new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: sceneryId));
+        _assetBrowserPanel?.Refresh();
+        SetStatus(Loc.Format("workspace.imported_scenery", displayName, Path.GetFileName(filePath)), isError: false);
+    }
+
+    private void SpawnNewCharacterTrack(PackCharacterAsset? characterAsset = null)
+    {
+        if (RejectEditWhilePlaying())
+            return;
+
+        var idx = _addedActorCounter++;
+        var trackId = $"char_actor_{idx}";
+        var graphId = $"graph_actor_{idx}";
+
+        // Place new actors in an alternating studio arc so they never overlap existing characters.
+        var existingCount = _project.CharacterTracks.Count;
+        var side = existingCount % 2 == 0 ? -1f : 1f;
+        var ring = (existingCount + 1) / 2;
+        var pos = new SceneVec3(side * 1.15f * ring, 0f, -0.4f * ring);
+        var yaw = side < 0f ? 20f : -20f;
+        var tint = CharacterAccentPalette[existingCount % CharacterAccentPalette.Length];
+
+        var newGraph = new SceneFlowGraph(graphId);
+        newGraph.AddNode(new SceneFlowNode
+        {
+            NodeId = "n_stand",
+            AnimationId = "builtin_starter/idle:stand_relaxed",
+            Label = "Relaxed Stand",
+            Position = new GraphPosition(40f, 110f),
+            Parameters = new NodeParameters { DurationSeconds = 1.4f }
+        });
+        newGraph.AddNode(new SceneFlowNode
+        {
+            NodeId = "n_wave",
+            AnimationId = "builtin_starter/emote:wave_hello",
+            Label = "Wave Hello",
+            Position = new GraphPosition(310f, 110f)
+        });
+        newGraph.AddLink(new SceneFlowLink { LinkId = "l_init", FromNodeId = "n_stand", ToNodeId = "n_wave" });
+        newGraph.SetEntryNode("n_stand");
+
+        var newTrack = new CharacterTrack
+        {
+            TrackId = trackId,
+            DisplayName = characterAsset is not null ? $"{characterAsset.Entry.DisplayName} {idx}" : $"Actor {idx}",
+            GraphId = graphId,
+            PackId = characterAsset?.PackId ?? "builtin_starter",
+            CharacterAssetPath = characterAsset?.Entry.File ?? "characters/humanoid_mannequin.glb",
+            BodyTypes = characterAsset?.Entry.BodyTypes is { Count: > 0 } bts ? bts : ["humanoid"],
+            StartOffsetSeconds = MathF.Round(_playbackTime, 2),
+            InitialTransform = new SceneTransform(pos, yawDegrees: yaw, scale: characterAsset?.Entry.DefaultScale ?? 1.0f),
+            TintColor = tint
+        };
+
+        _activeCharacterTrackId = trackId;
+        _commandHistory.Execute(new AddCharacterTrackCommand(_project, newTrack, newGraph), allowMerge: false);
+    }
+
+    // -------------------------------------------------------------------------
+    // Imported Asset Rename, Missing Asset Locate/Relink, MMD .vpd/.vmd & Folder Import
+    // -------------------------------------------------------------------------
+
+    private void SyncUserMotionsPackIntoLibrary()
+    {
+        _assetResolver.ClearVirtualFiles(UserMmdMotionsPackId);
+
+        if (_userMotionLibrary is null || _userMotionLibrary.Entries.Count == 0)
+        {
+            _animationLibrary.UnregisterPack(UserMmdMotionsPackId);
+            return;
+        }
+
+        var animations = new List<ModularAnimation>();
+        foreach (var rec in _userMotionLibrary.Entries)
+        {
+            if (!File.Exists(rec.FilePath))
+                continue;
+
+            var ext = Path.GetExtension(rec.FilePath).ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(ext))
+                ext = rec.IsPose ? ".vpd" : ".vmd";
+
+            var virtualRelPath = $"clips/{rec.AnimationId}{ext}";
+            _assetResolver.RegisterVirtualFile(UserMmdMotionsPackId, virtualRelPath, rec.FilePath);
+
+            animations.Add(new ModularAnimation
+            {
+                SchemaVersion = 1,
+                PackId = UserMmdMotionsPackId,
+                GroupId = rec.IsPose ? "mmd_pose" : "mmd_motion",
+                AnimationId = rec.AnimationId,
+                DisplayName = rec.DisplayName,
+                Loop = rec.IsPose,
+                MotionMode = MotionMode.InPlace,
+                Main = new AnimationClipRef(
+                    virtualRelPath,
+                    Path.GetFileNameWithoutExtension(rec.FilePath),
+                    MathF.Max(0.1f, rec.DurationSeconds)),
+                NeutralPoints = [0.0f],
+                DefaultBlendSeconds = 0.18f,
+                ParentGroups = ["idle", "locomotion", "emote", "mmd_pose", "mmd_motion"],
+                EntryStance = "any",
+                ExitStance = "any",
+                Tags = [rec.IsPose ? "vpd" : "vmd", "mmd"]
+            });
+        }
+
+        if (animations.Count == 0)
+        {
+            _animationLibrary.UnregisterPack(UserMmdMotionsPackId);
+            return;
+        }
+
+        var manifest = new AnimationPackManifest
+        {
+            SchemaVersion = 1,
+            PackId = UserMmdMotionsPackId,
+            Name = "Imported MMD Poses & Motions",
+            Version = "1.0.0",
+            Author = "User Library",
+            License = "Custom",
+            Description = "Standalone imported MMD .vpd poses and .vmd motions.",
+            Animations = animations
+        };
+        _animationLibrary.RegisterOrReplacePack(manifest);
+    }
+
+    private void PromptImportMmdMotion()
+    {
+        if (_mmdMotionFileDialog is null)
+        {
+            _mmdMotionFileDialog = new FileDialog
+            {
+                Title = Loc.T("workspace.import_mmd_title"),
+                FileMode = FileDialog.FileModeEnum.OpenFile,
+                Access = FileDialog.AccessEnum.Filesystem,
+                UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
+                Filters = ["*.vpd, *.vmd ; MMD Pose / Motion (.vpd, .vmd)"],
+                Size = new Vector2I(760, 500)
+            };
+            _mmdMotionFileDialog.FileSelected += path =>
+            {
+                if (TryImportMmdMotionFile(path, displayNameOverride: null, out var imported, out var err))
+                {
+                    SyncUserMotionsPackIntoLibrary();
+                    RebuildCompatibilityGraphAndRefresh();
+                    SetStatus(Loc.Format("workspace.imported_mmd", imported!.FormatLabel, imported.DisplayName, $"{imported.DurationSeconds:0.00}"), isError: false);
+                }
+                else
+                {
+                    SetStatus(err ?? Loc.Format("workspace.import_failed", path), isError: true);
+                }
+            };
+            AddChild(_mmdMotionFileDialog);
+        }
+        else
+        {
+            _mmdMotionFileDialog.UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true);
+        }
+
+        _mmdMotionFileDialog.PopupCentered();
+    }
+
+    private bool TryImportMmdMotionFile(
+        string filePath,
+        string? displayNameOverride,
+        out ImportedMotionRecord? record,
+        out string? error)
+    {
+        record = null;
+        error = null;
+        if (_userMotionLibrary is null)
+        {
+            error = "User motion library is not initialized.";
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        {
+            error = $"File not found: '{filePath}'.";
+            return false;
+        }
+
+        try
+        {
+            var doc = MmdMotionParser.ParseFile(filePath);
+            var fullPath = Path.GetFullPath(filePath);
+            var displayName = string.IsNullOrWhiteSpace(displayNameOverride)
+                ? doc.Name
+                : displayNameOverride.Trim();
+            var formatLabel = doc.Format == MmdMotionFormat.Vpd ? "VPD" : "VMD";
+            _gltfRigAdapter.InvalidateClipCache(fullPath);
+            record = _userMotionLibrary.Upsert(fullPath, displayName, doc.IsPose, doc.DurationSeconds, formatLabel);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = $"Failed to parse MMD pose/motion '{Path.GetFileName(filePath)}': {ex.Message}";
+            return false;
+        }
+    }
+
+    private void PromptRenameImportedCharacter(ImportedCharacterRecord record)
+    {
+        PromptTextDialog(
+            title: Loc.T("workspace.rename_char_title"),
+            promptLabel: Loc.T("workspace.rename_char_prompt"),
+            initialValue: record.DisplayName,
+            onConfirm: newName =>
+            {
+                if (_userCharacterLibrary is not null && _userCharacterLibrary.Rename(record.Id, newName))
+                {
+                    _assetBrowserPanel?.Refresh();
+                    SetStatus(Loc.Format("workspace.renamed_char", newName.Trim()), isError: false);
+                }
+            });
+    }
+
+    private void PromptRenameImportedProp(ImportedPropRecord record)
+    {
+        PromptTextDialog(
+            title: Loc.T("workspace.rename_prop_title"),
+            promptLabel: Loc.T("workspace.rename_prop_prompt"),
+            initialValue: record.DisplayName,
+            onConfirm: newName =>
+            {
+                if (_userPropLibrary is not null && _userPropLibrary.Rename(record.Id, newName))
+                {
+                    _assetBrowserPanel?.Refresh();
+                    SetStatus(Loc.Format("workspace.renamed_prop", newName.Trim()), isError: false);
+                }
+            });
+    }
+
+    private void PromptRenameImportedPack(ImportedPackRecord record)
+    {
+        PromptTextDialog(
+            title: Loc.T("workspace.rename_pack_title"),
+            promptLabel: Loc.T("workspace.rename_pack_prompt"),
+            initialValue: record.DisplayName,
+            onConfirm: newName =>
+            {
+                var trimmed = newName.Trim();
+                if (string.IsNullOrWhiteSpace(trimmed))
+                    return;
+
+                if (_userPackLibrary is not null && _userPackLibrary.Rename(record.Id, trimmed))
+                {
+                    if (_animationLibrary.Packs.TryGetValue(record.PackId, out var loadedPack))
+                        _animationLibrary.RegisterOrReplacePack(loadedPack with { Name = trimmed });
+
+                    _assetBrowserPanel?.Refresh();
+                    SetStatus(Loc.Format("workspace.renamed_pack", trimmed), isError: false);
+                }
+            });
+    }
+
+    private void PromptRenameImportedMotion(ImportedMotionRecord record)
+    {
+        PromptTextDialog(
+            title: Loc.T("workspace.rename_motion_title"),
+            promptLabel: Loc.T("workspace.rename_motion_prompt"),
+            initialValue: record.DisplayName,
+            onConfirm: newName =>
+            {
+                if (_userMotionLibrary is not null && _userMotionLibrary.Rename(record.Id, newName))
+                {
+                    SyncUserMotionsPackIntoLibrary();
+                    RebuildCompatibilityGraphAndRefresh();
+                    SetStatus(Loc.Format("workspace.renamed_motion", newName.Trim()), isError: false);
+                }
+            });
+    }
+
+    private void RemoveImportedMotionFromLibrary(ImportedMotionRecord record)
+    {
+        if (_userMotionLibrary is not null && _userMotionLibrary.Remove(record.Id))
+        {
+            _gltfRigAdapter.InvalidateClipCache(record.FilePath);
+            SyncUserMotionsPackIntoLibrary();
+            RebuildCompatibilityGraphAndRefresh();
+            SetStatus(Loc.Format("workspace.removed_motion", record.DisplayName), isError: false);
+        }
+    }
+
+    private void OpenLocateFileDialog(string title, string[] filters, string oldFilePath, Action<string> onLocated)
+    {
+        if (_locateFileDialog is null)
+        {
+            _locateFileDialog = new FileDialog
+            {
+                FileMode = FileDialog.FileModeEnum.OpenFile,
+                Access = FileDialog.AccessEnum.Filesystem,
+                Size = new Vector2I(760, 500)
+            };
+            _locateFileDialog.FileSelected += path =>
+            {
+                var cb = _pendingLocateCallback;
+                _pendingLocateCallback = null;
+                cb?.Invoke(path);
+            };
+            _locateFileDialog.Canceled += () => _pendingLocateCallback = null;
+            AddChild(_locateFileDialog);
+        }
+
+        _locateFileDialog.Title = title;
+        _locateFileDialog.Filters = filters;
+        _locateFileDialog.UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true);
+        var oldDir = Path.GetDirectoryName(oldFilePath);
+        if (!string.IsNullOrWhiteSpace(oldDir) && Directory.Exists(oldDir))
+            _locateFileDialog.CurrentDir = oldDir;
+
+        _pendingLocateCallback = onLocated;
+        _locateFileDialog.PopupCentered();
+    }
+
+    private void PromptLocateImportedCharacter(ImportedCharacterRecord record)
+    {
+        OpenLocateFileDialog(
+            $"Locate Character: {record.DisplayName}",
+            ["*.glb, *.gltf, *.vrm, *.fbx, *.pmx, *.pmd ; Character Models"],
+            record.FilePath,
+            newPath =>
+            {
+                if (_userCharacterLibrary is null || !File.Exists(newPath))
+                    return;
+
+                var oldPath = record.FilePath;
+                var fullNew = Path.GetFullPath(newPath);
+                string? formatLabel = null;
+                try
+                {
+                    var mapping = _rigAdapter.InspectRig(fullNew);
+                    formatLabel = !string.IsNullOrWhiteSpace(mapping.VrmVersionLabel)
+                        ? mapping.VrmVersionLabel
+                        : mapping.FormatName;
+                }
+                catch (Exception)
+                {
+                    // Keep extension fallback format label if inspection fails.
+                }
+
+                var updated = _userCharacterLibrary.Relink(record.Id, fullNew, formatLabel);
+                if (updated is null)
+                    return;
+
+                // Also relink any character track in the active scene that referenced the missing path.
+                var sceneUpdated = false;
+                foreach (var track in _project.CharacterTracks.ToArray())
+                {
+                    if (string.Equals(track.CharacterAssetPath, oldPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _project.UpdateCharacterTrack(track with { CharacterAssetPath = fullNew });
+                        sceneUpdated = true;
+                    }
+                }
+
+                if (sceneUpdated)
+                    RebuildAndSyncAll(emitStartupLogs: false);
+
+                _assetBrowserPanel?.Refresh();
+                SetStatus(Loc.Format("workspace.relinked_char", updated.DisplayName, Path.GetFileName(fullNew)), isError: false);
+            });
+    }
+
+    private void PromptLocateImportedProp(ImportedPropRecord record)
+    {
+        OpenLocateFileDialog(
+            $"Locate Prop / Scenery: {record.DisplayName}",
+            ["*.glb, *.gltf, *.fbx ; 3D Props & Scenery (glTF / FBX)"],
+            record.FilePath,
+            newPath =>
+            {
+                if (_userPropLibrary is null || !File.Exists(newPath))
+                    return;
+
+                var oldPath = record.FilePath;
+                var fullNew = Path.GetFullPath(newPath);
+                var updated = _userPropLibrary.Relink(record.Id, fullNew);
+                if (updated is null)
+                    return;
+
+                var sceneUpdated = false;
+                foreach (var prop in _project.Props.ToArray())
+                {
+                    if (!string.IsNullOrWhiteSpace(prop.CustomAssetPath) &&
+                        string.Equals(prop.CustomAssetPath, oldPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _project.UpdateProp(prop with { CustomAssetPath = fullNew });
+                        sceneUpdated = true;
+                    }
+                }
+
+                foreach (var scenery in _project.Sceneries.ToArray())
+                {
+                    if (string.Equals(scenery.AssetPath, oldPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _project.UpdateScenery(scenery with { AssetPath = fullNew });
+                        sceneUpdated = true;
+                    }
+                }
+
+                if (sceneUpdated)
+                    RebuildAndSyncAll(emitStartupLogs: false);
+
+                _assetBrowserPanel?.Refresh();
+                SetStatus(Loc.Format("workspace.relinked_asset", updated.DisplayName, Path.GetFileName(fullNew)), isError: false);
+            });
+    }
+
+    private void PromptLocateImportedPack(ImportedPackRecord record)
+    {
+        OpenLocateFileDialog(
+            $"Locate Pack: {record.DisplayName}",
+            ["*.mrpack, *.mranim ; Modular Render Animation Packs"],
+            record.FilePath,
+            newPath =>
+            {
+                if (_userPackLibrary is null || !File.Exists(newPath))
+                    return;
+
+                var fullNew = Path.GetFullPath(newPath);
+                var loadResult = AnimationPackLoader.LoadFromArchive(fullNew, verifyReferencedFiles: true);
+                if (!loadResult.IsSuccess || loadResult.Manifest is null)
+                {
+                    SetStatus(Loc.Format("workspace.load_pack_failed", Path.GetFileName(fullNew), string.Join("; ", loadResult.Errors)), isError: true);
+                    return;
+                }
+
+                if (!_builtinPackIds.Contains(record.PackId) &&
+                    !string.Equals(record.PackId, loadResult.Manifest.PackId, StringComparison.Ordinal))
+                {
+                    _animationLibrary.UnregisterPack(record.PackId);
+                    _assetResolver.UnregisterPack(record.PackId);
+                }
+
+                var manifest = !string.IsNullOrWhiteSpace(record.DisplayName)
+                    ? loadResult.Manifest with { Name = record.DisplayName }
+                    : loadResult.Manifest;
+
+                _animationLibrary.RegisterOrReplacePack(manifest);
+                _assetResolver.RegisterArchivePack(manifest.PackId, fullNew);
+                _userPackLibrary.Relink(
+                    record.Id,
+                    fullNew,
+                    manifest.PackId,
+                    manifest.Version,
+                    manifest.Animations.Count,
+                    manifest.Characters.Count);
+
+                RebuildCompatibilityGraphAndRefresh();
+                SetStatus(Loc.Format("workspace.relinked_pack", manifest.Name, Path.GetFileName(fullNew)), isError: false);
+            });
+    }
+
+    private void PromptLocateImportedMotion(ImportedMotionRecord record)
+    {
+        OpenLocateFileDialog(
+            $"Locate MMD Pose / Motion: {record.DisplayName}",
+            ["*.vpd, *.vmd ; MMD Pose / Motion (.vpd, .vmd)"],
+            record.FilePath,
+            newPath =>
+            {
+                if (_userMotionLibrary is null || !File.Exists(newPath))
+                    return;
+
+                try
+                {
+                    var fullNew = Path.GetFullPath(newPath);
+                    var doc = MmdMotionParser.ParseFile(fullNew);
+                    _gltfRigAdapter.InvalidateClipCache(record.FilePath);
+                    _gltfRigAdapter.InvalidateClipCache(fullNew);
+                    var formatLabel = doc.Format == MmdMotionFormat.Vpd ? "VPD" : "VMD";
+                    var updated = _userMotionLibrary.Relink(record.Id, fullNew, doc.IsPose, doc.DurationSeconds, formatLabel);
+                    if (updated is null)
+                        return;
+
+                    SyncUserMotionsPackIntoLibrary();
+                    RebuildCompatibilityGraphAndRefresh();
+                    SetStatus(Loc.Format("workspace.relinked_asset", updated.DisplayName, Path.GetFileName(fullNew)), isError: false);
+                }
+                catch (Exception ex)
+                {
+                    SetStatus(Loc.Format("workspace.relink_mmd_failed", ex.Message), isError: true);
+                }
+            });
+    }
+}

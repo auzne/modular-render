@@ -1,0 +1,721 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Godot;
+using ModularRender.Core.Animations;
+using ModularRender.Core.Compiler;
+using ModularRender.Core.Interactions;
+using ModularRender.Core.Physics;
+using ModularRender.Core.Timeline;
+
+namespace ModularRender.App.UI;
+
+public sealed partial class TimelineSequencerPanel
+{
+    private sealed partial class SequencerCanvas
+    {
+        public override void _Draw()
+        {
+            var font = ThemeDB.FallbackFont;
+            var size = Size;
+
+            // Background
+            DrawRect(new Rect2(0, 0, size.X, size.Y), new Color(0.11f, 0.12f, 0.14f));
+
+            // Time Ruler strip
+            DrawRect(new Rect2(0, 0, size.X, RulerHeight), new Color(0.15f, 0.17f, 0.21f));
+            DrawLine(new Vector2(0, RulerHeight), new Vector2(size.X, RulerHeight), new Color(0.28f, 0.32f, 0.38f), 1f);
+
+            var maxSeconds = (int)MathF.Ceiling(size.X / _pixelsPerSecond);
+            for (var s = 0; s <= maxSeconds; s++)
+            {
+                var x = s * _pixelsPerSecond;
+                DrawLine(new Vector2(x, RulerHeight - 10f), new Vector2(x, RulerHeight), new Color(0.55f, 0.62f, 0.70f), 1f);
+                DrawLine(new Vector2(x, RulerHeight), new Vector2(x, size.Y), new Color(0.18f, 0.20f, 0.24f), 1f);
+
+                if (font is not null)
+                {
+                    DrawString(
+                        font,
+                        new Vector2(x + 4f, 18f),
+                        string.Create(CultureInfo.InvariantCulture, $"{s}.0s"),
+                        HorizontalAlignment.Left,
+                        -1f,
+                        12,
+                        new Color(0.76f, 0.82f, 0.90f));
+                }
+
+                var halfX = (s + 0.5f) * _pixelsPerSecond;
+                if (halfX < size.X)
+                    DrawLine(new Vector2(halfX, RulerHeight - 5f), new Vector2(halfX, RulerHeight), new Color(0.36f, 0.40f, 0.46f), 1f);
+            }
+
+            if (_project is null || _compiled is null)
+                return;
+
+            // Draw each track row
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            for (var r = 0; r < _rows.Count; r++)
+            {
+                var yTop = RulerHeight + (r * TrackRowHeight);
+                var row = _rows[r];
+
+                var isHighlighted =
+                    (row.Kind == SequencerRowKind.Character &&
+                     string.Equals(row.TrackId, _activeCharTrackId, StringComparison.Ordinal)) ||
+                    (row.Kind == SequencerRowKind.CharacterLayer &&
+                     string.Equals(row.TrackId, _activeCharTrackId, StringComparison.Ordinal) &&
+                     string.Equals(row.CompiledLayer?.Layer.LayerId, _activeLayerId, StringComparison.Ordinal));
+                if (isHighlighted)
+                    DrawRect(new Rect2(0, yTop, size.X, TrackRowHeight), palette.AccentSoft);
+
+                DrawLine(new Vector2(0, yTop + TrackRowHeight), new Vector2(size.X, yTop + TrackRowHeight), palette.BorderSubtle, 1f);
+
+                switch (row.Kind)
+                {
+                    case SequencerRowKind.Character when row.CompiledCharacter is CompiledCharacterTrack cct && row.CompiledLayer is CompiledCharacterTimelineLayer singleLayer:
+                        DrawCharacterLayerLane(font, cct, singleLayer, yTop);
+                        DrawTransformCueAlignmentTicks(cct.Track.TransformCues, yTop);
+                        break;
+
+                    case SequencerRowKind.CharacterGroupHeader when row.CompiledCharacter is CompiledCharacterTrack groupCct:
+                        DrawCharacterGroupSummaryLane(font, groupCct, yTop);
+                        DrawTransformCueAlignmentTicks(groupCct.Track.TransformCues, yTop);
+                        break;
+
+                    case SequencerRowKind.CharacterLayer when row.CompiledCharacter is CompiledCharacterTrack layerCct && row.CompiledLayer is CompiledCharacterTimelineLayer compiledLayer:
+                        DrawCharacterLayerLane(font, layerCct, compiledLayer, yTop);
+                        DrawTransformCueAlignmentTicks(layerCct.Track.TransformCues, yTop);
+                        break;
+
+                    case SequencerRowKind.CharacterCues when row.CompiledCharacter is CompiledCharacterTrack cuesCct:
+                        DrawCharacterCuesLane(font, cuesCct, yTop, size.X);
+                        break;
+
+                    case SequencerRowKind.CharacterRagdoll when row.CompiledCharacter is CompiledCharacterTrack ragCct:
+                        DrawCharacterRagdollLane(font, ragCct, yTop, size.X);
+                        break;
+
+                    case SequencerRowKind.TransformCues:
+                        DrawTransformCuesLane(font, row.TransformTargetKind, row.TrackId, yTop, size.X);
+                        break;
+
+                    case SequencerRowKind.SyncGroup:
+                        DrawSyncGroupLane(font, _project.SyncGroups, yTop);
+                        break;
+
+                    case SequencerRowKind.SceneProp when row.SceneProp is SceneProp prop:
+                        DrawPropSummaryLane(font, prop, yTop, size.X);
+                        DrawTransformCueAlignmentTicks(prop.TransformCues, yTop);
+                        break;
+
+                    case SequencerRowKind.SceneScenery when row.SceneScenery is SceneScenery scenery:
+                        DrawScenerySummaryLane(font, scenery, yTop, size.X);
+                        DrawTransformCueAlignmentTicks(scenery.TransformCues, yTop);
+                        break;
+
+                    case SequencerRowKind.Camera:
+                        DrawCameraLane(font, _project.CameraTrack, yTop);
+                        break;
+
+                    case SequencerRowKind.Environment:
+                        DrawEnvironmentLane(font, _project.EnvironmentTrack, yTop, size.X);
+                        break;
+
+                    case SequencerRowKind.Audio when row.AudioTrack is AudioTrack audTrack:
+                        DrawAudioLane(font, audTrack, yTop);
+                        break;
+                }
+            }
+
+            // End-of-scene marker
+            if (_compiled.TotalDuration > 0f)
+            {
+                var endX = _compiled.TotalDuration * _pixelsPerSecond;
+                DrawLine(new Vector2(endX, 0f), new Vector2(endX, size.Y), new Color(0.92f, 0.62f, 0.28f, 0.65f), 1.5f);
+            }
+
+            // Live animation drag-and-drop highlight on target row
+            if (_hasAnimDropPreview)
+            {
+                var dropX = _dropPreviewTime * _pixelsPerSecond;
+                if (_dropPreviewRowIdx >= 0 && _dropPreviewRowIdx < _rows.Count)
+                {
+                    var yTop = RulerHeight + (_dropPreviewRowIdx * TrackRowHeight);
+                    DrawRect(new Rect2(0f, yTop, size.X, TrackRowHeight), new Color(0.22f, 0.82f, 1.0f, 0.16f));
+                    DrawRect(new Rect2(1f, yTop + 1f, size.X - 2f, TrackRowHeight - 2f), new Color(0.32f, 0.88f, 1.0f, 0.85f), filled: false, width: 2f);
+                    DrawLine(new Vector2(dropX, yTop), new Vector2(dropX, yTop + TrackRowHeight), new Color(0.38f, 0.94f, 1.0f, 0.95f), 2.5f);
+
+                    if (font is not null && !string.IsNullOrEmpty(_dropPreviewLabel))
+                    {
+                        var badgeW = MathF.Min(size.X - 12f, MathF.Max(140f, (_dropPreviewLabel.Length * 6.8f) + 16f));
+                        var badgeX = Math.Clamp(dropX + 6f, 4f, MathF.Max(4f, size.X - badgeW - 4f));
+                        DrawRect(new Rect2(badgeX, yTop + 6f, badgeW, TrackRowHeight - 12f), new Color(0.08f, 0.16f, 0.24f, 0.92f));
+                        DrawRect(new Rect2(badgeX, yTop + 6f, badgeW, TrackRowHeight - 12f), new Color(0.38f, 0.94f, 1.0f, 0.92f), filled: false, width: 1f);
+                        DrawString(
+                            font,
+                            new Vector2(badgeX + 6f, yTop + 23f),
+                            _dropPreviewLabel,
+                            HorizontalAlignment.Left,
+                            badgeW - 10f,
+                            11,
+                            new Color(0.92f, 0.98f, 1.0f));
+                    }
+                }
+            }
+
+            // Playhead vertical line + triangle cap
+            var playX = _playheadTime * _pixelsPerSecond;
+            DrawLine(new Vector2(playX, 0f), new Vector2(playX, size.Y), new Color(1.0f, 0.36f, 0.36f), 2f);
+            DrawColoredPolygon(
+                [
+                    new Vector2(playX - 6f, 0f),
+                    new Vector2(playX + 6f, 0f),
+                    new Vector2(playX, 10f)
+                ],
+                new Color(1.0f, 0.36f, 0.36f));
+        }
+
+        private void DrawCharacterGroupSummaryLane(Font? font, CompiledCharacterTrack cct, float yTop)
+        {
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            var isSelectedGroup = _selection.Kind == SequencerSelectionKind.CharacterTrack &&
+                                  string.Equals(_selection.TrackId, cct.Track.TrackId, StringComparison.Ordinal);
+            var startX = cct.StartTime * _pixelsPerSecond;
+            var endX = cct.EndTime * _pixelsPerSecond;
+            var width = MathF.Max(8f, endX - startX);
+            var barRect = new Rect2(startX, yTop + 10f, width, TrackRowHeight - 20f);
+            DrawRect(barRect, new Color(palette.AccentPrimary.R, palette.AccentPrimary.G, palette.AccentPrimary.B, isSelectedGroup ? 0.42f : 0.22f));
+            DrawRect(barRect, isSelectedGroup ? palette.AccentHover : palette.BorderStrong, filled: false, width: isSelectedGroup ? 2f : 1f);
+
+            // Highlight any BODY_PART_CONFLICT intervals on the group summary bar.
+            foreach (var conflict in cct.BodyPartConflicts)
+            {
+                var cx0 = conflict.StartTime * _pixelsPerSecond;
+                var cw = MathF.Max(4f, (conflict.EndTime - conflict.StartTime) * _pixelsPerSecond);
+                DrawRect(new Rect2(cx0, yTop + 10f, cw, TrackRowHeight - 20f), new Color(palette.SeverityWarning.R, palette.SeverityWarning.G, palette.SeverityWarning.B, 0.45f));
+            }
+
+            if (font is not null && width > 40f)
+            {
+                var conflictSuffix = cct.BodyPartConflicts.Count > 0
+                    ? $" | {cct.BodyPartConflicts.Count} overlap(s)"
+                    : string.Empty;
+                DrawString(
+                    font,
+                    new Vector2(startX + 6f, yTop + 24f),
+                    $"{cct.Layers.Count} Layers (T0 highest){conflictSuffix}",
+                    HorizontalAlignment.Left,
+                    width - 10f,
+                    11,
+                    palette.TextSecondary);
+            }
+        }
+
+        private void DrawCharacterLayerLane(
+            Font? font,
+            CompiledCharacterTrack cct,
+            CompiledCharacterTimelineLayer compiledLayer,
+            float yTop)
+        {
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            var layer = compiledLayer.Layer;
+            var offset = layer.StartOffsetSeconds;
+            var offsetPx = offset * _pixelsPerSecond;
+            var dimmed = cct.Track.Muted || !cct.Track.Visible || layer.Muted;
+
+            // Start-offset drag handle bar
+            DrawRect(new Rect2(offsetPx - 2f, yTop + 4f, 4f, TrackRowHeight - 8f), palette.SeverityWarning);
+
+            var segments = compiledLayer.CompiledGraphTrack.Segments;
+            for (var i = 0; i < segments.Count; i++)
+            {
+                var seg = segments[i];
+                var x0 = (offset + seg.StartTime) * _pixelsPerSecond;
+                var w = MathF.Max(4f, seg.Duration * _pixelsPerSecond);
+                var rect = new Rect2(x0, yTop + 4f, w, TrackRowHeight - 8f);
+
+                var fill = GetSegmentFillColor(seg, dimmed);
+                DrawRect(rect, fill);
+                DrawRect(rect, fill.Lightened(0.32f), filled: false, width: 1f);
+
+                if (font is not null && w > 28f)
+                {
+                    var name = _library.TryGetAnimation(seg.AnimationId, out var anim) && anim is not null
+                        ? anim.EffectiveDisplayName
+                        : seg.AnimationId;
+                    var tag = seg.Role switch
+                    {
+                        ClipRole.Enter => "[In] ",
+                        ClipRole.Exit => "[Out] ",
+                        ClipRole.ReversedEnterExit => "[Rev] ",
+                        _ => seg.IsBridgeSegment ? "[Brg] " : string.Empty
+                    };
+                    var maskSuffix = seg.AffectedBodyParts != BodyPartMask.FullBody
+                        ? $" [{BodyPartMaskUtility.FormatDisplay(seg.AffectedBodyParts)}]"
+                        : string.Empty;
+                    DrawString(
+                        font,
+                        new Vector2(x0 + 5f, yTop + 24f),
+                        $"{tag}{name}{maskSuffix}",
+                        HorizontalAlignment.Left,
+                        w - 8f,
+                        12,
+                        palette.TextPrimary);
+                }
+            }
+
+            // Crossfade windows highlighted along top edge
+            foreach (var fade in compiledLayer.CompiledGraphTrack.Crossfades)
+            {
+                var fx0 = (offset + fade.StartTime) * _pixelsPerSecond;
+                var fw = MathF.Max(2f, fade.Duration * _pixelsPerSecond);
+                DrawRect(new Rect2(fx0, yTop + 4f, fw, 5f), new Color(1.0f, 0.94f, 0.45f, 0.85f));
+            }
+
+            // Warning bottom stripe on lower-priority overridden conflict intervals
+            foreach (var conflict in cct.BodyPartConflicts)
+            {
+                if (conflict.LowerPriorityIndex != compiledLayer.PriorityIndex)
+                    continue;
+
+                var cx0 = conflict.StartTime * _pixelsPerSecond;
+                var cw = MathF.Max(4f, (conflict.EndTime - conflict.StartTime) * _pixelsPerSecond);
+                DrawRect(new Rect2(cx0, yTop + TrackRowHeight - 8f, cw, 4f), palette.SeverityWarning);
+            }
+        }
+
+        private void DrawSyncGroupLane(Font? font, IReadOnlyList<MultiCharacterSyncGroup> syncGroups, float yTop)
+        {
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            foreach (var sync in syncGroups)
+            {
+                var x0 = sync.StartTime * _pixelsPerSecond;
+                var w = MathF.Max(8f, sync.DurationSeconds * _pixelsPerSecond);
+                var rect = new Rect2(x0, yTop + 4f, w, TrackRowHeight - 8f);
+                var isSelected = _selection.Kind == SequencerSelectionKind.SyncGroup &&
+                                 string.Equals(_selection.ItemId, sync.SyncId, StringComparison.Ordinal);
+
+                var fill = new Color(palette.AccentPrimary.R * 0.65f, palette.AccentPrimary.G * 0.72f, palette.AccentPrimary.B * 0.85f, 0.85f);
+                DrawRect(rect, fill);
+                DrawRect(
+                    rect,
+                    isSelected ? palette.SeverityWarning : palette.AccentHover,
+                    filled: false,
+                    width: isSelected ? 2f : 1f);
+
+                if (font is not null && w > 24f)
+                {
+                    var ikBadge = sync.EnableHandContactIk ? " [IK]" : string.Empty;
+                    DrawString(
+                        font,
+                        new Vector2(x0 + 5f, yTop + 24f),
+                        $"{sync.Label}{ikBadge}",
+                        HorizontalAlignment.Left,
+                        w - 10f,
+                        12,
+                        palette.TextPrimary);
+                }
+            }
+        }
+
+        private void DrawPropSummaryLane(Font? font, SceneProp prop, float yTop, float totalWidth)
+        {
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            var rect = new Rect2(0, yTop + 8f, totalWidth, TrackRowHeight - 16f);
+            var fill = prop.Visible
+                ? new Color(prop.Color.R * 0.55f, prop.Color.G * 0.55f, prop.Color.B * 0.55f, 0.35f)
+                : new Color(palette.SurfaceElevated.R, palette.SurfaceElevated.G, palette.SurfaceElevated.B, 0.25f);
+            DrawRect(rect, fill);
+
+            if (font is not null)
+            {
+                var anchorSummary = prop.Anchors.FirstOrDefault() is PropAnchor a
+                    ? $"Anchor '{a.Label}' @ ({prop.Transform.Position.X:0.0}, {prop.Transform.Position.Z:0.0}) yaw {prop.Transform.YawDegrees:0}deg" +
+                      (a.SeatHeightMeters is float sh ? $" | Seat {sh:0.00}m" : string.Empty)
+                    : $"{prop.Kind}";
+                DrawString(
+                    font,
+                    new Vector2(8f, yTop + 24f),
+                    anchorSummary,
+                    HorizontalAlignment.Left,
+                    totalWidth - 16f,
+                    11,
+                    palette.TextSecondary);
+            }
+        }
+
+        private void DrawScenerySummaryLane(Font? font, SceneScenery scenery, float yTop, float totalWidth)
+        {
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            var rect = new Rect2(0, yTop + 8f, totalWidth, TrackRowHeight - 16f);
+            var fill = scenery.Visible
+                ? new Color(0.18f, 0.56f, 0.42f, 0.34f)
+                : new Color(palette.SurfaceElevated.R, palette.SurfaceElevated.G, palette.SurfaceElevated.B, 0.25f);
+            DrawRect(rect, fill);
+
+            if (font is not null)
+            {
+                var fileName = System.IO.Path.GetFileName(scenery.AssetPath);
+                var floorTag = scenery.HideReferenceFloor ? " | Floor Hidden" : string.Empty;
+                var summary = $"glTF '{fileName}' @ ({scenery.Transform.Position.X:0.0}, {scenery.Transform.Position.Y:0.0}, {scenery.Transform.Position.Z:0.0}) yaw {scenery.Transform.YawDegrees:0}deg | {scenery.Transform.Scale:0.00}x{floorTag}";
+                DrawString(
+                    font,
+                    new Vector2(8f, yTop + 24f),
+                    summary,
+                    HorizontalAlignment.Left,
+                    totalWidth - 16f,
+                    11,
+                    palette.TextSecondary);
+            }
+        }
+
+        private void DrawCameraLane(Font? font, CameraTrack camTrack, float yTop)
+        {
+            foreach (var shot in camTrack.Shots)
+            {
+                var x0 = shot.StartTime * _pixelsPerSecond;
+                var w = MathF.Max(6f, shot.DurationSeconds * _pixelsPerSecond);
+                var rect = new Rect2(x0, yTop + 4f, w, TrackRowHeight - 8f);
+                var isSelected = _selection.Kind == SequencerSelectionKind.CameraShot &&
+                                 string.Equals(_selection.ItemId, shot.ShotId, StringComparison.Ordinal);
+
+                var baseCol = camTrack.Enabled
+                    ? new Color(0.42f, 0.26f, 0.58f, 0.90f)
+                    : new Color(0.26f, 0.24f, 0.30f, 0.70f);
+                DrawRect(rect, baseCol);
+                DrawRect(
+                    rect,
+                    isSelected ? new Color(1.0f, 0.88f, 0.36f) : new Color(0.72f, 0.56f, 0.90f),
+                    filled: false,
+                    width: isSelected ? 2f : 1f);
+
+                if (font is not null && w > 24f)
+                {
+                    var boneBadge = shot.Preset == DirectorShotPreset.ManualKeyframes
+                        ? $"KF:{shot.Keyframes.Count}"
+                        : shot.TargetBone.ToString();
+                    DrawString(
+                        font,
+                        new Vector2(x0 + 5f, yTop + 24f),
+                        $"{shot.EffectiveLabel} [{boneBadge}]",
+                        HorizontalAlignment.Left,
+                        w - 10f,
+                        12,
+                        new Color(0.96f, 0.92f, 1.0f));
+                }
+
+                // Draw diamond markers for manual keyframes
+                if (shot.Preset == DirectorShotPreset.ManualKeyframes)
+                {
+                    foreach (var kf in shot.Keyframes)
+                    {
+                        var kx = (shot.StartTime + kf.LocalTimeSeconds) * _pixelsPerSecond;
+                        var ky = yTop + (TrackRowHeight * 0.5f);
+                        DrawColoredPolygon(
+                            [
+                                new Vector2(kx, ky - 5f),
+                                new Vector2(kx + 5f, ky),
+                                new Vector2(kx, ky + 5f),
+                                new Vector2(kx - 5f, ky)
+                            ],
+                            new Color(1.0f, 0.86f, 0.38f));
+                    }
+                }
+            }
+        }
+
+        private void DrawTransformCueAlignmentTicks(IReadOnlyList<SceneTransformCue>? cues, float yTop)
+        {
+            if (cues is null || cues.Count == 0)
+                return;
+
+            var tickColor = new Color(0.45f, 0.86f, 0.98f, 0.42f);
+            for (var i = 0; i < cues.Count; i++)
+            {
+                var x = cues[i].StartTime * _pixelsPerSecond;
+                DrawLine(new Vector2(x, yTop + 1f), new Vector2(x, yTop + TrackRowHeight - 1f), tickColor, 1.25f);
+                DrawColoredPolygon(
+                    [
+                        new Vector2(x, yTop + TrackRowHeight - 5f),
+                        new Vector2(x + 3.5f, yTop + TrackRowHeight - 1f),
+                        new Vector2(x - 3.5f, yTop + TrackRowHeight - 1f)
+                    ],
+                    new Color(0.56f, 0.90f, 1.0f, 0.72f));
+            }
+        }
+
+        private void DrawTransformCuesLane(Font? font, SceneTransformCueTargetKind targetKind, string ownerId, float yTop, float totalWidth)
+        {
+            if (_project is null)
+                return;
+
+            DrawRect(new Rect2(0, yTop + 6f, totalWidth, TrackRowHeight - 12f), new Color(0.13f, 0.21f, 0.28f, 0.42f));
+
+            var midY = yTop + (TrackRowHeight * 0.5f);
+            var cues = _project.GetTransformCues(targetKind, ownerId);
+            foreach (var cue in cues)
+            {
+                var cx = cue.StartTime * _pixelsPerSecond;
+                var pillW = EstimateTransformCuePillWidth(cue);
+                var isSelected = _selection.Kind == SequencerSelectionKind.TransformCue &&
+                                 _selection.TargetKind == targetKind &&
+                                 string.Equals(_selection.TrackId, ownerId, StringComparison.Ordinal) &&
+                                 string.Equals(_selection.ItemId, cue.CueId, StringComparison.Ordinal);
+
+                var channelCount = (cue.HasMove ? 1 : 0) + (cue.HasRotate ? 1 : 0) + (cue.HasScale ? 1 : 0);
+                var fill = channelCount > 1
+                    ? new Color(0.22f, 0.48f, 0.66f, 0.92f)
+                    : cue.HasMove
+                        ? new Color(0.20f, 0.44f, 0.68f, 0.92f)
+                        : cue.HasRotate
+                            ? new Color(0.24f, 0.52f, 0.36f, 0.92f)
+                            : new Color(0.62f, 0.42f, 0.20f, 0.92f);
+
+                var rect = new Rect2(cx, yTop + 5f, pillW, TrackRowHeight - 10f);
+                DrawRect(rect, fill);
+                DrawRect(
+                    rect,
+                    isSelected ? new Color(1.0f, 0.92f, 0.42f) : fill.Lightened(0.38f),
+                    filled: false,
+                    width: isSelected ? 2f : 1f);
+
+                DrawColoredPolygon(
+                    [
+                        new Vector2(cx, midY - 5f),
+                        new Vector2(cx + 5f, midY),
+                        new Vector2(cx, midY + 5f),
+                        new Vector2(cx - 5f, midY)
+                    ],
+                    isSelected ? new Color(1.0f, 0.92f, 0.42f) : new Color(0.64f, 0.94f, 1.0f));
+
+                if (font is not null)
+                {
+                    DrawString(
+                        font,
+                        new Vector2(cx + 8f, yTop + 23f),
+                        cue.EffectiveLabel,
+                        HorizontalAlignment.Left,
+                        pillW - 12f,
+                        11,
+                        new Color(0.95f, 0.98f, 1.0f));
+                }
+            }
+        }
+
+        private void DrawCharacterCuesLane(Font? font, CompiledCharacterTrack cct, float yTop, float totalWidth)
+        {
+            DrawRect(new Rect2(0, yTop + 6f, totalWidth, TrackRowHeight - 12f), new Color(0.14f, 0.22f, 0.24f, 0.40f));
+
+            var midY = yTop + (TrackRowHeight * 0.5f);
+            foreach (var cue in cct.Track.StateCues)
+            {
+                var cx = cue.StartTime * _pixelsPerSecond;
+                var pillW = EstimateCharacterCuePillWidth(cue);
+                var isSelected = _selection.Kind == SequencerSelectionKind.CharacterStateCue &&
+                                 string.Equals(_selection.TrackId, cct.Track.TrackId, StringComparison.Ordinal) &&
+                                 string.Equals(_selection.ItemId, cue.CueId, StringComparison.Ordinal);
+
+                var fill = cue.HasMeshOverrides && cue.HasPhysicsOverrides
+                    ? new Color(0.24f, 0.48f, 0.54f, 0.90f)
+                    : cue.HasPhysicsOverrides
+                        ? new Color(0.26f, 0.52f, 0.40f, 0.90f)
+                        : new Color(0.32f, 0.42f, 0.62f, 0.90f);
+
+                var rect = new Rect2(cx, yTop + 5f, pillW, TrackRowHeight - 10f);
+                DrawRect(rect, fill);
+                DrawRect(
+                    rect,
+                    isSelected ? new Color(1.0f, 0.92f, 0.42f) : fill.Lightened(0.38f),
+                    filled: false,
+                    width: isSelected ? 2f : 1f);
+
+                // Diamond anchor at exact StartTime
+                DrawColoredPolygon(
+                    [
+                        new Vector2(cx, midY - 5f),
+                        new Vector2(cx + 5f, midY),
+                        new Vector2(cx, midY + 5f),
+                        new Vector2(cx - 5f, midY)
+                    ],
+                    isSelected ? new Color(1.0f, 0.92f, 0.42f) : new Color(0.68f, 0.96f, 0.92f));
+
+                if (font is not null)
+                {
+                    DrawString(
+                        font,
+                        new Vector2(cx + 8f, yTop + 23f),
+                        cue.EffectiveLabel,
+                        HorizontalAlignment.Left,
+                        pillW - 12f,
+                        11,
+                        new Color(0.95f, 0.98f, 1.0f));
+                }
+            }
+        }
+
+        private void DrawCharacterRagdollLane(Font? font, CompiledCharacterTrack cct, float yTop, float totalWidth)
+        {
+            DrawRect(new Rect2(0, yTop + 6f, totalWidth, TrackRowHeight - 12f), new Color(0.24f, 0.14f, 0.12f, 0.36f));
+
+            var totalDur = _compiled?.TotalDuration ?? 0f;
+            foreach (var span in cct.Track.RagdollSpans)
+            {
+                var effEnd = span.GetEffectiveEndTime(totalDur);
+                var x0 = span.StartTime * _pixelsPerSecond;
+                var w = MathF.Max(10f, (effEnd - span.StartTime) * _pixelsPerSecond);
+                var rect = new Rect2(x0, yTop + 4f, w, TrackRowHeight - 8f);
+
+                var isSelected = _selection.Kind == SequencerSelectionKind.CharacterRagdollSpan &&
+                                 string.Equals(_selection.TrackId, cct.Track.TrackId, StringComparison.Ordinal) &&
+                                 string.Equals(_selection.ItemId, span.SpanId, StringComparison.Ordinal);
+
+                var fill = span.Enabled
+                    ? new Color(0.74f, 0.34f, 0.20f, 0.88f)
+                    : new Color(0.32f, 0.28f, 0.28f, 0.65f);
+                DrawRect(rect, fill);
+
+                // Visual recovery blend-out tail on bounded spans
+                if (span.Enabled && !span.HoldUntilEnd && span.BlendOutSeconds > 1e-4f)
+                {
+                    var effBlend = MathF.Min(span.BlendOutSeconds, (effEnd - span.StartTime) * 0.85f);
+                    var bw = MathF.Min(w, effBlend * _pixelsPerSecond);
+                    if (bw > 3f)
+                    {
+                        var blendRect = new Rect2(rect.End.X - bw, rect.Position.Y, bw, rect.Size.Y);
+                        DrawRect(blendRect, new Color(0.95f, 0.68f, 0.34f, 0.38f));
+                        DrawLine(
+                            new Vector2(blendRect.Position.X, blendRect.Position.Y),
+                            new Vector2(blendRect.End.X, blendRect.End.Y),
+                            new Color(1.0f, 0.88f, 0.62f, 0.80f),
+                            1.5f);
+                    }
+                }
+
+                DrawRect(
+                    rect,
+                    isSelected ? new Color(1.0f, 0.92f, 0.42f) : fill.Lightened(0.36f),
+                    filled: false,
+                    width: isSelected ? 2f : 1f);
+
+                if (font is not null && w > 24f)
+                {
+                    var badge = span.HoldUntilEnd ? " [-> End]" : string.Empty;
+                    var imp = span.ImpulseVelocity;
+                    var impLenSq = (imp.X * imp.X) + (imp.Y * imp.Y) + (imp.Z * imp.Z);
+                    if (impLenSq > 1e-4f)
+                        badge += " [Impulse]";
+                    else if (span.MuscleStiffness > 1e-3f)
+                        badge += " [Active]";
+                    if (!span.Enabled)
+                        badge += " [Off]";
+
+                    DrawString(
+                        font,
+                        new Vector2(x0 + 6f, yTop + 24f),
+                        $"{span.EffectiveLabel}{badge}",
+                        HorizontalAlignment.Left,
+                        w - 10f,
+                        12,
+                        new Color(1.0f, 0.95f, 0.90f));
+                }
+            }
+        }
+
+        private void DrawEnvironmentLane(Font? font, EnvironmentTrack envTrack, float yTop, float totalWidth)
+        {
+            var defInfo = LookbookPresetCatalog.Get(envTrack.DefaultPreset);
+            var stripCol = defInfo.Tier == RenderTier.Stylized
+                ? new Color(0.20f, 0.34f, 0.44f, 0.45f)
+                : new Color(0.36f, 0.28f, 0.16f, 0.45f);
+            DrawRect(new Rect2(0, yTop + 6f, totalWidth, TrackRowHeight - 12f), stripCol);
+
+            foreach (var cue in envTrack.Cues)
+            {
+                var cx = cue.StartTime * _pixelsPerSecond;
+                var blendW = MathF.Max(14f, cue.TransitionDurationSeconds * _pixelsPerSecond);
+                var isSelected = _selection.Kind == SequencerSelectionKind.EnvironmentCue &&
+                                 string.Equals(_selection.ItemId, cue.CueId, StringComparison.Ordinal);
+
+                var rect = new Rect2(cx, yTop + 5f, blendW, TrackRowHeight - 10f);
+                DrawRect(rect, new Color(0.62f, 0.48f, 0.18f, 0.85f));
+                DrawRect(
+                    rect,
+                    isSelected ? new Color(1.0f, 0.92f, 0.42f) : new Color(0.90f, 0.76f, 0.38f),
+                    filled: false,
+                    width: isSelected ? 2f : 1f);
+
+                if (font is not null)
+                {
+                    DrawString(
+                        font,
+                        new Vector2(cx + 6f, yTop + 24f),
+                        cue.EffectiveLabel,
+                        HorizontalAlignment.Left,
+                        -1f,
+                        12,
+                        new Color(1.0f, 0.96f, 0.84f));
+                }
+            }
+        }
+
+        private void DrawAudioLane(Font? font, AudioTrack audTrack, float yTop)
+        {
+            foreach (var clip in audTrack.Clips)
+            {
+                var x0 = clip.StartTime * _pixelsPerSecond;
+                var w = MathF.Max(8f, clip.DurationSeconds * _pixelsPerSecond);
+                var rect = new Rect2(x0, yTop + 4f, w, TrackRowHeight - 8f);
+                var isSelected = _selection.Kind == SequencerSelectionKind.AudioClip &&
+                                 string.Equals(_selection.TrackId, audTrack.TrackId, StringComparison.Ordinal) &&
+                                 string.Equals(_selection.ItemId, clip.ClipId, StringComparison.Ordinal);
+
+                var fill = audTrack.Muted
+                    ? new Color(0.22f, 0.26f, 0.26f, 0.70f)
+                    : new Color(0.16f, 0.46f, 0.42f, 0.88f);
+                DrawRect(rect, fill);
+                DrawRect(
+                    rect,
+                    isSelected ? new Color(1.0f, 0.90f, 0.40f) : new Color(0.42f, 0.86f, 0.78f),
+                    filled: false,
+                    width: isSelected ? 2f : 1f);
+
+                // Fade-in & fade-out envelope lines
+                var fadeInPx = MathF.Min(w, clip.FadeInSeconds * _pixelsPerSecond);
+                if (fadeInPx > 2f)
+                    DrawLine(new Vector2(x0, rect.End.Y), new Vector2(x0 + fadeInPx, rect.Position.Y), new Color(0.75f, 1.0f, 0.92f), 1.5f);
+
+                var fadeOutPx = MathF.Min(w, clip.FadeOutSeconds * _pixelsPerSecond);
+                if (fadeOutPx > 2f)
+                    DrawLine(new Vector2(rect.End.X - fadeOutPx, rect.Position.Y), new Vector2(rect.End.X, rect.End.Y), new Color(0.75f, 1.0f, 0.92f), 1.5f);
+
+                if (font is not null && w > 24f)
+                {
+                    DrawString(
+                        font,
+                        new Vector2(x0 + 5f, yTop + 24f),
+                        clip.Label,
+                        HorizontalAlignment.Left,
+                        w - 10f,
+                        12,
+                        new Color(0.92f, 1.0f, 0.98f));
+                }
+            }
+        }
+
+        private static Color GetSegmentFillColor(CompiledSegment seg, bool dimmed)
+        {
+            var color = seg.IsBridgeSegment
+                ? new Color(0.48f, 0.32f, 0.68f, 0.92f)
+                : seg.Role switch
+                {
+                    ClipRole.Enter => new Color(0.22f, 0.46f, 0.64f, 0.92f),
+                    ClipRole.Exit or ClipRole.ReversedEnterExit => new Color(0.64f, 0.42f, 0.22f, 0.92f),
+                    _ => new Color(0.20f, 0.54f, 0.38f, 0.92f)
+                };
+
+            return dimmed ? color.Darkened(0.45f) : color;
+        }
+    }
+}

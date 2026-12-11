@@ -1,7 +1,11 @@
 # Active Context
 
 ## Current Stage
-**Phase 4 In Progress (`v0.16.0`)**:
+**Phase 4 In Progress (`v0.16.0` + `[Unreleased]` Step 4.0)**:
+- **Step 4.0 — Workspace UI Modularization (Behavior-Preserving Refactor)**:
+  - Split `TimelineSequencerPanel.cs` (4,700 -> 802 lines) across 5 focused partials in `scripts/UI/Timeline/` (`Headers`, `Actions`, `ContextMenus`, `CanvasInput`, `CanvasDraw`).
+  - Split `SequencerInspectorPanel.cs` (3,703 -> 314 lines) across 4 focused partials in `scripts/UI/Inspector/` (`Character`, `CharacterCues`, `WorldObjects`, `MediaTracks`) with per-section `Build*Section` builders.
+  - Split `MainWorkspace.cs` (3,586 -> 371 lines) across 4 focused partials in `scripts/Workspace/` (`Initialization`, `ProjectAndPlayback`, `AssetLibraries`, `FolderImport`), preserving `MainWorkspace.tscn` script path and `tools/bump_version.py` version regex targets.
 - **v0.16.0 (Release Checksums, GPG Signing, Build Provenance & Language Restart Prompt)**:
   - **Step 4.6 — Release Checksums, GPG Signing & Build Provenance (`.github/workflows/cd.yml`, `KEYS.asc`, `docs/export-and-packaging.md`, `README.md`)**: Added deterministic `SHA256SUMS.txt`, optional secret-key detached GPG signing (`SHA256SUMS.txt.asc` via `RELEASE_GPG_PRIVATE_KEY` / `RELEASE_GPG_PASSPHRASE` with CI self-verification) + committed public key `KEYS.asc`, official `actions/attest-build-provenance@v4` attestations, and verification/key-setup docs (skipping paid Windows CA / Apple Developer ID notarization).
   - **Language Change Restart Prompt (`AppSettingsOverlay`, `en.json`, `pt-BR.json`)**: Added confirmation dialog (`Restart Now` / `Later`) and persistent restart banner when changing interface language.
@@ -105,7 +109,7 @@ Full solution builds with 0 warnings/0 errors across `Debug` & `Release`, 133/13
   - Backlog / Low-priority: GitHub Wiki; Creator Documentation; Starter Demo Analysis & Animation Polish; GitHub Pages project site; UI improvements & additional themes (beyond Dark Studio); Community translations (non-English locale catalogs); Animation inheritance (e.g. `hand-holding-walk` inheriting `walk`); Object deformation (couches/beds via deterministic contact-zone blendshapes/shaders + character weight).
 
 ## Immediate Next Steps (Phase 4 — Ordered Plan)
-1. **Step 4.0 — Workspace UI Modularization**: Behavior-preserving split of `TimelineSequencerPanel.cs` (~4.7k lines), `SequencerInspectorPanel.cs` (~3.7k lines), and `MainWorkspace.cs` (~3.6k lines) into focused partial classes / helper modules.
+1. ~~**Step 4.0 — Workspace UI Modularization**~~ *(Completed: `TimelineSequencerPanel`, `SequencerInspectorPanel`, and `MainWorkspace` split into focused partial modules under `scripts/UI/Timeline/`, `scripts/UI/Inspector/`, and `scripts/Workspace/`.)*
 2. **Step 4.1 — Character-to-Character Contact Physics**: Coupled multi-character XPBD ragdoll & `BakedBonePoseCache` pass for strikes, shoves, bumps, and collision avoidance.
 3. **Step 4.2 — Custom Shaders (`.gdshader`)**: Runtime-compiled material overrides, next-pass overlays, full-screen post-processing, auto-parsed uniform inspectors, and `.mrender` bundling.
 4. **Step 4.3 — 3D Scene & Animation Export (`glTF`, `USD`, `FBX`)**: Full scene + baked pose/physics export for external 3D tools and Blender Cycles.

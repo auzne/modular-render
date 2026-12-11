@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Workspace UI Modularization (`TimelineSequencerPanel`, `SequencerInspectorPanel`, `MainWorkspace`)**: Split the three largest App UI classes into focused, behavior-preserving partial modules (`scripts/UI/Timeline/*.cs`, `scripts/UI/Inspector/*.cs`, and `scripts/Workspace/*.cs`) to prepare clean extension points for Phase 4 features.
+
 ## [0.16.0] - 2026-12-10
 
 ### Added
