@@ -86,7 +86,8 @@ public static class DirectorAssistSolver
         float sceneTimeSeconds,
         CharacterBoneAnchors targetAnchors,
         Func<float, CharacterBoneAnchors>? historicalAnchorSampler = null,
-        bool isTrackEnabled = true)
+        bool isTrackEnabled = true,
+        float? discontinuityBoundaryTime = null)
     {
         ArgumentNullException.ThrowIfNull(shot);
 
@@ -97,7 +98,8 @@ public static class DirectorAssistSolver
             shot,
             sceneTimeSeconds,
             targetAnchors,
-            historicalAnchorSampler);
+            historicalAnchorSampler,
+            discontinuityBoundaryTime);
 
         var scale = float.IsFinite(dampedAnchors.Scale) && dampedAnchors.Scale > 0f ? dampedAnchors.Scale : 1f;
         var boneTarget = dampedAnchors.GetBoneWorldPosition(shot.TargetBone);
@@ -248,19 +250,30 @@ public static class DirectorAssistSolver
         CameraShot shot,
         float sceneTimeSeconds,
         CharacterBoneAnchors currentAnchors,
-        Func<float, CharacterBoneAnchors>? historicalSampler)
+        Func<float, CharacterBoneAnchors>? historicalSampler,
+        float? discontinuityBoundaryTime = null)
     {
         if (historicalSampler is null || shot.SmoothingSeconds <= 1e-4f)
             return currentAnchors;
 
-        var elapsedInShot = sceneTimeSeconds - shot.StartTime;
-        if (elapsedInShot <= 1e-4f)
+        var effectiveWindowStart = shot.StartTime;
+        if (discontinuityBoundaryTime is float boundary &&
+            float.IsFinite(boundary) &&
+            boundary <= sceneTimeSeconds + 1e-5f &&
+            boundary > effectiveWindowStart)
+        {
+            effectiveWindowStart = boundary;
+        }
+
+        var elapsedSinceBoundary = sceneTimeSeconds - effectiveWindowStart;
+        if (elapsedSinceBoundary <= 1e-4f)
             return currentAnchors;
 
-        // Deterministic 5-tap causal exponential kernel strictly clamped to [shot.StartTime, sceneTimeSeconds]
-        // so cuts at shot.StartTime are crisp hard cuts while tracking velocity changes damp smoothly.
+        // Deterministic 5-tap causal exponential kernel strictly clamped to [effectiveWindowStart, sceneTimeSeconds]
+        // so shot entries AND instantaneous character Transform Cues behave as crisp camera teleports with zero
+        // pre-teleport glide, while continuous motion afterwards damps smoothly.
         const int taps = 5;
-        var window = MathF.Min(shot.SmoothingSeconds, elapsedInShot);
+        var window = MathF.Min(shot.SmoothingSeconds, elapsedSinceBoundary);
         var baselineNow = historicalSampler(sceneTimeSeconds);
 
         // Preserve any live skeleton bone delta (e.g. crouching/sitting Head/Chest offsets) relative to root trajectory.
@@ -277,7 +290,7 @@ public static class DirectorAssistSolver
         for (var i = 0; i < taps; i++)
         {
             var u = i / (float)(taps - 1);
-            var sampleTime = MathF.Max(shot.StartTime, sceneTimeSeconds - (u * window));
+            var sampleTime = MathF.Max(effectiveWindowStart, sceneTimeSeconds - (u * window));
             var weight = MathF.Exp(-2.2f * u);
             var sample = i == 0 ? baselineNow : historicalSampler(sampleTime);
 

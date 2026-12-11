@@ -724,6 +724,110 @@ public sealed class WorkspaceEnhancementsTests
         Assert.InRange(partnerDuringSync.Position.X, 3.95f, 4.05f);
     }
 
+    [Fact]
+    public void DirectorAssistCamera_TeleportsWithoutGlideAcrossTransformCues()
+    {
+        var lib = new AnimationLibrary();
+        lib.RegisterPack(new AnimationPackManifest
+        {
+            SchemaVersion = 1,
+            PackId = "cam_cue_pack",
+            Version = "1.0.0",
+            Name = "Camera Cue Test Pack",
+            Animations =
+            [
+                new ModularAnimation
+                {
+                    SchemaVersion = 1,
+                    PackId = "cam_cue_pack",
+                    GroupId = "idle",
+                    AnimationId = "stand",
+                    Loop = true,
+                    EntryStance = "standing",
+                    ExitStance = "standing",
+                    MotionMode = MotionMode.InPlace,
+                    Main = new AnimationClipRef("stand.glb", "stand", 5.0f)
+                }
+            ]
+        });
+
+        var graph = new SceneFlowGraph("g_cam_cue");
+        graph.AddNode(new SceneFlowNode
+        {
+            NodeId = "n1",
+            AnimationId = "cam_cue_pack/idle:stand",
+            Parameters = new NodeParameters { LoopCount = 1 }
+        });
+        graph.SetEntryNode("n1");
+
+        var project = new SceneProject("p_cam_cue", "Director Cue Teleport Test");
+        project.AddCharacterTrack(new CharacterTrack
+        {
+            TrackId = "char_a",
+            DisplayName = "Actor A",
+            GraphId = "g_cam_cue",
+            InitialTransform = new SceneTransform(new SceneVec3(0f, 0f, 0f), yawDegrees: 0f, scale: 1f),
+            TransformCues =
+            [
+                new SceneTransformCue
+                {
+                    CueId = "tc_jump",
+                    StartTime = 2.0f,
+                    Position = new SceneVec3(25f, 0f, -15f),
+                    YawDegrees = 180f,
+                    Scale = 1.5f
+                }
+            ]
+        }, graph);
+
+        // Director Assist shot with heavy smoothing spanning across the t = 2.0s transform cue.
+        var shot = new CameraShot
+        {
+            ShotId = "shot_follow",
+            Preset = DirectorShotPreset.MediumTracking,
+            TargetCharacterTrackId = "char_a",
+            TargetBone = ModularRender.Core.Abstractions.HumanoidBone.Chest,
+            StartTime = 0f,
+            DurationSeconds = 5f,
+            SmoothingSeconds = 0.60f
+        };
+        project.AddCameraShot(shot);
+
+        var compiled = TimelineCompiler.Compile(project, lib, CompatibilityGraph.Build(lib));
+
+        // 1. Just before the cue (t = 1.95s): camera frames character near origin.
+        var before = compiled.Evaluate(1.95f);
+        Assert.InRange(before.Camera.LookAtTarget.X, -2.0f, 2.0f);
+        Assert.InRange(before.Camera.Position.X, -3.5f, 3.5f);
+
+        // 2. Exact timestamp of the cue (t = 2.00s): camera teleports instantaneously to match zero-smoothing framing.
+        var atCue = compiled.Evaluate(2.00f);
+        var expectedAtCue = DirectorAssistSolver.EvaluateShot(
+            shot with { SmoothingSeconds = 0f },
+            2.00f,
+            atCue.CharactersByTrackId["char_a"].DefaultAnchors,
+            historicalAnchorSampler: null);
+        Assert.Equal(expectedAtCue.Position.X, atCue.Camera.Position.X, precision: 3);
+        Assert.Equal(expectedAtCue.Position.Y, atCue.Camera.Position.Y, precision: 3);
+        Assert.Equal(expectedAtCue.Position.Z, atCue.Camera.Position.Z, precision: 3);
+        Assert.Equal(expectedAtCue.LookAtTarget.X, atCue.Camera.LookAtTarget.X, precision: 3);
+        Assert.Equal(expectedAtCue.LookAtTarget.Z, atCue.Camera.LookAtTarget.Z, precision: 3);
+
+        // 3. Immediately after the cue (t = 2.05s, well inside SmoothingSeconds = 0.60s):
+        //    zero pre-teleport glide or yaw swing may bleed across the boundary.
+        var afterCue = compiled.Evaluate(2.05f);
+        var expectedAfterCue = DirectorAssistSolver.EvaluateShot(
+            shot with { SmoothingSeconds = 0f },
+            2.05f,
+            afterCue.CharactersByTrackId["char_a"].DefaultAnchors,
+            historicalAnchorSampler: null);
+        Assert.Equal(expectedAfterCue.Position.X, afterCue.Camera.Position.X, precision: 3);
+        Assert.Equal(expectedAfterCue.Position.Y, afterCue.Camera.Position.Y, precision: 3);
+        Assert.Equal(expectedAfterCue.Position.Z, afterCue.Camera.Position.Z, precision: 3);
+        Assert.Equal(expectedAfterCue.LookAtTarget.X, afterCue.Camera.LookAtTarget.X, precision: 3);
+        Assert.Equal(expectedAfterCue.LookAtTarget.Z, afterCue.Camera.LookAtTarget.Z, precision: 3);
+    }
+
     private static void WriteVmdBoneFrame(
         BinaryWriter bw,
         string boneName,

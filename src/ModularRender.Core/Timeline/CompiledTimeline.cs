@@ -1042,12 +1042,16 @@ public sealed record CompiledTimeline
         var targetAnchors = ResolveCharacterAnchors(resolvedTrackId, charById, liveBoneAnchors);
 
         Func<float, CharacterBoneAnchors>? historicalSampler = null;
+        float? discontinuityBoundaryTime = null;
         if (resolvedTrackId is not null)
         {
             var compiledChar = CharacterTracks.FirstOrDefault(
                 ct => string.Equals(ct.Track.TrackId, resolvedTrackId, StringComparison.Ordinal));
             if (compiledChar is not null)
+            {
                 historicalSampler = sampleTime => compiledChar.Evaluate(sampleTime, propsById).DefaultAnchors;
+                discontinuityBoundaryTime = FindLatestTransformDiscontinuityTime(compiledChar, timeSeconds);
+            }
         }
 
         return DirectorAssistSolver.EvaluateShot(
@@ -1055,7 +1059,53 @@ public sealed record CompiledTimeline
             timeSeconds,
             targetAnchors,
             historicalSampler,
-            isTrackEnabled: CameraTrack.Enabled);
+            isTrackEnabled: CameraTrack.Enabled,
+            discontinuityBoundaryTime: discontinuityBoundaryTime);
+    }
+
+    private float? FindLatestTransformDiscontinuityTime(CompiledCharacterTrack targetChar, float timeSeconds)
+    {
+        float? latest = null;
+        AccumulateLatestCueTime(targetChar.Track.TransformCues, timeSeconds, ref latest);
+
+        // If the target character is a follower of an active sync group, an instantaneous transform cue
+        // on the sync leader also teleports the follower and should snap Director Assist cameras cleanly.
+        for (var i = 0; i < SyncGroups.Count; i++)
+        {
+            var sync = SyncGroups[i];
+            if (!string.Equals(sync.FollowerCharacterTrackId, targetChar.Track.TrackId, StringComparison.Ordinal))
+                continue;
+            if (timeSeconds < sync.StartTime - 1e-5f)
+                continue;
+            if (timeSeconds > sync.EndTime + 1e-5f && sync.ReturnToTrackAfterSync)
+                continue;
+
+            var leaderTrack = CharacterTracks.FirstOrDefault(
+                ct => string.Equals(ct.Track.TrackId, sync.LeaderCharacterTrackId, StringComparison.Ordinal));
+            if (leaderTrack is not null)
+                AccumulateLatestCueTime(leaderTrack.Track.TransformCues, timeSeconds, ref latest);
+        }
+
+        return latest;
+    }
+
+    private static void AccumulateLatestCueTime(
+        IReadOnlyList<SceneTransformCue>? cues,
+        float timeSeconds,
+        ref float? latest)
+    {
+        if (cues is null || cues.Count == 0)
+            return;
+
+        for (var i = 0; i < cues.Count; i++)
+        {
+            var cue = cues[i];
+            if (!cue.HasAnyChannel || cue.StartTime > timeSeconds + 1e-5f)
+                continue;
+
+            if (latest is null || cue.StartTime > latest.Value)
+                latest = cue.StartTime;
+        }
     }
 
     private CameraShot? SelectActiveCameraShot(float timeSeconds)
