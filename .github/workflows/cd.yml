@@ -18,6 +18,11 @@ on:
         description: "CI workflow run ID to reuse compiled Release build artifacts from"
         required: true
         type: string
+      prerelease:
+        description: "Mark the published GitHub Release as a pre-release"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -663,9 +668,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ needs.resolve-release.outputs.tag }}
           HAS_CHANGELOG_NOTES: ${{ steps.changelog.outputs.has_notes }}
+          MARK_PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || false }}
         run: |
           set -euo pipefail
           shopt -s nullglob
+          if [ "${MARK_PRERELEASE}" = "true" ]; then
+            RELEASE_FLAGS=(--prerelease=true --latest=false)
+            CREATE_FLAGS=(--prerelease)
+          else
+            RELEASE_FLAGS=(--prerelease=false --latest)
+            CREATE_FLAGS=(--latest)
+          fi
           UPLOAD_FILES=(
             release-assets/*.tar.gz
             release-assets/*.zip
@@ -686,14 +699,12 @@ jobs:
                   --repo "$GITHUB_REPOSITORY" \
                   --notes-file release_notes.md \
                   --draft=false \
-                  --prerelease=false \
-                  --latest
+                  "${RELEASE_FLAGS[@]}"
               else
                 gh release edit "$TAG_NAME" \
                   --repo "$GITHUB_REPOSITORY" \
                   --draft=false \
-                  --prerelease=false \
-                  --latest
+                  "${RELEASE_FLAGS[@]}"
               fi
             else
               echo "ERROR: Release '$TAG_NAME' is already published and immutable. Create a new tag to publish updated assets." >&2
@@ -705,13 +716,13 @@ jobs:
               gh release create "$TAG_NAME" "${UPLOAD_FILES[@]}" \
                 --repo "$GITHUB_REPOSITORY" \
                 --title "$TAG_NAME" \
-                --latest \
+                "${CREATE_FLAGS[@]}" \
                 --notes-file release_notes.md
             else
               gh release create "$TAG_NAME" "${UPLOAD_FILES[@]}" \
                 --repo "$GITHUB_REPOSITORY" \
                 --title "$TAG_NAME" \
-                --latest \
+                "${CREATE_FLAGS[@]}" \
                 --generate-notes
             fi
           fi
