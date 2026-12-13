@@ -686,12 +686,14 @@ jobs:
                   --repo "$GITHUB_REPOSITORY" \
                   --notes-file release_notes.md \
                   --draft=false \
-                  --prerelease
+                  --prerelease=false \
+                  --latest
               else
                 gh release edit "$TAG_NAME" \
                   --repo "$GITHUB_REPOSITORY" \
                   --draft=false \
-                  --prerelease
+                  --prerelease=false \
+                  --latest
               fi
             else
               echo "ERROR: Release '$TAG_NAME' is already published and immutable. Create a new tag to publish updated assets." >&2
@@ -703,13 +705,13 @@ jobs:
               gh release create "$TAG_NAME" "${UPLOAD_FILES[@]}" \
                 --repo "$GITHUB_REPOSITORY" \
                 --title "$TAG_NAME" \
-                --prerelease \
+                --latest \
                 --notes-file release_notes.md
             else
               gh release create "$TAG_NAME" "${UPLOAD_FILES[@]}" \
                 --repo "$GITHUB_REPOSITORY" \
                 --title "$TAG_NAME" \
-                --prerelease \
+                --latest \
                 --generate-notes
             fi
           fi

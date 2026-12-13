@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **GitHub Releases No Longer Marked Pre-Release (`.github/workflows/cd.yml`)**: Releases are now published as regular `--latest` releases instead of `--prerelease`.
+
 ## [0.16.1] - 2026-12-11
 
 ### Added
