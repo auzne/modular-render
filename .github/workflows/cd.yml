@@ -434,7 +434,7 @@ jobs:
           path: |
             ~/Library/Caches/godot-mono-${{ env.GODOT_VERSION }}
             ~/Library/Application Support/Godot/export_templates/${{ env.GODOT_VERSION }}.stable.mono
-          key: godot-mono-release-macos-arm64-${{ env.GODOT_VERSION }}
+          key: godot-mono-release-macos-${{ runner.arch }}-${{ env.GODOT_VERSION }}
 
       - name: Download Godot ${{ env.GODOT_VERSION }} (.NET) and export templates
         if: steps.cache-godot.outputs.cache-hit != 'true'
@@ -445,7 +445,11 @@ jobs:
           TPL_DIR="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable.mono"
           mkdir -p "$CACHE_DIR" "$TPL_DIR"
 
-          EDITOR_ZIP="Godot_v${GODOT_VERSION}-stable_mono_macos.universal.zip"
+          MAC_ARCH="$(uname -m)"
+          if [ "$MAC_ARCH" != "arm64" ] && [ "$MAC_ARCH" != "x86_64" ]; then
+            MAC_ARCH="arm64"
+          fi
+          EDITOR_ZIP="Godot_v${GODOT_VERSION}-stable_mono_macos.${MAC_ARCH}.zip"
           curl -fSL --retry 3 --retry-delay 5 "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/${EDITOR_ZIP}" -o "/tmp/${EDITOR_ZIP}"
           ditto -x -k "/tmp/${EDITOR_ZIP}" "$CACHE_DIR"
           rm -f "/tmp/${EDITOR_ZIP}"
