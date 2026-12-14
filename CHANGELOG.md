@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-14
+
 ### Added
 - **Step 4.4 — 3D Scene & Animation Export (`glTF`, `USD`, `FBX`, Optional Blender CLI Bridge & Step 4.5 Sidecar) (`Scene3DExportModels`, `UsdSceneWriter`, `FbxBinarySceneWriter`, `SceneExportSidecarWriter`, `BlenderCliExporter`, `CliExport3DArguments`, `Scene3DExporter`, `Export3DSceneDialog`, `AppSettings`, `AppSettingsOverlay`, `MainWorkspace`, `en.json`, `pt-BR.json`)**:
   - Added a unified engine-agnostic `SceneExportDocument` intermediate representation sampled deterministically from the live compiled timeline (capturing characters with full multi-layer skeletal animations, root motion, prop steering, Contact IK, multi-character sync, MMD D-bones, Ragdoll, Contact Physics, SpringBone, Soft-Tissue squash-and-stretch, BlendShapes, and hidden mesh part exclusion, plus props, sceneries, optional studio floor, animated camera, and 3-point lights).

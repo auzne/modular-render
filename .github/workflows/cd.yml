@@ -128,7 +128,7 @@ jobs:
     needs: [resolve-release]
     if: needs.resolve-release.outputs.should_package == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -266,7 +266,7 @@ jobs:
     needs: [resolve-release]
     if: needs.resolve-release.outputs.should_package == 'true'
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
