@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-14
+
 ### Added
 - **Custom Shaders (`.gdshader`) — Material Overrides, Next-Pass Overlays & Post-Processing (`CustomShaderModels`, `GdShaderUniformParser`, `BuiltInCustomShaderTemplates`, `SceneProject`, `TimelineCommands`, `ProjectPackager`, `ProjectFileInventory`, `ProjectFilesDockPanel`, `CustomShaderStageController`, `CustomShaderInspectorSection`, `LookbookViewportController`, `PropStageController`, `SceneryStageController`, `DeterministicSceneRenderer`, `MainWorkspace`, `en.json`, `pt-BR.json`)**:
   - Added pure-C# `.gdshader` models (`CustomShaderAttachment`, `ShaderUniformValue`, `CustomShaderPassMode`: `MaterialOverride` / `NextPassOverlay` / `PostProcessScreen`), static uniform/hint/default parser (`GdShaderUniformParser` supporting `float`, `int`, `bool`, `vec2`, `vec3`, `vec4`, `source_color`, `hint_range`, `sampler2D`, `hint_screen_texture`, and automatic deterministic timeline-synced `u_time`), and 7 built-in starter templates (**Fresnel Rim Glow**, **Custom Ink Outline**, **Hologram Scanlines**, **Animated Water / Liquid**, **Cinematic Vignette & Grade**, **Chromatic Aberration & Grain**, **Stylized Posterize / Scanlines**).
