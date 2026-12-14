@@ -4,6 +4,7 @@ using System.Linq;
 using Godot;
 using ModularRender.App.Rigging;
 using ModularRender.Core.Interactions;
+using ModularRender.Core.Physics;
 using ModularRender.Core.Shaders;
 using ModularRender.Core.Timeline;
 
@@ -29,6 +30,46 @@ public sealed partial class SequencerInspectorPanel
     private Button _propAddTransformCueBtn = null!;
     private CustomShaderInspectorSection _propCustomShaders = null!;
     private Button _removePropBtn = null!;
+
+    // Liquid Surface sub-section (Step 4.6)
+    private VBoxContainer _propLiquidSurfaceBox = null!;
+    private OptionButton _liquidPresetOption = null!;
+    private SpinBox _liquidWidthSpin = null!;
+    private SpinBox _liquidDepthSpin = null!;
+    private SpinBox _liquidSubdivSpin = null!;
+    private SpinBox _liquidWaveAmpSpin = null!;
+    private SpinBox _liquidWaveFreqSpin = null!;
+    private SpinBox _liquidWaveSpeedSpin = null!;
+    private SpinBox _liquidWaveSteepSpin = null!;
+    private ColorPickerButton _liquidShallowColorBtn = null!;
+    private ColorPickerButton _liquidDeepColorBtn = null!;
+    private ColorPickerButton _liquidFoamColorBtn = null!;
+    private SpinBox _liquidOpacitySpin = null!;
+    private SpinBox _liquidRoughnessSpin = null!;
+    private SpinBox _liquidIorSpin = null!;
+    private SpinBox _liquidFoamThresholdSpin = null!;
+    private SpinBox _liquidFoamIntensitySpin = null!;
+    private SpinBox _liquidEmissionSpin = null!;
+    private CheckBox _liquidCelCheck = null!;
+    private CheckBox _liquidRipplesCheck = null!;
+    private SpinBox _liquidRippleStrengthSpin = null!;
+    private SpinBox _liquidRippleRadiusSpin = null!;
+
+    // Baked Liquid Cache sub-section (Step 4.6)
+    private VBoxContainer _propLiquidCacheBox = null!;
+    private Label _liquidCacheStatusLabel = null!;
+    private Label _liquidCachePathLabel = null!;
+    private Button _liquidCacheReplaceBtn = null!;
+    private Button _liquidCacheBakeAbcBtn = null!;
+    private SpinBox _liquidCacheFpsSpin = null!;
+    private SpinBox _liquidCacheOffsetSpin = null!;
+    private SpinBox _liquidCacheSpeedSpin = null!;
+    private OptionButton _liquidCacheLoopOption = null!;
+    private OptionButton _liquidCacheMatOption = null!;
+    private ColorPickerButton _liquidCacheTintBtn = null!;
+    private SpinBox _liquidCacheOpacitySpin = null!;
+    private SpinBox _liquidCacheRoughnessSpin = null!;
+    private SpinBox _liquidCacheIorSpin = null!;
 
     // Scene Scenery section
     private VBoxContainer _sceneryBox = null!;
@@ -146,6 +187,203 @@ public sealed partial class SequencerInspectorPanel
         _propVisibleCheck = new CheckBox { Text = Loc.T("sequencer_inspector.prop_visible"), ButtonPressed = true };
         _propVisibleCheck.Toggled += _ => ApplyPropFromUi();
         _propBox.AddChild(_propVisibleCheck);
+
+        // --- Liquid Surface Controls (Step 4.6) ---
+        _propLiquidSurfaceBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        _propBox.AddChild(_propLiquidSurfaceBox);
+        _propLiquidSurfaceBox.AddChild(new HSeparator());
+        _propLiquidSurfaceBox.AddChild(new Label
+        {
+            Text = Loc.T("sequencer_inspector.liquid_surface_section"),
+            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+        });
+
+        _liquidPresetOption = new OptionButton();
+        _liquidPresetOption.AddItem(Loc.T("sequencer_inspector.liquid_preset_pool"), (int)LiquidSurfacePreset.ClearPool);
+        _liquidPresetOption.AddItem(Loc.T("sequencer_inspector.liquid_preset_ocean"), (int)LiquidSurfacePreset.OceanWaves);
+        _liquidPresetOption.AddItem(Loc.T("sequencer_inspector.liquid_preset_pond"), (int)LiquidSurfacePreset.CalmPond);
+        _liquidPresetOption.AddItem(Loc.T("sequencer_inspector.liquid_preset_anime"), (int)LiquidSurfacePreset.StylizedAnimeWater);
+        _liquidPresetOption.AddItem(Loc.T("sequencer_inspector.liquid_preset_lava"), (int)LiquidSurfacePreset.LavaMagma);
+        _liquidPresetOption.AddItem(Loc.T("common.custom"), (int)LiquidSurfacePreset.Custom);
+        _liquidPresetOption.ItemSelected += idx =>
+        {
+            if (_suppressEvents) return;
+            var preset = (LiquidSurfacePreset)_liquidPresetOption.GetItemId((int)idx);
+            if (preset == LiquidSurfacePreset.Custom) return;
+            ApplyLiquidSurfacePreset(preset);
+        };
+        _propLiquidSurfaceBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_preset"), _liquidPresetOption));
+
+        _liquidWidthSpin = new SpinBox { MinValue = 0.2, MaxValue = 200.0, Step = 0.25, Value = 4.0, Format = "%s m" };
+        _liquidWidthSpin.ValueChanged += _ => ApplyLiquidSurfaceFromUi();
+        _propLiquidSurfaceBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_width"), _liquidWidthSpin));
+
+        _liquidDepthSpin = new SpinBox { MinValue = 0.2, MaxValue = 200.0, Step = 0.25, Value = 4.0, Format = "%s m" };
+        _liquidDepthSpin.ValueChanged += _ => ApplyLiquidSurfaceFromUi();
+        _propLiquidSurfaceBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_depth"), _liquidDepthSpin));
+
+        _liquidSubdivSpin = new SpinBox { MinValue = 8, MaxValue = 256, Step = 8, Value = 64 };
+        _liquidSubdivSpin.ValueChanged += _ => ApplyLiquidSurfaceFromUi();
+        _propLiquidSurfaceBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_subdivisions"), _liquidSubdivSpin));
+
+        _liquidWaveAmpSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.005, Value = 0.045, Format = "%s m" };
+        _liquidWaveAmpSpin.ValueChanged += _ => ApplyLiquidSurfaceFromUi();
+        _propLiquidSurfaceBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_wave_amp"), _liquidWaveAmpSpin));
+
+        _liquidWaveFreqSpin = new SpinBox { MinValue = 0.1, MaxValue = 20.0, Step = 0.1, Value = 2.4 };
+        _liquidWaveFreqSpin.ValueChanged += _ => ApplyLiquidSurfaceFromUi();
+        _propLiquidSurfaceBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_wave_freq"), _liquidWaveFreqSpin));
+
+        _liquidWaveSpeedSpin = new SpinBox { MinValue = 0.0, MaxValue = 10.0, Step = 0.05, Value = 1.45 };
+        _liquidWaveSpeedSpin.ValueChanged += _ => ApplyLiquidSurfaceFromUi();
+        _propLiquidSurfaceBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_wave_speed"), _liquidWaveSpeedSpin));
+
+        _liquidWaveSteepSpin = new SpinBox { MinValue = 0.0, MaxValue = 1.0, Step = 0.02, Value = 0.32 };
+        _liquidWaveSteepSpin.ValueChanged += _ => ApplyLiquidSurfaceFromUi();
+        _propLiquidSurfaceBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_wave_steep"), _liquidWaveSteepSpin));
+
+        _liquidShallowColorBtn = new ColorPickerButton { CustomMinimumSize = new Vector2(60, 24), EditAlpha = true };
+        _liquidShallowColorBtn.ColorChanged += _ => ApplyLiquidSurfaceFromUi();
+        _propLiquidSurfaceBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_shallow_color"), _liquidShallowColorBtn));
+
+        _liquidDeepColorBtn = new ColorPickerButton { CustomMinimumSize = new Vector2(60, 24), EditAlpha = true };
+        _liquidDeepColorBtn.ColorChanged += _ => ApplyLiquidSurfaceFromUi();
+        _propLiquidSurfaceBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_deep_color"), _liquidDeepColorBtn));
+
+        _liquidFoamColorBtn = new ColorPickerButton { CustomMinimumSize = new Vector2(60, 24), EditAlpha = false };
+        _liquidFoamColorBtn.ColorChanged += _ => ApplyLiquidSurfaceFromUi();
+        _propLiquidSurfaceBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_foam_color"), _liquidFoamColorBtn));
+
+        _liquidOpacitySpin = new SpinBox { MinValue = 0.05, MaxValue = 1.0, Step = 0.02, Value = 0.84 };
+        _liquidOpacitySpin.ValueChanged += _ => ApplyLiquidSurfaceFromUi();
+        _propLiquidSurfaceBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_opacity"), _liquidOpacitySpin));
+
+        _liquidRoughnessSpin = new SpinBox { MinValue = 0.0, MaxValue = 1.0, Step = 0.02, Value = 0.08 };
+        _liquidRoughnessSpin.ValueChanged += _ => ApplyLiquidSurfaceFromUi();
+        _propLiquidSurfaceBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_roughness"), _liquidRoughnessSpin));
+
+        _liquidIorSpin = new SpinBox { MinValue = 1.0, MaxValue = 2.5, Step = 0.01, Value = 1.333 };
+        _liquidIorSpin.ValueChanged += _ => ApplyLiquidSurfaceFromUi();
+        _propLiquidSurfaceBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_ior"), _liquidIorSpin));
+
+        _liquidFoamThresholdSpin = new SpinBox { MinValue = 0.0, MaxValue = 1.0, Step = 0.02, Value = 0.68 };
+        _liquidFoamThresholdSpin.ValueChanged += _ => ApplyLiquidSurfaceFromUi();
+        _propLiquidSurfaceBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_foam_threshold"), _liquidFoamThresholdSpin));
+
+        _liquidFoamIntensitySpin = new SpinBox { MinValue = 0.0, MaxValue = 1.5, Step = 0.05, Value = 0.50 };
+        _liquidFoamIntensitySpin.ValueChanged += _ => ApplyLiquidSurfaceFromUi();
+        _propLiquidSurfaceBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_foam_intensity"), _liquidFoamIntensitySpin));
+
+        _liquidEmissionSpin = new SpinBox { MinValue = 0.0, MaxValue = 20.0, Step = 0.1, Value = 0.0 };
+        _liquidEmissionSpin.ValueChanged += _ => ApplyLiquidSurfaceFromUi();
+        _propLiquidSurfaceBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_emission"), _liquidEmissionSpin));
+
+        _liquidCelCheck = new CheckBox { Text = Loc.T("sequencer_inspector.liquid_stylized_cel") };
+        _liquidCelCheck.Toggled += _ => ApplyLiquidSurfaceFromUi();
+        _propLiquidSurfaceBox.AddChild(_liquidCelCheck);
+
+        _liquidRipplesCheck = new CheckBox { Text = Loc.T("sequencer_inspector.liquid_interactive_ripples"), ButtonPressed = true };
+        _liquidRipplesCheck.Toggled += _ => ApplyLiquidSurfaceFromUi();
+        _propLiquidSurfaceBox.AddChild(_liquidRipplesCheck);
+
+        _liquidRippleStrengthSpin = new SpinBox { MinValue = 0.0, MaxValue = 0.5, Step = 0.005, Value = 0.045, Format = "%s m" };
+        _liquidRippleStrengthSpin.ValueChanged += _ => ApplyLiquidSurfaceFromUi();
+        _propLiquidSurfaceBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_ripple_strength"), _liquidRippleStrengthSpin));
+
+        _liquidRippleRadiusSpin = new SpinBox { MinValue = 0.1, MaxValue = 5.0, Step = 0.05, Value = 0.90, Format = "%s m" };
+        _liquidRippleRadiusSpin.ValueChanged += _ => ApplyLiquidSurfaceFromUi();
+        _propLiquidSurfaceBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_ripple_radius"), _liquidRippleRadiusSpin));
+
+        // --- Baked Liquid Cache Controls (Step 4.6) ---
+        _propLiquidCacheBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        _propBox.AddChild(_propLiquidCacheBox);
+        _propLiquidCacheBox.AddChild(new HSeparator());
+        _propLiquidCacheBox.AddChild(new Label
+        {
+            Text = Loc.T("sequencer_inspector.liquid_cache_section"),
+            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+        });
+
+        _liquidCacheStatusLabel = new Label
+        {
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+        };
+        _liquidCacheStatusLabel.AddThemeFontSizeOverride("font_size", 12);
+        _propLiquidCacheBox.AddChild(_liquidCacheStatusLabel);
+
+        _liquidCachePathLabel = new Label
+        {
+            ClipText = true,
+            Modulate = new Color(0.70f, 0.78f, 0.85f)
+        };
+        _propLiquidCacheBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_file"), _liquidCachePathLabel));
+
+        _liquidCacheReplaceBtn = new Button { Text = Loc.T("sequencer_inspector.liquid_cache_replace") };
+        _liquidCacheReplaceBtn.Pressed += () =>
+        {
+            if (_project is not null && _selection.ItemId is string pid)
+                ReplaceLiquidCacheFileRequested?.Invoke(pid);
+        };
+        _propLiquidCacheBox.AddChild(_liquidCacheReplaceBtn);
+
+        _liquidCacheBakeAbcBtn = new Button
+        {
+            Text = Loc.T("sequencer_inspector.liquid_cache_bake_abc"),
+            TooltipText = Loc.T("sequencer_inspector.liquid_cache_bake_abc_tooltip"),
+            Visible = false
+        };
+        _liquidCacheBakeAbcBtn.Pressed += () =>
+        {
+            if (_project is not null && _selection.ItemId is string pid)
+                BakeAlembicLiquidPreviewRequested?.Invoke(pid);
+        };
+        _propLiquidCacheBox.AddChild(_liquidCacheBakeAbcBtn);
+
+        _liquidCacheFpsSpin = new SpinBox { MinValue = 1.0, MaxValue = 240.0, Step = 1.0, Value = 24.0, Format = "%s fps" };
+        _liquidCacheFpsSpin.ValueChanged += _ => ApplyLiquidCacheFromUi();
+        _propLiquidCacheBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_cache_fps"), _liquidCacheFpsSpin));
+
+        _liquidCacheOffsetSpin = new SpinBox { MinValue = -60.0, MaxValue = 600.0, Step = 0.05, Value = 0.0, Format = "%s s", AllowGreater = true, AllowLesser = true };
+        _liquidCacheOffsetSpin.ValueChanged += _ => ApplyLiquidCacheFromUi();
+        _propLiquidCacheBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_cache_offset"), _liquidCacheOffsetSpin));
+
+        _liquidCacheSpeedSpin = new SpinBox { MinValue = 0.05, MaxValue = 10.0, Step = 0.05, Value = 1.0, Format = "%s x" };
+        _liquidCacheSpeedSpin.ValueChanged += _ => ApplyLiquidCacheFromUi();
+        _propLiquidCacheBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_cache_speed"), _liquidCacheSpeedSpin));
+
+        _liquidCacheLoopOption = new OptionButton();
+        _liquidCacheLoopOption.AddItem(Loc.T("sequencer_inspector.liquid_loop_clamp"), (int)LiquidCacheLoopMode.Clamp);
+        _liquidCacheLoopOption.AddItem(Loc.T("sequencer_inspector.liquid_loop_loop"), (int)LiquidCacheLoopMode.Loop);
+        _liquidCacheLoopOption.AddItem(Loc.T("sequencer_inspector.liquid_loop_pingpong"), (int)LiquidCacheLoopMode.PingPong);
+        _liquidCacheLoopOption.AddItem(Loc.T("sequencer_inspector.liquid_loop_hide"), (int)LiquidCacheLoopMode.HideOutsideRange);
+        _liquidCacheLoopOption.ItemSelected += _ => ApplyLiquidCacheFromUi();
+        _propLiquidCacheBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_cache_loop"), _liquidCacheLoopOption));
+
+        _liquidCacheMatOption = new OptionButton();
+        _liquidCacheMatOption.AddItem(Loc.T("sequencer_inspector.liquid_mat_source"), (int)LiquidCacheMaterialPreset.KeepSourceMaterial);
+        _liquidCacheMatOption.AddItem(Loc.T("sequencer_inspector.liquid_mat_clear"), (int)LiquidCacheMaterialPreset.ClearWater);
+        _liquidCacheMatOption.AddItem(Loc.T("sequencer_inspector.liquid_mat_ocean"), (int)LiquidCacheMaterialPreset.OceanWater);
+        _liquidCacheMatOption.AddItem(Loc.T("sequencer_inspector.liquid_mat_stylized"), (int)LiquidCacheMaterialPreset.StylizedWater);
+        _liquidCacheMatOption.AddItem(Loc.T("sequencer_inspector.liquid_mat_lava"), (int)LiquidCacheMaterialPreset.MoltenLava);
+        _liquidCacheMatOption.ItemSelected += _ => ApplyLiquidCacheFromUi();
+        _propLiquidCacheBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_cache_material"), _liquidCacheMatOption));
+
+        _liquidCacheTintBtn = new ColorPickerButton { CustomMinimumSize = new Vector2(60, 24), EditAlpha = false };
+        _liquidCacheTintBtn.ColorChanged += _ => ApplyLiquidCacheFromUi();
+        _propLiquidCacheBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_cache_tint"), _liquidCacheTintBtn));
+
+        _liquidCacheOpacitySpin = new SpinBox { MinValue = 0.05, MaxValue = 1.0, Step = 0.02, Value = 0.82 };
+        _liquidCacheOpacitySpin.ValueChanged += _ => ApplyLiquidCacheFromUi();
+        _propLiquidCacheBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_opacity"), _liquidCacheOpacitySpin));
+
+        _liquidCacheRoughnessSpin = new SpinBox { MinValue = 0.0, MaxValue = 1.0, Step = 0.02, Value = 0.06 };
+        _liquidCacheRoughnessSpin.ValueChanged += _ => ApplyLiquidCacheFromUi();
+        _propLiquidCacheBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_roughness"), _liquidCacheRoughnessSpin));
+
+        _liquidCacheIorSpin = new SpinBox { MinValue = 1.0, MaxValue = 2.5, Step = 0.01, Value = 1.333 };
+        _liquidCacheIorSpin.ValueChanged += _ => ApplyLiquidCacheFromUi();
+        _propLiquidCacheBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_ior"), _liquidCacheIorSpin));
 
         _propBox.AddChild(new HSeparator());
         _propCustomShaders = new CustomShaderInspectorSection(_history, CustomShaderTargetKind.Prop);
@@ -465,6 +703,66 @@ public sealed partial class SequencerInspectorPanel
         if (hasSeat)
             _propSeatHeightSpin.Value = primaryAnchor!.SeatHeightMeters!.Value;
 
+        _propLiquidSurfaceBox.Visible = prop.Kind == ScenePropKind.LiquidSurface;
+        if (prop.Kind == ScenePropKind.LiquidSurface)
+        {
+            var ls = prop.LiquidSurface ?? LiquidSurfaceSettings.FromPreset(LiquidSurfacePreset.ClearPool);
+            var presetIdx = _liquidPresetOption.GetItemIndex((int)ls.Preset);
+            if (presetIdx >= 0) _liquidPresetOption.Selected = presetIdx;
+            _liquidWidthSpin.Value = ls.WidthMeters;
+            _liquidDepthSpin.Value = ls.DepthMeters;
+            _liquidSubdivSpin.Value = ls.MeshSubdivisions;
+            _liquidWaveAmpSpin.Value = ls.WaveAmplitude;
+            _liquidWaveFreqSpin.Value = ls.WaveFrequency;
+            _liquidWaveSpeedSpin.Value = ls.WaveSpeed;
+            _liquidWaveSteepSpin.Value = ls.WaveSteepness;
+            _liquidShallowColorBtn.Color = new Color(ls.ShallowColor.R, ls.ShallowColor.G, ls.ShallowColor.B, ls.ShallowColor.A);
+            _liquidDeepColorBtn.Color = new Color(ls.DeepColor.R, ls.DeepColor.G, ls.DeepColor.B, ls.DeepColor.A);
+            _liquidFoamColorBtn.Color = new Color(ls.FoamColor.R, ls.FoamColor.G, ls.FoamColor.B, 1.0f);
+            _liquidOpacitySpin.Value = ls.Opacity;
+            _liquidRoughnessSpin.Value = ls.Roughness;
+            _liquidIorSpin.Value = ls.RefractionIor;
+            _liquidFoamThresholdSpin.Value = ls.FoamThreshold;
+            _liquidFoamIntensitySpin.Value = ls.FoamIntensity;
+            _liquidEmissionSpin.Value = ls.EmissionStrength;
+            _liquidCelCheck.ButtonPressed = ls.StylizedCel;
+            _liquidRipplesCheck.ButtonPressed = ls.InteractiveRipplesEnabled;
+            _liquidRippleStrengthSpin.Value = ls.RippleStrength;
+            _liquidRippleRadiusSpin.Value = ls.RippleRadius;
+        }
+
+        _propLiquidCacheBox.Visible = prop.Kind == ScenePropKind.LiquidCache;
+        if (prop.Kind == ScenePropKind.LiquidCache)
+        {
+            var lc = prop.LiquidCache ?? new LiquidCacheSettings();
+            var status = LiquidCacheStatusProvider?.Invoke(prop.PropId);
+            var srcInfo = status?.Source ?? LiquidCacheScanner.InspectSource(lc.SourcePath);
+            var prevInfo = status?.Preview;
+            var statusSummary = prevInfo is { Exists: true }
+                ? $"{srcInfo.DisplaySummary}  •  Preview: {prevInfo.DisplaySummary}"
+                : srcInfo.DisplaySummary;
+            _liquidCacheStatusLabel.Text = statusSummary;
+            _liquidCacheStatusLabel.Modulate = srcInfo.Exists
+                ? WorkspaceThemeManager.CurrentPalette.SeveritySuccess
+                : WorkspaceThemeManager.CurrentPalette.SeverityWarning;
+            _liquidCachePathLabel.Text = string.IsNullOrWhiteSpace(lc.SourcePath)
+                ? Loc.T("sequencer_inspector.liquid_cache_none")
+                : System.IO.Path.GetFileName(lc.SourcePath);
+            _liquidCachePathLabel.TooltipText = lc.SourcePath;
+            _liquidCacheBakeAbcBtn.Visible = LiquidCacheScanner.IsAlembicPath(lc.SourcePath) && srcInfo.Exists;
+            _liquidCacheFpsSpin.Value = lc.SourceFps;
+            _liquidCacheOffsetSpin.Value = lc.StartOffsetSeconds;
+            _liquidCacheSpeedSpin.Value = lc.PlaybackSpeed;
+            var loopIdx = _liquidCacheLoopOption.GetItemIndex((int)lc.LoopMode);
+            if (loopIdx >= 0) _liquidCacheLoopOption.Selected = loopIdx;
+            var matIdx = _liquidCacheMatOption.GetItemIndex((int)lc.MaterialPreset);
+            if (matIdx >= 0) _liquidCacheMatOption.Selected = matIdx;
+            _liquidCacheTintBtn.Color = new Color(lc.TintColor.R, lc.TintColor.G, lc.TintColor.B, 1.0f);
+            _liquidCacheOpacitySpin.Value = lc.Opacity;
+            _liquidCacheRoughnessSpin.Value = lc.Roughness;
+            _liquidCacheIorSpin.Value = lc.RefractionIor;
+        }
+
         _propCustomShaders.Bind(_project, prop.PropId);
     }
 
@@ -548,6 +846,100 @@ public sealed partial class SequencerInspectorPanel
             Anchors = anchors
         };
 
+        if (updated != existing)
+            _history.Execute(new UpdateScenePropCommand(_project, updated));
+    }
+
+    private void ApplyLiquidSurfacePreset(LiquidSurfacePreset preset)
+    {
+        if (_suppressEvents || _project is null || _selection.ItemId is not string propId)
+            return;
+
+        var existing = _project.TryGetProp(propId);
+        if (existing is null || existing.Kind != ScenePropKind.LiquidSurface)
+            return;
+
+        var settings = LiquidSurfaceSettings.FromPreset(preset);
+        var updated = existing with
+        {
+            Color = settings.ShallowColor,
+            LiquidSurface = settings
+        };
+        if (updated != existing)
+            _history.Execute(new UpdateScenePropCommand(_project, updated), allowMerge: false);
+    }
+
+    private void ApplyLiquidSurfaceFromUi()
+    {
+        if (_suppressEvents || _project is null || _selection.ItemId is not string propId)
+            return;
+
+        var existing = _project.TryGetProp(propId);
+        if (existing is null || existing.Kind != ScenePropKind.LiquidSurface)
+            return;
+
+        var sc = _liquidShallowColorBtn.Color;
+        var dc = _liquidDeepColorBtn.Color;
+        var fc = _liquidFoamColorBtn.Color;
+        var settings = new LiquidSurfaceSettings
+        {
+            Preset = LiquidSurfacePreset.Custom,
+            WidthMeters = (float)_liquidWidthSpin.Value,
+            DepthMeters = (float)_liquidDepthSpin.Value,
+            MeshSubdivisions = (int)Math.Round(_liquidSubdivSpin.Value),
+            WaveAmplitude = (float)_liquidWaveAmpSpin.Value,
+            WaveFrequency = (float)_liquidWaveFreqSpin.Value,
+            WaveSpeed = (float)_liquidWaveSpeedSpin.Value,
+            WaveSteepness = (float)_liquidWaveSteepSpin.Value,
+            ShallowColor = new SceneColor(sc.R, sc.G, sc.B, sc.A),
+            DeepColor = new SceneColor(dc.R, dc.G, dc.B, dc.A),
+            FoamColor = new SceneColor(fc.R, fc.G, fc.B, 1.0f),
+            Opacity = (float)_liquidOpacitySpin.Value,
+            Roughness = (float)_liquidRoughnessSpin.Value,
+            RefractionIor = (float)_liquidIorSpin.Value,
+            FoamThreshold = (float)_liquidFoamThresholdSpin.Value,
+            FoamIntensity = (float)_liquidFoamIntensitySpin.Value,
+            EmissionStrength = (float)_liquidEmissionSpin.Value,
+            StylizedCel = _liquidCelCheck.ButtonPressed,
+            InteractiveRipplesEnabled = _liquidRipplesCheck.ButtonPressed,
+            RippleStrength = (float)_liquidRippleStrengthSpin.Value,
+            RippleRadius = (float)_liquidRippleRadiusSpin.Value
+        };
+
+        var updated = existing with
+        {
+            Color = settings.ShallowColor,
+            LiquidSurface = settings
+        };
+        if (updated != existing)
+            _history.Execute(new UpdateScenePropCommand(_project, updated));
+    }
+
+    private void ApplyLiquidCacheFromUi()
+    {
+        if (_suppressEvents || _project is null || _selection.ItemId is not string propId)
+            return;
+
+        var existing = _project.TryGetProp(propId);
+        if (existing is null || existing.Kind != ScenePropKind.LiquidCache)
+            return;
+
+        var cur = existing.LiquidCache ?? new LiquidCacheSettings();
+        var tint = _liquidCacheTintBtn.Color;
+        var updatedCache = cur with
+        {
+            SourceFps = (float)_liquidCacheFpsSpin.Value,
+            StartOffsetSeconds = (float)_liquidCacheOffsetSpin.Value,
+            PlaybackSpeed = (float)_liquidCacheSpeedSpin.Value,
+            LoopMode = (LiquidCacheLoopMode)_liquidCacheLoopOption.GetSelectedId(),
+            MaterialPreset = (LiquidCacheMaterialPreset)_liquidCacheMatOption.GetSelectedId(),
+            TintColor = new SceneColor(tint.R, tint.G, tint.B, 1.0f),
+            Opacity = (float)_liquidCacheOpacitySpin.Value,
+            Roughness = (float)_liquidCacheRoughnessSpin.Value,
+            RefractionIor = (float)_liquidCacheIorSpin.Value
+        };
+
+        var updated = existing with { LiquidCache = updatedCache };
         if (updated != existing)
             _history.Execute(new UpdateScenePropCommand(_project, updated));
     }

@@ -428,6 +428,13 @@ public partial class MainWorkspace
         _sequencerPanel.ContactImpactProvider = () => _characterStage?.LatestContactImpacts ?? [];
         _sequencerPanel.InspectorPanel.EvaluationSampleProvider = () => _lastEvaluationSample;
         _sequencerPanel.InspectorPanel.CustomShaderStatusProvider = id => _customShaderStage?.TryGetStatus(id);
+        _sequencerPanel.InspectorPanel.LiquidCacheStatusProvider = id =>
+            _propStage is not null && _propStage.TryGetLiquidCacheStatus(id, out var src, out var prev)
+                ? (src, prev)
+                : null;
+        _sequencerPanel.ImportLiquidCacheRequested += PromptImportLiquidCache;
+        _sequencerPanel.InspectorPanel.ReplaceLiquidCacheFileRequested += PromptReplaceLiquidCacheFile;
+        _sequencerPanel.InspectorPanel.BakeAlembicLiquidPreviewRequested += BakeAlembicLiquidPreviewAsync;
         _sequencerPanel.RebakeSecondaryMotionRequested += trackId =>
         {
             _characterStage?.ForceRebakeSecondaryMotion(trackId);
@@ -719,6 +726,7 @@ public partial class MainWorkspace
         filePopup.AddItem(Loc.T("menu.file.open"), 4);
         filePopup.AddItem(Loc.T("menu.file.import_character"), 10);
         filePopup.AddItem(Loc.T("menu.file.import_prop"), 12);
+        filePopup.AddItem(Loc.T("menu.file.import_liquid_cache"), 18);
         filePopup.AddItem(Loc.T("menu.file.import_scenery"), 9);
         filePopup.AddItem(Loc.T("menu.file.import_mmd_motion"), 14);
         filePopup.AddItem(Loc.T("menu.file.import_folder"), 15);
@@ -792,6 +800,9 @@ public partial class MainWorkspace
                     break;
                 case 17:
                     _exportDialog?.OpenWithTimeline(_compiledTimeline, ModularRender.Core.Export.RenderEngineKind.BlenderCycles);
+                    break;
+                case 18:
+                    PromptImportLiquidCache();
                     break;
             }
         };

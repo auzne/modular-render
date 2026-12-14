@@ -4,21 +4,30 @@ using System.IO;
 using System.Linq;
 using Godot;
 using ModularRender.Core.Interactions;
+using ModularRender.Core.Physics;
 using ModularRender.Core.Timeline;
 
 namespace ModularRender.App.Viewport;
 
 /// <summary>
-/// Manages 3D studio props (<see cref="SceneProp"/>) and optional editor-only spatial
-/// <see cref="PropAnchor"/> gizmo markers (floor ring + facing arrow + seat height indicator)
+/// Manages 3D studio props (<see cref="SceneProp"/>), deterministic shader-driven
+/// <see cref="ScenePropKind.LiquidSurface"/> water/lava surfaces, imported baked
+/// <see cref="ScenePropKind.LiquidCache"/> simulations (<c>.glb</c> frame sequences, animated <c>.glb</c>,
+/// or Alembic <c>.abc</c> proxies), and optional editor-only spatial <see cref="PropAnchor"/> gizmo markers
 /// inside the 3D <see cref="SubViewport"/>.
 /// </summary>
 public sealed class PropStageController
 {
+    private const int MaxCachedLiquidFrames = 36;
+
+    private static Shader? _sharedLiquidSurfaceShader;
+
     private readonly Node3D _propsRoot;
     private readonly Dictionary<string, RuntimeProp> _props = new(StringComparer.Ordinal);
     private readonly StandardMaterial3D _anchorGizmoMaterial;
     private bool _showAnchorGizmos = true;
+    private float _lastLiquidTimeSeconds;
+    private IReadOnlyDictionary<string, CharacterBoneAnchors>? _lastActorAnchors;
 
     public PropStageController(Node sceneParent)
     {
@@ -64,33 +73,34 @@ public sealed class PropStageController
         foreach (var id in removedIds)
         {
             var rp = _props[id];
-            if (rp.RootNode.GetParent() is Node parent)
-                parent.RemoveChild(rp.RootNode);
-            rp.RootNode.QueueFree();
+            DisposeRuntimeProp(rp);
             _props.Remove(id);
         }
 
         foreach (var prop in project.Props)
         {
-            if (!_props.TryGetValue(prop.PropId, out var runtime) ||
-                runtime.Prop.Kind != prop.Kind ||
-                !string.Equals(runtime.Prop.CustomAssetPath, prop.CustomAssetPath, StringComparison.Ordinal))
+            var needsRespawn = !_props.TryGetValue(prop.PropId, out var runtime) ||
+                               runtime.Prop.Kind != prop.Kind ||
+                               !string.Equals(runtime.Prop.CustomAssetPath, prop.CustomAssetPath, StringComparison.Ordinal) ||
+                               (prop.Kind == ScenePropKind.LiquidCache &&
+                                (!string.Equals(runtime.Prop.LiquidCache?.SourcePath, prop.LiquidCache?.SourcePath, StringComparison.Ordinal) ||
+                                 !string.Equals(runtime.Prop.LiquidCache?.PreviewGlbSequencePath, prop.LiquidCache?.PreviewGlbSequencePath, StringComparison.Ordinal)));
+
+            if (needsRespawn)
             {
                 if (runtime is not null)
-                {
-                    if (runtime.RootNode.GetParent() is Node parent)
-                        parent.RemoveChild(runtime.RootNode);
-                    runtime.RootNode.QueueFree();
-                }
+                    DisposeRuntimeProp(runtime);
 
                 runtime = SpawnRuntimeProp(prop);
                 _propsRoot.AddChild(runtime.RootNode);
                 _props[prop.PropId] = runtime;
             }
 
-            runtime.Prop = prop;
+            runtime!.Prop = prop;
             ApplyPropTransformAndVisuals(runtime, prop);
         }
+
+        ApplyLiquidState(_lastLiquidTimeSeconds, _lastActorAnchors);
     }
 
     /// <summary>
@@ -111,6 +121,64 @@ public sealed class PropStageController
         }
     }
 
+    /// <summary>
+    /// Deterministically updates all <see cref="ScenePropKind.LiquidSurface"/> shaders (time + live
+    /// character-proximity ripples) and <see cref="ScenePropKind.LiquidCache"/> baked frames at
+    /// explicit timeline timestamp <paramref name="timeSeconds"/>.
+    /// </summary>
+    public void ApplyLiquidState(
+        float timeSeconds,
+        IReadOnlyDictionary<string, CharacterBoneAnchors>? actorAnchors = null)
+    {
+        _lastLiquidTimeSeconds = float.IsFinite(timeSeconds) ? timeSeconds : 0f;
+        _lastActorAnchors = actorAnchors;
+
+        var ripplePoints = new Godot.Collections.Array<Vector4>();
+        if (actorAnchors is not null)
+        {
+            foreach (var anchor in actorAnchors.Values)
+            {
+                if (ripplePoints.Count >= LiquidShaderGenerator.MaxRippleSources)
+                    break;
+                var p = anchor.WorldRootPosition;
+                ripplePoints.Add(new Vector4(p.X, p.Y, p.Z, 1.0f));
+            }
+        }
+
+        var activeRippleCount = ripplePoints.Count;
+        while (ripplePoints.Count < LiquidShaderGenerator.MaxRippleSources)
+            ripplePoints.Add(Vector4.Zero);
+
+        foreach (var rp in _props.Values)
+        {
+            if (rp.Prop.Kind == ScenePropKind.LiquidSurface && rp.LiquidShaderMaterial is not null)
+            {
+                rp.LiquidShaderMaterial.SetShaderParameter("u_time", _lastLiquidTimeSeconds);
+                rp.LiquidShaderMaterial.SetShaderParameter("ripple_count", activeRippleCount);
+                rp.LiquidShaderMaterial.SetShaderParameter("ripple_points", ripplePoints);
+            }
+            else if (rp.Prop.Kind == ScenePropKind.LiquidCache)
+            {
+                EvaluateLiquidCacheAtTime(rp, _lastLiquidTimeSeconds);
+            }
+        }
+    }
+
+    public bool TryGetLiquidCacheStatus(
+        string propId,
+        out LiquidCacheSequenceInfo sourceInfo,
+        out LiquidCacheSequenceInfo? previewInfo)
+    {
+        sourceInfo = new LiquidCacheSequenceInfo(LiquidCacheFormat.Unknown, string.Empty, [], "No liquid cache assigned");
+        previewInfo = null;
+        if (!_props.TryGetValue(propId, out var rp) || rp.Prop.Kind != ScenePropKind.LiquidCache)
+            return false;
+
+        sourceInfo = rp.LiquidSourceInfo ?? LiquidCacheScanner.InspectSource(rp.Prop.LiquidCache?.SourcePath);
+        previewInfo = rp.LiquidPreviewInfo;
+        return true;
+    }
+
     public bool TryGetWorldBounds(string propId, out Aabb worldBounds)
     {
         worldBounds = default;
@@ -129,7 +197,7 @@ public sealed class PropStageController
         }
 
         var collected = new List<MeshInstance3D>();
-        CollectMeshesRecursive(rp.MeshRoot, collected);
+        CollectVisibleMeshesRecursive(rp.MeshRoot, collected);
         meshes = collected;
         return collected.Count > 0;
     }
@@ -143,13 +211,16 @@ public sealed class PropStageController
         }
     }
 
-    private static void CollectMeshesRecursive(Node node, List<MeshInstance3D> output)
+    private static void CollectVisibleMeshesRecursive(Node node, List<MeshInstance3D> output)
     {
+        if (node is Node3D n3 && !n3.Visible)
+            return;
+
         if (node is MeshInstance3D mi)
             output.Add(mi);
 
         foreach (var child in node.GetChildren())
-            CollectMeshesRecursive(child, output);
+            CollectVisibleMeshesRecursive(child, output);
     }
 
     public bool TryPickProp(Vector3 rayOrigin, Vector3 rayDir, out string propId, out float hitDistance)
@@ -181,9 +252,19 @@ public sealed class PropStageController
     public void ApplyLookbookStyle(EvaluatedEnvironmentState env)
     {
         ArgumentNullException.ThrowIfNull(env);
+        var isClay = env.ActivePreset == LookbookPresetId.ClayMannequin;
 
         foreach (var rp in _props.Values)
         {
+            if (rp.Prop.Kind == ScenePropKind.LiquidSurface && rp.LiquidShaderMaterial is not null)
+            {
+                rp.LiquidShaderMaterial.SetShaderParameter("clay_override", isClay);
+                continue;
+            }
+
+            if (rp.Prop.Kind == ScenePropKind.LiquidCache)
+                continue;
+
             rp.Material.Roughness = env.UseToonShading ? 0.92f : 0.58f;
             rp.Material.Metallic = env.UseToonShading ? 0.0f : 0.08f;
             rp.Material.DiffuseMode = env.UseToonShading
@@ -210,7 +291,17 @@ public sealed class PropStageController
 
         var meshRoot = new Node3D { Name = "PropMeshRoot" };
         root.AddChild(meshRoot);
-        BuildPropGeometry(meshRoot, mat, prop);
+        if (prop.Kind == ScenePropKind.LiquidSurface)
+        {
+            var ls = prop.LiquidSurface ?? LiquidSurfaceSettings.FromPreset(LiquidSurfacePreset.ClearPool);
+            var previewMat = CreateLiquidSurfaceShaderMaterial(ls);
+            previewMat.SetShaderParameter("u_time", 1.25f);
+            BuildLiquidSurfaceGeometry(meshRoot, previewMat, ls with { WidthMeters = 1.6f, DepthMeters = 1.6f, MeshSubdivisions = 40 });
+        }
+        else
+        {
+            BuildPropGeometry(meshRoot, mat, prop);
+        }
 
         var gizmoMat = new StandardMaterial3D
         {
@@ -256,6 +347,24 @@ public sealed class PropStageController
         return root;
     }
 
+    private void DisposeRuntimeProp(RuntimeProp rp)
+    {
+        foreach (var frameNode in rp.CachedLiquidFrames.Values)
+        {
+            if (GodotObject.IsInstanceValid(frameNode))
+                frameNode.QueueFree();
+        }
+        rp.CachedLiquidFrames.Clear();
+        rp.LiquidFrameLruOrder.Clear();
+
+        if (GodotObject.IsInstanceValid(rp.RootNode))
+        {
+            if (rp.RootNode.GetParent() is Node parent)
+                parent.RemoveChild(rp.RootNode);
+            rp.RootNode.QueueFree();
+        }
+    }
+
     private RuntimeProp SpawnRuntimeProp(SceneProp prop)
     {
         var root = new Node3D { Name = $"Prop_{prop.PropId}" };
@@ -268,13 +377,335 @@ public sealed class PropStageController
 
         var meshRoot = new Node3D { Name = "PropMeshRoot" };
         root.AddChild(meshRoot);
-        BuildPropGeometry(meshRoot, mat, prop, msg => LoadWarning?.Invoke(msg));
+
+        ShaderMaterial? liquidShaderMat = null;
+        LiquidCacheSequenceInfo? liquidSourceInfo = null;
+        LiquidCacheSequenceInfo? liquidPreviewInfo = null;
+        AnimationPlayer? liquidAnimPlayer = null;
+        string? liquidAnimName = null;
+        float liquidAnimDuration = 0f;
+
+        if (prop.Kind == ScenePropKind.LiquidSurface)
+        {
+            var ls = prop.LiquidSurface ?? LiquidSurfaceSettings.FromPreset(LiquidSurfacePreset.ClearPool);
+            liquidShaderMat = CreateLiquidSurfaceShaderMaterial(ls);
+            BuildLiquidSurfaceGeometry(meshRoot, liquidShaderMat, ls);
+        }
+        else if (prop.Kind == ScenePropKind.LiquidCache)
+        {
+            var lc = prop.LiquidCache ?? new LiquidCacheSettings();
+            liquidSourceInfo = LiquidCacheScanner.InspectSource(lc.SourcePath);
+            if (!string.IsNullOrWhiteSpace(lc.PreviewGlbSequencePath))
+                liquidPreviewInfo = LiquidCacheScanner.InspectSource(lc.PreviewGlbSequencePath);
+
+            var activeInfo = liquidPreviewInfo is { Exists: true } ? liquidPreviewInfo : liquidSourceInfo;
+            if (activeInfo.Format == LiquidCacheFormat.GlbAnimated && activeInfo.Exists)
+            {
+                var loaded = TryLoadGltfMesh(activeInfo.PrimaryPath, msg => LoadWarning?.Invoke(msg));
+                if (loaded is not null)
+                {
+                    meshRoot.AddChild(loaded);
+                    liquidAnimPlayer = FindFirstAnimationPlayer(loaded);
+                    if (liquidAnimPlayer is not null)
+                    {
+                        var animList = liquidAnimPlayer.GetAnimationList();
+                        if (animList.Length > 0)
+                        {
+                            liquidAnimName = animList[0];
+                            liquidAnimDuration = (float)(liquidAnimPlayer.GetAnimation(liquidAnimName)?.Length ?? 0.0);
+                            liquidAnimPlayer.AssignedAnimation = liquidAnimName;
+                            liquidAnimPlayer.Stop();
+                        }
+                    }
+                }
+                else
+                {
+                    BuildAlembicDomainProxy(meshRoot, mat);
+                }
+            }
+            else if (activeInfo.Format == LiquidCacheFormat.AlembicAbc || !activeInfo.Exists)
+            {
+                BuildAlembicDomainProxy(meshRoot, mat);
+            }
+            // Note: GlbFrameSequence frames are loaded lazily & LRU-cached in EvaluateLiquidCacheAtTime().
+        }
+        else
+        {
+            BuildPropGeometry(meshRoot, mat, prop, msg => LoadWarning?.Invoke(msg));
+        }
 
         var gizmoRoot = new Node3D { Name = "AnchorGizmos" };
         root.AddChild(gizmoRoot);
         RebuildAnchorGizmos(gizmoRoot, prop);
 
-        return new RuntimeProp(root, meshRoot, gizmoRoot, mat, prop);
+        var rp = new RuntimeProp(root, meshRoot, gizmoRoot, mat, prop)
+        {
+            LiquidShaderMaterial = liquidShaderMat,
+            LiquidSourceInfo = liquidSourceInfo,
+            LiquidPreviewInfo = liquidPreviewInfo,
+            LiquidAnimationPlayer = liquidAnimPlayer,
+            LiquidAnimationName = liquidAnimName,
+            LiquidAnimationDuration = liquidAnimDuration
+        };
+
+        if (prop.Kind == ScenePropKind.LiquidSurface)
+        {
+            var ls = prop.LiquidSurface ?? LiquidSurfaceSettings.FromPreset(LiquidSurfacePreset.ClearPool);
+            rp.BuiltLiquidWidth = ls.WidthMeters;
+            rp.BuiltLiquidDepth = ls.DepthMeters;
+            rp.BuiltLiquidSubdivisions = ls.MeshSubdivisions;
+        }
+
+        return rp;
+    }
+
+    private static Shader GetOrCreateLiquidSurfaceShader()
+    {
+        if (_sharedLiquidSurfaceShader is not null && GodotObject.IsInstanceValid(_sharedLiquidSurfaceShader))
+            return _sharedLiquidSurfaceShader;
+
+        _sharedLiquidSurfaceShader = new Shader
+        {
+            Code = LiquidShaderGenerator.BuildLiquidSurfaceShaderCode()
+        };
+        return _sharedLiquidSurfaceShader;
+    }
+
+    private static ShaderMaterial CreateLiquidSurfaceShaderMaterial(LiquidSurfaceSettings ls)
+    {
+        var sm = new ShaderMaterial
+        {
+            Shader = GetOrCreateLiquidSurfaceShader()
+        };
+        ApplyLiquidSurfaceUniforms(sm, ls);
+        return sm;
+    }
+
+    private static void ApplyLiquidSurfaceUniforms(ShaderMaterial sm, LiquidSurfaceSettings ls)
+    {
+        sm.SetShaderParameter("wave_amplitude", ls.WaveAmplitude);
+        sm.SetShaderParameter("wave_frequency", ls.WaveFrequency);
+        sm.SetShaderParameter("wave_speed", ls.WaveSpeed);
+        sm.SetShaderParameter("wave_steepness", ls.WaveSteepness);
+        sm.SetShaderParameter("shallow_color", new Color(ls.ShallowColor.R, ls.ShallowColor.G, ls.ShallowColor.B, ls.ShallowColor.A));
+        sm.SetShaderParameter("deep_color", new Color(ls.DeepColor.R, ls.DeepColor.G, ls.DeepColor.B, ls.DeepColor.A));
+        sm.SetShaderParameter("foam_color", new Color(ls.FoamColor.R, ls.FoamColor.G, ls.FoamColor.B, ls.FoamColor.A));
+        sm.SetShaderParameter("opacity", ls.Opacity);
+        sm.SetShaderParameter("roughness_value", ls.Roughness);
+        sm.SetShaderParameter("foam_threshold", ls.FoamThreshold);
+        sm.SetShaderParameter("foam_intensity", ls.FoamIntensity);
+        sm.SetShaderParameter("emission_strength", ls.EmissionStrength);
+        sm.SetShaderParameter("stylized_cel", ls.StylizedCel);
+        sm.SetShaderParameter("ripples_enabled", ls.InteractiveRipplesEnabled);
+        sm.SetShaderParameter("ripple_strength", ls.RippleStrength);
+        sm.SetShaderParameter("ripple_radius", ls.RippleRadius);
+    }
+
+    private static void BuildLiquidSurfaceGeometry(Node3D parent, ShaderMaterial mat, LiquidSurfaceSettings ls)
+    {
+        var subdiv = Math.Clamp(ls.MeshSubdivisions, 8, 256);
+        var plane = new PlaneMesh
+        {
+            Size = new Vector2(MathF.Max(0.2f, ls.WidthMeters), MathF.Max(0.2f, ls.DepthMeters)),
+            SubdivideWidth = subdiv,
+            SubdivideDepth = subdiv,
+            Material = mat
+        };
+
+        var mi = new MeshInstance3D
+        {
+            Name = "LiquidSurfaceMesh",
+            Mesh = plane
+        };
+        parent.AddChild(mi);
+    }
+
+    private static void BuildAlembicDomainProxy(Node3D parent, StandardMaterial3D fallbackMat)
+    {
+        var proxyMat = new StandardMaterial3D
+        {
+            AlbedoColor = new Color(0.20f, 0.72f, 0.94f, 0.24f),
+            EmissionEnabled = true,
+            Emission = new Color(0.18f, 0.68f, 0.92f),
+            EmissionEnergyMultiplier = 0.45f,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+            Roughness = 0.15f
+        };
+        AddBox(parent, proxyMat, new Vector3(1.4f, 0.9f, 1.4f), new Vector3(0f, 0.45f, 0f));
+        _ = fallbackMat;
+    }
+
+    private void EvaluateLiquidCacheAtTime(RuntimeProp rp, float timeSeconds)
+    {
+        var lc = rp.Prop.LiquidCache ?? new LiquidCacheSettings();
+        var activeInfo = rp.LiquidPreviewInfo is { Exists: true } ? rp.LiquidPreviewInfo : rp.LiquidSourceInfo;
+        if (activeInfo is null)
+            return;
+
+        if (activeInfo.Format == LiquidCacheFormat.GlbFrameSequence && activeInfo.FrameFiles.Count > 0)
+        {
+            var eval = LiquidCacheScanner.EvaluateCacheFrame(lc, activeInfo.FrameFiles.Count, timeSeconds);
+            rp.MeshRoot.Visible = rp.Prop.Visible && eval.IsVisible;
+            if (!eval.IsVisible)
+                return;
+
+            var targetIdx = Math.Clamp(eval.FrameIndex, 0, activeInfo.FrameFiles.Count - 1);
+            if (rp.ActiveLiquidFrameIndex == targetIdx &&
+                rp.CachedLiquidFrames.TryGetValue(targetIdx, out var curNode) &&
+                GodotObject.IsInstanceValid(curNode))
+            {
+                curNode.Visible = true;
+                return;
+            }
+
+            foreach (var (idx, node) in rp.CachedLiquidFrames)
+            {
+                if (GodotObject.IsInstanceValid(node))
+                    node.Visible = idx == targetIdx;
+            }
+
+            if (!rp.CachedLiquidFrames.TryGetValue(targetIdx, out var targetNode) ||
+                !GodotObject.IsInstanceValid(targetNode))
+            {
+                var framePath = activeInfo.FrameFiles[targetIdx];
+                var loaded = TryLoadGltfMesh(framePath, msg => LoadWarning?.Invoke(msg));
+                if (loaded is Node3D loaded3D)
+                {
+                    targetNode = loaded3D;
+                }
+                else
+                {
+                    targetNode = new Node3D { Name = $"MissingFrame_{targetIdx}" };
+                }
+
+                targetNode.Name = $"LiquidFrame_{targetIdx:D6}";
+                rp.MeshRoot.AddChild(targetNode);
+                ApplyLiquidCacheMaterialToSubtree(targetNode, lc);
+                rp.CachedLiquidFrames[targetIdx] = targetNode;
+                rp.LiquidFrameLruOrder.AddLast(targetIdx);
+
+                // Evict oldest inactive cached frames beyond LRU capacity.
+                while (rp.CachedLiquidFrames.Count > MaxCachedLiquidFrames && rp.LiquidFrameLruOrder.First is not null)
+                {
+                    var oldestIdx = rp.LiquidFrameLruOrder.First.Value;
+                    rp.LiquidFrameLruOrder.RemoveFirst();
+                    if (oldestIdx == targetIdx)
+                    {
+                        rp.LiquidFrameLruOrder.AddLast(oldestIdx);
+                        break;
+                    }
+
+                    if (rp.CachedLiquidFrames.TryGetValue(oldestIdx, out var oldNode))
+                    {
+                        rp.CachedLiquidFrames.Remove(oldestIdx);
+                        if (GodotObject.IsInstanceValid(oldNode))
+                        {
+                            if (oldNode.GetParent() is Node p)
+                                p.RemoveChild(oldNode);
+                            oldNode.QueueFree();
+                        }
+                    }
+                }
+            }
+            else
+            {
+                targetNode.Visible = true;
+                rp.LiquidFrameLruOrder.Remove(targetIdx);
+                rp.LiquidFrameLruOrder.AddLast(targetIdx);
+            }
+
+            rp.ActiveLiquidFrameIndex = targetIdx;
+        }
+        else if (activeInfo.Format == LiquidCacheFormat.GlbAnimated &&
+                 rp.LiquidAnimationPlayer is not null &&
+                 GodotObject.IsInstanceValid(rp.LiquidAnimationPlayer) &&
+                 !string.IsNullOrWhiteSpace(rp.LiquidAnimationName))
+        {
+            var dur = MathF.Max(0.01f, rp.LiquidAnimationDuration);
+            var fps = MathF.Max(1f, lc.SourceFps);
+            var pseudoFrameCount = Math.Max(1, (int)MathF.Ceiling(dur * fps));
+            var eval = LiquidCacheScanner.EvaluateCacheFrame(lc, pseudoFrameCount, timeSeconds);
+            rp.MeshRoot.Visible = rp.Prop.Visible && eval.IsVisible;
+            if (!eval.IsVisible)
+                return;
+
+            var seekTime = Math.Clamp(eval.LocalTimeSeconds, 0f, dur);
+            rp.LiquidAnimationPlayer.AssignedAnimation = rp.LiquidAnimationName;
+            rp.LiquidAnimationPlayer.Seek(seekTime, update: true);
+        }
+        else
+        {
+            rp.MeshRoot.Visible = rp.Prop.Visible;
+        }
+    }
+
+    private static StandardMaterial3D? BuildLiquidCacheOverrideMaterial(LiquidCacheSettings lc)
+    {
+        if (lc.MaterialPreset == LiquidCacheMaterialPreset.KeepSourceMaterial)
+            return null;
+
+        var tint = lc.MaterialPreset switch
+        {
+            LiquidCacheMaterialPreset.OceanWater => new Color(0.08f, 0.38f, 0.62f, Math.Clamp(lc.Opacity, 0.05f, 1f)),
+            LiquidCacheMaterialPreset.StylizedWater => new Color(0.28f, 0.82f, 0.98f, Math.Clamp(lc.Opacity, 0.05f, 1f)),
+            LiquidCacheMaterialPreset.MoltenLava => new Color(1.0f, 0.36f, 0.06f, 1.0f),
+            _ => new Color(lc.TintColor.R, lc.TintColor.G, lc.TintColor.B, Math.Clamp(lc.Opacity, 0.05f, 1f))
+        };
+
+        var isLava = lc.MaterialPreset == LiquidCacheMaterialPreset.MoltenLava;
+        var mat = new StandardMaterial3D
+        {
+            AlbedoColor = tint,
+            Roughness = isLava ? 0.55f : Math.Clamp(lc.Roughness, 0.01f, 1f),
+            Metallic = 0.04f,
+            Transparency = isLava || lc.Opacity >= 0.99f
+                ? BaseMaterial3D.TransparencyEnum.Disabled
+                : BaseMaterial3D.TransparencyEnum.Alpha,
+            DiffuseMode = lc.MaterialPreset == LiquidCacheMaterialPreset.StylizedWater
+                ? BaseMaterial3D.DiffuseModeEnum.Toon
+                : BaseMaterial3D.DiffuseModeEnum.Burley,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled
+        };
+
+        if (isLava)
+        {
+            mat.EmissionEnabled = true;
+            mat.Emission = new Color(1.0f, 0.45f, 0.08f);
+            mat.EmissionEnergyMultiplier = 1.9f;
+        }
+
+        return mat;
+    }
+
+    private static void ApplyLiquidCacheMaterialToSubtree(Node root, LiquidCacheSettings lc)
+    {
+        var overrideMat = BuildLiquidCacheOverrideMaterial(lc);
+        var meshes = new List<MeshInstance3D>();
+        CollectAllMeshesRecursive(root, meshes);
+        foreach (var mi in meshes)
+            mi.MaterialOverride = overrideMat;
+    }
+
+    private static void CollectAllMeshesRecursive(Node node, List<MeshInstance3D> output)
+    {
+        if (node is MeshInstance3D mi)
+            output.Add(mi);
+        foreach (var child in node.GetChildren())
+            CollectAllMeshesRecursive(child, output);
+    }
+
+    private static AnimationPlayer? FindFirstAnimationPlayer(Node root)
+    {
+        if (root is AnimationPlayer ap)
+            return ap;
+        foreach (var child in root.GetChildren())
+        {
+            if (FindFirstAnimationPlayer(child) is AnimationPlayer found)
+                return found;
+        }
+
+        return null;
     }
 
     private static void BuildPropGeometry(Node3D meshRoot, StandardMaterial3D mat, SceneProp prop, Action<string>? onWarning = null)
@@ -331,9 +762,38 @@ public sealed class PropStageController
         runtime.RootNode.Transform = new Transform3D(basis, new Vector3(t.Position.X, t.Position.Y, t.Position.Z));
         runtime.Material.AlbedoColor = new Color(prop.Color.R, prop.Color.G, prop.Color.B, prop.Color.A);
 
-        // Rebuild chair/stool geometry if seat height changed.
-        if (prop.Kind is ScenePropKind.Chair or ScenePropKind.Stool)
+        if (prop.Kind == ScenePropKind.LiquidSurface)
         {
+            var ls = prop.LiquidSurface ?? LiquidSurfaceSettings.FromPreset(LiquidSurfacePreset.ClearPool);
+            runtime.LiquidShaderMaterial ??= CreateLiquidSurfaceShaderMaterial(ls);
+            ApplyLiquidSurfaceUniforms(runtime.LiquidShaderMaterial, ls);
+
+            if (MathF.Abs(runtime.BuiltLiquidWidth - ls.WidthMeters) > 0.005f ||
+                MathF.Abs(runtime.BuiltLiquidDepth - ls.DepthMeters) > 0.005f ||
+                runtime.BuiltLiquidSubdivisions != ls.MeshSubdivisions)
+            {
+                foreach (var child in runtime.MeshRoot.GetChildren())
+                {
+                    runtime.MeshRoot.RemoveChild(child);
+                    child.QueueFree();
+                }
+
+                BuildLiquidSurfaceGeometry(runtime.MeshRoot, runtime.LiquidShaderMaterial, ls);
+                runtime.BuiltLiquidWidth = ls.WidthMeters;
+                runtime.BuiltLiquidDepth = ls.DepthMeters;
+                runtime.BuiltLiquidSubdivisions = ls.MeshSubdivisions;
+            }
+        }
+        else if (prop.Kind == ScenePropKind.LiquidCache)
+        {
+            var lc = prop.LiquidCache ?? new LiquidCacheSettings();
+            var activeInfo = runtime.LiquidPreviewInfo is { Exists: true } ? runtime.LiquidPreviewInfo : runtime.LiquidSourceInfo;
+            if (activeInfo is { Format: LiquidCacheFormat.GlbFrameSequence or LiquidCacheFormat.GlbAnimated, Exists: true })
+                ApplyLiquidCacheMaterialToSubtree(runtime.MeshRoot, lc);
+        }
+        else if (prop.Kind is ScenePropKind.Chair or ScenePropKind.Stool)
+        {
+            // Rebuild chair/stool geometry if seat height changed.
             var seatY = prop.Anchors.FirstOrDefault()?.SeatHeightMeters ?? (prop.Kind == ScenePropKind.Chair ? 0.46f : 0.66f);
             if (MathF.Abs(runtime.BuiltSeatHeight - seatY) > 0.005f)
             {
@@ -376,7 +836,6 @@ public sealed class PropStageController
                 Rotation = new Vector3(0f, Mathf.DegToRad(anchor.LocalYawDegrees), 0f)
             };
 
-            // Floor contact disc
             var disc = new MeshInstance3D
             {
                 Mesh = new CylinderMesh
@@ -390,7 +849,6 @@ public sealed class PropStageController
             };
             anchorNode.AddChild(disc);
 
-            // Facing arrow pointing along +Z
             var arrowShaft = new MeshInstance3D
             {
                 Mesh = new BoxMesh { Size = new Vector3(0.035f, 0.012f, 0.26f) },
@@ -421,10 +879,8 @@ public sealed class PropStageController
         const float legSize = 0.042f;
         var legH = MathF.Max(0.12f, sh - seatThick);
 
-        // Seat slab
         AddBox(parent, mat, new Vector3(seatW, seatThick, seatD), new Vector3(0f, sh - (seatThick * 0.5f), 0f));
 
-        // 4 legs
         var lx = (seatW * 0.5f) - (legSize * 0.6f);
         var lz = (seatD * 0.5f) - (legSize * 0.6f);
         AddBox(parent, mat, new Vector3(legSize, legH, legSize), new Vector3(-lx, legH * 0.5f, -lz));
@@ -432,7 +888,6 @@ public sealed class PropStageController
         AddBox(parent, mat, new Vector3(legSize, legH, legSize), new Vector3(-lx, legH * 0.5f, +lz));
         AddBox(parent, mat, new Vector3(legSize, legH, legSize), new Vector3(+lx, legH * 0.5f, +lz));
 
-        // Backrest on -Z side so sitting character faces +Z
         const float backH = 0.46f;
         AddBox(parent, mat, new Vector3(seatW, backH, 0.05f), new Vector3(0f, sh + (backH * 0.5f), -(seatD * 0.5f) + 0.025f));
     }
@@ -479,7 +934,6 @@ public sealed class PropStageController
 
     private static void BuildDoorGeometry(Node3D parent, Material mat)
     {
-        // Doorframe + closed panel
         AddBox(parent, mat, new Vector3(0.09f, 2.15f, 0.14f), new Vector3(-0.50f, 1.075f, 0f));
         AddBox(parent, mat, new Vector3(0.09f, 2.15f, 0.14f), new Vector3(+0.50f, 1.075f, 0f));
         AddBox(parent, mat, new Vector3(1.09f, 0.09f, 0.14f), new Vector3(0f, 2.15f, 0f));
@@ -515,5 +969,21 @@ public sealed class PropStageController
         public StandardMaterial3D Material { get; }
         public SceneProp Prop { get; set; }
         public float BuiltSeatHeight { get; set; }
+
+        // LiquidSurface runtime state
+        public ShaderMaterial? LiquidShaderMaterial { get; set; }
+        public float BuiltLiquidWidth { get; set; }
+        public float BuiltLiquidDepth { get; set; }
+        public int BuiltLiquidSubdivisions { get; set; }
+
+        // LiquidCache runtime state
+        public LiquidCacheSequenceInfo? LiquidSourceInfo { get; set; }
+        public LiquidCacheSequenceInfo? LiquidPreviewInfo { get; set; }
+        public Dictionary<int, Node3D> CachedLiquidFrames { get; } = [];
+        public LinkedList<int> LiquidFrameLruOrder { get; } = new();
+        public int ActiveLiquidFrameIndex { get; set; } = -1;
+        public AnimationPlayer? LiquidAnimationPlayer { get; set; }
+        public string? LiquidAnimationName { get; set; }
+        public float LiquidAnimationDuration { get; set; }
     }
 }

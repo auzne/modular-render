@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
 using ModularRender.Core.Abstractions;
+using ModularRender.Core.Physics;
 using ModularRender.Core.Timeline;
 
 namespace ModularRender.Core.Interactions;
@@ -26,7 +27,13 @@ public enum ScenePropKind
     Door,
 
     [JsonStringEnumMemberName("custom_mesh")]
-    CustomMesh
+    CustomMesh,
+
+    [JsonStringEnumMemberName("liquid_surface")]
+    LiquidSurface,
+
+    [JsonStringEnumMemberName("liquid_cache")]
+    LiquidCache
 }
 
 /// <summary>
@@ -153,6 +160,19 @@ public sealed record SceneProp
     [JsonPropertyName("custom_asset_path")]
     public string? CustomAssetPath { get; init; }
 
+    /// <summary>
+    /// Deterministic shader-driven water / liquid surface settings when <see cref="Kind"/> is <see cref="ScenePropKind.LiquidSurface"/>.
+    /// </summary>
+    [JsonPropertyName("liquid_surface")]
+    public LiquidSurfaceSettings? LiquidSurface { get; init; }
+
+    /// <summary>
+    /// Imported baked liquid cache settings (<c>.glb</c>/<c>.gltf</c> frame sequence, animated <c>.glb</c>, or Alembic <c>.abc</c>)
+    /// when <see cref="Kind"/> is <see cref="ScenePropKind.LiquidCache"/>.
+    /// </summary>
+    [JsonPropertyName("liquid_cache")]
+    public LiquidCacheSettings? LiquidCache { get; init; }
+
     [JsonPropertyName("anchors")]
     public IReadOnlyList<PropAnchor> Anchors { get; init; } = [];
 
@@ -252,6 +272,8 @@ public sealed record SceneProp
                     }
                 ]
             },
+            ScenePropKind.LiquidSurface => CreateLiquidSurface(propId, LiquidSurfacePreset.ClearPool, transform, displayName),
+            ScenePropKind.LiquidCache => CreateLiquidCache(propId, string.Empty, transform, displayName),
             _ => new SceneProp
             {
                 PropId = propId,
@@ -273,6 +295,63 @@ public sealed record SceneProp
         };
     }
 
+    public static SceneProp CreateLiquidSurface(
+        string propId,
+        LiquidSurfacePreset preset,
+        SceneTransform transform,
+        string? displayName = null)
+    {
+        var settings = LiquidSurfaceSettings.FromPreset(preset);
+        var defaultName = preset switch
+        {
+            LiquidSurfacePreset.OceanWaves => "Ocean Waves",
+            LiquidSurfacePreset.CalmPond => "Calm Pond",
+            LiquidSurfacePreset.StylizedAnimeWater => "Stylized Water",
+            LiquidSurfacePreset.LavaMagma => "Molten Lava",
+            _ => "Water Surface"
+        };
+
+        return new SceneProp
+        {
+            PropId = propId,
+            DisplayName = displayName ?? defaultName,
+            Kind = ScenePropKind.LiquidSurface,
+            Transform = transform,
+            Color = settings.ShallowColor,
+            LiquidSurface = settings
+        };
+    }
+
+    public static SceneProp CreateLiquidCache(
+        string propId,
+        string sourcePath,
+        SceneTransform transform,
+        string? displayName = null)
+    {
+        var derivedName = displayName;
+        if (string.IsNullOrWhiteSpace(derivedName))
+        {
+            derivedName = !string.IsNullOrWhiteSpace(sourcePath)
+                ? System.IO.Path.GetFileNameWithoutExtension(sourcePath)
+                : "Liquid Cache";
+            if (string.IsNullOrWhiteSpace(derivedName))
+                derivedName = "Liquid Cache";
+        }
+
+        return new SceneProp
+        {
+            PropId = propId,
+            DisplayName = derivedName,
+            Kind = ScenePropKind.LiquidCache,
+            Transform = transform,
+            Color = new SceneColor(0.24f, 0.74f, 0.90f, 0.85f),
+            LiquidCache = new LiquidCacheSettings
+            {
+                SourcePath = sourcePath ?? string.Empty
+            }
+        };
+    }
+
     public IReadOnlyList<string> Validate()
     {
         var errors = new List<string>();
@@ -282,6 +361,11 @@ public sealed record SceneProp
             errors.Add($"SceneProp '{PropId}' display_name must not be empty.");
         if (!float.IsFinite(Transform.Scale) || Transform.Scale <= 0f)
             errors.Add($"SceneProp '{PropId}' transform.scale must be > 0.");
+
+        if (Kind == ScenePropKind.LiquidSurface && LiquidSurface is not null)
+            errors.AddRange(LiquidSurface.Validate());
+        if (Kind == ScenePropKind.LiquidCache && LiquidCache is not null)
+            errors.AddRange(LiquidCache.Validate());
 
         var seenAnchors = new HashSet<string>(StringComparer.Ordinal);
         foreach (var anchor in Anchors)

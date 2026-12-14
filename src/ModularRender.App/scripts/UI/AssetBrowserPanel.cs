@@ -1022,7 +1022,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             (ScenePropKind.Chair, "Studio Chair", "Seat interaction anchor for 'Walk to Chair & Sit' + Contact IK."),
             (ScenePropKind.Stool, "Bar Stool", "High seat anchor (0.68m) for seated height-compensated Contact IK."),
             (ScenePropKind.Table, "Studio Table", "Tabletop surface with front standing/hand interaction anchor."),
-            (ScenePropKind.Door, "Doorway", "Door frame + handle interaction anchor.")
+            (ScenePropKind.Door, "Doorway", "Door frame + handle interaction anchor."),
+            (ScenePropKind.LiquidSurface, "Water / Liquid Surface", "Deterministic Gerstner wave surface with character-proximity ripples, cel/lava presets & Cycles transmission.")
         ];
 
         foreach (var (kind, name, desc) in presets)

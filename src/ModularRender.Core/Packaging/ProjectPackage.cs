@@ -5,7 +5,9 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ModularRender.Core.Interactions;
 using ModularRender.Core.Packs;
+using ModularRender.Core.Physics;
 using ModularRender.Core.Rigging;
 using ModularRender.Core.Shaders;
 using ModularRender.Core.Timeline;
@@ -390,10 +392,59 @@ public static class ProjectPackager
             }
         }
 
+        void TryEmbedLiquidCacheSource(string? sourcePath)
+        {
+            if (string.IsNullOrWhiteSpace(sourcePath))
+                return;
+
+            var info = LiquidCacheScanner.InspectSource(sourcePath);
+            if (info.Format == LiquidCacheFormat.GlbFrameSequence && info.FrameFiles.Count > 1)
+            {
+                if (!embeddedByOriginal.Add(sourcePath))
+                    return;
+
+                var safeStem = SanitizeArchiveFileName(Path.GetFileNameWithoutExtension(info.PrimaryPath));
+                var folderPrefix = $"assets/liquids/{assetCounter++:000}_{safeStem}";
+                foreach (var frameFile in info.FrameFiles)
+                {
+                    if (!File.Exists(frameFile))
+                        continue;
+
+                    var frameName = SanitizeArchiveFileName(Path.GetFileName(frameFile));
+                    var entryPath = $"{folderPrefix}/{frameName}";
+                    var entry = archive.CreateEntry(entryPath, CompressionLevel.Optimal);
+                    using (var entryStream = entry.Open())
+                    {
+                        var bytes = File.ReadAllBytes(frameFile);
+                        entryStream.Write(bytes, 0, bytes.Length);
+                    }
+
+                    var isPrimary = string.Equals(Path.GetFullPath(frameFile), Path.GetFullPath(info.PrimaryPath), StringComparison.OrdinalIgnoreCase);
+                    embeddedAssets.Add(new EmbeddedAssetRecord
+                    {
+                        OriginalPath = isPrimary ? sourcePath : frameFile,
+                        ArchiveEntryPath = entryPath,
+                        AssetKind = "liquids"
+                    });
+                }
+
+                return;
+            }
+
+            TryEmbedExternalFile(sourcePath, "liquids");
+        }
+
         foreach (var prop in project.Props)
         {
             if (!string.IsNullOrWhiteSpace(prop.CustomAssetPath))
                 TryEmbedExternalFile(prop.CustomAssetPath, "props");
+
+            if (prop.Kind == ScenePropKind.LiquidCache && prop.LiquidCache is not null)
+            {
+                TryEmbedLiquidCacheSource(prop.LiquidCache.SourcePath);
+                if (!string.IsNullOrWhiteSpace(prop.LiquidCache.PreviewGlbSequencePath))
+                    TryEmbedLiquidCacheSource(prop.LiquidCache.PreviewGlbSequencePath);
+            }
         }
 
         foreach (var scenery in project.Sceneries)
@@ -727,12 +778,56 @@ public static class ProjectPackager
 
         foreach (var prop in project.Props.ToArray())
         {
-            if (!string.IsNullOrWhiteSpace(prop.CustomAssetPath) &&
-                !File.Exists(prop.CustomAssetPath) &&
-                extractedAssets.TryGetValue(prop.CustomAssetPath, out var extractedProp))
+            var updated = prop;
+            var propChanged = false;
+
+            if (!string.IsNullOrWhiteSpace(updated.CustomAssetPath) &&
+                !File.Exists(updated.CustomAssetPath) &&
+                extractedAssets.TryGetValue(updated.CustomAssetPath, out var extractedProp))
             {
-                project.UpdateProp(prop with { CustomAssetPath = extractedProp });
+                updated = updated with { CustomAssetPath = extractedProp };
+                propChanged = true;
             }
+
+            if (updated.Kind == ScenePropKind.LiquidCache && updated.LiquidCache is not null)
+            {
+                var lc = updated.LiquidCache;
+                var newSource = lc.SourcePath;
+                var newPreview = lc.PreviewGlbSequencePath;
+                var lcChanged = false;
+
+                if (!string.IsNullOrWhiteSpace(lc.SourcePath) &&
+                    !File.Exists(lc.SourcePath) && !Directory.Exists(lc.SourcePath) &&
+                    extractedAssets.TryGetValue(lc.SourcePath, out var extractedLiquid))
+                {
+                    newSource = extractedLiquid;
+                    lcChanged = true;
+                }
+
+                if (!string.IsNullOrWhiteSpace(lc.PreviewGlbSequencePath) &&
+                    !File.Exists(lc.PreviewGlbSequencePath) && !Directory.Exists(lc.PreviewGlbSequencePath) &&
+                    extractedAssets.TryGetValue(lc.PreviewGlbSequencePath, out var extractedPreview))
+                {
+                    newPreview = extractedPreview;
+                    lcChanged = true;
+                }
+
+                if (lcChanged)
+                {
+                    updated = updated with
+                    {
+                        LiquidCache = lc with
+                        {
+                            SourcePath = newSource,
+                            PreviewGlbSequencePath = newPreview
+                        }
+                    };
+                    propChanged = true;
+                }
+            }
+
+            if (propChanged)
+                project.UpdateProp(updated);
         }
 
         foreach (var shader in project.CustomShaders.ToArray())

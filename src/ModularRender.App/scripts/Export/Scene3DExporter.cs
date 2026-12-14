@@ -360,6 +360,8 @@ public sealed class Scene3DExporter
                 _orbitCamera.ApplyEvaluatedCamera(sample.Camera);
 
             _lookbookController.Apply(envState, sample.Camera, _characterStage.EnumerateActorMeshes());
+            _propStage?.ApplyLookbookStyle(envState);
+            _propStage?.ApplyLiquidState(sample.TimeSeconds, liveAnchors);
             capturedEnv ??= envState;
 
             // Sample characters (root transform, all bone local TRS poses, all blendshape weights)
@@ -440,6 +442,8 @@ public sealed class Scene3DExporter
                 ? EvaluatedEnvironmentState.FromPreset(initPresetOverride)
                 : initSample.Environment;
             _lookbookController.Apply(initEnv, initSample.Camera, _characterStage.EnumerateActorMeshes());
+            _propStage?.ApplyLookbookStyle(initEnv);
+            _propStage?.ApplyLiquidState(initSample.TimeSeconds, initAnchors);
         }
 
         // Extract geometry, materials, and textures into IR (needed for USD, FBX, and Sidecar; lightweight for glTF too).
@@ -654,6 +658,17 @@ public sealed class Scene3DExporter
                 s.UniformValues))
             .ToArray() ?? [];
 
+        var liquidRefs = project?.Props
+            .Where(p => p.Visible && (p.Kind == ModularRender.Core.Interactions.ScenePropKind.LiquidSurface || p.Kind == ModularRender.Core.Interactions.ScenePropKind.LiquidCache))
+            .Select(p => new ExportLiquidPropRef(
+                p.PropId,
+                p.DisplayName,
+                p.Kind,
+                p.Transform,
+                p.LiquidSurface,
+                p.LiquidCache))
+            .ToArray() ?? [];
+
         var document = new SceneExportDocument
         {
             SceneName = sceneName,
@@ -669,7 +684,8 @@ public sealed class Scene3DExporter
             Lights = lights,
             Environment = envMeta,
             AudioTracks = audioRefs,
-            CustomShaders = shaderRefs
+            CustomShaders = shaderRefs,
+            LiquidProps = liquidRefs
         };
 
         return (document, bindings);

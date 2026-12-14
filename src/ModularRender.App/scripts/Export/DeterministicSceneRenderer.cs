@@ -273,6 +273,8 @@ public sealed class DeterministicSceneRenderer
                     _orbitCamera.ApplyEvaluatedCamera(sample.Camera);
 
                 _lookbookController.Apply(envState, sample.Camera, _characterStage.EnumerateActorMeshes());
+                _propStage?.ApplyLookbookStyle(envState);
+                _propStage?.ApplyLiquidState(sample.TimeSeconds, liveAnchors);
                 if (_customShaderStage is not null)
                 {
                     _customShaderStage.Apply(

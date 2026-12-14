@@ -23,7 +23,8 @@
     - Deterministic video (`MP4`, `WebM`, `MKV`) via `IVideoEncoder` backed by **FFmpeg CLI raw-frame piping (`stdin`)** over `AsyncFrameExportQueue<T>` with cached 1-frame probed **GPU Hardware Encoders** (**NVENC**, **VA-API**, **AMF**, **QSV**, **VideoToolbox**) + CLI `--render`, `--encoder`, and `--sync-export` flags (extensible with a C++ `libav` GDExtension backend later).
     - Deterministic 3D scene & animation export (`glTF 2.0` `.glb`/`.gltf` via Godot `GltfDocument`, pure-C# OpenUSD `.usda`/`.usdz`, pure-C# Binary FBX 7.4 `.fbx`, optional headless Blender CLI conversion, and `*.mrscene.json` Step 4.5 sidecars) via `Export 3D Scene...` dialog and CLI `--export-3d`.
     - Offline photorealistic path-tracing via headless **Blender Cycles** (`BlenderCyclesBridge`, `OfflineCyclesRenderer`, `ExportRenderDialog` engine selector, `File -> Offline Photorealistic Render (Blender Cycles)...`, and CLI `--render --engine cycles`).
-  - **Next (Phase 4)**: Liquid Simulation support (Step 4.6).
+    - Deterministic liquid simulation support (`ScenePropKind.LiquidSurface` Gerstner/character-ripple water/lava props + `ScenePropKind.LiquidCache` Mantaflow `.glb` frame sequences & Alembic `.abc` caches with Blender CLI preview baking and native Cycles water/Alembic rendering).
+  - **Next (Backlog / Future)**: Optional native C++ GDExtension (`src/native/`) SPH/FLIP particle solver, Starter Demo polish, Creator Docs / Wiki / GitHub Pages, additional themes & community translations.
 
 ## Local Dev Environment (EndeavourOS / Arch-based)
 - **Installed & Verified**:

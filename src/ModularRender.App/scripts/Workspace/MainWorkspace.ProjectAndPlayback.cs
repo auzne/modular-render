@@ -515,6 +515,7 @@ public partial class MainWorkspace
 
         _lookbookController.Apply(sample.Environment, sample.Camera, _characterStage.EnumerateActorMeshes());
         _propStage?.ApplyLookbookStyle(sample.Environment);
+        _propStage?.ApplyLiquidState(sample.TimeSeconds, liveBoneAnchors);
         _customShaderStage?.Apply(_project, sample.TimeSeconds, _characterStage, _propStage, _sceneryStage);
         _selectionHighlight?.Update(sample, _project);
 

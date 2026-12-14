@@ -65,6 +65,9 @@ public sealed record SceneExportSidecarManifest
 
     [JsonPropertyName("custom_shaders")]
     public IReadOnlyList<ExportCustomShaderRef> CustomShaders { get; init; } = [];
+
+    [JsonPropertyName("liquid_props")]
+    public IReadOnlyList<ExportLiquidPropRef> LiquidProps { get; init; } = [];
 }
 
 public sealed record SidecarCharacterEntry(
@@ -177,7 +180,8 @@ public static class SceneExportSidecarWriter
             CameraFrames = cameraFrames,
             Lights = lightEntries,
             AudioTracks = document.AudioTracks,
-            CustomShaders = document.CustomShaders
+            CustomShaders = document.CustomShaders,
+            LiquidProps = document.LiquidProps
         };
     }
 

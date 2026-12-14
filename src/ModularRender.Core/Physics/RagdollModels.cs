@@ -499,6 +499,10 @@ public static class ScenePropColliderExtractor
                 AddLocalBox(new Vector3(0.90f, 2.08f, 0.05f), new Vector3(0f, 1.04f, 0f));
                 break;
             }
+            case ScenePropKind.LiquidSurface:
+            case ScenePropKind.LiquidCache:
+                // Liquids are non-solid volumes; characters and ragdolls pass through them rather than colliding rigidly.
+                break;
             default:
             {
                 AddLocalBox(new Vector3(0.55f, 0.55f, 0.55f), new Vector3(0f, 0.275f, 0f));

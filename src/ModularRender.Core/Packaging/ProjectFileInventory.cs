@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using ModularRender.Core.Animations;
+using ModularRender.Core.Interactions;
 using ModularRender.Core.Packs;
+using ModularRender.Core.Physics;
 using ModularRender.Core.Rigging;
 using ModularRender.Core.Shaders;
 using ModularRender.Core.Timeline;
@@ -199,20 +201,46 @@ public static class ProjectFileInventory
                 relatedFiles: relatedFiles);
         }
 
-        // 3. Custom mesh props
+        // 3. Custom mesh props & baked liquid caches
         foreach (var prop in project.Props)
         {
-            if (string.IsNullOrWhiteSpace(prop.CustomAssetPath))
-                continue;
-
-            var resolved = ResolveAssetPath(null, prop.CustomAssetPath, assetResolver);
-            if (!string.IsNullOrWhiteSpace(resolved))
+            if (!string.IsNullOrWhiteSpace(prop.CustomAssetPath))
             {
+                var resolved = ResolveAssetPath(null, prop.CustomAssetPath, assetResolver);
+                if (!string.IsNullOrWhiteSpace(resolved))
+                {
+                    AddEntry(
+                        ProjectFileCategory.Props,
+                        $"{prop.DisplayName} ({Path.GetFileName(resolved)})",
+                        resolved,
+                        detail: "Custom Prop Mesh");
+                }
+            }
+
+            if (prop.Kind == ScenePropKind.LiquidCache &&
+                prop.LiquidCache is not null &&
+                !string.IsNullOrWhiteSpace(prop.LiquidCache.SourcePath))
+            {
+                var info = LiquidCacheScanner.InspectSource(prop.LiquidCache.SourcePath);
+                var primaryPath = string.IsNullOrWhiteSpace(info.PrimaryPath) ? prop.LiquidCache.SourcePath : info.PrimaryPath;
+                var related = info.FrameFiles.Count > 1
+                    ? info.FrameFiles.Skip(1).Select(f => new ProjectFileEntry
+                    {
+                        Category = ProjectFileCategory.Props,
+                        Label = Path.GetFileName(f),
+                        AbsolutePath = TryGetFullPath(f),
+                        RelativePath = ComputeDisplayRelativePath(TryGetFullPath(f), relativeBaseDir),
+                        Exists = File.Exists(f),
+                        Detail = "Liquid Cache Sequence Frame"
+                    }).ToArray()
+                    : [];
+
                 AddEntry(
                     ProjectFileCategory.Props,
-                    $"{prop.DisplayName} ({Path.GetFileName(resolved)})",
-                    resolved,
-                    detail: "Custom Prop Mesh");
+                    $"{prop.DisplayName} ({Path.GetFileName(primaryPath)})",
+                    primaryPath,
+                    detail: $"Liquid Cache · {info.DisplaySummary}",
+                    relatedFiles: related);
             }
         }
 

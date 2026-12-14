@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 using System.Text.Json.Serialization;
+using ModularRender.Core.Interactions;
+using ModularRender.Core.Physics;
 using ModularRender.Core.Shaders;
 using ModularRender.Core.Timeline;
 
@@ -428,6 +430,19 @@ public sealed record ExportCustomShaderRef(
     IReadOnlyDictionary<string, ShaderUniformValue> UniformValues);
 
 /// <summary>
+/// Liquid prop reference recorded in Step 4.5/4.6 sidecar manifests so headless Blender Cycles
+/// can upgrade <see cref="ScenePropKind.LiquidSurface"/> props to true Cycles transmission/water shaders
+/// and natively import Alembic (<c>.abc</c>) <see cref="ScenePropKind.LiquidCache"/> simulations.
+/// </summary>
+public sealed record ExportLiquidPropRef(
+    string PropId,
+    string Name,
+    ScenePropKind Kind,
+    SceneTransform Transform,
+    LiquidSurfaceSettings? LiquidSurface,
+    LiquidCacheSettings? LiquidCache);
+
+/// <summary>
 /// Complete engine-agnostic 3D scene &amp; baked animation snapshot shared across OpenUSD, Binary FBX, and Step 4.5 sidecars.
 /// </summary>
 public sealed record SceneExportDocument
@@ -446,6 +461,7 @@ public sealed record SceneExportDocument
     public ExportEnvironmentMetadata Environment { get; init; } = new();
     public IReadOnlyList<ExportAudioTrackRef> AudioTracks { get; init; } = [];
     public IReadOnlyList<ExportCustomShaderRef> CustomShaders { get; init; } = [];
+    public IReadOnlyList<ExportLiquidPropRef> LiquidProps { get; init; } = [];
 
     public int FrameCount => FrameTimes.Length;
 }

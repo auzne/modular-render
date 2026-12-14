@@ -199,13 +199,19 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         propPopup.AddItem(Loc.T("timeline.prop_table"), (int)ScenePropKind.Table);
         propPopup.AddItem(Loc.T("timeline.prop_door"), (int)ScenePropKind.Door);
         propPopup.AddSeparator();
+        propPopup.AddItem(Loc.T("timeline.prop_liquid_surface"), (int)ScenePropKind.LiquidSurface);
+        propPopup.AddItem(Loc.T("timeline.prop_import_liquid_cache"), (int)ScenePropKind.LiquidCache);
+        propPopup.AddSeparator();
         propPopup.AddItem(Loc.T("timeline.prop_import_custom"), (int)ScenePropKind.CustomMesh);
         propPopup.IdPressed += id =>
         {
-            if ((ScenePropKind)id == ScenePropKind.CustomMesh)
+            var kind = (ScenePropKind)id;
+            if (kind == ScenePropKind.CustomMesh)
                 ImportPropRequested?.Invoke();
+            else if (kind == ScenePropKind.LiquidCache)
+                ImportLiquidCacheRequested?.Invoke();
             else
-                AddSceneProp((ScenePropKind)id);
+                AddSceneProp(kind);
         };
         toolbar.AddChild(_addPropMenu);
 
@@ -427,6 +433,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     public event Action<string, string, string>? GraphNodeFocusRequested;
     public event Action? AddCharacterRequested;
     public event Action? ImportPropRequested;
+    public event Action? ImportLiquidCacheRequested;
     public event Action? ImportSceneryRequested;
     public event Action<bool>? CameraFollowChanged;
     public event Action<SequencerSelection>? SelectionChanged;

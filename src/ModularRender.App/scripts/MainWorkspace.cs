@@ -53,6 +53,8 @@ public partial class MainWorkspace : Control
     private TimelineEvaluationSample? _lastEvaluationSample;
     private FileDialog? _sceneryFileDialog;
     private FileDialog? _propFileDialog;
+    private FileDialog? _liquidCacheFileDialog;
+    private string? _pendingReplaceLiquidCachePropId;
     private FileDialog? _mmdMotionFileDialog;
     private FileDialog? _folderImportDialog;
     private FolderImportResultsDialog? _folderImportResultsDialog;

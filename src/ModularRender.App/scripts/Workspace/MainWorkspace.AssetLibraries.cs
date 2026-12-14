@@ -8,6 +8,7 @@ using ModularRender.Core.Animations;
 using ModularRender.Core.Interactions;
 using ModularRender.Core.Packaging;
 using ModularRender.Core.Packs;
+using ModularRender.Core.Physics;
 using ModularRender.Core.Rigging;
 using ModularRender.Core.SceneGraph;
 using ModularRender.Core.Timeline;
@@ -229,6 +230,152 @@ public partial class MainWorkspace
         _commandHistory.Execute(new AddScenePropCommand(_project, prop), allowMerge: false);
         _sequencerPanel?.SelectItem(new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: propId));
         SetStatus(Loc.Format("workspace.imported_prop", displayName, Path.GetFileName(filePath)), isError: false);
+    }
+
+    private void PromptImportLiquidCache()
+    {
+        if (RejectEditWhilePlaying())
+            return;
+
+        _pendingReplaceLiquidCachePropId = null;
+        OpenLiquidCacheFileDialog();
+    }
+
+    private void PromptReplaceLiquidCacheFile(string propId)
+    {
+        if (RejectEditWhilePlaying())
+            return;
+
+        _pendingReplaceLiquidCachePropId = propId;
+        OpenLiquidCacheFileDialog();
+    }
+
+    private void OpenLiquidCacheFileDialog()
+    {
+        if (_liquidCacheFileDialog is null)
+        {
+            _liquidCacheFileDialog = new FileDialog
+            {
+                Title = Loc.T("workspace.import_liquid_cache_title"),
+                FileMode = FileDialog.FileModeEnum.OpenFile,
+                Access = FileDialog.AccessEnum.Filesystem,
+                UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
+                Filters = ["*.glb, *.gltf, *.abc ; Baked Liquid Caches (glTF Sequence / Alembic .abc)"],
+                Size = new Vector2I(760, 500)
+            };
+            _liquidCacheFileDialog.FileSelected += ImportOrReplaceLiquidCacheFromFile;
+            AddChild(_liquidCacheFileDialog);
+        }
+        else
+        {
+            _liquidCacheFileDialog.UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true);
+        }
+
+        _liquidCacheFileDialog.PopupCentered();
+    }
+
+    private void ImportOrReplaceLiquidCacheFromFile(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        {
+            SetStatus(Loc.Format("workspace.liquid_cache_not_found", filePath), isError: true);
+            return;
+        }
+
+        var fullPath = Path.GetFullPath(filePath);
+        var info = LiquidCacheScanner.InspectSource(fullPath);
+        var replaceId = _pendingReplaceLiquidCachePropId;
+        _pendingReplaceLiquidCachePropId = null;
+
+        if (!string.IsNullOrWhiteSpace(replaceId) && _project.TryGetProp(replaceId) is SceneProp existing)
+        {
+            var cur = existing.LiquidCache ?? new LiquidCacheSettings();
+            var updated = existing with
+            {
+                LiquidCache = cur with
+                {
+                    SourcePath = fullPath,
+                    PreviewGlbSequencePath = null
+                }
+            };
+            _commandHistory.Execute(new UpdateScenePropCommand(_project, updated), allowMerge: false);
+            SetStatus(Loc.Format("workspace.imported_liquid_cache", existing.DisplayName, info.DisplaySummary), isError: false);
+            return;
+        }
+
+        var idx = _project.Props.Count + 1;
+        var propId = $"prop_liquid_cache_{idx}";
+        while (_project.TryGetProp(propId) is not null)
+            propId = $"prop_liquid_cache_{++idx}";
+
+        var prop = SceneProp.CreateLiquidCache(
+            propId,
+            fullPath,
+            new SceneTransform(new SceneVec3(0f, 0f, 0f), yawDegrees: 0f, scale: 1.0f));
+
+        _commandHistory.Execute(new AddScenePropCommand(_project, prop), allowMerge: false);
+        _sequencerPanel?.SelectItem(new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: propId));
+        SetStatus(Loc.Format("workspace.imported_liquid_cache", prop.DisplayName, info.DisplaySummary), isError: false);
+    }
+
+    private async void BakeAlembicLiquidPreviewAsync(string propId)
+    {
+        if (RejectEditWhilePlaying())
+            return;
+
+        if (_project.TryGetProp(propId) is not SceneProp prop ||
+            prop.Kind != ScenePropKind.LiquidCache ||
+            prop.LiquidCache is not LiquidCacheSettings lc ||
+            !LiquidCacheScanner.IsAlembicPath(lc.SourcePath) ||
+            !File.Exists(lc.SourcePath))
+        {
+            SetStatus(Loc.T("workspace.liquid_abc_invalid"), isError: true);
+            return;
+        }
+
+        var sourceDir = Path.GetDirectoryName(Path.GetFullPath(lc.SourcePath)) ?? Path.GetTempPath();
+        var stem = Path.GetFileNameWithoutExtension(lc.SourcePath);
+        var previewDir = Path.Combine(sourceDir, $"{stem}_mr_glb_preview");
+        SetStatus(Loc.Format("workspace.liquid_abc_baking", Path.GetFileName(lc.SourcePath)), isError: false);
+
+        var result = await BlenderAlembicBridge.ConvertAlembicToGlbSequenceAsync(
+            lc.SourcePath,
+            previewDir,
+            configuredBlenderPath: _appSettingsStore?.Current.BlenderExecutablePath,
+            onFrameBaked: (done, total) =>
+            {
+                Callable.From(() =>
+                {
+                    if (IsInsideTree())
+                        SetStatus(Loc.Format("workspace.liquid_abc_progress", done, total), isError: false);
+                }).CallDeferred();
+            });
+
+        if (!IsInsideTree())
+            return;
+
+        if (!result.Succeeded || string.IsNullOrWhiteSpace(result.FirstFrameGlbPath))
+        {
+            var err = Loc.Format("workspace.liquid_abc_failed", result.ErrorMessage ?? "Unknown error");
+            SetStatus(err, isError: true);
+            _notificationsPanel?.Push(NotificationLevel.Error, Loc.T("sequencer_inspector.liquid_cache_section"), err);
+            return;
+        }
+
+        if (_project.TryGetProp(propId) is SceneProp latest && latest.LiquidCache is not null)
+        {
+            var updated = latest with
+            {
+                LiquidCache = latest.LiquidCache with
+                {
+                    PreviewGlbSequencePath = result.FirstFrameGlbPath
+                }
+            };
+            _commandHistory.Execute(new UpdateScenePropCommand(_project, updated), allowMerge: false);
+            var msg = Loc.Format("workspace.liquid_abc_complete", result.FrameCount, previewDir);
+            SetStatus(msg, isError: false);
+            _notificationsPanel?.Push(NotificationLevel.Success, Loc.T("sequencer_inspector.liquid_cache_section"), msg, revealPath: previewDir);
+        }
     }
 
     private void SpawnImportedSceneryFromLibrary(ImportedPropRecord record)
