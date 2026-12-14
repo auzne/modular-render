@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-14
+
 ### Changed
 - **Godot 4.8 (.NET) Upgrade (`ModularRender.App.csproj`, `project.godot`, `MainWorkspace.tscn`, `.github/workflows/ci.yml`, `.github/workflows/cd.yml`, `README.md`, `docs/export-and-packaging.md`)**: Upgraded the runtime, SDK (`Godot.NET.Sdk/4.8.0`), and CI/CD workflows to Godot `4.8`, and migrated all 97 obsolete `SpinBox.Suffix`/`Prefix` usages to Godot 4.8's `SpinBox.Format` for zero-warning builds.
 

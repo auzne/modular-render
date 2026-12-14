@@ -1,7 +1,7 @@
 # Active Context
 
 ## Current Stage
-**Phase 4 In Progress (`v0.17.0`)**:
+**Phase 4 In Progress (`v0.17.1`)**:
 - **Step 4.3 — Custom Shaders (`.gdshader`)**:
   - **Shader Models, Static Parser, Templates & Packaging (`CustomShaderModels`, `GdShaderUniformParser`, `BuiltInCustomShaderTemplates`, `SceneProject`, `TimelineCommands`, `ProjectPackager`, `ProjectFileInventory`, `ProjectFilesDockPanel`)**: Added unified `SceneProject.CustomShaders` supporting `MaterialOverride`, `NextPassOverlay`, and `PostProcessScreen` modes across Characters (whole or per Mesh Part), Props, Sceneries, and Scene Environment, pure-C# `.gdshader` uniform/hint/default parsing (`float`/`int`/`bool`/`vec2`/`vec3`/`vec4`/`source_color`/`hint_range`/`sampler2D`/timeline-synced `u_time`), 7 built-in starter templates (Fresnel Rim Glow, Custom Ink Outline, Hologram Scanlines, Animated Water/Liquid, Cinematic Vignette & Grade, Chromatic Aberration & Grain, Stylized Posterize/Scanlines), full Undo/Redo commands, `.mrender` bundling/remapping of `.gdshader` & `sampler2D` textures, and `ProjectFileCategory.Shaders` in the Files dock.
   - **Runtime Compilation, Offline Export Parity, Inspector & Localization (`CustomShaderStageController`, `CustomShaderInspectorSection`, `LookbookViewportController`, `PropStageController`, `SceneryStageController`, `DeterministicSceneRenderer`, `MainWorkspace`, `en.json`, `pt-BR.json`)**: Added cached runtime `.gdshader` compilation, `NextPass` overlay chaining with clean restoration, stacked `BackBufferCopy` full-screen post-processing mirrored into `DeterministicSceneRenderer`, reusable auto-parsed uniform Inspector + in-app `CodeEdit` modal across Character/Prop/Scenery/Environment Inspectors, and full `en`/`pt-BR` localization parity.
