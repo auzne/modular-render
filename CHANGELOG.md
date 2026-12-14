@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Godot 4.8 (.NET) Upgrade (`ModularRender.App.csproj`, `project.godot`, `MainWorkspace.tscn`, `.github/workflows/ci.yml`, `.github/workflows/cd.yml`, `README.md`, `docs/export-and-packaging.md`)**: Upgraded the runtime, SDK (`Godot.NET.Sdk/4.8.0`), and CI/CD workflows to Godot `4.8`, and migrated all 97 obsolete `SpinBox.Suffix`/`Prefix` usages to Godot 4.8's `SpinBox.Format` for zero-warning builds.
+
+### Fixed
+- **Viewport Camera Reset on New / Opened Project (`MainWorkspace.ProjectAndPlayback`, `OrbitCameraRig`)**: Reset the viewport orbit camera (`ResetView()`, clearing drag/pan state, orbit target, angles, distance, and FOV) inside `LoadSceneProject` so starting a new empty project or switching between projects no longer inherits the previous project's camera pose or FOV.
+
 ## [0.17.0] - 2026-12-14
 
 ### Added

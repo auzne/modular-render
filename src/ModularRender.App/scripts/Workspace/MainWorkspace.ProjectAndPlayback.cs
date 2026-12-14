@@ -251,6 +251,7 @@ public partial class MainWorkspace
         _activeCharacterTrackId = firstTrack?.TrackId;
         _activeLayerId = firstTrack?.EffectiveTimelines.FirstOrDefault()?.LayerId;
         _pilotFreeOrbit = false;
+        _orbitCamera?.ResetView();
         _playbackTime = 0f;
         _isPlaying = false;
         _addedActorCounter = _project.CharacterTracks.Count + 1;

@@ -46,6 +46,8 @@ public sealed class OrbitCameraRig
 
     public void ResetView(Vector3? focusTarget = null)
     {
+        _dragging = false;
+        _panning = false;
         _target = focusTarget ?? new Vector3(0f, 1.0f, 0f);
         _yawRadians = 0.25f;
         _pitchRadians = 0.22f;
