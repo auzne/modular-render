@@ -42,6 +42,17 @@ public sealed class SceneryStageController
 
     public event Action<string>? LoadWarning;
 
+    public MeshInstance3D? ReferenceFloor => _referenceFloor;
+
+    public IEnumerable<(SceneScenery Scenery, Node3D RootNode)> EnumerateExportSceneries()
+    {
+        foreach (var rs in _sceneries.Values)
+        {
+            if (GodotObject.IsInstanceValid(rs.RootNode))
+                yield return (rs.Scenery, rs.RootNode);
+        }
+    }
+
     public bool TryGetSceneryMeshes(string sceneryId, out IReadOnlyList<MeshInstance3D> meshes)
     {
         if (!_sceneries.TryGetValue(sceneryId, out var rs) || !GodotObject.IsInstanceValid(rs.RootNode))

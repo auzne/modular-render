@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Step 4.4 — 3D Scene & Animation Export (`glTF`, `USD`, `FBX`, Optional Blender CLI Bridge & Step 4.5 Sidecar) (`Scene3DExportModels`, `UsdSceneWriter`, `FbxBinarySceneWriter`, `SceneExportSidecarWriter`, `BlenderCliExporter`, `CliExport3DArguments`, `Scene3DExporter`, `Export3DSceneDialog`, `AppSettings`, `AppSettingsOverlay`, `MainWorkspace`, `en.json`, `pt-BR.json`)**:
+  - Added a unified engine-agnostic `SceneExportDocument` intermediate representation sampled deterministically from the live compiled timeline (capturing characters with full multi-layer skeletal animations, root motion, prop steering, Contact IK, multi-character sync, MMD D-bones, Ragdoll, Contact Physics, SpringBone, Soft-Tissue squash-and-stretch, BlendShapes, and hidden mesh part exclusion, plus props, sceneries, optional studio floor, animated camera, and 3-point lights).
+  - Implemented 100% zero-dependency native exporters across all target formats: **glTF 2.0 (`.glb` / `.gltf`)** via Godot's native `GltfDocument` + baked `AnimationPlayer`, pure-C# **OpenUSD (`.usda` / uncompressed 64-byte-aligned `.usdz`)** (`UsdSceneWriter` with `UsdSkel`, `BlendShape`, `UsdPreviewSurface`, `UsdUVTexture`, `Camera`, `DistantLight`, `DomeLight`), and pure-C# **Binary FBX 7.4 (`.fbx`)** (`FbxBinarySceneWriter` with zlib-compressed geometry/curves, `Skin`/`Cluster` weights, `BlendShape` deformers, embedded PNG textures, continuous XYZ Euler unwrapping, and exact camera/light basis alignment — round-trip verified with Godot's native `FbxDocument`/`ufbx`).
+  - Added an optional **Blender CLI Bridge** backend (`BlenderCliExporter`, configurable `BlenderExecutablePath` in **Settings -> Export & Tools**) converting baked `.glb` via headless Blender, plus an optional **`*.mrscene.json` Step 4.5 sidecar manifest** (`SceneExportSidecarWriter`) preserving Lookbook sky/tonemapping, camera FOV/DOF curves, light color/energy curves, audio tracks, and custom shader metadata.
+  - Added dedicated **`File -> Export 3D Scene...`** dialog (`Export3DSceneDialog` with target presets for Blender/Unreal/Unity, include filters, persisted preferences, and Notifications/Diagnostics integration), headless CLI **`--export-3d <scene.mrender> --out <path>`** mode, full `en`/`pt-BR` localization parity, and 8 new xUnit tests (`Scene3DExportTests`).
+
 ### Changed
 - **macOS `arm64`-Only Release Packaging (`.github/workflows/cd.yml`, `README.md`, `docs/export-and-packaging.md`)**: Dropped `x86_64`/Universal macOS bundling and switched `package-macos` to export Apple Silicon `arm64` (`modular-render-<tag>-macos-arm64.zip`) using Godot 4.8's `mono_macos.arm64` binary.
 

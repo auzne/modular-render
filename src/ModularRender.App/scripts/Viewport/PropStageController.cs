@@ -134,6 +134,15 @@ public sealed class PropStageController
         return collected.Count > 0;
     }
 
+    public IEnumerable<(SceneProp Prop, Node3D RootNode, Node3D MeshRoot)> EnumerateExportProps()
+    {
+        foreach (var rp in _props.Values)
+        {
+            if (GodotObject.IsInstanceValid(rp.RootNode) && GodotObject.IsInstanceValid(rp.MeshRoot))
+                yield return (rp.Prop, rp.RootNode, rp.MeshRoot);
+        }
+    }
+
     private static void CollectMeshesRecursive(Node node, List<MeshInstance3D> output)
     {
         if (node is MeshInstance3D mi)

@@ -69,6 +69,38 @@ public partial class MainWorkspace
         }
     }
 
+    private void OnExport3DSceneFinished(Scene3DExportResult result)
+    {
+        if (result.Succeeded)
+        {
+            _notificationsPanel?.Push(
+                NotificationLevel.Success,
+                Loc.T("export3d.title"),
+                Loc.Format(
+                    "export3d.complete",
+                    result.Format.ToString().ToUpperInvariant(),
+                    result.FramesExported,
+                    result.OutputPath),
+                revealPath: result.OutputPath);
+        }
+        else if (result.Cancelled)
+        {
+            _notificationsPanel?.Push(
+                NotificationLevel.Warning,
+                Loc.T("export3d.title"),
+                Loc.Format("export3d.cancelled", result.FramesExported));
+        }
+        else
+        {
+            var err = Loc.Format("export3d.failed", result.ErrorMessage ?? "Unknown error");
+            _notificationsPanel?.Push(
+                NotificationLevel.Error,
+                Loc.T("export3d.title"),
+                err);
+            _diagnosticsPanel?.AddRuntimeMessage(DiagnosticSeverity.Error, "Export3D", err, "EXPORT3D_ERR");
+        }
+    }
+
     private void OnLibraryPacksUpdated(string summaryMessage)
     {
         RebuildCompatibilityGraphAndRefresh();
@@ -751,6 +783,87 @@ public partial class MainWorkspace
         var avgFps = result.ElapsedSeconds > 0.001 ? result.FramesRendered / result.ElapsedSeconds : 0.0;
         var codecTag = !string.IsNullOrWhiteSpace(result.ActiveVideoCodec) ? $", {result.ActiveVideoCodec}" : string.Empty;
         GD.Print($"CLI render complete: {result.FramesRendered} frame(s) in {result.ElapsedSeconds:0.00}s ({avgFps:0.0} fps{codecTag}) -> {result.OutputPath}");
+        GetTree().Quit(0);
+    }
+
+    private async void RunCliExport3DAndQuit(CliExport3DParseResult parsed)
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        if (!parsed.IsValid || parsed.Request is null)
+        {
+            foreach (var err in parsed.Errors)
+                GD.PushError($"CLI --export-3d argument error: {err}");
+            GetTree().Quit(2);
+            return;
+        }
+
+        if (_scene3DExporter is null || _packageController is null)
+        {
+            GD.PushError("CLI --export-3d aborted: workspace 3D exporter or packager failed to initialize.");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var request = parsed.Request;
+        var useStarterDemo = string.Equals(request.ProjectArchivePath, "demo", StringComparison.OrdinalIgnoreCase) &&
+                             !File.Exists(request.ProjectArchivePath);
+
+        if (!useStarterDemo)
+        {
+            if (!_packageController.OpenProjectFromPath(request.ProjectArchivePath))
+            {
+                GD.PushError($"CLI --export-3d failed: could not open project archive '{request.ProjectArchivePath}'.");
+                GetTree().Quit(1);
+                return;
+            }
+        }
+
+        if (_compiledTimeline is null || _compiledTimeline.HasErrors)
+        {
+            var errSummary = _compiledTimeline is null
+                ? "No compiled timeline available."
+                : string.Join("; ", _compiledTimeline.Diagnostics
+                    .Where(d => d.Severity == DiagnosticSeverity.Error)
+                    .Select(d => d.Message));
+            GD.PushError($"CLI --export-3d failed: timeline compilation error(s): {errSummary}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var effectiveSettings = request.Settings;
+        if (string.IsNullOrWhiteSpace(effectiveSettings.BlenderExecutablePath) &&
+            !string.IsNullOrWhiteSpace(_appSettingsStore?.Current.BlenderExecutablePath))
+        {
+            effectiveSettings = effectiveSettings with { BlenderExecutablePath = _appSettingsStore.Current.BlenderExecutablePath };
+        }
+
+        GD.Print(
+            $"CLI 3D export starting: '{request.ProjectArchivePath}' -> '{effectiveSettings.OutputPath}' " +
+            $"({effectiveSettings.Format}, backend={effectiveSettings.Backend}, preset={effectiveSettings.TargetPreset} @ {effectiveSettings.FramesPerSecond} fps).");
+
+        var result = await _scene3DExporter.ExportAsync(
+            _compiledTimeline,
+            effectiveSettings,
+            progress =>
+            {
+                if (progress.CompletedFrames == 1 ||
+                    progress.CompletedFrames == progress.TotalFrames ||
+                    progress.CompletedFrames % Math.Max(1, effectiveSettings.FramesPerSecond) == 0)
+                {
+                    GD.Print($"CLI 3D export progress: {progress.StageMessage}");
+                }
+            });
+
+        if (!result.Succeeded)
+        {
+            GD.PushError($"CLI 3D export failed: {result.ErrorMessage}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var sidecarSuffix = !string.IsNullOrWhiteSpace(result.SidecarPath) ? $" (+ sidecar: {result.SidecarPath})" : string.Empty;
+        GD.Print($"CLI 3D export complete: {result.FramesExported} frame(s) in {result.ElapsedSeconds:0.00}s -> {result.OutputPath}{sidecarSuffix}");
         GetTree().Quit(0);
     }
 

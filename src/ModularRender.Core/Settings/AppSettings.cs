@@ -75,6 +75,7 @@ public sealed record AppSettings
 
     // --- Export & Tools ---
     public string? FfmpegExecutablePath { get; init; }
+    public string? BlenderExecutablePath { get; init; }
     public int DefaultProjectFps { get; init; } = 30;
     public string? DefaultExportDirectory { get; init; }
 
@@ -109,6 +110,7 @@ public sealed record AppSettings
         var normalizedProjectFps = Math.Clamp(DefaultProjectFps, 1, 120);
         var normalizedLocale = string.IsNullOrWhiteSpace(LocaleCode) ? "en" : LocaleCode.Trim();
         var normalizedFfmpeg = string.IsNullOrWhiteSpace(FfmpegExecutablePath) ? null : FfmpegExecutablePath.Trim();
+        var normalizedBlender = string.IsNullOrWhiteSpace(BlenderExecutablePath) ? null : BlenderExecutablePath.Trim();
         var normalizedExportDir = string.IsNullOrWhiteSpace(DefaultExportDirectory) ? null : DefaultExportDirectory.Trim();
 
         var backend = Enum.IsDefined(GraphicsBackend) ? GraphicsBackend : GraphicsBackendMode.Vulkan;
@@ -126,6 +128,7 @@ public sealed record AppSettings
             DefaultLookbookPreset = lookbook,
             LocaleCode = normalizedLocale,
             FfmpegExecutablePath = normalizedFfmpeg,
+            BlenderExecutablePath = normalizedBlender,
             DefaultProjectFps = normalizedProjectFps,
             DefaultExportDirectory = normalizedExportDir,
             PreferredVideoEncoder = videoEncoder,

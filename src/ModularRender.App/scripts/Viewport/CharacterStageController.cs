@@ -510,6 +510,12 @@ public sealed class CharacterStageController
             yield return (actor.Track, actor.Meshes, actor.Rig.HasAuthoredTexturedMaterials);
     }
 
+    public IEnumerable<(CharacterTrack Track, LoadedCharacterRig Rig, IReadOnlyList<MeshInstance3D> Meshes)> EnumerateExportActors()
+    {
+        foreach (var actor in _actors.Values)
+            yield return (actor.Track, actor.Rig, actor.Meshes);
+    }
+
     /// <summary>
     /// Invalidates cached secondary motion (and ragdoll) for one character (or all characters when <paramref name="trackId"/> is null)
     /// so the next evaluation deterministically re-bakes from scratch.

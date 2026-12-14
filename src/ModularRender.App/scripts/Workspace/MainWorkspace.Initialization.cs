@@ -210,6 +210,25 @@ public partial class MainWorkspace
         _exportDialog.EnableSettingsPersistence(ResolveConfigFilePath("export_settings.json"));
         AddChild(_exportDialog);
 
+        _scene3DExporter = new Scene3DExporter(
+            this,
+            camera,
+            _orbitCamera,
+            _characterStage,
+            _lookbookController,
+            _propStage,
+            _sceneryStage,
+            () => _project);
+        _export3DDialog = new Export3DSceneDialog(
+            _scene3DExporter,
+            () => _compiledTimeline,
+            SetStatus,
+            () => ApplyPlaybackTime(_playbackTime),
+            isExporting => _isRenderingExport = isExporting,
+            OnExport3DSceneFinished);
+        _export3DDialog.EnableSettingsPersistence(ResolveConfigFilePath("export_3d_settings.json"));
+        AddChild(_export3DDialog);
+
         _packageController = new WorkspacePackageController(
             this,
             _animationLibrary,
@@ -700,6 +719,7 @@ public partial class MainWorkspace
         filePopup.AddItem(Loc.T("menu.file.import_folder"), 15);
         filePopup.AddSeparator();
         filePopup.AddItem(Loc.T("menu.file.export"), 6);
+        filePopup.AddItem(Loc.T("menu.file.export_3d"), 16);
         filePopup.AddSeparator();
         filePopup.AddItem(Loc.T("menu.file.settings"), 11);
         filePopup.AddItem(Loc.T("menu.file.reset_demo"), 5);
@@ -760,6 +780,9 @@ public partial class MainWorkspace
                     break;
                 case 15:
                     PromptImportDirectory(DirectoryImportScope.All);
+                    break;
+                case 16:
+                    _export3DDialog?.OpenWithTimeline(_compiledTimeline);
                     break;
             }
         };
@@ -1079,6 +1102,7 @@ public partial class MainWorkspace
             _packageController.UseNativeFileDialogs = settings.UseNativeFileDialogs;
 
         _exportDialog?.ApplyAppSettings(settings);
+        _export3DDialog?.ApplyAppSettings(settings);
         Loc.SetLocale(settings.LocaleCode);
     }
 

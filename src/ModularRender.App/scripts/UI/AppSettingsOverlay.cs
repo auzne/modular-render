@@ -58,6 +58,8 @@ public sealed partial class AppSettingsOverlay : Control
     private readonly CheckBox _asyncExportCheck;
     private readonly LineEdit _ffmpegPathEdit;
     private readonly Label _ffmpegDetectLabel;
+    private readonly LineEdit _blenderPathEdit;
+    private readonly Label _blenderDetectLabel;
     private readonly OptionButton _defaultProjectFpsOption;
     private readonly LineEdit _defaultExportDirEdit;
     private readonly CheckBox _uncapExportFpsCheck;
@@ -477,6 +479,43 @@ public sealed partial class AppSettingsOverlay : Control
             Loc.T("settings.ffmpeg_desc"),
             ffmpegBox));
 
+        var blenderBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        blenderBox.AddThemeConstantOverride("separation", 4);
+        var blenderRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        blenderRow.AddThemeConstantOverride("separation", 6);
+        _blenderPathEdit = new LineEdit
+        {
+            PlaceholderText = Loc.T("settings.blender_placeholder"),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _blenderPathEdit.TextSubmitted += _ => CommitFromUi();
+        _blenderPathEdit.FocusExited += CommitFromUi;
+        var browseBlenderBtn = new Button { Text = Loc.T("common.browse") };
+        browseBlenderBtn.Pressed += BrowseForBlender;
+        var clearBlenderBtn = new Button { Text = Loc.T("common.clear") };
+        clearBlenderBtn.Pressed += () =>
+        {
+            _blenderPathEdit.Text = string.Empty;
+            CommitFromUi();
+        };
+        blenderRow.AddChild(_blenderPathEdit);
+        blenderRow.AddChild(browseBlenderBtn);
+        blenderRow.AddChild(clearBlenderBtn);
+        blenderBox.AddChild(blenderRow);
+
+        _blenderDetectLabel = new Label
+        {
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Modulate = palette.TextMuted
+        };
+        _blenderDetectLabel.AddThemeFontSizeOverride("font_size", 12);
+        blenderBox.AddChild(_blenderDetectLabel);
+
+        exportBox.AddChild(MakeSettingRow(
+            Loc.T("settings.blender_label"),
+            Loc.T("settings.blender_desc"),
+            blenderBox));
+
         var exportDirRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         exportDirRow.AddThemeConstantOverride("separation", 6);
         _defaultExportDirEdit = new LineEdit
@@ -637,10 +676,12 @@ public sealed partial class AppSettingsOverlay : Control
             PopulateCompatibleEncoders(_videoEncoderOption, cachedCaps, settings.PreferredVideoEncoder);
             SelectOptionById(_defaultProjectFpsOption, settings.DefaultProjectFps, fallbackIndex: 1);
             _ffmpegPathEdit.Text = settings.FfmpegExecutablePath ?? string.Empty;
+            _blenderPathEdit.Text = settings.BlenderExecutablePath ?? string.Empty;
             _defaultExportDirEdit.Text = settings.DefaultExportDirectory ?? string.Empty;
 
             UpdateRestartBanner(settings.GraphicsBackend, settings.LocaleCode);
             UpdateFfmpegStatusLabel(settings.FfmpegExecutablePath);
+            UpdateBlenderStatusLabel(settings.BlenderExecutablePath);
         }
         finally
         {
@@ -673,6 +714,7 @@ public sealed partial class AppSettingsOverlay : Control
             ShowPropAnchorGizmos = _showPropGizmosCheck.ButtonPressed,
             LocaleCode = selectedLocale,
             FfmpegExecutablePath = _ffmpegPathEdit.Text.Trim(),
+            BlenderExecutablePath = _blenderPathEdit.Text.Trim(),
             DefaultProjectFps = _defaultProjectFpsOption.GetSelectedId(),
             DefaultExportDirectory = _defaultExportDirEdit.Text.Trim(),
             UncapFpsDuringExport = _uncapExportFpsCheck.ButtonPressed,
@@ -683,6 +725,7 @@ public sealed partial class AppSettingsOverlay : Control
 
         var saved = _store.Save(updated);
         UpdateFfmpegStatusLabel(saved.FfmpegExecutablePath);
+        UpdateBlenderStatusLabel(saved.BlenderExecutablePath);
         TriggerHardwareProbe(saved.FfmpegExecutablePath);
         SettingsChanged?.Invoke(saved);
         UpdateRestartBanner(saved.GraphicsBackend, saved.LocaleCode);
@@ -795,6 +838,27 @@ public sealed partial class AppSettingsOverlay : Control
         }
     }
 
+    private void UpdateBlenderStatusLabel(string? configuredPath)
+    {
+        var palette = WorkspaceThemeManager.CurrentPalette;
+        var resolved = BlenderCliExporter.DiscoverBlenderPath(configuredPath);
+        if (resolved is not null)
+        {
+            _blenderDetectLabel.Text = Loc.Format("settings.blender_detected", resolved);
+            _blenderDetectLabel.Modulate = palette.SeveritySuccess;
+        }
+        else if (!string.IsNullOrWhiteSpace(configuredPath))
+        {
+            _blenderDetectLabel.Text = Loc.T("settings.blender_invalid");
+            _blenderDetectLabel.Modulate = palette.SeverityWarning;
+        }
+        else
+        {
+            _blenderDetectLabel.Text = Loc.T("settings.blender_not_found");
+            _blenderDetectLabel.Modulate = palette.TextMuted;
+        }
+    }
+
     private async void TriggerHardwareProbe(string? configuredPath)
     {
         var resolved = FfmpegCliVideoEncoder.DiscoverFfmpegPath(configuredPath);
@@ -889,6 +953,19 @@ public sealed partial class AppSettingsOverlay : Control
             onSelected: path =>
             {
                 _ffmpegPathEdit.Text = path;
+                CommitFromUi();
+            });
+    }
+
+    private void BrowseForBlender()
+    {
+        OpenPicker(
+            title: Loc.T("settings.browse_blender_title"),
+            mode: FileDialog.FileModeEnum.OpenFile,
+            initialDir: Path.GetDirectoryName(_blenderPathEdit.Text),
+            onSelected: path =>
+            {
+                _blenderPathEdit.Text = path;
                 CommitFromUi();
             });
     }

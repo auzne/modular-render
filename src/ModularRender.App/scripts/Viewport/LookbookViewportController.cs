@@ -78,6 +78,10 @@ public sealed class LookbookViewportController
         _camera.Attributes = _cameraAttributes;
     }
 
+    public DirectionalLight3D KeyLight => _keyLight;
+    public DirectionalLight3D FillLight => _fillLight;
+    public DirectionalLight3D RimLight => _rimLight;
+
     public void Apply(
         EvaluatedEnvironmentState state,
         EvaluatedCameraState cameraState,

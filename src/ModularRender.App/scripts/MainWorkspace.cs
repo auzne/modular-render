@@ -99,6 +99,8 @@ public partial class MainWorkspace : Control
     private WorkspacePackageController? _packageController;
     private DeterministicSceneRenderer? _sceneRenderer;
     private ExportRenderDialog? _exportDialog;
+    private Scene3DExporter? _scene3DExporter;
+    private Export3DSceneDialog? _export3DDialog;
 
     private SceneProject _project = new("starter_scene", "Starter Studio Scene", frameRate: 30);
     private CompiledTimeline? _compiledTimeline;
@@ -162,15 +164,22 @@ public partial class MainWorkspace : Control
 
         string[] cliArgs = [.. OS.GetCmdlineUserArgs(), .. OS.GetCmdlineArgs()];
         var parsedCli = CliRenderArguments.Parse(cliArgs);
+        var parsedCliExport3D = CliExport3DArguments.Parse(cliArgs);
+        var isCliBatchMode = parsedCli.IsRenderCommand || parsedCliExport3D.IsExport3DCommand;
 
-        if (!_isHeadless && !parsedCli.IsRenderCommand)
+        if (!_isHeadless && !isCliBatchMode)
             GetTree().AutoAcceptQuit = false;
 
         InitializeWorkspace(
             _appVersion,
-            showStartupLauncher: !parsedCli.IsRenderCommand && !_isHeadless && appSettings.ShowLauncherOnStartup);
+            showStartupLauncher: !isCliBatchMode && !_isHeadless && appSettings.ShowLauncherOnStartup);
 
-        if (parsedCli.IsRenderCommand)
+        if (parsedCliExport3D.IsExport3DCommand)
+        {
+            _isPlaying = false;
+            RunCliExport3DAndQuit(parsedCliExport3D);
+        }
+        else if (parsedCli.IsRenderCommand)
         {
             _isPlaying = false;
             RunCliRenderAndQuit(parsedCli);

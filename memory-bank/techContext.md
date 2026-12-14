@@ -21,7 +21,8 @@
     - Real-time interactive playback/preview.
     - Deterministic image sequences (`PNG`, `EXR`) saved in parallel via `AsyncFrameExportQueue<T>` and Godot 4 native `Image.SavePng()` / `Image.SaveExr()`.
     - Deterministic video (`MP4`, `WebM`, `MKV`) via `IVideoEncoder` backed by **FFmpeg CLI raw-frame piping (`stdin`)** over `AsyncFrameExportQueue<T>` with cached 1-frame probed **GPU Hardware Encoders** (**NVENC**, **VA-API**, **AMF**, **QSV**, **VideoToolbox**) + CLI `--render`, `--encoder`, and `--sync-export` flags (extensible with a C++ `libav` GDExtension backend later).
-  - **Phase 4**: Exportable 3D scenes & animations (`glTF` / `USD` / `FBX`) for external 3D software and headless Blender Cycles.
+    - Deterministic 3D scene & animation export (`glTF 2.0` `.glb`/`.gltf` via Godot `GltfDocument`, pure-C# OpenUSD `.usda`/`.usdz`, pure-C# Binary FBX 7.4 `.fbx`, optional headless Blender CLI conversion, and `*.mrscene.json` Step 4.5 sidecars) via `Export 3D Scene...` dialog and CLI `--export-3d`.
+  - **Next (Phase 4)**: Headless Blender Cycles offline photorealistic render bridge (Step 4.5) and Liquid Simulation support (Step 4.6).
 
 ## Local Dev Environment (EndeavourOS / Arch-based)
 - **Installed & Verified**:
