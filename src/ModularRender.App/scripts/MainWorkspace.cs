@@ -98,6 +98,7 @@ public partial class MainWorkspace : Control
     private MenuButton? _viewMenuButton;
     private WorkspacePackageController? _packageController;
     private DeterministicSceneRenderer? _sceneRenderer;
+    private OfflineCyclesRenderer? _cyclesRenderer;
     private ExportRenderDialog? _exportDialog;
     private Scene3DExporter? _scene3DExporter;
     private Export3DSceneDialog? _export3DDialog;

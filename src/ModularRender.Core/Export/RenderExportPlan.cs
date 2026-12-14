@@ -59,6 +59,8 @@ public sealed record RenderExportSettings
     public VideoEncoderBackend EncoderBackend { get; init; } = VideoEncoderBackend.Auto;
     public bool UseAsyncPipeline { get; init; } = true;
     public int AsyncQueueCapacity { get; init; } = 6;
+    public RenderEngineKind RenderEngine { get; init; } = RenderEngineKind.GodotRealTime;
+    public CyclesRenderSettings? CyclesSettings { get; init; }
 
     public bool IsVideo => OutputKind is RenderOutputKind.Mp4Video or RenderOutputKind.WebMVideo or RenderOutputKind.MkvVideo;
     public bool IsImageSequence => OutputKind is RenderOutputKind.PngSequence or RenderOutputKind.ExrSequence;
@@ -139,6 +141,10 @@ public sealed record RenderExportSettings
             errors.Add("EndTimeSeconds must be >= StartTimeSeconds when specified.");
         if (Crf < 0 || Crf > 51)
             errors.Add("Crf must be in [0, 51].");
+        if (!Enum.IsDefined(RenderEngine))
+            errors.Add($"Unsupported RenderEngine '{RenderEngine}'.");
+        if (RenderEngine == RenderEngineKind.BlenderCycles && CyclesSettings is not null)
+            errors.AddRange(CyclesSettings.Validate());
         return errors;
     }
 

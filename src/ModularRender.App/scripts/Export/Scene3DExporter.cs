@@ -352,11 +352,15 @@ public sealed class Scene3DExporter
             var liveAnchors = _characterStage.ApplyCharacterStates(pass1);
             var sample = timeline.Evaluate(step.TimeSeconds, liveAnchors);
 
+            var envState = settings.LookbookOverride is LookbookPresetId presetOverride
+                ? EvaluatedEnvironmentState.FromPreset(presetOverride)
+                : sample.Environment;
+
             if (sample.Camera.IsTrackEnabled && sample.Camera.HasActiveShot)
                 _orbitCamera.ApplyEvaluatedCamera(sample.Camera);
 
-            _lookbookController.Apply(sample.Environment, sample.Camera, _characterStage.EnumerateActorMeshes());
-            capturedEnv ??= sample.Environment;
+            _lookbookController.Apply(envState, sample.Camera, _characterStage.EnumerateActorMeshes());
+            capturedEnv ??= envState;
 
             // Sample characters (root transform, all bone local TRS poses, all blendshape weights)
             for (var a = 0; a < bindings.Actors.Count; a++)
@@ -432,7 +436,10 @@ public sealed class Scene3DExporter
             _sceneryStage?.ApplyEvaluatedTransforms(initPass1);
             var initAnchors = _characterStage.ApplyCharacterStates(initPass1);
             var initSample = timeline.Evaluate(schedule[0].TimeSeconds, initAnchors);
-            _lookbookController.Apply(initSample.Environment, initSample.Camera, _characterStage.EnumerateActorMeshes());
+            var initEnv = settings.LookbookOverride is LookbookPresetId initPresetOverride
+                ? EvaluatedEnvironmentState.FromPreset(initPresetOverride)
+                : initSample.Environment;
+            _lookbookController.Apply(initEnv, initSample.Camera, _characterStage.EnumerateActorMeshes());
         }
 
         // Extract geometry, materials, and textures into IR (needed for USD, FBX, and Sidecar; lightweight for glTF too).

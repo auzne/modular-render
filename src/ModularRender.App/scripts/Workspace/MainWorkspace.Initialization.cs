@@ -200,16 +200,6 @@ public partial class MainWorkspace
             _sceneryStage,
             _customShaderStage,
             () => _project);
-        _exportDialog = new ExportRenderDialog(
-            _sceneRenderer,
-            () => _compiledTimeline,
-            SetStatus,
-            () => ApplyPlaybackTime(_playbackTime),
-            isRendering => _isRenderingExport = isRendering,
-            OnExportRenderFinished);
-        _exportDialog.EnableSettingsPersistence(ResolveConfigFilePath("export_settings.json"));
-        AddChild(_exportDialog);
-
         _scene3DExporter = new Scene3DExporter(
             this,
             camera,
@@ -219,6 +209,21 @@ public partial class MainWorkspace
             _propStage,
             _sceneryStage,
             () => _project);
+        _cyclesRenderer = new OfflineCyclesRenderer(
+            _scene3DExporter,
+            _sceneryStage,
+            () => _project,
+            _assetResolver);
+        _exportDialog = new ExportRenderDialog(
+            _sceneRenderer,
+            () => _compiledTimeline,
+            SetStatus,
+            () => ApplyPlaybackTime(_playbackTime),
+            isRendering => _isRenderingExport = isRendering,
+            OnExportRenderFinished,
+            _cyclesRenderer);
+        _exportDialog.EnableSettingsPersistence(ResolveConfigFilePath("export_settings.json"));
+        AddChild(_exportDialog);
         _export3DDialog = new Export3DSceneDialog(
             _scene3DExporter,
             () => _compiledTimeline,
@@ -719,6 +724,7 @@ public partial class MainWorkspace
         filePopup.AddItem(Loc.T("menu.file.import_folder"), 15);
         filePopup.AddSeparator();
         filePopup.AddItem(Loc.T("menu.file.export"), 6);
+        filePopup.AddItem(Loc.T("menu.file.export_cycles"), 17);
         filePopup.AddItem(Loc.T("menu.file.export_3d"), 16);
         filePopup.AddSeparator();
         filePopup.AddItem(Loc.T("menu.file.settings"), 11);
@@ -783,6 +789,9 @@ public partial class MainWorkspace
                     break;
                 case 16:
                     _export3DDialog?.OpenWithTimeline(_compiledTimeline);
+                    break;
+                case 17:
+                    _exportDialog?.OpenWithTimeline(_compiledTimeline, ModularRender.Core.Export.RenderEngineKind.BlenderCycles);
                     break;
             }
         };

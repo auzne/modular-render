@@ -148,6 +148,150 @@ public sealed class FfmpegCliVideoEncoder : IVideoEncoder
         args.Add("-i");
         args.Add("pipe:0");
 
+        AppendOutputEncodingArguments(args, settings, container, videoCodec, codecLower, crfStr, clampedCrf, isNvenc, isVaapi, isAmf, isQsv, isVideoToolbox);
+        return args;
+    }
+
+    /// <summary>
+    /// Builds FFmpeg CLI arguments to encode a numbered image sequence (e.g. <c>frame_%06d.png</c> rendered
+    /// by headless Blender Cycles) into <c>MP4</c>/<c>WebM</c>/<c>MKV</c> using the same CPU/GPU hardware
+    /// encoder settings and optional audio muxing.
+    /// </summary>
+    public static IReadOnlyList<string> BuildImageSequenceArguments(
+        string inputPatternPath,
+        VideoExportSettings settings,
+        int startNumber = 1,
+        string? vaapiDevicePath = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(inputPatternPath);
+        ArgumentNullException.ThrowIfNull(settings);
+
+        var container = (settings.ContainerFormat ?? "mp4").Trim().ToLowerInvariant();
+        var videoCodec = string.IsNullOrWhiteSpace(settings.VideoCodec)
+            ? (container == "webm" ? "libvpx-vp9" : "libx264")
+            : settings.VideoCodec.Trim();
+        var codecLower = videoCodec.ToLowerInvariant();
+        var clampedCrf = Math.Clamp(settings.Crf, 0, 51);
+        var crfStr = clampedCrf.ToString(CultureInfo.InvariantCulture);
+
+        var isNvenc = codecLower.EndsWith("_nvenc", StringComparison.Ordinal);
+        var isVaapi = codecLower.EndsWith("_vaapi", StringComparison.Ordinal);
+        var isAmf = codecLower.EndsWith("_amf", StringComparison.Ordinal);
+        var isQsv = codecLower.EndsWith("_qsv", StringComparison.Ordinal);
+        var isVideoToolbox = codecLower.EndsWith("_videotoolbox", StringComparison.Ordinal);
+
+        var args = new List<string>
+        {
+            "-y",
+            "-hide_banner",
+            "-loglevel", "error"
+        };
+
+        if (isVaapi)
+        {
+            var device = string.IsNullOrWhiteSpace(vaapiDevicePath)
+                ? (FfmpegHardwareEncoders.DiscoverVaapiDevicePath() ?? "/dev/dri/renderD128")
+                : vaapiDevicePath.Trim();
+            args.Add("-vaapi_device");
+            args.Add(device);
+        }
+
+        args.Add("-framerate");
+        args.Add(settings.FramesPerSecond.ToString(CultureInfo.InvariantCulture));
+        args.Add("-start_number");
+        args.Add(Math.Max(0, startNumber).ToString(CultureInfo.InvariantCulture));
+        args.Add("-i");
+        args.Add(inputPatternPath);
+
+        AppendOutputEncodingArguments(args, settings, container, videoCodec, codecLower, crfStr, clampedCrf, isNvenc, isVaapi, isAmf, isQsv, isVideoToolbox);
+        return args;
+    }
+
+    /// <summary>
+    /// Encodes a numbered image sequence (e.g. <c>frame_%06d.png</c>) into a video container via FFmpeg.
+    /// </summary>
+    public static async Task<(string FfmpegPath, string ResolvedCodec)> EncodeImageSequenceAsync(
+        string inputPatternPath,
+        VideoExportSettings settings,
+        string? ffmpegExecutablePath = null,
+        int startNumber = 1,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(inputPatternPath);
+        ArgumentNullException.ThrowIfNull(settings);
+
+        var ffmpegPath = DiscoverFfmpegPath(ffmpegExecutablePath);
+        if (string.IsNullOrWhiteSpace(ffmpegPath))
+        {
+            throw new FileNotFoundException(
+                "FFmpeg executable was not found on PATH or via MODULAR_RENDER_FFMPEG. Install FFmpeg to export video.");
+        }
+
+        var outputDir = Path.GetDirectoryName(settings.OutputPath);
+        if (!string.IsNullOrEmpty(outputDir))
+            Directory.CreateDirectory(outputDir);
+
+        var resolvedCodec = string.IsNullOrWhiteSpace(settings.VideoCodec)
+            ? (string.Equals(settings.ContainerFormat, "webm", StringComparison.OrdinalIgnoreCase) ? "libvpx-vp9" : "libx264")
+            : settings.VideoCodec.Trim();
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = ffmpegPath,
+            UseShellExecute = false,
+            RedirectStandardInput = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        foreach (var arg in BuildImageSequenceArguments(inputPatternPath, settings, startNumber))
+            startInfo.ArgumentList.Add(arg);
+
+        using var proc = new Process { StartInfo = startInfo };
+        if (!proc.Start())
+            throw new InvalidOperationException($"Failed to start FFmpeg process '{ffmpegPath}'.");
+
+        using var cancelReg = cancellationToken.Register(() =>
+        {
+            try
+            {
+                if (!proc.HasExited)
+                    proc.Kill(entireProcessTree: true);
+            }
+            catch (Exception)
+            {
+                // Already exited.
+            }
+        });
+
+        var stderrTask = proc.StandardError.ReadToEndAsync(CancellationToken.None);
+        var stdoutTask = proc.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        await proc.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+        var stderr = await stderrTask.ConfigureAwait(false);
+        _ = await stdoutTask.ConfigureAwait(false);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (proc.ExitCode != 0)
+            throw new InvalidOperationException($"FFmpeg image-sequence encoding exited with code {proc.ExitCode}: {stderr.Trim()}");
+
+        return (ffmpegPath, resolvedCodec);
+    }
+
+    private static void AppendOutputEncodingArguments(
+        List<string> args,
+        VideoExportSettings settings,
+        string container,
+        string videoCodec,
+        string codecLower,
+        string crfStr,
+        int clampedCrf,
+        bool isNvenc,
+        bool isVaapi,
+        bool isAmf,
+        bool isQsv,
+        bool isVideoToolbox)
+    {
         var hasAudio = !string.IsNullOrWhiteSpace(settings.AudioInputPath);
         if (hasAudio)
         {
@@ -259,7 +403,6 @@ public sealed class FfmpegCliVideoEncoder : IVideoEncoder
         }
 
         args.Add(settings.OutputPath);
-        return args;
     }
 
     public ValueTask BeginAsync(VideoExportSettings settings, CancellationToken cancellationToken = default)

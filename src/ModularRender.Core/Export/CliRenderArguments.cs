@@ -44,6 +44,18 @@ public static class CliRenderArguments
         string? encoderRaw = null;
         string? ffmpegPath = null;
         string? lookbookRaw = null;
+        string? engineRaw = null;
+        string? cyclesPresetRaw = null;
+        string? cyclesDeviceRaw = null;
+        string? denoiserRaw = null;
+        string? colorMgmtRaw = null;
+        string? saveBlendPath = null;
+        string? blenderPath = null;
+        int? cyclesSamples = null;
+        int? cyclesMaxBounces = null;
+        var transparentBg = false;
+        var motionBlur = false;
+        var keepStaging = false;
         var useAsyncPipeline = true;
         int fps = 30;
         int width = 1280;
@@ -190,6 +202,73 @@ public static class CliRenderArguments
                     if (TryReadValue(out var ff))
                         ffmpegPath = ff;
                     break;
+
+                case "--engine":
+                    if (TryReadValue(out var engVal))
+                        engineRaw = engVal;
+                    break;
+
+                case "--cycles-preset":
+                    if (TryReadValue(out var cpVal))
+                        cyclesPresetRaw = cpVal;
+                    break;
+
+                case "--samples":
+                    if (TryReadValue(out var smpStr))
+                    {
+                        if (int.TryParse(smpStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedSamples))
+                            cyclesSamples = parsedSamples;
+                        else
+                            errors.Add($"Invalid --samples value '{smpStr}'.");
+                    }
+                    break;
+
+                case "--max-bounces":
+                    if (TryReadValue(out var bncStr))
+                    {
+                        if (int.TryParse(bncStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedBounces))
+                            cyclesMaxBounces = parsedBounces;
+                        else
+                            errors.Add($"Invalid --max-bounces value '{bncStr}'.");
+                    }
+                    break;
+
+                case "--cycles-device":
+                    if (TryReadValue(out var devVal))
+                        cyclesDeviceRaw = devVal;
+                    break;
+
+                case "--denoiser":
+                    if (TryReadValue(out var denVal))
+                        denoiserRaw = denVal;
+                    break;
+
+                case "--color-management":
+                    if (TryReadValue(out var cmVal))
+                        colorMgmtRaw = cmVal;
+                    break;
+
+                case "--transparent-bg":
+                    transparentBg = true;
+                    break;
+
+                case "--motion-blur":
+                    motionBlur = true;
+                    break;
+
+                case "--save-blend":
+                    if (TryReadValue(out var blendVal))
+                        saveBlendPath = blendVal;
+                    break;
+
+                case "--keep-staging":
+                    keepStaging = true;
+                    break;
+
+                case "--blender":
+                    if (TryReadValue(out var blVal))
+                        blenderPath = blVal;
+                    break;
             }
         }
 
@@ -229,6 +308,50 @@ public static class CliRenderArguments
                 errors.Add($"Unsupported --encoder '{encoderRaw}' (expected auto, cpu, nvenc, vaapi, amf, qsv, or videotoolbox).");
         }
 
+        var renderEngine = RenderEngineKind.GodotRealTime;
+        if (!string.IsNullOrWhiteSpace(engineRaw))
+        {
+            if (!TryParseRenderEngine(engineRaw, out renderEngine))
+                errors.Add($"Unsupported --engine '{engineRaw}' (expected godot or cycles).");
+        }
+
+        CyclesRenderSettings? cyclesSettings = null;
+        if (renderEngine == RenderEngineKind.BlenderCycles)
+        {
+            var preset = CyclesQualityPreset.Balanced;
+            if (!string.IsNullOrWhiteSpace(cyclesPresetRaw) && !TryParseCyclesPreset(cyclesPresetRaw, out preset))
+                errors.Add($"Unsupported --cycles-preset '{cyclesPresetRaw}' (expected draft, balanced, cinematic, or custom).");
+
+            var baseCycles = CyclesRenderSettings.FromPreset(preset);
+
+            var device = baseCycles.Device;
+            if (!string.IsNullOrWhiteSpace(cyclesDeviceRaw) && !TryParseCyclesDevice(cyclesDeviceRaw, out device))
+                errors.Add($"Unsupported --cycles-device '{cyclesDeviceRaw}' (expected auto, cpu, cuda, optix, hip, oneapi, or metal).");
+
+            var denoiser = baseCycles.Denoiser;
+            if (!string.IsNullOrWhiteSpace(denoiserRaw) && !TryParseCyclesDenoiser(denoiserRaw, out denoiser))
+                errors.Add($"Unsupported --denoiser '{denoiserRaw}' (expected oidn, optix, or none).");
+
+            var colorMgmt = baseCycles.ColorManagement;
+            if (!string.IsNullOrWhiteSpace(colorMgmtRaw) && !TryParseCyclesColorManagement(colorMgmtRaw, out colorMgmt))
+                errors.Add($"Unsupported --color-management '{colorMgmtRaw}' (expected agx, filmic, or standard).");
+
+            cyclesSettings = baseCycles with
+            {
+                QualityPreset = cyclesSamples.HasValue || cyclesMaxBounces.HasValue ? CyclesQualityPreset.Custom : preset,
+                Samples = cyclesSamples ?? baseCycles.Samples,
+                MaxBounces = cyclesMaxBounces ?? baseCycles.MaxBounces,
+                Device = device,
+                Denoiser = denoiser,
+                ColorManagement = colorMgmt,
+                UseTransparentBackground = transparentBg,
+                UseMotionBlur = motionBlur,
+                KeepIntermediateFiles = keepStaging,
+                SaveBlendFilePath = saveBlendPath,
+                BlenderExecutablePath = blenderPath
+            };
+        }
+
         var settings = new RenderExportSettings
         {
             OutputPath = outputPath ?? string.Empty,
@@ -243,7 +366,9 @@ public static class CliRenderArguments
             Crf = crf,
             FfmpegExecutablePath = ffmpegPath,
             EncoderBackend = encoderBackend,
-            UseAsyncPipeline = useAsyncPipeline
+            UseAsyncPipeline = useAsyncPipeline,
+            RenderEngine = renderEngine,
+            CyclesSettings = cyclesSettings
         };
 
         errors.AddRange(settings.Validate());
@@ -363,6 +488,134 @@ public static class CliRenderArguments
                 return true;
             default:
                 backend = VideoEncoderBackend.Auto;
+                return false;
+        }
+    }
+
+    private static bool TryParseRenderEngine(string raw, out RenderEngineKind engine)
+    {
+        switch (raw.Trim().ToLowerInvariant().Replace("-", "_", StringComparison.Ordinal))
+        {
+            case "godot":
+            case "realtime":
+            case "real_time":
+            case "pbr":
+                engine = RenderEngineKind.GodotRealTime;
+                return true;
+            case "cycles":
+            case "blender":
+            case "blender_cycles":
+            case "offline":
+            case "pathtracer":
+                engine = RenderEngineKind.BlenderCycles;
+                return true;
+            default:
+                engine = RenderEngineKind.GodotRealTime;
+                return false;
+        }
+    }
+
+    private static bool TryParseCyclesPreset(string raw, out CyclesQualityPreset preset)
+    {
+        switch (raw.Trim().ToLowerInvariant().Replace("-", "_", StringComparison.Ordinal))
+        {
+            case "draft":
+            case "draft_preview":
+            case "preview":
+                preset = CyclesQualityPreset.DraftPreview;
+                return true;
+            case "balanced":
+            case "standard":
+            case "medium":
+                preset = CyclesQualityPreset.Balanced;
+                return true;
+            case "cinematic":
+            case "high":
+            case "final":
+                preset = CyclesQualityPreset.Cinematic;
+                return true;
+            case "custom":
+                preset = CyclesQualityPreset.Custom;
+                return true;
+            default:
+                preset = CyclesQualityPreset.Balanced;
+                return false;
+        }
+    }
+
+    private static bool TryParseCyclesDevice(string raw, out CyclesDevicePreference device)
+    {
+        switch (raw.Trim().ToLowerInvariant().Replace("-", "_", StringComparison.Ordinal))
+        {
+            case "auto":
+            case "gpu":
+            case "auto_gpu":
+                device = CyclesDevicePreference.AutoGpu;
+                return true;
+            case "cpu":
+                device = CyclesDevicePreference.Cpu;
+                return true;
+            case "cuda":
+                device = CyclesDevicePreference.Cuda;
+                return true;
+            case "optix":
+                device = CyclesDevicePreference.OptiX;
+                return true;
+            case "hip":
+            case "amd":
+                device = CyclesDevicePreference.Hip;
+                return true;
+            case "oneapi":
+            case "intel":
+                device = CyclesDevicePreference.OneApi;
+                return true;
+            case "metal":
+            case "apple":
+                device = CyclesDevicePreference.Metal;
+                return true;
+            default:
+                device = CyclesDevicePreference.AutoGpu;
+                return false;
+        }
+    }
+
+    private static bool TryParseCyclesDenoiser(string raw, out CyclesDenoiserMode denoiser)
+    {
+        switch (raw.Trim().ToLowerInvariant().Replace("-", "_", StringComparison.Ordinal))
+        {
+            case "oidn":
+            case "openimagedenoise":
+            case "open_image_denoise":
+                denoiser = CyclesDenoiserMode.OpenImageDenoise;
+                return true;
+            case "optix":
+                denoiser = CyclesDenoiserMode.OptiX;
+                return true;
+            case "none":
+            case "off":
+                denoiser = CyclesDenoiserMode.None;
+                return true;
+            default:
+                denoiser = CyclesDenoiserMode.OpenImageDenoise;
+                return false;
+        }
+    }
+
+    private static bool TryParseCyclesColorManagement(string raw, out CyclesColorManagementMode mode)
+    {
+        switch (raw.Trim().ToLowerInvariant().Replace("-", "_", StringComparison.Ordinal))
+        {
+            case "agx":
+                mode = CyclesColorManagementMode.AgX;
+                return true;
+            case "filmic":
+                mode = CyclesColorManagementMode.Filmic;
+                return true;
+            case "standard":
+                mode = CyclesColorManagementMode.Standard;
+                return true;
+            default:
+                mode = CyclesColorManagementMode.AgX;
                 return false;
         }
     }

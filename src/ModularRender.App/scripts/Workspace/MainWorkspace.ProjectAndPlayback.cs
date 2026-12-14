@@ -760,22 +760,74 @@ public partial class MainWorkspace
             return;
         }
 
-        GD.Print(
-            $"CLI render starting: '{request.ProjectArchivePath}' -> '{request.Settings.OutputPath}' " +
-            $"({request.Settings.OutputKind}, {request.Settings.Width}x{request.Settings.Height} @ {request.Settings.FramesPerSecond} fps).");
-
-        var result = await _sceneRenderer.RenderAsync(
-            _compiledTimeline,
-            request.Settings,
-            progress =>
+        var effectiveRenderSettings = request.Settings;
+        if (string.IsNullOrWhiteSpace(effectiveRenderSettings.FfmpegExecutablePath) &&
+            !string.IsNullOrWhiteSpace(_appSettingsStore?.Current.FfmpegExecutablePath))
+        {
+            effectiveRenderSettings = effectiveRenderSettings with
             {
-                if (progress.CompletedFrames == 1 ||
-                    progress.CompletedFrames == progress.TotalFrames ||
-                    progress.CompletedFrames % Math.Max(1, request.Settings.FramesPerSecond) == 0)
+                FfmpegExecutablePath = _appSettingsStore.Current.FfmpegExecutablePath
+            };
+        }
+
+        if (effectiveRenderSettings.RenderEngine == RenderEngineKind.BlenderCycles)
+        {
+            var cyclesSettings = effectiveRenderSettings.CyclesSettings ?? new CyclesRenderSettings();
+            if (string.IsNullOrWhiteSpace(cyclesSettings.BlenderExecutablePath) &&
+                !string.IsNullOrWhiteSpace(_appSettingsStore?.Current.BlenderExecutablePath))
+            {
+                cyclesSettings = cyclesSettings with
                 {
-                    GD.Print($"CLI render progress: {progress.CompletedFrames}/{progress.TotalFrames} (t={progress.TimestampSeconds:0.00}s)");
-                }
-            });
+                    BlenderExecutablePath = _appSettingsStore.Current.BlenderExecutablePath
+                };
+                effectiveRenderSettings = effectiveRenderSettings with { CyclesSettings = cyclesSettings };
+            }
+        }
+
+        GD.Print(
+            $"CLI render starting: '{request.ProjectArchivePath}' -> '{effectiveRenderSettings.OutputPath}' " +
+            $"(engine={effectiveRenderSettings.RenderEngine}, {effectiveRenderSettings.OutputKind}, " +
+            $"{effectiveRenderSettings.Width}x{effectiveRenderSettings.Height} @ {effectiveRenderSettings.FramesPerSecond} fps).");
+
+        RenderJobResult result;
+        if (effectiveRenderSettings.RenderEngine == RenderEngineKind.BlenderCycles)
+        {
+            if (_cyclesRenderer is null)
+            {
+                GD.PushError("CLI --render aborted: offline Blender Cycles renderer failed to initialize.");
+                GetTree().Quit(1);
+                return;
+            }
+
+            var lastLoggedFrame = -1;
+            result = await _cyclesRenderer.RenderAsync(
+                _compiledTimeline,
+                effectiveRenderSettings,
+                progress =>
+                {
+                    if (progress.Stage != CyclesRenderStage.RenderingFrames ||
+                        progress.CompletedFrames != lastLoggedFrame)
+                    {
+                        lastLoggedFrame = progress.CompletedFrames;
+                        GD.Print($"CLI Cycles render progress: {progress.Percent:0.0}% — {progress.StageMessage}");
+                    }
+                });
+        }
+        else
+        {
+            result = await _sceneRenderer.RenderAsync(
+                _compiledTimeline,
+                effectiveRenderSettings,
+                progress =>
+                {
+                    if (progress.CompletedFrames == 1 ||
+                        progress.CompletedFrames == progress.TotalFrames ||
+                        progress.CompletedFrames % Math.Max(1, effectiveRenderSettings.FramesPerSecond) == 0)
+                    {
+                        GD.Print($"CLI render progress: {progress.CompletedFrames}/{progress.TotalFrames} (t={progress.TimestampSeconds:0.00}s)");
+                    }
+                });
+        }
 
         if (!result.Succeeded)
         {

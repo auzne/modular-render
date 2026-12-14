@@ -15,14 +15,15 @@
 - **Rendering Strategy (3 Versatile Modes)**:
   - **Lightweight / Stylized Mode**: Toon, low-poly, and anime/VRM-friendly NPR shaders & low-overhead lighting presets switchable **instantly at runtime** inside Godot 4 Forward+ (Vulkan), with an optional **OpenGL (`gl_compatibility`)** backend toggle persisted in Settings (`override.cfg`) + 1-click restart.
   - **Real-Time PBR Mode**: Game-engine quality real-time viewport preview and fast video/sequence export (Godot 4 Forward+ Vulkan PBR, switchable live with Stylized presets).
-  - **Offline Photorealistic Mode (Phase 4)**: Engine-agnostic scene format designed to support an optional offline path-tracing bridge (headless Blender Cycles or C++ path-tracer) for cinematic renders.
+  - **Offline Photorealistic Mode (Step 4.5)**: External path-tracing bridge (`BlenderCyclesBridge` + `OfflineCyclesRenderer`) driving headless **Blender Cycles** from Step 4.4's baked `.glb` + `*.mrscene.json` sidecar (with GPU auto-probing, OIDN/OptiX denoising, AgX color management, optional `.blend` copy, and FFmpeg video assembly) via both the Export dialog and CLI `--render --engine cycles`.
 - **Target Outputs & Export Pipeline**:
   - **Current**:
     - Real-time interactive playback/preview.
     - Deterministic image sequences (`PNG`, `EXR`) saved in parallel via `AsyncFrameExportQueue<T>` and Godot 4 native `Image.SavePng()` / `Image.SaveExr()`.
     - Deterministic video (`MP4`, `WebM`, `MKV`) via `IVideoEncoder` backed by **FFmpeg CLI raw-frame piping (`stdin`)** over `AsyncFrameExportQueue<T>` with cached 1-frame probed **GPU Hardware Encoders** (**NVENC**, **VA-API**, **AMF**, **QSV**, **VideoToolbox**) + CLI `--render`, `--encoder`, and `--sync-export` flags (extensible with a C++ `libav` GDExtension backend later).
     - Deterministic 3D scene & animation export (`glTF 2.0` `.glb`/`.gltf` via Godot `GltfDocument`, pure-C# OpenUSD `.usda`/`.usdz`, pure-C# Binary FBX 7.4 `.fbx`, optional headless Blender CLI conversion, and `*.mrscene.json` Step 4.5 sidecars) via `Export 3D Scene...` dialog and CLI `--export-3d`.
-  - **Next (Phase 4)**: Headless Blender Cycles offline photorealistic render bridge (Step 4.5) and Liquid Simulation support (Step 4.6).
+    - Offline photorealistic path-tracing via headless **Blender Cycles** (`BlenderCyclesBridge`, `OfflineCyclesRenderer`, `ExportRenderDialog` engine selector, `File -> Offline Photorealistic Render (Blender Cycles)...`, and CLI `--render --engine cycles`).
+  - **Next (Phase 4)**: Liquid Simulation support (Step 4.6).
 
 ## Local Dev Environment (EndeavourOS / Arch-based)
 - **Installed & Verified**:

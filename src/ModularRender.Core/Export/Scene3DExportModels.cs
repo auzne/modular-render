@@ -102,6 +102,11 @@ public sealed record Scene3DExportSettings
     public bool WriteSidecarManifest { get; init; } = false;
 
     /// <summary>
+    /// Optional Lookbook preset override applied during scene sampling (used by Step 4.5 Cycles renders).
+    /// </summary>
+    public LookbookPresetId? LookbookOverride { get; init; }
+
+    /// <summary>
     /// Optional path to a Blender executable used when <see cref="Backend"/> is <see cref="Scene3DExportBackend.BlenderCli"/>.
     /// </summary>
     public string? BlenderExecutablePath { get; init; }

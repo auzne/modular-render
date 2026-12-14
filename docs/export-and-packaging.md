@@ -6,7 +6,11 @@ Modular Render provides deterministic frame-by-frame rendering for both interact
 
 ## 1. Interactive Studio Export (`Ctrl/Cmd+E`)
 
-Open **File → Export Video / Image Sequence...** (or press `Ctrl+E` / `Cmd+E`) to configure and run a deterministic render:
+Open **File → Export Video / Image Sequence...** (or press `Ctrl+E` / `Cmd+E`) to configure and run a deterministic render — or open **File → Offline Photorealistic Render (Blender Cycles)...** directly for path-traced offline rendering.
+
+### Render Engines
+- **Godot 4 Real-Time (Stylized / PBR)**: Instant deterministic frame capture from Godot's Forward+ / OpenGL renderer with zero temp files for video export.
+- **Blender Cycles (Offline Path-Tracing — Step 4.5)**: Deterministically bakes the scene (including multi-layer animation, Contact IK, multi-character sync, MMD D-bones, Ragdoll, Contact Physics, SpringBone Hair/Cloth, Soft-Tissue squash-and-stretch, BlendShapes, hidden mesh parts, props, sceneries, camera FOV/DOF, and Lookbook studio lighting/sky) into `.glb` + `*.mrscene.json`, renders path-traced frames via headless Blender Cycles (auto GPU via OptiX/CUDA/HIP/oneAPI/Metal with CPU fallback, OIDN/OptiX denoising, AgX/Filmic/Standard color management, optional transparent background, motion blur, and optional packed `.blend` copy), and assembles `MP4`/`WebM`/`MKV` via FFmpeg or outputs lossless `PNG`/`EXR` sequences directly.
 
 | Output Format | Backend | Notes |
 | --- | --- | --- |
@@ -50,6 +54,13 @@ godot-mono --headless --path src/ModularRender.App -- \
   --render path/to/scene.mrender \
   --out renders/anime_pass.mp4 \
   --fps 24 --width 1280 --height 720 --lookbook anime_cel
+# Offline photorealistic path-tracing via headless Blender Cycles
+godot-mono --headless --path src/ModularRender.App -- \
+  --render path/to/scene.mrender \
+  --out renders/cinematic_cycles.mp4 \
+  --engine cycles --cycles-preset balanced --samples 128 \
+  --cycles-device auto --denoiser oidn --color-management agx \
+  --fps 24 --width 1920 --height 1080 --save-blend renders/cinematic_cycles.blend
 ```
 
 > **Tip:** Pass `--render demo` to render the built-in starter multi-character studio scene directly without creating a `.mrender` file first.
@@ -60,16 +71,29 @@ godot-mono --headless --path src/ModularRender.App -- \
 | --- | --- | --- | --- |
 | `--render <path\|demo>` | Yes | — | Path to a `.mrender` project archive (or `demo` for the built-in starter scene). |
 | `--out <path>` | Yes | — | Output video file (`.mp4`, `.webm`, `.mkv`) or image sequence prefix (e.g. `out/shot.png` → `out/shot_000001.png`). |
+| `--engine <name>` | No | `godot` | Render engine: `godot` (real-time stylized/PBR) or `cycles` (headless Blender Cycles path-tracing). |
 | `--fps <int>` | No | `30` | Deterministic output frame rate (`1`–`240`). |
 | `--width <int>` | No | `1280` | Render width in pixels (must be even for video codecs). |
 | `--height <int>` | No | `720` | Render height in pixels (must be even for video codecs). |
 | `--format <fmt>` | No | Inferred from `--out` | Explicit format override: `mp4`, `webm`, `mkv`, `png`, or `exr`. |
 | `--codec <name>` | No | Format default | FFmpeg video codec override (e.g. `libx264`, `libx265`, `libvpx-vp9`, `libsvtav1`). |
+| `--encoder <name>` | No | `auto` | Video encoder backend: `auto`, `cpu`, `nvenc`, `vaapi`, `amf`, `qsv`, or `videotoolbox`. |
 | `--crf <int>` | No | `18` | Constant Rate Factor (`0`–`51`) for video exports. |
 | `--start <sec>` | No | `0.0` | Start timestamp in seconds. |
 | `--end <sec>` | No | Timeline end | End timestamp in seconds. |
 | `--lookbook <preset>` | No | Timeline default | Lookbook override: `soft_studio_pbr`, `golden_hour_rim`, `high_contrast_noir`, `anime_cel`, or `clay_mannequin`. |
 | `--ffmpeg <path>` | No | Auto-discovered | Explicit path to the `ffmpeg` binary. |
+| `--cycles-preset <name>` | No | `balanced` | Cycles quality preset: `draft` (32 spp), `balanced` (96 spp), `cinematic` (256 spp), or `custom`. |
+| `--samples <int>` | No | Preset default | Cycles path-tracing sample count per pixel (`1`–`16384`). |
+| `--max-bounces <int>` | No | Preset default | Cycles maximum light bounces (`0`–`64`). |
+| `--cycles-device <dev>` | No | `auto` | Compute device: `auto` (GPU → CPU fallback), `cpu`, `optix`, `cuda`, `hip`, `oneapi`, or `metal`. |
+| `--denoiser <mode>` | No | `oidn` | Cycles denoiser: `oidn` (OpenImageDenoise), `optix`, or `none`. |
+| `--color-management <vt>` | No | `agx` | Color management view transform: `agx`, `filmic`, or `standard`. |
+| `--transparent-bg` | No | Off | Renders Cycles frames with a transparent film background (RGBA PNG / EXR). |
+| `--motion-blur` | No | Off | Enables Cycles camera/object motion blur. |
+| `--save-blend <path>` | No | — | Saves a packed `.blend` copy of the auto-configured Cycles scene before rendering. |
+| `--keep-staging` | No | Off | Preserves the intermediate `.glb`, `*.mrscene.json`, and rendered PNG staging folder next to the output. |
+| `--blender <path>` | No | Auto-discovered | Explicit path to the Blender 3.6+ executable (overrides Settings & `MODULAR_RENDER_BLENDER`). |
 
 ### Exit Codes
 - `0` — Render completed successfully.
