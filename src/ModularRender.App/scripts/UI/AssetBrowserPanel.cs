@@ -77,6 +77,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     private float _previewCameraHeightY = 1.32f;
     private bool _orbitDragging;
     private bool _isHeadless;
+    private bool _previewNeedsClearFrame = true;
+    private Vector2I _lastRenderedPreviewSize = Vector2I.Zero;
 
     public AssetBrowserPanel(
         CoreAnimationLibrary library,
@@ -196,9 +198,17 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             OwnWorld3D = true,
             Size = new Vector2I(320, 160),
             Msaa3D = Godot.Viewport.Msaa.Msaa2X,
-            RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled
+            RenderTargetClearMode = SubViewport.ClearMode.Always,
+            RenderTargetUpdateMode = _isHeadless ? SubViewport.UpdateMode.Disabled : SubViewport.UpdateMode.Once
         };
         svContainer.AddChild(_previewViewport);
+        svContainer.Resized += RequestPreviewClearFrame;
+        _previewViewport.SizeChanged += RequestPreviewClearFrame;
+        VisibilityChanged += () =>
+        {
+            if (IsVisibleInTree())
+                RequestPreviewClearFrame();
+        };
 
         (_previewStageRoot, _previewCamera) = BuildPreviewStage(_previewViewport);
 
@@ -261,7 +271,28 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     public void SetPreviewMsaa(Godot.Viewport.Msaa msaa)
     {
         if (!_isHeadless)
+        {
             _previewViewport.Msaa3D = msaa;
+            RequestPreviewClearFrame();
+        }
+    }
+
+    private void RequestPreviewClearFrame()
+    {
+        if (_isHeadless)
+            return;
+
+        _previewNeedsClearFrame = true;
+        if (IsVisibleInTree() &&
+            _previewRig is null &&
+            _previewPropNode is null &&
+            _previewViewport.Size.X > 0 &&
+            _previewViewport.Size.Y > 0)
+        {
+            _previewViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+            _lastRenderedPreviewSize = _previewViewport.Size;
+            _previewNeedsClearFrame = false;
+        }
     }
 
     public override void _Process(double delta)
@@ -271,12 +302,34 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
         var visible = IsVisibleInTree();
         var hasPreviewContent = _previewRig is not null || _previewPropNode is not null;
-        var desiredMode = visible && hasPreviewContent ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Disabled;
-        if (_previewViewport.RenderTargetUpdateMode != desiredMode)
-            _previewViewport.RenderTargetUpdateMode = desiredMode;
 
-        if (!visible || !hasPreviewContent)
+        if (!visible)
+        {
+            if (_previewViewport.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled)
+                _previewViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
             return;
+        }
+
+        if (!hasPreviewContent)
+        {
+            var curSize = _previewViewport.Size;
+            if (curSize.X > 0 && curSize.Y > 0 &&
+                (_previewNeedsClearFrame ||
+                 curSize != _lastRenderedPreviewSize ||
+                 _previewViewport.RenderTargetUpdateMode == SubViewport.UpdateMode.Always))
+            {
+                _previewViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+                _lastRenderedPreviewSize = curSize;
+                _previewNeedsClearFrame = false;
+            }
+
+            return;
+        }
+
+        if (_previewViewport.RenderTargetUpdateMode != SubViewport.UpdateMode.Always)
+            _previewViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+        _lastRenderedPreviewSize = _previewViewport.Size;
+        _previewNeedsClearFrame = false;
 
         var dt = (float)delta;
         if (!_orbitDragging)
@@ -1409,6 +1462,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             _previewRig.RootNode.QueueFree();
             _previewRig = null;
         }
+
+        RequestPreviewClearFrame();
     }
 
     private void ClearPreviewProp()
@@ -1420,6 +1475,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             _previewPropNode.QueueFree();
             _previewPropNode = null;
         }
+
+        RequestPreviewClearFrame();
     }
 
     private void OnPreviewGuiInput(InputEvent @event)
