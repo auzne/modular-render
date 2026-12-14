@@ -600,19 +600,24 @@ public partial class MainWorkspace
     private void ToggleViewportCameraPilot()
     {
         _pilotFreeOrbit = !_pilotFreeOrbit;
-        if (_pilotFreeOrbit)
+        try
         {
-            _orbitCamera?.SyncFromCamera();
+            if (_pilotFreeOrbit)
+            {
+                _orbitCamera?.SyncFromCamera();
+            }
+            else
+            {
+                if (!_project.CameraTrack.Enabled)
+                    _commandHistory.Execute(new SetCameraTrackEnabledCommand(_project, true), allowMerge: false);
+                ApplyPlaybackTime(_playbackTime);
+            }
         }
-        else
+        finally
         {
-            if (!_project.CameraTrack.Enabled)
-                _commandHistory.Execute(new SetCameraTrackEnabledCommand(_project, true), allowMerge: false);
-            ApplyPlaybackTime(_playbackTime);
+            UpdateCameraModeButton();
+            _sequencerPanel?.SetCameraFollowToggleVisual(!_pilotFreeOrbit && _project.CameraTrack.Enabled);
         }
-
-        UpdateCameraModeButton();
-        _sequencerPanel?.SetCameraFollowToggleVisual(!_pilotFreeOrbit && _project.CameraTrack.Enabled);
     }
 
     private void UpdateCameraModeButton()
@@ -639,13 +644,12 @@ public partial class MainWorkspace
     private void TogglePlayPause()
     {
         _isPlaying = !_isPlaying;
+        UpdateTransportUi();
         if (!_isPlaying)
         {
             _playbackTime = TransformCueEvaluator.NormalizeCueTime(_playbackTime);
             ApplyPlaybackTime(_playbackTime);
         }
-
-        UpdateTransportUi();
     }
 
     private void UpdateTransportUi()

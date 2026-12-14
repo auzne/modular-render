@@ -341,6 +341,10 @@ public sealed class CompiledTrackPlayer
             ? skeletonWorldTransform.Basis * _rig.Skeleton.GetBoneGlobalPose(parentIdx).Basis
             : skeletonWorldTransform.Basis;
 
+        var parentDet = parentWorldBasis.Determinant();
+        if (!float.IsFinite(parentDet) || MathF.Abs(parentDet) < 1e-8f)
+            return;
+
         var deltaLocal = parentWorldBasis.Inverse() * new Vector3(0f, deltaWorldY, 0f);
         var curLocalPos = _rig.Skeleton.GetBonePosePosition(_hipsBoneIdx);
         _rig.Skeleton.SetBonePosePosition(_hipsBoneIdx, curLocalPos + deltaLocal);

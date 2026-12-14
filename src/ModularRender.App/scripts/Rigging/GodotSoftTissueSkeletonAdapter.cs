@@ -134,7 +134,7 @@ public sealed class GodotSoftTissueSkeletonAdapter : ISoftTissueSkeletonAdapter
 
     public NumQuaternion GetBoneLocalRestRotation(int boneIndex)
     {
-        var q = _skeleton.GetBoneRest(boneIndex).Basis.Orthonormalized().GetRotationQuaternion();
+        var q = SafeBasisRotation(_skeleton.GetBoneRest(boneIndex).Basis);
         return new NumQuaternion(q.X, q.Y, q.Z, q.W);
     }
 
@@ -164,8 +164,7 @@ public sealed class GodotSoftTissueSkeletonAdapter : ISoftTissueSkeletonAdapter
 
     public NumQuaternion GetBoneWorldRotation(int boneIndex)
     {
-        var basis = (_skeletonWorldTransform.Basis * _skeleton.GetBoneGlobalPose(boneIndex).Basis).Orthonormalized();
-        var q = basis.GetRotationQuaternion();
+        var q = SafeBasisRotation(_skeletonWorldTransform.Basis * _skeleton.GetBoneGlobalPose(boneIndex).Basis);
         return new NumQuaternion(q.X, q.Y, q.Z, q.W);
     }
 
@@ -177,8 +176,20 @@ public sealed class GodotSoftTissueSkeletonAdapter : ISoftTissueSkeletonAdapter
 
     public NumQuaternion GetRootWorldRotation()
     {
-        var q = _skeletonWorldTransform.Basis.Orthonormalized().GetRotationQuaternion();
+        var q = SafeBasisRotation(_skeletonWorldTransform.Basis);
         return new NumQuaternion(q.X, q.Y, q.Z, q.W);
+    }
+
+    private static Quaternion SafeBasisRotation(Basis basis)
+    {
+        var det = basis.Determinant();
+        if (!float.IsFinite(det) || MathF.Abs(det) < 1e-8f)
+            return Quaternion.Identity;
+
+        var q = basis.Orthonormalized().GetRotationQuaternion();
+        return float.IsFinite(q.X) && float.IsFinite(q.Y) && float.IsFinite(q.Z) && float.IsFinite(q.W)
+            ? q
+            : Quaternion.Identity;
     }
 
     public float GetWorldScale() => _worldScale;
