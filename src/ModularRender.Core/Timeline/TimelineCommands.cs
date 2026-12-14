@@ -4,6 +4,7 @@ using ModularRender.Core.Commands;
 using ModularRender.Core.Interactions;
 using ModularRender.Core.Physics;
 using ModularRender.Core.SceneGraph;
+using ModularRender.Core.Shaders;
 
 namespace ModularRender.Core.Timeline;
 
@@ -1303,5 +1304,90 @@ public sealed class RemoveTransformCueCommand : IEditCommand
     {
         if (_previousCues is not null)
             _project.SetTransformCues(_targetKind, _targetId, _previousCues);
+    }
+}
+
+public sealed class AddCustomShaderCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly CustomShaderAttachment _shader;
+    private readonly int? _insertIndex;
+
+    public AddCustomShaderCommand(SceneProject project, CustomShaderAttachment shader, int? insertIndex = null)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _shader = shader ?? throw new ArgumentNullException(nameof(shader));
+        _insertIndex = insertIndex;
+    }
+
+    public string Description => $"Add custom shader '{_shader.DisplayName}'";
+
+    public void Execute() => _project.AddCustomShader(_shader, _insertIndex);
+
+    public void Undo() => _project.RemoveCustomShader(_shader.ShaderId);
+}
+
+public sealed class UpdateCustomShaderCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private CustomShaderAttachment _updated;
+    private CustomShaderAttachment? _previous;
+
+    public UpdateCustomShaderCommand(SceneProject project, CustomShaderAttachment updated)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _updated = updated ?? throw new ArgumentNullException(nameof(updated));
+    }
+
+    public string Description => $"Update custom shader '{_updated.DisplayName}'";
+
+    public void Execute()
+    {
+        var prev = _project.UpdateCustomShader(_updated);
+        _previous ??= prev;
+    }
+
+    public void Undo()
+    {
+        if (_previous is not null)
+            _project.UpdateCustomShader(_previous);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdateCustomShaderCommand other &&
+            ReferenceEquals(_project, other._project) &&
+            string.Equals(_updated.ShaderId, other._updated.ShaderId, StringComparison.Ordinal))
+        {
+            _updated = other._updated;
+            return true;
+        }
+
+        return false;
+    }
+}
+
+public sealed class RemoveCustomShaderCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _shaderId;
+    private CustomShaderAttachment? _removed;
+    private int _originalIndex;
+
+    public RemoveCustomShaderCommand(SceneProject project, string shaderId)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(shaderId);
+        _shaderId = shaderId;
+    }
+
+    public string Description => $"Remove custom shader '{_removed?.DisplayName ?? _shaderId}'";
+
+    public void Execute() => (_removed, _originalIndex) = _project.RemoveCustomShader(_shaderId);
+
+    public void Undo()
+    {
+        if (_removed is not null)
+            _project.AddCustomShader(_removed, _originalIndex);
     }
 }

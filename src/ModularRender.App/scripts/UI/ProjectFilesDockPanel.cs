@@ -24,6 +24,7 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
         ProjectFileCategory.Characters,
         ProjectFileCategory.Props,
         ProjectFileCategory.Scenery,
+        ProjectFileCategory.Shaders,
         ProjectFileCategory.AudioAndLipSync,
         ProjectFileCategory.Packs,
         ProjectFileCategory.AnimationClips

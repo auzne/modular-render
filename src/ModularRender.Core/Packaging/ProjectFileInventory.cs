@@ -5,6 +5,7 @@ using System.Linq;
 using ModularRender.Core.Animations;
 using ModularRender.Core.Packs;
 using ModularRender.Core.Rigging;
+using ModularRender.Core.Shaders;
 using ModularRender.Core.Timeline;
 
 namespace ModularRender.Core.Packaging;
@@ -18,6 +19,7 @@ public enum ProjectFileCategory
     Characters,
     Props,
     Scenery,
+    Shaders,
     AudioAndLipSync,
     Packs,
     AnimationClips
@@ -232,6 +234,42 @@ public static class ProjectFileInventory
             }
         }
 
+        // 4b. Custom .gdshader files and shader sampler2D textures
+        foreach (var shader in project.CustomShaders)
+        {
+            if (!string.IsNullOrWhiteSpace(shader.ShaderFilePath))
+            {
+                var resolvedShader = ResolveAssetPath(null, shader.ShaderFilePath, assetResolver);
+                if (!string.IsNullOrWhiteSpace(resolvedShader))
+                {
+                    AddEntry(
+                        ProjectFileCategory.Shaders,
+                        $"{shader.DisplayName} ({Path.GetFileName(resolvedShader)})",
+                        resolvedShader,
+                        detail: $"Custom Shader · {shader.TargetKind} ({shader.PassMode})");
+                }
+            }
+
+            if (shader.UniformValues is { Count: > 0 })
+            {
+                foreach (var (uName, uVal) in shader.UniformValues)
+                {
+                    if (uVal.Type == ShaderUniformType.Sampler2D && !string.IsNullOrWhiteSpace(uVal.TexturePath))
+                    {
+                        var resolvedTex = ResolveAssetPath(null, uVal.TexturePath, assetResolver);
+                        if (!string.IsNullOrWhiteSpace(resolvedTex))
+                        {
+                            AddEntry(
+                                ProjectFileCategory.Shaders,
+                                $"{shader.DisplayName}.{uName} ({Path.GetFileName(resolvedTex)})",
+                                resolvedTex,
+                                detail: "Shader Texture (sampler2D)");
+                        }
+                    }
+                }
+            }
+        }
+
         // 5. Audio clips & Rhubarb lip-sync JSON files
         foreach (var audioTrack in project.AudioTracks)
         {
@@ -328,6 +366,7 @@ public static class ProjectFileInventory
         ProjectFileCategory.Characters => "Characters",
         ProjectFileCategory.Props => "Props",
         ProjectFileCategory.Scenery => "Scenery",
+        ProjectFileCategory.Shaders => "Shaders",
         ProjectFileCategory.AudioAndLipSync => "Audio & Lip-Sync",
         ProjectFileCategory.Packs => "Packs",
         ProjectFileCategory.AnimationClips => "Animation Clips",

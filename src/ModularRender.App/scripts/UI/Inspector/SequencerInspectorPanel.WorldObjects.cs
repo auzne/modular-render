@@ -4,6 +4,7 @@ using System.Linq;
 using Godot;
 using ModularRender.App.Rigging;
 using ModularRender.Core.Interactions;
+using ModularRender.Core.Shaders;
 using ModularRender.Core.Timeline;
 
 namespace ModularRender.App.UI;
@@ -26,6 +27,7 @@ public sealed partial class SequencerInspectorPanel
     private SpinBox _propSeatHeightSpin = null!;
     private CheckBox _propVisibleCheck = null!;
     private Button _propAddTransformCueBtn = null!;
+    private CustomShaderInspectorSection _propCustomShaders = null!;
     private Button _removePropBtn = null!;
 
     // Scene Scenery section
@@ -44,6 +46,7 @@ public sealed partial class SequencerInspectorPanel
     private CheckBox _sceneryVisibleCheck = null!;
     private CheckBox _sceneryHideFloorCheck = null!;
     private Button _sceneryAddTransformCueBtn = null!;
+    private CustomShaderInspectorSection _sceneryCustomShaders = null!;
     private Button _removeSceneryBtn = null!;
 
     // Instantaneous Transform Cue section (Characters, Props, Sceneries)
@@ -144,6 +147,13 @@ public sealed partial class SequencerInspectorPanel
         _propVisibleCheck.Toggled += _ => ApplyPropFromUi();
         _propBox.AddChild(_propVisibleCheck);
 
+        _propBox.AddChild(new HSeparator());
+        _propCustomShaders = new CustomShaderInspectorSection(_history, CustomShaderTargetKind.Prop);
+        _propCustomShaders.ReloadShaderFilesRequested += () => ReloadCustomShadersRequested?.Invoke();
+        _propCustomShaders.ShaderStatusProvider = id => CustomShaderStatusProvider?.Invoke(id);
+        _propBox.AddChild(_propCustomShaders);
+        _propBox.AddChild(new HSeparator());
+
         _removePropBtn = new Button { Text = Loc.T("sequencer_inspector.prop_remove") };
         _removePropBtn.Pressed += () =>
         {
@@ -230,6 +240,13 @@ public sealed partial class SequencerInspectorPanel
         };
         _sceneryHideFloorCheck.Toggled += _ => ApplySceneryFromUi();
         _sceneryBox.AddChild(_sceneryHideFloorCheck);
+
+        _sceneryBox.AddChild(new HSeparator());
+        _sceneryCustomShaders = new CustomShaderInspectorSection(_history, CustomShaderTargetKind.Scenery);
+        _sceneryCustomShaders.ReloadShaderFilesRequested += () => ReloadCustomShadersRequested?.Invoke();
+        _sceneryCustomShaders.ShaderStatusProvider = id => CustomShaderStatusProvider?.Invoke(id);
+        _sceneryBox.AddChild(_sceneryCustomShaders);
+        _sceneryBox.AddChild(new HSeparator());
 
         _removeSceneryBtn = new Button { Text = Loc.T("sequencer_inspector.remove_scenery") };
         _removeSceneryBtn.Pressed += () =>
@@ -447,6 +464,8 @@ public sealed partial class SequencerInspectorPanel
         _propSeatHeightRow.Visible = hasSeat;
         if (hasSeat)
             _propSeatHeightSpin.Value = primaryAnchor!.SeatHeightMeters!.Value;
+
+        _propCustomShaders.Bind(_project, prop.PropId);
     }
 
     private void RefreshSyncGroupInspector()
@@ -564,6 +583,7 @@ public sealed partial class SequencerInspectorPanel
         _sceneryScaleSpin.Value = liveTransform.Scale;
         _sceneryVisibleCheck.ButtonPressed = scenery.Visible;
         _sceneryHideFloorCheck.ButtonPressed = scenery.HideReferenceFloor;
+        _sceneryCustomShaders.Bind(_project, scenery.SceneryId);
     }
 
     private void ApplySceneryFromUi()

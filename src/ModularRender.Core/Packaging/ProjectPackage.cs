@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using ModularRender.Core.Packs;
 using ModularRender.Core.Rigging;
+using ModularRender.Core.Shaders;
 using ModularRender.Core.Timeline;
 
 namespace ModularRender.Core.Packaging;
@@ -401,6 +402,24 @@ public static class ProjectPackager
                 TryEmbedExternalFile(scenery.AssetPath, "scenery");
         }
 
+        foreach (var shader in project.CustomShaders)
+        {
+            if (!string.IsNullOrWhiteSpace(shader.ShaderFilePath))
+                TryEmbedExternalFile(shader.ShaderFilePath, "shaders");
+
+            if (shader.UniformValues is { Count: > 0 })
+            {
+                foreach (var uniformVal in shader.UniformValues.Values)
+                {
+                    if (uniformVal.Type == ShaderUniformType.Sampler2D &&
+                        !string.IsNullOrWhiteSpace(uniformVal.TexturePath))
+                    {
+                        TryEmbedExternalFile(uniformVal.TexturePath, "shader_textures");
+                    }
+                }
+            }
+        }
+
         // 4. Write package_manifest.json
         var pkgManifest = new ProjectPackageManifest
         {
@@ -713,6 +732,45 @@ public static class ProjectPackager
                 extractedAssets.TryGetValue(prop.CustomAssetPath, out var extractedProp))
             {
                 project.UpdateProp(prop with { CustomAssetPath = extractedProp });
+            }
+        }
+
+        foreach (var shader in project.CustomShaders.ToArray())
+        {
+            var newShaderPath = shader.ShaderFilePath;
+            var changed = false;
+            if (!string.IsNullOrWhiteSpace(shader.ShaderFilePath) &&
+                !File.Exists(shader.ShaderFilePath) &&
+                extractedAssets.TryGetValue(shader.ShaderFilePath, out var extractedShader))
+            {
+                newShaderPath = extractedShader;
+                changed = true;
+            }
+
+            Dictionary<string, ShaderUniformValue>? newUniforms = null;
+            if (shader.UniformValues is { Count: > 0 })
+            {
+                foreach (var (uName, uVal) in shader.UniformValues)
+                {
+                    if (uVal.Type == ShaderUniformType.Sampler2D &&
+                        !string.IsNullOrWhiteSpace(uVal.TexturePath) &&
+                        !File.Exists(uVal.TexturePath) &&
+                        extractedAssets.TryGetValue(uVal.TexturePath, out var extractedTex))
+                    {
+                        newUniforms ??= new Dictionary<string, ShaderUniformValue>(shader.UniformValues, StringComparer.Ordinal);
+                        newUniforms[uName] = uVal with { TexturePath = extractedTex };
+                        changed = true;
+                    }
+                }
+            }
+
+            if (changed)
+            {
+                project.UpdateCustomShader(shader with
+                {
+                    ShaderFilePath = newShaderPath,
+                    UniformValues = newUniforms ?? shader.UniformValues
+                });
             }
         }
     }

@@ -159,6 +159,7 @@ public partial class MainWorkspace
         _propStage.LoadWarning += msg => SetStatus(msg, isError: true);
         _sceneryStage = new SceneryStageController(sceneViewport, _assetResolver, referenceFloor);
         _sceneryStage.LoadWarning += msg => SetStatus(msg, isError: true);
+        _customShaderStage = new CustomShaderStageController(sceneViewport);
         _characterStage.WorldColliderProvider = BuildRagdollWorldColliders;
         _selectionHighlight = new SelectionHighlightController(
             sceneViewport,
@@ -196,7 +197,9 @@ public partial class MainWorkspace
             _transitionGhosts,
             _propStage,
             _selectionHighlight,
-            _sceneryStage);
+            _sceneryStage,
+            _customShaderStage,
+            () => _project);
         _exportDialog = new ExportRenderDialog(
             _sceneRenderer,
             () => _compiledTimeline,
@@ -400,6 +403,7 @@ public partial class MainWorkspace
                 : null;
         _sequencerPanel.ContactImpactProvider = () => _characterStage?.LatestContactImpacts ?? [];
         _sequencerPanel.InspectorPanel.EvaluationSampleProvider = () => _lastEvaluationSample;
+        _sequencerPanel.InspectorPanel.CustomShaderStatusProvider = id => _customShaderStage?.TryGetStatus(id);
         _sequencerPanel.RebakeSecondaryMotionRequested += trackId =>
         {
             _characterStage?.ForceRebakeSecondaryMotion(trackId);
@@ -442,6 +446,16 @@ public partial class MainWorkspace
                 NotificationLevel.Success,
                 "Contact Physics Re-Baked",
                 $"Re-baked deterministic coupled multi-character Contact Physics ({impactCount} impact(s) detected).");
+        };
+        _sequencerPanel.ReloadCustomShadersRequested += () =>
+        {
+            _customShaderStage?.ForceReloadShaderFiles();
+            ApplyPlaybackTime(_playbackTime);
+            _sequencerPanel?.RefreshInspector();
+            _notificationsPanel?.Push(
+                NotificationLevel.Success,
+                "Custom Shaders Reloaded",
+                "Reloaded external .gdshader files from disk and recompiled active shaders.");
         };
         _sequencerPanel.CameraFollowChanged += enabled =>
         {

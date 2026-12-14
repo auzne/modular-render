@@ -74,6 +74,7 @@ public partial class MainWorkspace : Control
 
     private const string UserMmdMotionsPackId = "user_mmd_motions";
     private LookbookViewportController? _lookbookController;
+    private CustomShaderStageController? _customShaderStage;
     private AnimationGraphController? _graphController;
     private CompatibilityMapPanel? _compatibilityPanel;
     private AssetBrowserPanel? _assetBrowserPanel;

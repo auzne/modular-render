@@ -6,6 +6,7 @@ using ModularRender.App.Rigging;
 using ModularRender.App.Viewport;
 using ModularRender.Core.Animations;
 using ModularRender.Core.Physics;
+using ModularRender.Core.Shaders;
 using ModularRender.Core.Timeline;
 
 namespace ModularRender.App.UI;
@@ -135,6 +136,7 @@ public sealed partial class SequencerInspectorPanel
     private IReadOnlyList<SoftTissueBoneInfo> _currentSoftTissueBones = [];
     private bool _softTissueBonesExpanded = true;
     private SoftTissueRegion _selectedSoftTissueRegion = SoftTissueRegion.Breasts;
+    private CustomShaderInspectorSection _charCustomShaders = null!;
 
 
     // Character Timeline Layer section
@@ -744,6 +746,14 @@ public sealed partial class SequencerInspectorPanel
 
         _charBox.AddChild(new HSeparator());
 
+        // --- Custom Shaders (.gdshader) (Step 4.3) ---
+        _charCustomShaders = new CustomShaderInspectorSection(_history, CustomShaderTargetKind.Character);
+        _charCustomShaders.ReloadShaderFilesRequested += () => ReloadCustomShadersRequested?.Invoke();
+        _charCustomShaders.ShaderStatusProvider = id => CustomShaderStatusProvider?.Invoke(id);
+        _charBox.AddChild(_charCustomShaders);
+
+        _charBox.AddChild(new HSeparator());
+
         _addCharStateCueBtn = new Button
         {
             Text = Loc.T("sequencer_inspector.add_part_cue"),
@@ -1081,6 +1091,7 @@ public sealed partial class SequencerInspectorPanel
         }
 
         RebuildSoftTissueBonesTree(stStatus.Bones ?? [], st);
+        _charCustomShaders.Bind(_project, track.TrackId, _currentMeshParts);
 
         _removeCharBtn.Disabled = _project.CharacterTracks.Count <= 1;
     }

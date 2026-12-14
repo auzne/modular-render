@@ -203,7 +203,8 @@ public sealed class LookbookViewportController
                     for (var s = 0; s < sc; s++)
                     {
                         var surfMat = meshInst.GetSurfaceOverrideMaterial(s);
-                        if (LoadedCharacterRig.IsHiddenSurfaceMaterial(surfMat))
+                        if (LoadedCharacterRig.IsHiddenSurfaceMaterial(surfMat) ||
+                            CustomShaderStageController.IsCustomShaderMaterial(surfMat))
                         {
                             hasSpecialSurfaceOverride = true;
                         }

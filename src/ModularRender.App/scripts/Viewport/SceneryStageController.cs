@@ -42,6 +42,29 @@ public sealed class SceneryStageController
 
     public event Action<string>? LoadWarning;
 
+    public bool TryGetSceneryMeshes(string sceneryId, out IReadOnlyList<MeshInstance3D> meshes)
+    {
+        if (!_sceneries.TryGetValue(sceneryId, out var rs) || !GodotObject.IsInstanceValid(rs.RootNode))
+        {
+            meshes = [];
+            return false;
+        }
+
+        var collected = new List<MeshInstance3D>();
+        CollectMeshesRecursive(rs.RootNode, collected);
+        meshes = collected;
+        return collected.Count > 0;
+    }
+
+    private static void CollectMeshesRecursive(Node node, List<MeshInstance3D> output)
+    {
+        if (node is MeshInstance3D mi)
+            output.Add(mi);
+
+        foreach (var child in node.GetChildren())
+            CollectMeshesRecursive(child, output);
+    }
+
     public void SyncSceneries(SceneProject project)
     {
         ArgumentNullException.ThrowIfNull(project);

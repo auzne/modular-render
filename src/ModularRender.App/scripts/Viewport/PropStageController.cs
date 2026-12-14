@@ -120,6 +120,29 @@ public sealed class PropStageController
         return ViewportMeshPickHelper.TryComputeWorldBounds(rp.MeshRoot, out worldBounds);
     }
 
+    public bool TryGetPropMeshes(string propId, out IReadOnlyList<MeshInstance3D> meshes)
+    {
+        if (!_props.TryGetValue(propId, out var rp) || !GodotObject.IsInstanceValid(rp.MeshRoot))
+        {
+            meshes = [];
+            return false;
+        }
+
+        var collected = new List<MeshInstance3D>();
+        CollectMeshesRecursive(rp.MeshRoot, collected);
+        meshes = collected;
+        return collected.Count > 0;
+    }
+
+    private static void CollectMeshesRecursive(Node node, List<MeshInstance3D> output)
+    {
+        if (node is MeshInstance3D mi)
+            output.Add(mi);
+
+        foreach (var child in node.GetChildren())
+            CollectMeshesRecursive(child, output);
+    }
+
     public bool TryPickProp(Vector3 rayOrigin, Vector3 rayDir, out string propId, out float hitDistance)
     {
         propId = string.Empty;

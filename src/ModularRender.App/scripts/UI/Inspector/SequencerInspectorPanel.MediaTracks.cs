@@ -4,6 +4,7 @@ using System.Linq;
 using Godot;
 using ModularRender.Core.Abstractions;
 using ModularRender.Core.Audio;
+using ModularRender.Core.Shaders;
 using ModularRender.Core.Timeline;
 
 namespace ModularRender.App.UI;
@@ -85,6 +86,7 @@ public sealed partial class SequencerInspectorPanel
     private CheckBox _envExposureCheck = null!;
     private SpinBox _envExposureSpin = null!;
     private Button _deleteCueBtn = null!;
+    private CustomShaderInspectorSection _envCustomShaders = null!;
 
     // Audio clip section
     private VBoxContainer _audioBox = null!;
@@ -295,6 +297,12 @@ public sealed partial class SequencerInspectorPanel
             }
         };
         _envCueFieldsBox.AddChild(_deleteCueBtn);
+
+        _envBox.AddChild(new HSeparator());
+        _envCustomShaders = new CustomShaderInspectorSection(_history, CustomShaderTargetKind.Environment);
+        _envCustomShaders.ReloadShaderFilesRequested += () => ReloadCustomShadersRequested?.Invoke();
+        _envCustomShaders.ShaderStatusProvider = id => CustomShaderStatusProvider?.Invoke(id);
+        _envBox.AddChild(_envCustomShaders);
 
     }
 
@@ -507,6 +515,7 @@ public sealed partial class SequencerInspectorPanel
             _envCueFieldsBox.Visible = false;
             var defIdx = Array.IndexOf(LookbookOrder, _project.EnvironmentTrack.DefaultPreset);
             _envPresetOption.Selected = defIdx >= 0 ? defIdx : 0;
+            _envCustomShaders.Bind(_project, "environment");
             return;
         }
 
@@ -543,6 +552,7 @@ public sealed partial class SequencerInspectorPanel
         _envExposureCheck.ButtonPressed = cue.ExposureOverride.HasValue;
         _envExposureSpin.Value = cue.ExposureOverride ?? presetDef.Exposure;
         _envExposureSpin.Editable = cue.ExposureOverride.HasValue;
+        _envCustomShaders.Bind(_project, "environment");
     }
 
     private void RefreshAudioClipInspector()

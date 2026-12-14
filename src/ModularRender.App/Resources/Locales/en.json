@@ -1120,6 +1120,34 @@
       "saved_char_to_library": "Saved '{0}' to your workspace Assets library.",
       "removed_char_from_library": "Removed '{0}' from workspace Assets library.",
       "applied_imported_model": "Applied imported model '{0}' to '{1}'."
+    },
+    "custom_shader": {
+      "section_header": "Custom Shaders (.gdshader)",
+      "post_section_header": "Post-Processing Shaders (.gdshader)",
+      "add_template": "+ Template",
+      "load_file": "+ Load .gdshader...",
+      "reload_files": "Reload",
+      "reload_tooltip": "Re-read external .gdshader files from disk and recompile",
+      "empty_hint": "No custom shaders attached. Add a built-in template or load any .gdshader file.",
+      "pass_mode": "Pass Mode",
+      "pass_override": "Material Override",
+      "pass_next_pass": "Next-Pass Overlay",
+      "pass_post": "Full-Screen Post-Process",
+      "mesh_part": "Mesh Part",
+      "mesh_part_all": "Whole Character",
+      "edit_code": "Edit Code...",
+      "remove": "Remove",
+      "status_ok": "Compiled ({0}) · {1} uniform(s)",
+      "status_error": "Shader Error: {0}",
+      "uniform_time_auto": "Auto-synced to timeline",
+      "browse_texture": "Browse...",
+      "clear_texture": "Clear",
+      "no_texture": "(none)",
+      "dialog_title_load": "Select Godot Shader (.gdshader)",
+      "dialog_title_texture": "Select Shader Texture",
+      "code_dialog_title": "Edit Custom Shader — {0}",
+      "code_dialog_hint": "Edit Godot Shading Language (.gdshader) code. Declare 'uniform float u_time = 0.0;' for deterministic timeline-synced animation.",
+      "code_dialog_apply": "Apply & Compile"
     }
   }
 }

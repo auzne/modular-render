@@ -1120,6 +1120,34 @@
       "saved_char_to_library": "'{0}' salvo na biblioteca de Recursos da área de trabalho.",
       "removed_char_from_library": "'{0}' removido da biblioteca de Recursos da área de trabalho.",
       "applied_imported_model": "Modelo importado '{0}' aplicado a '{1}'."
+    },
+    "custom_shader": {
+      "section_header": "Shaders Personalizados (.gdshader)",
+      "post_section_header": "Shaders de Pós-Processamento (.gdshader)",
+      "add_template": "+ Modelo",
+      "load_file": "+ Carregar .gdshader...",
+      "reload_files": "Recarregar",
+      "reload_tooltip": "Reler arquivos .gdshader externos do disco e recompilar",
+      "empty_hint": "Nenhum shader personalizado anexado. Adicione um modelo integrado ou carregue um arquivo .gdshader.",
+      "pass_mode": "Modo de Passe",
+      "pass_override": "Substituição de Material",
+      "pass_next_pass": "Sobreposição Next-Pass",
+      "pass_post": "Pós-Processamento de Tela",
+      "mesh_part": "Parte da Malha",
+      "mesh_part_all": "Personagem Inteiro",
+      "edit_code": "Editar Código...",
+      "remove": "Remover",
+      "status_ok": "Compilado ({0}) · {1} uniform(s)",
+      "status_error": "Erro de Shader: {0}",
+      "uniform_time_auto": "Sincronizado com a linha do tempo",
+      "browse_texture": "Procurar...",
+      "clear_texture": "Limpar",
+      "no_texture": "(nenhuma)",
+      "dialog_title_load": "Selecionar Shader Godot (.gdshader)",
+      "dialog_title_texture": "Selecionar Textura do Shader",
+      "code_dialog_title": "Editar Shader Personalizado — {0}",
+      "code_dialog_hint": "Edite o código Godot Shading Language (.gdshader). Declare 'uniform float u_time = 0.0;' para animação determinística sincronizada com a linha do tempo.",
+      "code_dialog_apply": "Aplicar e Compilar"
     }
   }
 }

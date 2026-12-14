@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using ModularRender.Core.Interactions;
 using ModularRender.Core.Physics;
 using ModularRender.Core.SceneGraph;
+using ModularRender.Core.Shaders;
 
 namespace ModularRender.Core.Timeline;
 
@@ -55,6 +56,9 @@ public sealed record SceneProjectSnapshot
 
     [JsonPropertyName("sync_groups")]
     public IReadOnlyList<MultiCharacterSyncGroup> SyncGroups { get; init; } = [];
+
+    [JsonPropertyName("custom_shaders")]
+    public IReadOnlyList<CustomShaderAttachment> CustomShaders { get; init; } = [];
 }
 
 /// <summary>
@@ -78,6 +82,7 @@ public sealed class SceneProject
     private readonly List<SceneProp> _props = [];
     private readonly List<SceneScenery> _sceneries = [];
     private readonly List<MultiCharacterSyncGroup> _syncGroups = [];
+    private readonly List<CustomShaderAttachment> _customShaders = [];
 
     public SceneProject(string projectId, string name = "Untitled Scene", int frameRate = 30)
     {
@@ -104,6 +109,7 @@ public sealed class SceneProject
     public IReadOnlyList<SceneProp> Props => _props;
     public IReadOnlyList<SceneScenery> Sceneries => _sceneries;
     public IReadOnlyList<MultiCharacterSyncGroup> SyncGroups => _syncGroups;
+    public IReadOnlyList<CustomShaderAttachment> CustomShaders => _customShaders;
 
     public (string PreviousName, int PreviousFrameRate, float? PreviousDurationOverride) SetProjectSettings(
         string name,
@@ -963,6 +969,72 @@ public sealed class SceneProject
         return _sceneries.FirstOrDefault(s => string.Equals(s.SceneryId, sceneryId, StringComparison.Ordinal));
     }
 
+    // --- Custom Shaders (.gdshader) ---
+
+    public void AddCustomShader(CustomShaderAttachment shader, int? insertIndex = null)
+    {
+        ArgumentNullException.ThrowIfNull(shader);
+        ArgumentException.ThrowIfNullOrWhiteSpace(shader.ShaderId);
+
+        if (_customShaders.Any(s => string.Equals(s.ShaderId, shader.ShaderId, StringComparison.Ordinal)))
+            throw new InvalidOperationException($"CustomShaderAttachment '{shader.ShaderId}' already exists in project '{ProjectId}'.");
+
+        if (insertIndex is int idx)
+            _customShaders.Insert(Math.Clamp(idx, 0, _customShaders.Count), shader);
+        else
+            _customShaders.Add(shader);
+    }
+
+    public (CustomShaderAttachment RemovedShader, int OriginalIndex) RemoveCustomShader(string shaderId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(shaderId);
+
+        var index = _customShaders.FindIndex(s => string.Equals(s.ShaderId, shaderId, StringComparison.Ordinal));
+        if (index < 0)
+            throw new KeyNotFoundException($"CustomShaderAttachment '{shaderId}' does not exist.");
+
+        var removed = _customShaders[index];
+        _customShaders.RemoveAt(index);
+        return (removed, index);
+    }
+
+    public CustomShaderAttachment UpdateCustomShader(CustomShaderAttachment updated)
+    {
+        ArgumentNullException.ThrowIfNull(updated);
+        ArgumentException.ThrowIfNullOrWhiteSpace(updated.ShaderId);
+
+        var index = _customShaders.FindIndex(s => string.Equals(s.ShaderId, updated.ShaderId, StringComparison.Ordinal));
+        if (index < 0)
+            throw new KeyNotFoundException($"CustomShaderAttachment '{updated.ShaderId}' does not exist.");
+
+        var previous = _customShaders[index];
+        _customShaders[index] = updated;
+        return previous;
+    }
+
+    public CustomShaderAttachment? TryGetCustomShader(string shaderId)
+    {
+        return _customShaders.FirstOrDefault(s => string.Equals(s.ShaderId, shaderId, StringComparison.Ordinal));
+    }
+
+    public IReadOnlyList<CustomShaderAttachment> GetCustomShadersForTarget(CustomShaderTargetKind targetKind, string? targetId)
+    {
+        var list = new List<CustomShaderAttachment>();
+        for (var i = 0; i < _customShaders.Count; i++)
+        {
+            var s = _customShaders[i];
+            if (s.TargetKind != targetKind)
+                continue;
+            if (targetKind == CustomShaderTargetKind.Environment ||
+                string.Equals(s.TargetId, targetId ?? string.Empty, StringComparison.Ordinal))
+            {
+                list.Add(s);
+            }
+        }
+
+        return list;
+    }
+
     // --- Validation & Serialization ---
 
     public IReadOnlyList<string> Validate()
@@ -1004,6 +1076,9 @@ public sealed class SceneProject
         foreach (var sync in _syncGroups)
             errors.AddRange(sync.Validate());
 
+        foreach (var shader in _customShaders)
+            errors.AddRange(shader.Validate());
+
         return errors;
     }
 
@@ -1023,7 +1098,8 @@ public sealed class SceneProject
         AudioTracks = _audioTracks.ToArray(),
         Props = _props.ToArray(),
         Sceneries = _sceneries.ToArray(),
-        SyncGroups = _syncGroups.ToArray()
+        SyncGroups = _syncGroups.ToArray(),
+        CustomShaders = _customShaders.ToArray()
     };
 
     public static SceneProject FromSnapshot(SceneProjectSnapshot snapshot)
@@ -1087,6 +1163,12 @@ public sealed class SceneProject
 
         foreach (var sync in snapshot.SyncGroups)
             project.AddSyncGroup(sync);
+
+        if (snapshot.CustomShaders is { Count: > 0 })
+        {
+            foreach (var shader in snapshot.CustomShaders)
+                project.AddCustomShader(shader);
+        }
 
         return project;
     }

@@ -54,6 +54,8 @@ public sealed class DeterministicSceneRenderer
     private readonly PropStageController? _propStage;
     private readonly SceneryStageController? _sceneryStage;
     private readonly SelectionHighlightController? _selectionHighlight;
+    private readonly CustomShaderStageController? _customShaderStage;
+    private readonly Func<SceneProject>? _getProject;
 
     public DeterministicSceneRenderer(
         Node hostNode,
@@ -65,7 +67,9 @@ public sealed class DeterministicSceneRenderer
         TransitionGhostController? transitionGhosts = null,
         PropStageController? propStage = null,
         SelectionHighlightController? selectionHighlight = null,
-        SceneryStageController? sceneryStage = null)
+        SceneryStageController? sceneryStage = null,
+        CustomShaderStageController? customShaderStage = null,
+        Func<SceneProject>? getProject = null)
     {
         _hostNode = hostNode ?? throw new ArgumentNullException(nameof(hostNode));
         _sourceSceneViewport = sourceSceneViewport ?? throw new ArgumentNullException(nameof(sourceSceneViewport));
@@ -77,6 +81,8 @@ public sealed class DeterministicSceneRenderer
         _propStage = propStage;
         _sceneryStage = sceneryStage;
         _selectionHighlight = selectionHighlight;
+        _customShaderStage = customShaderStage;
+        _getProject = getProject;
     }
 
     /// <summary>
@@ -267,6 +273,16 @@ public sealed class DeterministicSceneRenderer
                     _orbitCamera.ApplyEvaluatedCamera(sample.Camera);
 
                 _lookbookController.Apply(envState, sample.Camera, _characterStage.EnumerateActorMeshes());
+                if (_customShaderStage is not null)
+                {
+                    _customShaderStage.Apply(
+                        _getProject?.Invoke(),
+                        sample.TimeSeconds,
+                        _characterStage,
+                        _propStage,
+                        _sceneryStage);
+                    _customShaderStage.SyncPostProcessToExternalViewport(captureViewport);
+                }
 
                 captureCamera.GlobalTransform = _sourceCamera.GlobalTransform;
                 captureCamera.Fov = _sourceCamera.Fov;

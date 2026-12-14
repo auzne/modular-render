@@ -395,6 +395,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _inspector.RebakeSoftTissueRequested += trackId => RebakeSoftTissueRequested?.Invoke(trackId);
         _inspector.RebakeRagdollRequested += trackId => RebakeRagdollRequested?.Invoke(trackId);
         _inspector.RebakeContactPhysicsRequested += () => RebakeContactPhysicsRequested?.Invoke();
+        _inspector.ReloadCustomShadersRequested += () => ReloadCustomShadersRequested?.Invoke();
         _inspector.SelectionDeleted += () =>
         {
             ApplySelection(default);
@@ -427,6 +428,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     public event Action<string>? RebakeSoftTissueRequested;
     public event Action<string>? RebakeRagdollRequested;
     public event Action? RebakeContactPhysicsRequested;
+    public event Action? ReloadCustomShadersRequested;
 
     public Func<IReadOnlyList<ContactImpactEvent>>? ContactImpactProvider
     {

@@ -124,9 +124,11 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     public event Action<string>? RebakeSoftTissueRequested;
     public event Action<string>? RebakeRagdollRequested;
     public event Action? RebakeContactPhysicsRequested;
+    public event Action? ReloadCustomShadersRequested;
 
     public Func<string, SecondaryMotionActorStatus?>? SecondaryMotionStatusProvider { get; set; }
     public Func<TimelineEvaluationSample?>? EvaluationSampleProvider { get; set; }
+    public Func<string, CustomShaderRuntimeStatus?>? CustomShaderStatusProvider { get; set; }
 
     public void RefreshForPlayheadTime()
     {
