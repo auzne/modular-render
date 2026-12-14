@@ -52,6 +52,8 @@ public sealed partial class NotificationsDockPanel : PanelContainer
         {
             Text = Loc.T("notifications.title"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
             Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
         });
 
@@ -67,7 +69,8 @@ public sealed partial class NotificationsDockPanel : PanelContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Auto,
+            FollowFocus = false
         };
         root.AddChild(scroll);
 

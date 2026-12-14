@@ -1206,6 +1206,58 @@ public sealed partial class WorkspaceDockHost : Control
         ContentMarginBottom = 2
     };
 
+    /// <summary>
+    /// Recursively enables responsive wrapping and shrinking on inspector/panel controls so docked
+    /// panels resize smoothly down to narrow widths before falling back to horizontal scrolling.
+    /// </summary>
+    internal static void ApplyResponsiveSizing(Control root)
+    {
+        if (root is OptionButton opt)
+        {
+            opt.FitToLongestItem = false;
+            opt.ClipText = true;
+            opt.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            return;
+        }
+
+        if (root is CheckBox chk)
+        {
+            var parent = chk.GetParent();
+            if (parent is VBoxContainer || (parent is HBoxContainer && chk.SizeFlagsHorizontal.HasFlag(SizeFlags.ExpandFill)))
+                chk.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            return;
+        }
+
+        if (root is Button btn && root is not ColorPickerButton and not CheckButton and not MenuButton)
+        {
+            var parent = btn.GetParent();
+            if (parent is VBoxContainer || (parent is HBoxContainer && btn.SizeFlagsHorizontal.HasFlag(SizeFlags.ExpandFill)))
+                btn.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            return;
+        }
+
+        if (root is Label lbl)
+        {
+            if (lbl.GetParent() is VBoxContainer &&
+                lbl.AutowrapMode == TextServer.AutowrapMode.Off &&
+                !lbl.ClipText)
+            {
+                lbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            }
+
+            return;
+        }
+
+        if (root is SpinBox or LineEdit or Tree or ColorPickerButton or HSlider or GraphEdit)
+            return;
+
+        foreach (var child in root.GetChildren())
+        {
+            if (child is Control childControl)
+                ApplyResponsiveSizing(childControl);
+        }
+    }
+
     private static void ClearChildren(Node parent)
     {
         foreach (var child in parent.GetChildren())
@@ -1308,7 +1360,8 @@ public sealed partial class WorkspaceDockHost : Control
             var headerPanel = new PanelContainer
             {
                 CustomMinimumSize = new Vector2(0f, 26f),
-                SizeFlagsHorizontal = SizeFlags.ExpandFill
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                ClipContents = true
             };
             headerPanel.AddThemeStyleboxOverride("panel", CreateFlatStyle(palette.SurfaceHeader, borderWidth: 1, palette.BorderStrong));
             outerVBox.AddChild(headerPanel);
@@ -1350,9 +1403,22 @@ public sealed partial class WorkspaceDockHost : Control
             retractButton.Pressed += onRetractRequested;
             headerRow.AddChild(retractButton);
 
+            // Wrap panel content in a horizontal-only fallback ScrollContainer so the docked frame
+            // never overflows its slot/flyout bounds (keeping header buttons accessible) and exposes
+            // a horizontal scrollbar whenever the panel content can no longer shrink further.
+            var contentScroll = new ScrollContainer
+            {
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                SizeFlagsVertical = SizeFlags.ExpandFill,
+                HorizontalScrollMode = ScrollContainer.ScrollMode.Auto,
+                VerticalScrollMode = ScrollContainer.ScrollMode.Disabled,
+                FollowFocus = false
+            };
+
             entry.Content.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             entry.Content.SizeFlagsVertical = SizeFlags.ExpandFill;
-            outerVBox.AddChild(entry.Content);
+            contentScroll.AddChild(entry.Content);
+            outerVBox.AddChild(contentScroll);
 
             RefreshHeader();
         }
@@ -1384,7 +1450,7 @@ public sealed partial class WorkspaceDockHost : Control
 
             SizeFlagsHorizontal = SizeFlags.ExpandFill;
             SizeFlagsVertical = SizeFlags.ExpandFill;
-            CustomMinimumSize = new Vector2(80f, 22f);
+            CustomMinimumSize = new Vector2(24f, 22f);
             MouseDefaultCursorShape = CursorShape.Move;
             TooltipText = Loc.Format("dock.drag_title_tooltip", entry.Title);
 

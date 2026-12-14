@@ -66,7 +66,6 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _captureViewportCamera = captureViewportCamera ?? throw new ArgumentNullException(nameof(captureViewportCamera));
         _getPlayheadTime = getPlayheadTime ?? throw new ArgumentNullException(nameof(getPlayheadTime));
 
-        CustomMinimumSize = new Vector2(220, 0);
         SizeFlagsHorizontal = SizeFlags.ExpandFill;
         SizeFlagsVertical = SizeFlags.ExpandFill;
 
@@ -74,7 +73,8 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Auto,
+            FollowFocus = false
         };
         AddChild(scroll);
 
@@ -85,6 +85,8 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _headerLabel = new Label
         {
             Text = Loc.T("sequencer_inspector.header"),
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
             Modulate = new Color(0.92f, 0.96f, 1.0f)
         };
         root.AddChild(_headerLabel);
@@ -112,6 +114,8 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         BuildScenerySection(root);
         BuildSyncSection(root);
         BuildTransformCueSection(root);
+
+        WorkspaceDockHost.ApplyResponsiveSizing(root);
     }
 
     public event Action? SelectionDeleted;
@@ -309,9 +313,15 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         row.AddChild(new Label
         {
             Text = labelText,
-            CustomMinimumSize = new Vector2(88, 0)
+            CustomMinimumSize = new Vector2(72, 0),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsStretchRatio = 0.85f,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            TooltipText = labelText
         });
         editor.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        editor.SizeFlagsStretchRatio = 1.15f;
         row.AddChild(editor);
         return row;
     }

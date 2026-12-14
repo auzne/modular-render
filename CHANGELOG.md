@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Inspector List Sections Collapsed by Default (`SequencerInspectorPanel.Character`, `SequencerInspectorPanel.CharacterCues`)**: Collapsed the **Physics Parts**, **Mesh Parts**, **Soft-Tissue Bones**, and Part/Physics Cue override `Tree` lists by default so scrolling vertically through the Timeline Properties dock is not interrupted by inner tree scrollbars.
+
+### Fixed
+- **Soft-Tissue Shader Fallback Singular-Transform Crash, Black Emissive Characters & Playback Lock Desync (`SoftTissueFallbackController`, `MainWorkspace.ProjectAndPlayback`, `GodotSoftTissueSkeletonAdapter`, `CompiledTrackPlayer`)**:
+  - Guarded `SoftTissueFallbackController.ApplyAtTime` against zero-scale / zero-determinant `MeshInstance3D.GlobalTransform` nodes (such as Blender-exported zero-scale reference meshes like `flat_texture` in `001_celestial_girl.glb`) so `Transform3D.AffineInverse()` no longer throws `InvalidOperationException` and aborts `ApplyPlaybackTime` mid-frame (which previously froze the playhead cursor, broke Ghosts (`O`) and Cam (`C`), and left the Play/Pause button and editing panels permanently stuck in read-only playback-locked state).
+  - Updated `SoftTissueFallbackController` shader variants to preserve full authored `BaseMaterial3D` properties — including `Emission` / `EmissionTexture` / `EmissionOnUV2` / `EmissionOperator`, double-sided `CullMode`, `AlphaScissor` / `Alpha` transparency, `Unshaded` mode, `VertexColorUseAsAlbedo`, `UV1`/`UV2` scale & offset, `RoughnessTexture`, `MetallicTexture`, `NormalTexture`, and `NextPass` — while cleanly disabling them in **Clay Mannequin** mode, preventing emissive-textured models (`baseColorFactor = [0, 0, 0, 1]`) from rendering solid black.
+  - Updated `TogglePlayPause` and `ToggleViewportCameraPilot` so transport buttons and edit-lock states always stay synchronized with `_isPlaying` and `_pilotFreeOrbit`, and added finite/determinant guards to basis inversion/orthonormalization in `GodotSoftTissueSkeletonAdapter` and `CompiledTrackPlayer`.
+- **Responsive Docked Panel Resizing & Horizontal Scroll Fallback (`WorkspaceDockHost`, `SequencerInspectorPanel`, `NodeInspectorPanel`, `CustomShaderInspectorSection`, `AssetBrowserPanel`, `CompatibilityMapPanel`, `DiagnosticsDockPanel`, `NotificationsDockPanel`, `ProjectFilesDockPanel`, `TimelineSequencerPanel`)**:
+  - Wrapped docked panel content inside `DockPanelFrame` in a horizontal-only `ScrollContainer` (`HorizontalScrollMode = Auto`) and reduced the header drag handle minimum width so narrow pinned/flyout panels never overflow their slot bounds or clip their `Dock` / `Float` / `_` header buttons.
+  - Removed hardcoded minimum widths from docked panel roots, enabled responsive wrapping/clipping on inspector `CheckBox`, `Button`, `OptionButton` (`FitToLongestItem = false`), and proportional label/input `MakeRow` columns, switched panel toolbars (`AssetBrowserPanel`, `CompatibilityMapPanel`, `TimelineSequencerPanel`) to wrapping `HFlowContainer`s, and enabled `HorizontalScrollMode = Auto` on all docked `ScrollContainer`s so controls shrink cleanly first and expose a horizontal scrollbar once they hit their minimum width.
+
 ## [0.18.0] - 2026-12-14
 
 ### Added

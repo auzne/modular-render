@@ -150,6 +150,7 @@ public sealed partial class CustomShaderInspectorSection : VBoxContainer
         {
             for (var i = 0; i < attachments.Count; i++)
                 _cardsHost.AddChild(BuildShaderCard(attachments[i]));
+            WorkspaceDockHost.ApplyResponsiveSizing(_cardsHost);
         }
         finally
         {
@@ -641,11 +642,15 @@ public sealed partial class CustomShaderInspectorSection : VBoxContainer
         var label = new Label
         {
             Text = labelText,
-            CustomMinimumSize = new Vector2(96, 0),
+            CustomMinimumSize = new Vector2(72, 0),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsStretchRatio = 0.85f,
             ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
             TooltipText = labelText
         };
         control.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        control.SizeFlagsStretchRatio = 1.15f;
         row.AddChild(label);
         row.AddChild(control);
         return row;

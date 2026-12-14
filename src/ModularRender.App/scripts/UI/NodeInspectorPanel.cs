@@ -79,14 +79,15 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         _library = library ?? throw new ArgumentNullException(nameof(library));
         _controller = controller ?? throw new ArgumentNullException(nameof(controller));
 
-        CustomMinimumSize = new Vector2(280, 0);
+        SizeFlagsHorizontal = SizeFlags.ExpandFill;
         SizeFlagsVertical = SizeFlags.ExpandFill;
 
         var scroll = new ScrollContainer
         {
             SizeFlagsVertical = SizeFlags.ExpandFill,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Auto,
+            FollowFocus = false
         };
         AddChild(scroll);
 
@@ -334,6 +335,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         _controller.SelectionChanged += _ => Refresh();
         _controller.TrackCompiled += _ => Refresh();
 
+        WorkspaceDockHost.ApplyResponsiveSizing(rootVBox);
         Refresh();
     }
 
@@ -606,6 +608,9 @@ public sealed partial class NodeInspectorPanel : PanelContainer
                 {
                     var dropdown = new OptionButton
                     {
+                        FitToLongestItem = false,
+                        ClipText = true,
+                        TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
                         TooltipText = def.Description ?? string.Empty
                     };
                     if (def.Options is not null)
@@ -828,10 +833,15 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         var label = new Label
         {
             Text = labelText,
-            CustomMinimumSize = new Vector2(88, 0),
-            ClipText = true
+            CustomMinimumSize = new Vector2(72, 0),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsStretchRatio = 0.85f,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            TooltipText = labelText
         };
         editor.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        editor.SizeFlagsStretchRatio = 1.15f;
         row.AddChild(label);
         row.AddChild(editor);
         return row;

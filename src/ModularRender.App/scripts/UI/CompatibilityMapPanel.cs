@@ -49,19 +49,22 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         _controller = controller ?? throw new ArgumentNullException(nameof(controller));
         _continuityProvider = continuityProvider;
 
-        CustomMinimumSize = new Vector2(270, 0);
+        SizeFlagsHorizontal = SizeFlags.ExpandFill;
         SizeFlagsVertical = SizeFlags.ExpandFill;
 
-        var rootVBox = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        var rootVBox = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill
+        };
         AddChild(rootVBox);
 
-        var headerRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var headerRow = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         rootVBox.AddChild(headerRow);
 
         headerRow.AddChild(new Label
         {
             Text = Loc.T("map.title"),
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
             Modulate = WorkspaceThemeManager.CurrentPalette.TextPrimary
         });
 
@@ -181,8 +184,10 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
 
         var scroll = new ScrollContainer
         {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Auto,
+            FollowFocus = false
         };
         _spawnerContainer.AddChild(scroll);
 

@@ -51,7 +51,7 @@ public sealed partial class SequencerInspectorPanel
     private readonly HashSet<string> _collapsedPhysicsCategories = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, IReadOnlyList<string>> _physicsChainsByCategory = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<SecondaryMotionChainInfo> _currentPhysicsChains = [];
-    private bool _physicsChainsExpanded = true;
+    private bool _physicsChainsExpanded = false;
 
     private VBoxContainer _charMeshPartsSection = null!;
     private Button _charMeshPartsToggleBtn = null!;
@@ -61,7 +61,7 @@ public sealed partial class SequencerInspectorPanel
     private Tree _charMeshPartsTree = null!;
     private IReadOnlyList<string> _currentMeshParts = [];
     private IReadOnlyList<CharacterMeshPartPreset> _currentMeshPresets = [];
-    private bool _meshPartsExpanded = true;
+    private bool _meshPartsExpanded = false;
 
     private static readonly ContactPhysicsReactionMode[] ContactReactionModeOrder =
     [
@@ -134,7 +134,7 @@ public sealed partial class SequencerInspectorPanel
     private Tree _charSoftTissueBonesTree = null!;
     private Button _charRebakeSoftTissueBtn = null!;
     private IReadOnlyList<SoftTissueBoneInfo> _currentSoftTissueBones = [];
-    private bool _softTissueBonesExpanded = true;
+    private bool _softTissueBonesExpanded = false;
     private SoftTissueRegion _selectedSoftTissueRegion = SoftTissueRegion.Breasts;
     private CustomShaderInspectorSection _charCustomShaders = null!;
 
@@ -350,7 +350,8 @@ public sealed partial class SequencerInspectorPanel
             HideRoot = true,
             SelectMode = Tree.SelectModeEnum.Single,
             CustomMinimumSize = new Vector2(0, 175),
-            SizeFlagsHorizontal = SizeFlags.ExpandFill
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Visible = false
         };
         _charPhysicsChainsTree.ItemEdited += OnPhysicsChainTreeItemEdited;
         _charPhysicsChainsTree.ItemCollapsed += OnPhysicsChainTreeItemCollapsed;
@@ -399,7 +400,8 @@ public sealed partial class SequencerInspectorPanel
         {
             PlaceholderText = Loc.T("sequencer_inspector.filter_mesh_parts"),
             ClearButtonEnabled = true,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Visible = false
         };
         _charMeshFilterEdit.TextChanged += _ => RebuildBaselineMeshPartsFromCurrentTrack();
         _charMeshPartsSection.AddChild(_charMeshFilterEdit);
@@ -417,7 +419,8 @@ public sealed partial class SequencerInspectorPanel
             HideRoot = true,
             SelectMode = Tree.SelectModeEnum.Single,
             CustomMinimumSize = new Vector2(0, 155),
-            SizeFlagsHorizontal = SizeFlags.ExpandFill
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Visible = false
         };
         _charMeshPartsTree.ItemEdited += OnBaselineMeshPartTreeItemEdited;
         _charMeshPartsSection.AddChild(_charMeshPartsTree);
@@ -726,7 +729,8 @@ public sealed partial class SequencerInspectorPanel
             HideRoot = true,
             SelectMode = Tree.SelectModeEnum.Single,
             CustomMinimumSize = new Vector2(0, 120),
-            SizeFlagsHorizontal = SizeFlags.ExpandFill
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Visible = false
         };
         _charSoftTissueBonesTree.ItemEdited += OnSoftTissueBoneTreeItemEdited;
         _charSoftTissueBonesSection.AddChild(_charSoftTissueBonesTree);

@@ -124,6 +124,8 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
         _summaryLabel = new Label
         {
             Text = Loc.T("files_dock.zero_files"),
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
             Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
         };
         root.AddChild(_summaryLabel);

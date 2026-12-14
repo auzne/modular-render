@@ -122,7 +122,8 @@ public sealed partial class DiagnosticsDockPanel : PanelContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Auto,
+            FollowFocus = false
         };
         root.AddChild(scroll);
 

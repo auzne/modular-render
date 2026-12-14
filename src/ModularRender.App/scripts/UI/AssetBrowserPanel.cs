@@ -116,7 +116,6 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         };
         AddChild(_assetContextMenu);
 
-        CustomMinimumSize = new Vector2(280, 0);
         SizeFlagsHorizontal = SizeFlags.ExpandFill;
         SizeFlagsVertical = SizeFlags.ExpandFill;
 
@@ -128,7 +127,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         AddChild(root);
 
         // 1. Category tabs + Pack Creator shortcut
-        var tabsRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var tabsRow = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         root.AddChild(tabsRow);
 
         _tabAnimsBtn = new Button { Text = Loc.T("browser.tab_animations"), ToggleMode = true, ButtonPressed = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -161,7 +160,10 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
         _packFilterOption = new OptionButton
         {
-            CustomMinimumSize = new Vector2(96, 0),
+            CustomMinimumSize = new Vector2(72, 0),
+            FitToLongestItem = false,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
             TooltipText = Loc.T("browser.pack_filter_tooltip")
         };
         _packFilterOption.ItemSelected += idx =>
@@ -225,7 +227,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Auto,
+            FollowFocus = false
         };
         root.AddChild(scroll);
 

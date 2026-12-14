@@ -88,8 +88,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         };
         AddChild(outerVBox);
 
-        // 1. Sequencer Top Action Bar
-        var toolbar = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        // 1. Sequencer Top Action Bar (wraps cleanly if Timeline is docked in a narrow slot)
+        var toolbar = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         outerVBox.AddChild(toolbar);
 
         toolbar.AddChild(new Label
@@ -98,7 +98,13 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             Modulate = new Color(0.84f, 0.92f, 1.0f)
         });
 
-        _activeCharSelector = new OptionButton { CustomMinimumSize = new Vector2(155, 0) };
+        _activeCharSelector = new OptionButton
+        {
+            CustomMinimumSize = new Vector2(120, 0),
+            FitToLongestItem = false,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
         _activeCharSelector.ItemSelected += idx =>
         {
             if (_suppressUiSignals || _project is null || idx < 0 || idx >= _graphSelectorEntries.Count)
@@ -130,7 +136,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         };
         toolbar.AddChild(_addAnimationMenu);
 
-        toolbar.AddChild(new VSeparator());
+        toolbar.AddChild(new VSeparator { CustomMinimumSize = new Vector2(2, 18) });
 
         _addCameraShotMenu = new MenuButton
         {

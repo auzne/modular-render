@@ -54,11 +54,16 @@ public sealed partial class SequencerInspectorPanel
     private LineEdit _charCueLabelEdit = null!;
     private SpinBox _charCueStartSpin = null!;
     private OptionButton _charCuePhysicsModeOption = null!;
+    private Button _charCueMeshToggleBtn = null!;
     private LineEdit _charCueMeshFilterEdit = null!;
     private HFlowContainer _charCuePresetsBox = null!;
     private Tree _charCueMeshTree = null!;
+    private Button _charCuePhysicsToggleBtn = null!;
     private Tree _charCuePhysicsTree = null!;
     private Button _removeCharCueBtn = null!;
+    private bool _cueMeshPartsExpanded;
+    private bool _cuePhysicsPartsExpanded;
+    private bool _cueHasPresets;
     private readonly Dictionary<string, IReadOnlyList<string>> _cuePhysicsChainsByCategory = new(StringComparer.OrdinalIgnoreCase);
 
 
@@ -87,12 +92,23 @@ public sealed partial class SequencerInspectorPanel
 
         _charCueBox.AddChild(new HSeparator());
         var cueMeshHeader = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        cueMeshHeader.AddChild(new Label
+        _charCueMeshToggleBtn = new Button
         {
-            Text = Loc.T("sequencer_inspector.cue_mesh_parts"),
+            Text = $"> {Loc.T("sequencer_inspector.cue_mesh_parts")}",
+            Flat = true,
+            Alignment = HorizontalAlignment.Left,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
-        });
+        };
+        _charCueMeshToggleBtn.Pressed += () =>
+        {
+            _cueMeshPartsExpanded = !_cueMeshPartsExpanded;
+            _charCueMeshFilterEdit.Visible = _cueMeshPartsExpanded;
+            _charCuePresetsBox.Visible = _cueMeshPartsExpanded && _cueHasPresets;
+            _charCueMeshTree.Visible = _cueMeshPartsExpanded;
+            _charCueMeshToggleBtn.Text = $"{(_cueMeshPartsExpanded ? "v" : ">")} {Loc.T("sequencer_inspector.cue_mesh_parts")}";
+        };
+        cueMeshHeader.AddChild(_charCueMeshToggleBtn);
         var clearCueMeshBtn = new Button { Text = Loc.T("common.clear") };
         clearCueMeshBtn.Pressed += ClearCueMeshOverrides;
         cueMeshHeader.AddChild(clearCueMeshBtn);
@@ -102,7 +118,8 @@ public sealed partial class SequencerInspectorPanel
         {
             PlaceholderText = Loc.T("sequencer_inspector.filter_mesh_parts"),
             ClearButtonEnabled = true,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Visible = false
         };
         _charCueMeshFilterEdit.TextChanged += _ => RefreshCharacterStateCueInspector();
         _charCueBox.AddChild(_charCueMeshFilterEdit);
@@ -121,7 +138,8 @@ public sealed partial class SequencerInspectorPanel
             ColumnTitlesVisible = true,
             SelectMode = Tree.SelectModeEnum.Row,
             CustomMinimumSize = new Vector2(0, 155),
-            SizeFlagsHorizontal = SizeFlags.ExpandFill
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Visible = false
         };
         _charCueMeshTree.SetColumnTitle(0, Loc.T("sequencer_inspector.col_part"));
         _charCueMeshTree.SetColumnTitle(1, Loc.T("sequencer_inspector.col_action"));
@@ -134,12 +152,21 @@ public sealed partial class SequencerInspectorPanel
 
         _charCueBox.AddChild(new HSeparator());
         var cuePhysHeader = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        cuePhysHeader.AddChild(new Label
+        _charCuePhysicsToggleBtn = new Button
         {
-            Text = Loc.T("sequencer_inspector.cue_physics_parts"),
+            Text = $"> {Loc.T("sequencer_inspector.cue_physics_parts")}",
+            Flat = true,
+            Alignment = HorizontalAlignment.Left,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
-        });
+        };
+        _charCuePhysicsToggleBtn.Pressed += () =>
+        {
+            _cuePhysicsPartsExpanded = !_cuePhysicsPartsExpanded;
+            _charCuePhysicsTree.Visible = _cuePhysicsPartsExpanded;
+            _charCuePhysicsToggleBtn.Text = $"{(_cuePhysicsPartsExpanded ? "v" : ">")} {Loc.T("sequencer_inspector.cue_physics_parts")}";
+        };
+        cuePhysHeader.AddChild(_charCuePhysicsToggleBtn);
         var clearCuePhysBtn = new Button { Text = Loc.T("common.clear") };
         clearCuePhysBtn.Pressed += ClearCuePhysicsOverrides;
         cuePhysHeader.AddChild(clearCuePhysBtn);
@@ -152,7 +179,8 @@ public sealed partial class SequencerInspectorPanel
             ColumnTitlesVisible = true,
             SelectMode = Tree.SelectModeEnum.Row,
             CustomMinimumSize = new Vector2(0, 165),
-            SizeFlagsHorizontal = SizeFlags.ExpandFill
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Visible = false
         };
         _charCuePhysicsTree.SetColumnTitle(0, Loc.T("sequencer_inspector.col_group_chain"));
         _charCuePhysicsTree.SetColumnTitle(1, Loc.T("sequencer_inspector.col_action"));
@@ -400,7 +428,11 @@ public sealed partial class SequencerInspectorPanel
             // Rebuild Cue MMD Presets (quick Hide / Show buttons)
             foreach (var child in _charCuePresetsBox.GetChildren())
                 child.QueueFree();
-            _charCuePresetsBox.Visible = presets.Count > 0;
+            _cueHasPresets = presets.Count > 0;
+            _charCueMeshFilterEdit.Visible = _cueMeshPartsExpanded;
+            _charCuePresetsBox.Visible = _cueMeshPartsExpanded && _cueHasPresets;
+            _charCueMeshTree.Visible = _cueMeshPartsExpanded;
+            _charCuePhysicsTree.Visible = _cuePhysicsPartsExpanded;
             foreach (var preset in presets)
             {
                 var captured = preset;
