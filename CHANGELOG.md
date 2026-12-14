@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-14
+
 ### Changed
 - **Inspector List Sections Collapsed by Default (`SequencerInspectorPanel.Character`, `SequencerInspectorPanel.CharacterCues`)**: Collapsed the **Physics Parts**, **Mesh Parts**, **Soft-Tissue Bones**, and Part/Physics Cue override `Tree` lists by default so scrolling vertically through the Timeline Properties dock is not interrupted by inner tree scrollbars.
 
