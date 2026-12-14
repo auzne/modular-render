@@ -7,9 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **macOS `arm64`-Only Release Packaging (`.github/workflows/cd.yml`, `README.md`, `docs/export-and-packaging.md`)**: Dropped `x86_64`/Universal macOS bundling and switched `package-macos` to export Apple Silicon `arm64` (`modular-render-<tag>-macos-arm64.zip`) using Godot 4.8's `mono_macos.arm64` binary.
+
 ### Fixed
 - **Asset Browser Preview Uninitialized Framebuffer Glitch (`AssetBrowserPanel`)**: Configured the Asset Browser 3D preview `SubViewport` with `ClearMode.Always` and triggered a single `UpdateMode.Once` clear/backdrop render on first open, resize, MSAA change, and preview clear so Vulkan never displays uninitialized GPU memory before an asset is selected while keeping idle GPU usage at zero.
-- **macOS Godot 4.8 CD Download (`.github/workflows/cd.yml`)**: Switched macOS editor download from legacy `macos.universal.zip` to architecture-specific `Godot_v4.8-stable_mono_macos.<arch>.zip` (`arm64`/`x86_64`) matching Godot 4.8 release assets.
 
 ## [0.17.1] - 2026-12-14
 

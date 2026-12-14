@@ -2,7 +2,7 @@
 
 An open-source, cross-platform 3D rendering and scene-creation studio featuring built-in modular animations and character models. Build full 3D scenes without scripting using a **Node Graph + Timeline Hybrid** workflow.
 
-> **Current Status:** **v0.17.1 (Phase 3 Complete — VRM 0.x/1.0, Native MMD `.pmx`/`.pmd` & Autodesk `.fbx` Support, Deterministic SpringBone Hair/Cloth & XPBD Articulated Ragdoll Physics, Timed Part/Physics Cues, Multi-Layer Compositing, Direct Timeline Animation Placement, Audio Lip-Sync, Prop Anchors & Contact IK, Custom Props & Scenery Import, Blender-Style `G`/`R`/`S` Viewport Transforms, Persistent Asset Libraries, Async GPU-Accelerated Video Export, Software-Wide Settings, Asset Browser & Project Files Dock, and macOS Universal Builds)** — see [CHANGELOG.md](CHANGELOG.md) and [memory-bank/roadmap.md](memory-bank/roadmap.md).
+> **Current Status:** **v0.17.1 (Phase 3 Complete — VRM 0.x/1.0, Native MMD `.pmx`/`.pmd` & Autodesk `.fbx` Support, Deterministic SpringBone Hair/Cloth & XPBD Articulated Ragdoll Physics, Timed Part/Physics Cues, Multi-Layer Compositing, Direct Timeline Animation Placement, Audio Lip-Sync, Prop Anchors & Contact IK, Custom Props & Scenery Import, Blender-Style `G`/`R`/`S` Viewport Transforms, Persistent Asset Libraries, Async GPU-Accelerated Video Export, Software-Wide Settings, Asset Browser & Project Files Dock, and macOS Apple Silicon (`arm64`) Builds)** — see [CHANGELOG.md](CHANGELOG.md) and [memory-bank/roadmap.md](memory-bank/roadmap.md).
 
 ## Key Features
 - **No-Code Modular Animation Graph**: Chain modular animations visually in a Godot `GraphEdit` with automatic `enter`/`exit` transitions, multi-point `neutral_points` switching, crossfade blending, creator-defined typed animation parameters (`float`/`bool`/`enum`), atomic clipboard (`Ctrl/Cmd+C/V/X/D`), and project-wide Undo/Redo.
@@ -30,7 +30,7 @@ An open-source, cross-platform 3D rendering and scene-creation studio featuring 
 - **Engine**: Godot 4.8+ (.NET)
 - **Languages**: C# (.NET 10) primary + C++ (GDExtension) for future native modules
 - **Architecture**: Pure-C# decoupled domain core (`src/ModularRender.Core`) + Godot 4 `.NET` editor/runtime (`src/ModularRender.App`) + native C++ modules (`src/native`)
-- **Platforms**: Linux (`x86_64`), Windows (`x86_64`), and macOS Universal (`arm64` + `x86_64`)
+- **Platforms**: Linux (`x86_64`), Windows (`x86_64`), and macOS (`arm64`)
 
 ## Repository Layout
 - `src/ModularRender.Core/` — Engine-agnostic C# domain library (modular animation schema, compatibility graph, solver, timeline compiler, SpringBone & XPBD Ragdoll physics, VRM/MMD parsers, prop steering & Contact IK, pose continuity, lip-sync, ZIP packaging, FFmpeg CLI encoder, CLI parser).

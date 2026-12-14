@@ -393,7 +393,7 @@ jobs:
           retention-days: 2
 
   package-macos:
-    name: Package macOS (arm64 + x86_64)
+    name: Package macOS (arm64)
     needs: [resolve-release]
     if: needs.resolve-release.outputs.should_package == 'true'
     runs-on: macos-latest
@@ -434,7 +434,7 @@ jobs:
           path: |
             ~/Library/Caches/godot-mono-${{ env.GODOT_VERSION }}
             ~/Library/Application Support/Godot/export_templates/${{ env.GODOT_VERSION }}.stable.mono
-          key: godot-mono-release-macos-${{ runner.arch }}-${{ env.GODOT_VERSION }}
+          key: godot-mono-release-macos-arm64-${{ env.GODOT_VERSION }}
 
       - name: Download Godot ${{ env.GODOT_VERSION }} (.NET) and export templates
         if: steps.cache-godot.outputs.cache-hit != 'true'
@@ -445,11 +445,7 @@ jobs:
           TPL_DIR="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable.mono"
           mkdir -p "$CACHE_DIR" "$TPL_DIR"
 
-          MAC_ARCH="$(uname -m)"
-          if [ "$MAC_ARCH" != "arm64" ] && [ "$MAC_ARCH" != "x86_64" ]; then
-            MAC_ARCH="arm64"
-          fi
-          EDITOR_ZIP="Godot_v${GODOT_VERSION}-stable_mono_macos.${MAC_ARCH}.zip"
+          EDITOR_ZIP="Godot_v${GODOT_VERSION}-stable_mono_macos.arm64.zip"
           curl -fSL --retry 3 --retry-delay 5 "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/${EDITOR_ZIP}" -o "/tmp/${EDITOR_ZIP}"
           ditto -x -k "/tmp/${EDITOR_ZIP}" "$CACHE_DIR"
           rm -f "/tmp/${EDITOR_ZIP}"
@@ -460,7 +456,7 @@ jobs:
           mv /tmp/godot_tpl/templates/* "$TPL_DIR/"
           rm -rf "/tmp/${TPL_TPZ}" "/tmp/godot_tpl"
 
-      - name: Generate CI export_presets.cfg and export macOS universal app bundle
+      - name: Generate CI export_presets.cfg and export macOS arm64 app bundle
         shell: bash
         run: |
           set -euo pipefail
@@ -490,7 +486,7 @@ jobs:
 
           TAG="${{ needs.resolve-release.outputs.tag }}"
           CLEAN_VER="${TAG#v}"
-          STAGE_DIR="$GITHUB_WORKSPACE/dist/modular-render-${TAG}-macos-universal"
+          STAGE_DIR="$GITHUB_WORKSPACE/dist/modular-render-${TAG}-macos-arm64"
           APP_BUNDLE="${STAGE_DIR}/ModularRender.app"
           mkdir -p "$STAGE_DIR"
 
@@ -506,7 +502,7 @@ jobs:
           export_path="${APP_BUNDLE}"
 
           [preset.0.options]
-          binary_format/architecture="universal"
+          binary_format/architecture="arm64"
           application/bundle_identifier="org.modularrender.studio"
           application/short_version="${CLEAN_VER}"
           application/version="${CLEAN_VER}"
@@ -526,18 +522,18 @@ jobs:
           # Apply ad-hoc signature required by Apple Silicon (arm64) to execute binaries locally
           codesign --force --deep --sign - "${APP_BUNDLE}"
 
-          # Smoke-test exported macOS universal binary with Headless CLI deterministic PNG render
+          # Smoke-test exported macOS arm64 binary with Headless CLI deterministic PNG render
           EXPORTED_BIN="$(find "${APP_BUNDLE}/Contents/MacOS" -maxdepth 1 -type f -perm +111 | head -n 1)"
           "${EXPORTED_BIN}" --headless -- --render demo --out /tmp/release_smoke_macos/frame.png --fps 10 --width 128 --height 72 --end 0.2 --format png
           test -f /tmp/release_smoke_macos/frame_000001.png
 
           mkdir -p dist/artifacts
-          ditto -c -k --sequesterRsrc --keepParent "${STAGE_DIR}" "dist/artifacts/modular-render-${TAG}-macos-universal.zip"
+          ditto -c -k --sequesterRsrc --keepParent "${STAGE_DIR}" "dist/artifacts/modular-render-${TAG}-macos-arm64.zip"
 
       - name: Upload macOS archive
         uses: actions/upload-artifact@v6
         with:
-          name: modular-render-macos-universal
+          name: modular-render-macos-arm64
           path: dist/artifacts/*.zip
           retention-days: 2
 
