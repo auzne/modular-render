@@ -154,19 +154,19 @@ public sealed partial class SequencerInspectorPanel
         _camFramingOption.ItemSelected += _ => ApplyCameraShotFromUi();
         _camBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_framing"), _camFramingOption));
 
-        _camStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
+        _camStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Format = "%s s" };
         _camStartSpin.ValueChanged += _ => ApplyCameraShotFromUi();
         _camBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_start"), _camStartSpin));
 
-        _camDurationSpin = new SpinBox { MinValue = 0.1, MaxValue = 60.0, Step = 0.05, Suffix = "s" };
+        _camDurationSpin = new SpinBox { MinValue = 0.1, MaxValue = 60.0, Step = 0.05, Format = "%s s" };
         _camDurationSpin.ValueChanged += _ => ApplyCameraShotFromUi();
         _camBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_duration"), _camDurationSpin));
 
-        _camSmoothingSpin = new SpinBox { MinValue = 0.0, MaxValue = 1.5, Step = 0.02, Suffix = "s" };
+        _camSmoothingSpin = new SpinBox { MinValue = 0.0, MaxValue = 1.5, Step = 0.02, Format = "%s s" };
         _camSmoothingSpin.ValueChanged += _ => ApplyCameraShotFromUi();
         _camBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_smoothing"), _camSmoothingSpin));
 
-        _camOrbitSpeedSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 2.0, Suffix = "deg/s" };
+        _camOrbitSpeedSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 2.0, Format = "%s deg/s" };
         _camOrbitSpeedSpin.ValueChanged += _ => ApplyCameraShotFromUi();
         _camOrbitSpeedRow = MakeRow(Loc.T("sequencer_inspector.field_orbit_speed"), _camOrbitSpeedSpin);
         _camBox.AddChild(_camOrbitSpeedRow);
@@ -175,7 +175,7 @@ public sealed partial class SequencerInspectorPanel
         _camFovOverrideCheck.Toggled += _ => ApplyCameraShotFromUi();
         _camBox.AddChild(_camFovOverrideCheck);
 
-        _camFovSpin = new SpinBox { MinValue = 15.0, MaxValue = 110.0, Step = 1.0, Value = 45.0, Suffix = "deg" };
+        _camFovSpin = new SpinBox { MinValue = 15.0, MaxValue = 110.0, Step = 1.0, Value = 45.0, Format = "%s deg" };
         _camFovSpin.ValueChanged += _ => ApplyCameraShotFromUi();
         _camBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_fov"), _camFovSpin));
 
@@ -183,7 +183,7 @@ public sealed partial class SequencerInspectorPanel
         _camDistOverrideCheck.Toggled += _ => ApplyCameraShotFromUi();
         _camBox.AddChild(_camDistOverrideCheck);
 
-        _camDistSpin = new SpinBox { MinValue = 0.4, MaxValue = 20.0, Step = 0.1, Value = 3.0, Suffix = "m" };
+        _camDistSpin = new SpinBox { MinValue = 0.4, MaxValue = 20.0, Step = 0.1, Value = 3.0, Format = "%s m" };
         _camDistSpin.ValueChanged += _ => ApplyCameraShotFromUi();
         _camBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_distance"), _camDistSpin));
 
@@ -247,11 +247,11 @@ public sealed partial class SequencerInspectorPanel
         _envCueFieldsBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _envBox.AddChild(_envCueFieldsBox);
 
-        _envStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
+        _envStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Format = "%s s" };
         _envStartSpin.ValueChanged += _ => ApplyEnvironmentFromUi();
         _envCueFieldsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_cue_start"), _envStartSpin));
 
-        _envTransitionSpin = new SpinBox { MinValue = 0.0, MaxValue = 10.0, Step = 0.05, Suffix = "s" };
+        _envTransitionSpin = new SpinBox { MinValue = 0.0, MaxValue = 10.0, Step = 0.05, Format = "%s s" };
         _envTransitionSpin.ValueChanged += _ => ApplyEnvironmentFromUi();
         _envCueFieldsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_blend_dur"), _envTransitionSpin));
 
@@ -259,7 +259,7 @@ public sealed partial class SequencerInspectorPanel
         _envAzimuthCheck.Toggled += _ => ApplyEnvironmentFromUi();
         _envCueFieldsBox.AddChild(_envAzimuthCheck);
 
-        _envAzimuthSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _envAzimuthSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Format = "%s deg" };
         _envAzimuthSpin.ValueChanged += _ => ApplyEnvironmentFromUi();
         _envCueFieldsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_azimuth"), _envAzimuthSpin));
 
@@ -267,7 +267,7 @@ public sealed partial class SequencerInspectorPanel
         _envElevationCheck.Toggled += _ => ApplyEnvironmentFromUi();
         _envCueFieldsBox.AddChild(_envElevationCheck);
 
-        _envElevationSpin = new SpinBox { MinValue = 5.0, MaxValue = 88.0, Step = 2.0, Suffix = "deg" };
+        _envElevationSpin = new SpinBox { MinValue = 5.0, MaxValue = 88.0, Step = 2.0, Format = "%s deg" };
         _envElevationSpin.ValueChanged += _ => ApplyEnvironmentFromUi();
         _envCueFieldsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_elevation"), _envElevationSpin));
 
@@ -328,15 +328,15 @@ public sealed partial class SequencerInspectorPanel
         audioPathRow.AddChild(browseAudioBtn);
         _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_asset"), audioPathRow));
 
-        _audioStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
+        _audioStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Format = "%s s" };
         _audioStartSpin.ValueChanged += _ => ApplyAudioClipFromUi();
         _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_start"), _audioStartSpin));
 
-        _audioDurationSpin = new SpinBox { MinValue = 0.1, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
+        _audioDurationSpin = new SpinBox { MinValue = 0.1, MaxValue = 120.0, Step = 0.05, Format = "%s s" };
         _audioDurationSpin.ValueChanged += _ => ApplyAudioClipFromUi();
         _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_duration"), _audioDurationSpin));
 
-        _audioTrimSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
+        _audioTrimSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Format = "%s s" };
         _audioTrimSpin.ValueChanged += _ => ApplyAudioClipFromUi();
         _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_trim_in"), _audioTrimSpin));
 
@@ -344,11 +344,11 @@ public sealed partial class SequencerInspectorPanel
         _audioVolumeSpin.ValueChanged += _ => ApplyAudioClipFromUi();
         _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_volume"), _audioVolumeSpin));
 
-        _audioFadeInSpin = new SpinBox { MinValue = 0.0, MaxValue = 10.0, Step = 0.05, Suffix = "s" };
+        _audioFadeInSpin = new SpinBox { MinValue = 0.0, MaxValue = 10.0, Step = 0.05, Format = "%s s" };
         _audioFadeInSpin.ValueChanged += _ => ApplyAudioClipFromUi();
         _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_fade_in"), _audioFadeInSpin));
 
-        _audioFadeOutSpin = new SpinBox { MinValue = 0.0, MaxValue = 10.0, Step = 0.05, Suffix = "s" };
+        _audioFadeOutSpin = new SpinBox { MinValue = 0.0, MaxValue = 10.0, Step = 0.05, Format = "%s s" };
         _audioFadeOutSpin.ValueChanged += _ => ApplyAudioClipFromUi();
         _audioBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_fade_out"), _audioFadeOutSpin));
 

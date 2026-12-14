@@ -171,38 +171,38 @@ public sealed partial class SequencerInspectorPanel
         _charBodyTypesEdit.FocusExited += ApplyCharacterFromUi;
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_body_types"), _charBodyTypesEdit));
 
-        _charOffsetSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
+        _charOffsetSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Format = "%s s" };
         _charOffsetSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_start_offset"), _charOffsetSpin));
 
         (_charTransformCueHintRow, _charTransformCueHintLabel) = CreateTransformCueHintRow();
         _charBox.AddChild(_charTransformCueHintRow);
 
-        _charPosXSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _charPosXSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Format = "%s m", AllowGreater = true, AllowLesser = true };
         _charPosXSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: true, editRot: false, editScale: false);
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_x"), _charPosXSpin));
 
-        _charPosYSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.05, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _charPosYSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.05, Format = "%s m", AllowGreater = true, AllowLesser = true };
         _charPosYSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: true, editRot: false, editScale: false);
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_y"), _charPosYSpin));
 
-        _charPosZSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _charPosZSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Format = "%s m", AllowGreater = true, AllowLesser = true };
         _charPosZSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: true, editRot: false, editScale: false);
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_z"), _charPosZSpin));
 
-        _charPitchSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _charPitchSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Format = "%s deg" };
         _charPitchSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: false, editRot: true, editScale: false);
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_x"), _charPitchSpin));
 
-        _charYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _charYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Format = "%s deg" };
         _charYawSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: false, editRot: true, editScale: false);
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_y"), _charYawSpin));
 
-        _charRollSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _charRollSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Format = "%s deg" };
         _charRollSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: false, editRot: true, editScale: false);
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_z"), _charRollSpin));
 
-        _charScaleSpin = new SpinBox { MinValue = 0.05, MaxValue = 10.0, Step = 0.05, Value = 1.0, Suffix = "x", AllowGreater = true };
+        _charScaleSpin = new SpinBox { MinValue = 0.05, MaxValue = 10.0, Step = 0.05, Value = 1.0, Format = "%s x", AllowGreater = true };
         _charScaleSpin.ValueChanged += _ => ApplyCharacterTransformChannel(editPos: false, editRot: false, editScale: true);
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_scale"), _charScaleSpin));
 
@@ -268,23 +268,23 @@ public sealed partial class SequencerInspectorPanel
         _charPhysicsEnabledCheck.Toggled += _ => ApplyCharacterFromUi();
         _charBox.AddChild(_charPhysicsEnabledCheck);
 
-        _charPhysicsStiffnessSpin = new SpinBox { MinValue = 0.0, MaxValue = 4.0, Step = 0.05, Value = 1.0, Suffix = "x" };
+        _charPhysicsStiffnessSpin = new SpinBox { MinValue = 0.0, MaxValue = 4.0, Step = 0.05, Value = 1.0, Format = "%s x" };
         _charPhysicsStiffnessSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_stiffness"), _charPhysicsStiffnessSpin));
 
-        _charPhysicsGravitySpin = new SpinBox { MinValue = 0.0, MaxValue = 4.0, Step = 0.05, Value = 1.0, Suffix = "x" };
+        _charPhysicsGravitySpin = new SpinBox { MinValue = 0.0, MaxValue = 4.0, Step = 0.05, Value = 1.0, Format = "%s x" };
         _charPhysicsGravitySpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_gravity"), _charPhysicsGravitySpin));
 
-        _charPhysicsDragSpin = new SpinBox { MinValue = 0.1, MaxValue = 4.0, Step = 0.05, Value = 1.0, Suffix = "x" };
+        _charPhysicsDragSpin = new SpinBox { MinValue = 0.1, MaxValue = 4.0, Step = 0.05, Value = 1.0, Format = "%s x" };
         _charPhysicsDragSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_drag"), _charPhysicsDragSpin));
 
-        _charPhysicsWindXSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.1, Value = 0.0, Suffix = "m/s" };
+        _charPhysicsWindXSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.1, Value = 0.0, Format = "%s m/s" };
         _charPhysicsWindXSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_wind_x"), _charPhysicsWindXSpin));
 
-        _charPhysicsWindZSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.1, Value = 0.0, Suffix = "m/s" };
+        _charPhysicsWindZSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.1, Value = 0.0, Format = "%s m/s" };
         _charPhysicsWindZSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_wind_z"), _charPhysicsWindZSpin));
 
@@ -292,7 +292,7 @@ public sealed partial class SequencerInspectorPanel
         _charPhysicsTurbulenceSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_wind_gusts"), _charPhysicsTurbulenceSpin));
 
-        _charPhysicsFpsSpin = new SpinBox { MinValue = 24, MaxValue = 120, Step = 6, Value = 60, Suffix = "Hz" };
+        _charPhysicsFpsSpin = new SpinBox { MinValue = 24, MaxValue = 120, Step = 6, Value = 60, Format = "%s Hz" };
         _charPhysicsFpsSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_bake_rate"), _charPhysicsFpsSpin));
 
@@ -512,19 +512,19 @@ public sealed partial class SequencerInspectorPanel
         contactPresetsRow.AddChild(bumpPresetBtn);
         _charContactDetailsBox.AddChild(contactPresetsRow);
 
-        _charContactMassSpin = new SpinBox { MinValue = 15.0, MaxValue = 300.0, Step = 5.0, Suffix = "kg" };
+        _charContactMassSpin = new SpinBox { MinValue = 15.0, MaxValue = 300.0, Step = 5.0, Format = "%s kg" };
         _charContactMassSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charContactDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.contact_mass"), _charContactMassSpin));
 
-        _charContactImpactSpin = new SpinBox { MinValue = 0.1, MaxValue = 5.0, Step = 0.05, Suffix = "x" };
+        _charContactImpactSpin = new SpinBox { MinValue = 0.1, MaxValue = 5.0, Step = 0.05, Format = "%s x" };
         _charContactImpactSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charContactDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.contact_impact_mult"), _charContactImpactSpin));
 
-        _charContactRecoilSpeedSpin = new SpinBox { MinValue = 0.1, MaxValue = 15.0, Step = 0.1, Suffix = "m/s" };
+        _charContactRecoilSpeedSpin = new SpinBox { MinValue = 0.1, MaxValue = 15.0, Step = 0.1, Format = "%s m/s" };
         _charContactRecoilSpeedSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charContactDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.contact_recoil_speed"), _charContactRecoilSpeedSpin));
 
-        _charContactKnockdownSpin = new SpinBox { MinValue = 0.3, MaxValue = 25.0, Step = 0.1, Suffix = "m/s" };
+        _charContactKnockdownSpin = new SpinBox { MinValue = 0.3, MaxValue = 25.0, Step = 0.1, Format = "%s m/s" };
         _charContactKnockdownSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charContactDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.contact_knockdown_thresh"), _charContactKnockdownSpin));
 
@@ -532,7 +532,7 @@ public sealed partial class SequencerInspectorPanel
         _charContactStiffnessSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charContactDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.contact_recoil_stiffness"), _charContactStiffnessSpin));
 
-        _charContactRecoverySpin = new SpinBox { MinValue = 0.1, MaxValue = 5.0, Step = 0.05, Suffix = "s" };
+        _charContactRecoverySpin = new SpinBox { MinValue = 0.1, MaxValue = 5.0, Step = 0.05, Format = "%s s" };
         _charContactRecoverySpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charContactDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.contact_recovery"), _charContactRecoverySpin));
 
@@ -540,7 +540,7 @@ public sealed partial class SequencerInspectorPanel
         _charContactHoldKnockdownCheck.Toggled += _ => ApplyCharacterFromUi();
         _charContactDetailsBox.AddChild(_charContactHoldKnockdownCheck);
 
-        _charContactKnockdownDurSpin = new SpinBox { MinValue = 0.25, MaxValue = 20.0, Step = 0.25, Suffix = "s" };
+        _charContactKnockdownDurSpin = new SpinBox { MinValue = 0.25, MaxValue = 20.0, Step = 0.25, Format = "%s s" };
         _charContactKnockdownDurSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charContactDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.contact_knockdown_dur"), _charContactKnockdownDurSpin));
 
@@ -610,15 +610,15 @@ public sealed partial class SequencerInspectorPanel
         stPresetsRow.AddChild(subtleStBtn);
         _charSoftTissueDetailsBox.AddChild(stPresetsRow);
 
-        _charSoftTissueIntensitySpin = new SpinBox { MinValue = 0.0, MaxValue = 2.5, Step = 0.05, Value = 1.0, Suffix = "x" };
+        _charSoftTissueIntensitySpin = new SpinBox { MinValue = 0.0, MaxValue = 2.5, Step = 0.05, Value = 1.0, Format = "%s x" };
         _charSoftTissueIntensitySpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.soft_tissue_intensity"), _charSoftTissueIntensitySpin));
 
-        _charSoftTissueCompressionSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Value = 1.0, Suffix = "x" };
+        _charSoftTissueCompressionSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Value = 1.0, Format = "%s x" };
         _charSoftTissueCompressionSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.soft_tissue_compression"), _charSoftTissueCompressionSpin));
 
-        _charSoftTissueFpsSpin = new SpinBox { MinValue = 24, MaxValue = 120, Step = 6, Value = 60, Suffix = "Hz" };
+        _charSoftTissueFpsSpin = new SpinBox { MinValue = 24, MaxValue = 120, Step = 6, Value = 60, Format = "%s Hz" };
         _charSoftTissueFpsSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_bake_rate"), _charSoftTissueFpsSpin));
 
@@ -643,7 +643,7 @@ public sealed partial class SequencerInspectorPanel
         _charSoftTissueFallbackOption.ItemSelected += _ => ApplyCharacterFromUi();
         _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.soft_tissue_fallback_mode"), _charSoftTissueFallbackOption));
 
-        _charSoftTissueFallbackIntensitySpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Value = 0.75, Suffix = "x" };
+        _charSoftTissueFallbackIntensitySpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Value = 0.75, Format = "%s x" };
         _charSoftTissueFallbackIntensitySpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.soft_tissue_fallback_intensity"), _charSoftTissueFallbackIntensitySpin));
 
@@ -667,27 +667,27 @@ public sealed partial class SequencerInspectorPanel
         _charSoftTissueRegionEnabledCheck.Toggled += _ => ApplyCharacterFromUi();
         _charSoftTissueDetailsBox.AddChild(_charSoftTissueRegionEnabledCheck);
 
-        _charSoftTissueRegionStiffnessSpin = new SpinBox { MinValue = 0.1, MaxValue = 5.0, Step = 0.05, Suffix = "x" };
+        _charSoftTissueRegionStiffnessSpin = new SpinBox { MinValue = 0.1, MaxValue = 5.0, Step = 0.05, Format = "%s x" };
         _charSoftTissueRegionStiffnessSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_stiffness"), _charSoftTissueRegionStiffnessSpin));
 
-        _charSoftTissueRegionDampingSpin = new SpinBox { MinValue = 0.05, MaxValue = 3.0, Step = 0.05, Suffix = "x" };
+        _charSoftTissueRegionDampingSpin = new SpinBox { MinValue = 0.05, MaxValue = 3.0, Step = 0.05, Format = "%s x" };
         _charSoftTissueRegionDampingSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.soft_tissue_damping"), _charSoftTissueRegionDampingSpin));
 
-        _charSoftTissueRegionBounceSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.5, Step = 0.05, Suffix = "x" };
+        _charSoftTissueRegionBounceSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.5, Step = 0.05, Format = "%s x" };
         _charSoftTissueRegionBounceSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.soft_tissue_bounce"), _charSoftTissueRegionBounceSpin));
 
-        _charSoftTissueRegionGravitySpin = new SpinBox { MinValue = 0.0, MaxValue = 2.5, Step = 0.05, Suffix = "x" };
+        _charSoftTissueRegionGravitySpin = new SpinBox { MinValue = 0.0, MaxValue = 2.5, Step = 0.05, Format = "%s x" };
         _charSoftTissueRegionGravitySpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.soft_tissue_gravity_sag"), _charSoftTissueRegionGravitySpin));
 
-        _charSoftTissueRegionSquashSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Suffix = "x" };
+        _charSoftTissueRegionSquashSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Format = "%s x" };
         _charSoftTissueRegionSquashSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.soft_tissue_squash_stretch"), _charSoftTissueRegionSquashSpin));
 
-        _charSoftTissueRegionAngleSpin = new SpinBox { MinValue = 0.0, MaxValue = 45.0, Step = 1.0, Suffix = "deg" };
+        _charSoftTissueRegionAngleSpin = new SpinBox { MinValue = 0.0, MaxValue = 45.0, Step = 1.0, Format = "%s deg" };
         _charSoftTissueRegionAngleSpin.ValueChanged += _ => ApplyCharacterFromUi();
         _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.soft_tissue_max_angle"), _charSoftTissueRegionAngleSpin));
 
@@ -839,7 +839,7 @@ public sealed partial class SequencerInspectorPanel
         priorityBtnsRow.AddChild(_layerMoveDownBtn);
         _layerBox.AddChild(priorityBtnsRow);
 
-        _layerOffsetSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
+        _layerOffsetSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Format = "%s s" };
         _layerOffsetSpin.ValueChanged += _ => ApplyLayerFromUi();
         _layerBox.AddChild(MakeRow(Loc.T("sequencer_inspector.layer_start_offset"), _layerOffsetSpin));
 

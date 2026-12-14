@@ -25,7 +25,7 @@
 
 ## Local Dev Environment (EndeavourOS / Arch-based)
 - **Installed & Verified**:
-  - `godot-mono`: `4.7.2.stable.mono.arch_linux` (`/usr/bin/godot-mono`, bundled `Godot.NET.Sdk 4.7.2`)
+  - `godot-mono`: `4.8.stable.mono.arch_linux` (`/usr/bin/godot-mono`, bundled `Godot.NET.Sdk 4.8.0`)
   - `dotnet`: `.NET SDK 10.0.114` (`net10.0` runtime & targeting pack)
   - `g++`: `GCC 16.2.1`
   - `make`, `scons`, `cmake`

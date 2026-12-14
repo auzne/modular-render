@@ -27,7 +27,7 @@ An open-source, cross-platform 3D rendering and scene-creation studio featuring 
 > **Release Verification:** Automated releases publish `SHA256SUMS.txt`, optional GPG signatures (`SHA256SUMS.txt.asc`), and GitHub Build Provenance Attestations — see [docs/export-and-packaging.md](docs/export-and-packaging.md) for verification instructions and Windows/macOS first-launch notes.
 
 ## Technology Stack
-- **Engine**: Godot 4.7+ (.NET)
+- **Engine**: Godot 4.8+ (.NET)
 - **Languages**: C# (.NET 10) primary + C++ (GDExtension) for future native modules
 - **Architecture**: Pure-C# decoupled domain core (`src/ModularRender.Core`) + Godot 4 `.NET` editor/runtime (`src/ModularRender.App`) + native C++ modules (`src/native`)
 - **Platforms**: Linux (`x86_64`), Windows (`x86_64`), and macOS Universal (`arm64` + `x86_64`)
@@ -48,7 +48,7 @@ An open-source, cross-platform 3D rendering and scene-creation studio featuring 
 - **Built-in Assets** (`assets/builtin-packs/`): Dedicated to the public domain under **CC0 1.0 Universal** — see [ASSETS_LICENSE.md](ASSETS_LICENSE.md). You may use, modify, and include built-in models and modular animations in personal or commercial renders and projects without attribution requirements.
 
 ## Development Setup
-1. Install **.NET SDK 10+** and **Godot 4.7+ (.NET build)**.
+1. Install **.NET SDK 10+** and **Godot 4.8+ (.NET build)**.
 2. Install **FFmpeg** (used for `MP4`/`WebM`/`MKV` video export; `PNG`/`EXR` export works without FFmpeg).
 3. Open `src/ModularRender.App/project.godot` in **Godot 4 (.NET)** once so Godot registers its local `GodotSharp/Tools/nupkgs` NuGet source *(or pass `--source <path-to-GodotSharp/Tools/nupkgs>` to `dotnet restore` if building from CLI before opening Godot)*.
 4. Build and test the solution:

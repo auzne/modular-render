@@ -42,7 +42,7 @@ env:
   DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER: 1
   MSBUILDDISABLENODEREUSE: 1
   UseSharedCompilation: "false"
-  GODOT_VERSION: 4.7.2
+  GODOT_VERSION: 4.8
 
 jobs:
   build-and-test:

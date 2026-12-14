@@ -74,7 +74,7 @@ public sealed partial class SequencerInspectorPanel
         _charCueLabelEdit.FocusExited += ApplyCharacterStateCueHeaderFromUi;
         _charCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_cue_label"), _charCueLabelEdit));
 
-        _charCueStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 600.0, Step = 0.05, Suffix = "s" };
+        _charCueStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 600.0, Step = 0.05, Format = "%s s" };
         _charCueStartSpin.ValueChanged += _ => ApplyCharacterStateCueHeaderFromUi();
         _charCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_start_time"), _charCueStartSpin));
 
@@ -200,11 +200,11 @@ public sealed partial class SequencerInspectorPanel
         _ragdollEnabledCheck.Toggled += _ => ApplyRagdollSpanFromUi();
         _ragdollBox.AddChild(_ragdollEnabledCheck);
 
-        _ragdollStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 600.0, Step = 0.05, Suffix = "s" };
+        _ragdollStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 600.0, Step = 0.05, Format = "%s s" };
         _ragdollStartSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
         _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_start_time"), _ragdollStartSpin));
 
-        _ragdollDurationSpin = new SpinBox { MinValue = 0.1, MaxValue = 120.0, Step = 0.05, Value = 3.0, Suffix = "s" };
+        _ragdollDurationSpin = new SpinBox { MinValue = 0.1, MaxValue = 120.0, Step = 0.05, Value = 3.0, Format = "%s s" };
         _ragdollDurationSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
         _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_duration"), _ragdollDurationSpin));
 
@@ -216,7 +216,7 @@ public sealed partial class SequencerInspectorPanel
         _ragdollHoldUntilEndCheck.Toggled += _ => ApplyRagdollSpanFromUi();
         _ragdollBox.AddChild(_ragdollHoldUntilEndCheck);
 
-        _ragdollBlendOutSpin = new SpinBox { MinValue = 0.0, MaxValue = 5.0, Step = 0.05, Value = 0.35, Suffix = "s" };
+        _ragdollBlendOutSpin = new SpinBox { MinValue = 0.0, MaxValue = 5.0, Step = 0.05, Value = 0.35, Format = "%s s" };
         _ragdollBlendOutSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
         _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_blend_out"), _ragdollBlendOutSpin));
 
@@ -227,7 +227,7 @@ public sealed partial class SequencerInspectorPanel
             Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
         });
 
-        _ragdollGravitySpin = new SpinBox { MinValue = 0.0, MaxValue = 4.0, Step = 0.05, Value = 1.0, Suffix = "x" };
+        _ragdollGravitySpin = new SpinBox { MinValue = 0.0, MaxValue = 4.0, Step = 0.05, Value = 1.0, Format = "%s x" };
         _ragdollGravitySpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
         _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_gravity"), _ragdollGravitySpin));
 
@@ -248,7 +248,7 @@ public sealed partial class SequencerInspectorPanel
         _ragdollBounceSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
         _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_bounciness"), _ragdollBounceSpin));
 
-        _ragdollInheritVelSpin = new SpinBox { MinValue = 0.0, MaxValue = 3.0, Step = 0.05, Value = 1.0, Suffix = "x" };
+        _ragdollInheritVelSpin = new SpinBox { MinValue = 0.0, MaxValue = 3.0, Step = 0.05, Value = 1.0, Format = "%s x" };
         _ragdollInheritVelSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
         _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_inherit_vel"), _ragdollInheritVelSpin));
 
@@ -280,15 +280,15 @@ public sealed partial class SequencerInspectorPanel
         _ragdollImpulseTargetOption.ItemSelected += _ => ApplyRagdollSpanFromUi();
         _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_target"), _ragdollImpulseTargetOption));
 
-        _ragdollImpulseXSpin = new SpinBox { MinValue = -30.0, MaxValue = 30.0, Step = 0.25, Suffix = "m/s" };
+        _ragdollImpulseXSpin = new SpinBox { MinValue = -30.0, MaxValue = 30.0, Step = 0.25, Format = "%s m/s" };
         _ragdollImpulseXSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
         _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_impulse_x"), _ragdollImpulseXSpin));
 
-        _ragdollImpulseYSpin = new SpinBox { MinValue = -30.0, MaxValue = 30.0, Step = 0.25, Suffix = "m/s" };
+        _ragdollImpulseYSpin = new SpinBox { MinValue = -30.0, MaxValue = 30.0, Step = 0.25, Format = "%s m/s" };
         _ragdollImpulseYSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
         _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_impulse_y"), _ragdollImpulseYSpin));
 
-        _ragdollImpulseZSpin = new SpinBox { MinValue = -30.0, MaxValue = 30.0, Step = 0.25, Suffix = "m/s" };
+        _ragdollImpulseZSpin = new SpinBox { MinValue = -30.0, MaxValue = 30.0, Step = 0.25, Format = "%s m/s" };
         _ragdollImpulseZSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
         _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_impulse_z"), _ragdollImpulseZSpin));
 
@@ -303,7 +303,7 @@ public sealed partial class SequencerInspectorPanel
         _ragdollCollideFloorCheck.Toggled += _ => ApplyRagdollSpanFromUi();
         _ragdollBox.AddChild(_ragdollCollideFloorCheck);
 
-        _ragdollFloorHeightSpin = new SpinBox { MinValue = -50.0, MaxValue = 50.0, Step = 0.05, Value = 0.0, Suffix = "m" };
+        _ragdollFloorHeightSpin = new SpinBox { MinValue = -50.0, MaxValue = 50.0, Step = 0.05, Value = 0.0, Format = "%s m" };
         _ragdollFloorHeightSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
         _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_floor_height"), _ragdollFloorHeightSpin));
 
@@ -320,7 +320,7 @@ public sealed partial class SequencerInspectorPanel
         _ragdollSelfCollideCheck.Toggled += _ => ApplyRagdollSpanFromUi();
         _ragdollBox.AddChild(_ragdollSelfCollideCheck);
 
-        _ragdollFpsSpin = new SpinBox { MinValue = 24, MaxValue = 120, Step = 6, Value = 60, Suffix = "Hz" };
+        _ragdollFpsSpin = new SpinBox { MinValue = 24, MaxValue = 120, Step = 6, Value = 60, Format = "%s Hz" };
         _ragdollFpsSpin.ValueChanged += _ => ApplyRagdollSpanFromUi();
         _ragdollBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_bake_rate"), _ragdollFpsSpin));
 

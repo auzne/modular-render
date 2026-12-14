@@ -118,7 +118,7 @@ public sealed partial class CharacterImportDialog : Window
             MaxValue = 10.0,
             Step = 0.05,
             Value = 1.0,
-            Suffix = "x",
+            Format = "%s x",
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
         };
         grid.AddChild(_scaleSpin);

@@ -1,6 +1,6 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene format=3 uid="uid://b2q6d6oajs7kc"]
 
-[ext_resource type="Script" path="res://scripts/MainWorkspace.cs" id="1_main"]
+[ext_resource type="Script" uid="uid://cb7b3bp6g7mpa" path="res://scripts/MainWorkspace.cs" id="1_main"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_1"]
 sky_top_color = Color(0.24, 0.36, 0.56, 1)
@@ -25,7 +25,7 @@ roughness = 0.85
 material = SubResource("StandardMaterial3D_Floor")
 size = Vector2(20, 20)
 
-[node name="MainWorkspace" type="Control"]
+[node name="MainWorkspace" type="Control" unique_id=1832146384]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -34,7 +34,7 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_main")
 
-[node name="RootVBox" type="VBoxContainer" parent="."]
+[node name="RootVBox" type="VBoxContainer" parent="." unique_id=1889062589]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -42,60 +42,62 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="TopBar" type="PanelContainer" parent="RootVBox"]
+[node name="TopBar" type="PanelContainer" parent="RootVBox" unique_id=15083575]
 layout_mode = 2
 
-[node name="TopBarLabel" type="Label" parent="RootVBox/TopBar"]
+[node name="TopBarLabel" type="Label" parent="RootVBox/TopBar" unique_id=1216844368]
 layout_mode = 2
 text = "Modular Render — Workspace Shell (Node Graph + Timeline Hybrid)"
 
-[node name="MainVSplit" type="VSplitContainer" parent="RootVBox"]
+[node name="MainVSplit" type="VSplitContainer" parent="RootVBox" unique_id=253175398]
 layout_mode = 2
 size_flags_vertical = 3
+split_offsets = PackedInt32Array(535)
 split_offset = 535
 
-[node name="TopHSplit" type="HSplitContainer" parent="RootVBox/MainVSplit"]
+[node name="TopHSplit" type="HSplitContainer" parent="RootVBox/MainVSplit" unique_id=2031319790]
 layout_mode = 2
 size_flags_vertical = 3
+split_offsets = PackedInt32Array(520)
 split_offset = 520
 
-[node name="ViewportPanel" type="PanelContainer" parent="RootVBox/MainVSplit/TopHSplit"]
+[node name="ViewportPanel" type="PanelContainer" parent="RootVBox/MainVSplit/TopHSplit" unique_id=2030806230]
 layout_mode = 2
 size_flags_horizontal = 3
 
-[node name="ViewportContainer" type="SubViewportContainer" parent="RootVBox/MainVSplit/TopHSplit/ViewportPanel"]
+[node name="ViewportContainer" type="SubViewportContainer" parent="RootVBox/MainVSplit/TopHSplit/ViewportPanel" unique_id=1459229456]
 layout_mode = 2
 stretch = true
 
-[node name="SceneViewport" type="SubViewport" parent="RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer"]
+[node name="SceneViewport" type="SubViewport" parent="RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer" unique_id=1105236571]
 own_world_3d = true
 handle_input_locally = false
-size = Vector2i(780, 520)
+size = Vector2i(1314, 838)
 render_target_update_mode = 4
 
-[node name="WorldEnvironment" type="WorldEnvironment" parent="RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport"]
+[node name="WorldEnvironment" type="WorldEnvironment" parent="RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport" unique_id=1518346464]
 environment = SubResource("Environment_1")
 
-[node name="Camera3D" type="Camera3D" parent="RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport"]
+[node name="Camera3D" type="Camera3D" parent="RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport" unique_id=1744389011]
 transform = Transform3D(1, 0, 0, 0, 0.939693, 0.34202, 0, -0.34202, 0.939693, 0, 2, 5)
 
-[node name="DirectionalLight3D" type="DirectionalLight3D" parent="RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport"]
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport" unique_id=1219111185]
 transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 5, 0)
 shadow_enabled = true
 
-[node name="ReferenceFloor" type="MeshInstance3D" parent="RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport"]
+[node name="ReferenceFloor" type="MeshInstance3D" parent="RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport" unique_id=2033581913]
 mesh = SubResource("PlaneMesh_Floor")
 
-[node name="NodeGraph" type="GraphEdit" parent="RootVBox/MainVSplit/TopHSplit"]
+[node name="NodeGraph" type="GraphEdit" parent="RootVBox/MainVSplit/TopHSplit" unique_id=1008624444]
 layout_mode = 2
 size_flags_horizontal = 3
 right_disconnects = true
 
-[node name="TimelinePanel" type="PanelContainer" parent="RootVBox/MainVSplit"]
+[node name="TimelinePanel" type="PanelContainer" parent="RootVBox/MainVSplit" unique_id=1105596801]
 layout_mode = 2
 size_flags_vertical = 3
 
-[node name="TimelineLabel" type="Label" parent="RootVBox/MainVSplit/TimelinePanel"]
+[node name="TimelineLabel" type="Label" parent="RootVBox/MainVSplit/TimelinePanel" unique_id=2102285019]
 layout_mode = 2
 text = "Timeline Sequencer (Phase 2)"
 horizontal_alignment = 1

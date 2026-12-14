@@ -141,8 +141,8 @@ public sealed partial class ExportRenderDialog : Window
         root.AddChild(MakeRow(Loc.T("export.resolution_label"), _resolutionPresetOption));
 
         var dimsRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        _widthSpin = new SpinBox { MinValue = 64, MaxValue = 7680, Step = 2, Value = 1280, Suffix = "px", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        _heightSpin = new SpinBox { MinValue = 64, MaxValue = 4320, Step = 2, Value = 720, Suffix = "px", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _widthSpin = new SpinBox { MinValue = 64, MaxValue = 7680, Step = 2, Value = 1280, Format = "%s px", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _heightSpin = new SpinBox { MinValue = 64, MaxValue = 4320, Step = 2, Value = 720, Format = "%s px", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         dimsRow.AddChild(_widthSpin);
         dimsRow.AddChild(new Label { Text = " x " });
         dimsRow.AddChild(_heightSpin);
@@ -197,8 +197,8 @@ public sealed partial class ExportRenderDialog : Window
         root.AddChild(MakeRow(Loc.T("export.fps_preset_label"), _fpsPresetOption));
 
         var fpsCrfRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        _fpsSpin = new SpinBox { MinValue = 1, MaxValue = 120, Step = 1, Value = 30, Suffix = "fps", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        _crfSpin = new SpinBox { MinValue = 0, MaxValue = 51, Step = 1, Value = 18, Prefix = "CRF ", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _fpsSpin = new SpinBox { MinValue = 1, MaxValue = 120, Step = 1, Value = 30, Format = "%s fps", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _crfSpin = new SpinBox { MinValue = 0, MaxValue = 51, Step = 1, Value = 18, Format = "CRF %s", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         fpsCrfRow.AddChild(_fpsSpin);
         fpsCrfRow.AddChild(_crfSpin);
         root.AddChild(MakeRow(Loc.T("export.fps_quality_label"), fpsCrfRow));
@@ -234,8 +234,8 @@ public sealed partial class ExportRenderDialog : Window
         root.AddChild(MakeRow(Loc.T("export.lookbook_label"), _lookbookOverrideOption));
 
         var rangeRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        _startSpin = new SpinBox { MinValue = 0, MaxValue = 3600, Step = 0.05, Value = 0, Suffix = "s", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        _endSpin = new SpinBox { MinValue = 0, MaxValue = 3600, Step = 0.05, Value = 5, Suffix = "s", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _startSpin = new SpinBox { MinValue = 0, MaxValue = 3600, Step = 0.05, Value = 0, Format = "%s s", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _endSpin = new SpinBox { MinValue = 0, MaxValue = 3600, Step = 0.05, Value = 5, Format = "%s s", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         rangeRow.AddChild(_startSpin);
         rangeRow.AddChild(new Label { Text = Loc.T("export.time_to") });
         rangeRow.AddChild(_endSpin);

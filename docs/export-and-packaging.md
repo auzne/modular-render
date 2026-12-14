@@ -45,7 +45,7 @@ Run Modular Render without a desktop UI for overnight renders, render farms, or 
   --out renders/final_cut.mp4 \
   --fps 30 --width 1920 --height 1080 --crf 18
 
-# From a Godot 4.7 (.NET) source checkout
+# From a Godot 4.8 (.NET) source checkout
 godot-mono --headless --path src/ModularRender.App -- \
   --render path/to/scene.mrender \
   --out renders/anime_pass.mp4 \
@@ -93,7 +93,7 @@ godot-mono --headless --path src/ModularRender.App -- \
 Standalone release packages for Linux (`x86_64` `.tar.gz`), Windows (`x86_64` `.zip`), and macOS Universal (`arm64` + `x86_64` `.zip`) are built automatically by [`.github/workflows/cd.yml`](../.github/workflows/cd.yml) after [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) succeeds on non-PR `push` commits to `main`/`master` carrying a valid SemVer `v*` tag (reusing CI's compiled Release artifacts and skipping duplicate unit tests), as well as on manual `workflow_dispatch` runs (requiring a `ci_run_id` and a valid SemVer `release_tag` or SemVer tag ref, and publishing a GitHub Release when run from a matching tag).
 
 Each package bundles:
-- The exported Godot 4.7 (.NET) desktop executable (`modular-render.x86_64`, `modular-render.exe`, or `ModularRender.app`) and `.pck` / managed assemblies.
+- The exported Godot 4.8 (.NET) desktop executable (`modular-render.x86_64`, `modular-render.exe`, or `ModularRender.app`) and `.pck` / managed assemblies.
 - All built-in CC0 character & animation packs under `assets/builtin-packs/` (embedded inside `ModularRender.app/Contents/Resources/assets/` on macOS so dragging the app to `/Applications` stays self-contained) plus `assets/examples/starter_demo.mrender`.
 - `LICENSE`, `ASSETS_LICENSE.md`, `README.md`, and this guide.
 

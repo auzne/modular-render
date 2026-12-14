@@ -145,7 +145,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         _contentBox.AddChild(new HSeparator());
 
         // Speed
-        _speedSpin = new SpinBox { MinValue = 0.1, MaxValue = 4.0, Step = 0.05, Value = 1.0, Suffix = "x" };
+        _speedSpin = new SpinBox { MinValue = 0.1, MaxValue = 4.0, Step = 0.05, Value = 1.0, Format = "%s x" };
         _speedSpin.ValueChanged += _ => ApplyNodeParametersFromUi();
         _contentBox.AddChild(MakeLabeledRow(Loc.T("inspector.speed"), _speedSpin));
 
@@ -160,7 +160,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         _loopCountSpin.ValueChanged += _ => ApplyNodeParametersFromUi();
         _contentBox.AddChild(MakeLabeledRow(Loc.T("inspector.loop_count"), _loopCountSpin));
 
-        _durationSpin = new SpinBox { MinValue = 0.1, MaxValue = 30.0, Step = 0.1, Value = 1.5, Suffix = "s" };
+        _durationSpin = new SpinBox { MinValue = 0.1, MaxValue = 30.0, Step = 0.1, Value = 1.5, Format = "%s s" };
         _durationSpin.ValueChanged += _ => ApplyNodeParametersFromUi();
         _contentBox.AddChild(MakeLabeledRow(Loc.T("inspector.duration"), _durationSpin));
 
@@ -178,7 +178,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         _blendOverrideCheck.Toggled += _ => ApplyNodeParametersFromUi();
         _contentBox.AddChild(_blendOverrideCheck);
 
-        _blendOverrideSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Value = 0.15, Suffix = "s" };
+        _blendOverrideSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Value = 0.15, Format = "%s s" };
         _blendOverrideSpin.ValueChanged += _ => ApplyNodeParametersFromUi();
         _contentBox.AddChild(MakeLabeledRow("Blend", _blendOverrideSpin));
 
@@ -271,7 +271,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         _linkBlendOverrideCheck.Toggled += _ => ApplyLinkSettingsFromUi();
         _linkSection.AddChild(_linkBlendOverrideCheck);
 
-        _linkBlendOverrideSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Value = 0.15, Suffix = "s" };
+        _linkBlendOverrideSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Value = 0.15, Format = "%s s" };
         _linkBlendOverrideSpin.ValueChanged += _ => ApplyLinkSettingsFromUi();
         _linkSection.AddChild(MakeLabeledRow(Loc.T("inspector.link_blend"), _linkBlendOverrideSpin));
 

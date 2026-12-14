@@ -98,31 +98,31 @@ public sealed partial class SequencerInspectorPanel
         (_propTransformCueHintRow, _propTransformCueHintLabel) = CreateTransformCueHintRow();
         _propBox.AddChild(_propTransformCueHintRow);
 
-        _propPosXSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _propPosXSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Format = "%s m", AllowGreater = true, AllowLesser = true };
         _propPosXSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: true, editRot: false, editScale: false);
         _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_x"), _propPosXSpin));
 
-        _propPosYSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.05, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _propPosYSpin = new SpinBox { MinValue = -10.0, MaxValue = 10.0, Step = 0.05, Format = "%s m", AllowGreater = true, AllowLesser = true };
         _propPosYSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: true, editRot: false, editScale: false);
         _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_y"), _propPosYSpin));
 
-        _propPosZSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _propPosZSpin = new SpinBox { MinValue = -25.0, MaxValue = 25.0, Step = 0.1, Format = "%s m", AllowGreater = true, AllowLesser = true };
         _propPosZSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: true, editRot: false, editScale: false);
         _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_z"), _propPosZSpin));
 
-        _propPitchSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _propPitchSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Format = "%s deg" };
         _propPitchSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: false, editRot: true, editScale: false);
         _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_x"), _propPitchSpin));
 
-        _propYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _propYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Format = "%s deg" };
         _propYawSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: false, editRot: true, editScale: false);
         _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_y"), _propYawSpin));
 
-        _propRollSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _propRollSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Format = "%s deg" };
         _propRollSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: false, editRot: true, editScale: false);
         _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_z"), _propRollSpin));
 
-        _propScaleSpin = new SpinBox { MinValue = 0.001, MaxValue = 100.0, Step = 0.05, Value = 1.0, Suffix = "x", AllowGreater = true };
+        _propScaleSpin = new SpinBox { MinValue = 0.001, MaxValue = 100.0, Step = 0.05, Value = 1.0, Format = "%s x", AllowGreater = true };
         _propScaleSpin.ValueChanged += _ => ApplyPropTransformChannel(editPos: false, editRot: false, editScale: true);
         _propBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_scale"), _propScaleSpin));
 
@@ -138,7 +138,7 @@ public sealed partial class SequencerInspectorPanel
         };
         _propBox.AddChild(_propAddTransformCueBtn);
 
-        _propSeatHeightSpin = new SpinBox { MinValue = 0.22, MaxValue = 1.15, Step = 0.02, Value = 0.46, Suffix = "m" };
+        _propSeatHeightSpin = new SpinBox { MinValue = 0.22, MaxValue = 1.15, Step = 0.02, Value = 0.46, Format = "%s m" };
         _propSeatHeightSpin.ValueChanged += _ => ApplyPropFromUi();
         _propSeatHeightRow = MakeRow(Loc.T("sequencer_inspector.prop_seat_height"), _propSeatHeightSpin);
         _propBox.AddChild(_propSeatHeightRow);
@@ -188,31 +188,31 @@ public sealed partial class SequencerInspectorPanel
         (_sceneryTransformCueHintRow, _sceneryTransformCueHintLabel) = CreateTransformCueHintRow();
         _sceneryBox.AddChild(_sceneryTransformCueHintRow);
 
-        _sceneryPosXSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _sceneryPosXSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Format = "%s m", AllowGreater = true, AllowLesser = true };
         _sceneryPosXSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: true, editRot: false, editScale: false);
         _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_x"), _sceneryPosXSpin));
 
-        _sceneryPosYSpin = new SpinBox { MinValue = -50.0, MaxValue = 50.0, Step = 0.05, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _sceneryPosYSpin = new SpinBox { MinValue = -50.0, MaxValue = 50.0, Step = 0.05, Format = "%s m", AllowGreater = true, AllowLesser = true };
         _sceneryPosYSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: true, editRot: false, editScale: false);
         _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_y"), _sceneryPosYSpin));
 
-        _sceneryPosZSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _sceneryPosZSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Format = "%s m", AllowGreater = true, AllowLesser = true };
         _sceneryPosZSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: true, editRot: false, editScale: false);
         _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_z"), _sceneryPosZSpin));
 
-        _sceneryPitchSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _sceneryPitchSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Format = "%s deg" };
         _sceneryPitchSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: false, editRot: true, editScale: false);
         _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_x"), _sceneryPitchSpin));
 
-        _sceneryYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _sceneryYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Format = "%s deg" };
         _sceneryYawSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: false, editRot: true, editScale: false);
         _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_y"), _sceneryYawSpin));
 
-        _sceneryRollSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _sceneryRollSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Format = "%s deg" };
         _sceneryRollSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: false, editRot: true, editScale: false);
         _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_z"), _sceneryRollSpin));
 
-        _sceneryScaleSpin = new SpinBox { MinValue = 0.001, MaxValue = 100.0, Step = 0.05, Value = 1.0, Suffix = "x", AllowGreater = true };
+        _sceneryScaleSpin = new SpinBox { MinValue = 0.001, MaxValue = 100.0, Step = 0.05, Value = 1.0, Format = "%s x", AllowGreater = true };
         _sceneryScaleSpin.ValueChanged += _ => ApplySceneryTransformChannel(editPos: false, editRot: false, editScale: true);
         _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_scale"), _sceneryScaleSpin));
 
@@ -280,27 +280,27 @@ public sealed partial class SequencerInspectorPanel
         _syncFollowerOption.ItemSelected += _ => ApplySyncGroupFromUi();
         _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_follower"), _syncFollowerOption));
 
-        _syncStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
+        _syncStartSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Format = "%s s" };
         _syncStartSpin.ValueChanged += _ => ApplySyncGroupFromUi();
         _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_start"), _syncStartSpin));
 
-        _syncDurationSpin = new SpinBox { MinValue = 0.1, MaxValue = 120.0, Step = 0.05, Suffix = "s" };
+        _syncDurationSpin = new SpinBox { MinValue = 0.1, MaxValue = 120.0, Step = 0.05, Format = "%s s" };
         _syncDurationSpin.ValueChanged += _ => ApplySyncGroupFromUi();
         _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_duration"), _syncDurationSpin));
 
-        _syncBlendSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Suffix = "s" };
+        _syncBlendSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Format = "%s s" };
         _syncBlendSpin.ValueChanged += _ => ApplySyncGroupFromUi();
         _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_blend"), _syncBlendSpin));
 
-        _syncOffsetXSpin = new SpinBox { MinValue = -3.0, MaxValue = 3.0, Step = 0.04, Suffix = "m" };
+        _syncOffsetXSpin = new SpinBox { MinValue = -3.0, MaxValue = 3.0, Step = 0.04, Format = "%s m" };
         _syncOffsetXSpin.ValueChanged += _ => ApplySyncGroupFromUi();
         _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_offset_x"), _syncOffsetXSpin));
 
-        _syncOffsetZSpin = new SpinBox { MinValue = -3.0, MaxValue = 3.0, Step = 0.04, Suffix = "m" };
+        _syncOffsetZSpin = new SpinBox { MinValue = -3.0, MaxValue = 3.0, Step = 0.04, Format = "%s m" };
         _syncOffsetZSpin.ValueChanged += _ => ApplySyncGroupFromUi();
         _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_offset_z"), _syncOffsetZSpin));
 
-        _syncYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _syncYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Format = "%s deg" };
         _syncYawSpin.ValueChanged += _ => ApplySyncGroupFromUi();
         _syncBox.AddChild(MakeRow(Loc.T("sequencer_inspector.sync_yaw"), _syncYawSpin));
 
@@ -343,7 +343,7 @@ public sealed partial class SequencerInspectorPanel
         _transformCueLabelEdit.FocusExited += ApplyTransformCueFromUi;
         _transformCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_label"), _transformCueLabelEdit));
 
-        _transformCueTimeSpin = new SpinBox { MinValue = 0.0, MaxValue = 600.0, Step = 0.05, Suffix = "s", AllowGreater = true };
+        _transformCueTimeSpin = new SpinBox { MinValue = 0.0, MaxValue = 600.0, Step = 0.05, Format = "%s s", AllowGreater = true };
         _transformCueTimeSpin.ValueChanged += _ => ApplyTransformCueFromUi();
         _transformCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_time"), _transformCueTimeSpin));
 
@@ -357,15 +357,15 @@ public sealed partial class SequencerInspectorPanel
         };
         _transformCueBox.AddChild(_transformCueMoveCheck);
 
-        _transformCuePosXSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _transformCuePosXSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Format = "%s m", AllowGreater = true, AllowLesser = true };
         _transformCuePosXSpin.ValueChanged += _ => ApplyTransformCueFromUi();
         _transformCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_x"), _transformCuePosXSpin));
 
-        _transformCuePosYSpin = new SpinBox { MinValue = -50.0, MaxValue = 50.0, Step = 0.05, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _transformCuePosYSpin = new SpinBox { MinValue = -50.0, MaxValue = 50.0, Step = 0.05, Format = "%s m", AllowGreater = true, AllowLesser = true };
         _transformCuePosYSpin.ValueChanged += _ => ApplyTransformCueFromUi();
         _transformCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_y"), _transformCuePosYSpin));
 
-        _transformCuePosZSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Suffix = "m", AllowGreater = true, AllowLesser = true };
+        _transformCuePosZSpin = new SpinBox { MinValue = -100.0, MaxValue = 100.0, Step = 0.1, Format = "%s m", AllowGreater = true, AllowLesser = true };
         _transformCuePosZSpin.ValueChanged += _ => ApplyTransformCueFromUi();
         _transformCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_pos_z"), _transformCuePosZSpin));
 
@@ -379,15 +379,15 @@ public sealed partial class SequencerInspectorPanel
         };
         _transformCueBox.AddChild(_transformCueRotateCheck);
 
-        _transformCuePitchSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _transformCuePitchSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Format = "%s deg" };
         _transformCuePitchSpin.ValueChanged += _ => ApplyTransformCueFromUi();
         _transformCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_x"), _transformCuePitchSpin));
 
-        _transformCueYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _transformCueYawSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Format = "%s deg" };
         _transformCueYawSpin.ValueChanged += _ => ApplyTransformCueFromUi();
         _transformCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_y"), _transformCueYawSpin));
 
-        _transformCueRollSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Suffix = "deg" };
+        _transformCueRollSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Format = "%s deg" };
         _transformCueRollSpin.ValueChanged += _ => ApplyTransformCueFromUi();
         _transformCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_rot_z"), _transformCueRollSpin));
 
@@ -401,7 +401,7 @@ public sealed partial class SequencerInspectorPanel
         };
         _transformCueBox.AddChild(_transformCueScaleCheck);
 
-        _transformCueScaleSpin = new SpinBox { MinValue = 0.001, MaxValue = 100.0, Step = 0.05, Value = 1.0, Suffix = "x", AllowGreater = true };
+        _transformCueScaleSpin = new SpinBox { MinValue = 0.001, MaxValue = 100.0, Step = 0.05, Value = 1.0, Format = "%s x", AllowGreater = true };
         _transformCueScaleSpin.ValueChanged += _ => ApplyTransformCueFromUi();
         _transformCueBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_scale"), _transformCueScaleSpin));
 
