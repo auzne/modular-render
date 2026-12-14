@@ -54,10 +54,11 @@ public sealed class CompiledTrackPlayer
     private readonly bool[] _claimedBlendShapes;
     private readonly bool _hasLipSyncBlendShapes;
 
-    // Reusable scratch buffers for zero-allocation BakedBonePoseCache playback (SpringBone + Ragdoll).
+    // Reusable scratch buffers for zero-allocation BakedBonePoseCache playback (SpringBone, Ragdoll, Contact & Soft-Tissue).
     private readonly Dictionary<string, int[]> _boundBakeBoneIndicesByKey = new(StringComparer.Ordinal);
     private NumQuaternion[] _bakedRotScratch = [];
     private NumVector3[] _bakedPosScratch = [];
+    private NumVector3[] _bakedScaleScratch = [];
 
     private CompiledTrack? _track;
 
@@ -244,10 +245,13 @@ public sealed class CompiledTrackPlayer
             _bakedRotScratch = new NumQuaternion[cache.BoneCount];
         if (cache.HasPositions && _bakedPosScratch.Length < cache.BoneCount)
             _bakedPosScratch = new NumVector3[cache.BoneCount];
+        if (cache.HasScales && _bakedScaleScratch.Length < cache.BoneCount)
+            _bakedScaleScratch = new NumVector3[cache.BoneCount];
 
         var rotSpan = _bakedRotScratch.AsSpan(0, cache.BoneCount);
         var posSpan = cache.HasPositions ? _bakedPosScratch.AsSpan(0, cache.BoneCount) : Span<NumVector3>.Empty;
-        if (!cache.SamplePose(timeSeconds, rotSpan, posSpan, out var wrotePositions))
+        var scaleSpan = cache.HasScales ? _bakedScaleScratch.AsSpan(0, cache.BoneCount) : Span<NumVector3>.Empty;
+        if (!cache.SamplePose(timeSeconds, rotSpan, posSpan, scaleSpan, out var wrotePositions, out var wroteScales))
             return 0;
 
         var fullWeight = weight >= 1f - 1e-4f;
@@ -268,6 +272,12 @@ public sealed class CompiledTrackPlayer
                     var p = posSpan[i];
                     _rig.Skeleton.SetBonePosePosition(boneIdx, new Vector3(p.X, p.Y, p.Z));
                 }
+
+                if (wroteScales)
+                {
+                    var s = scaleSpan[i];
+                    _rig.Skeleton.SetBonePoseScale(boneIdx, new Vector3(s.X, s.Y, s.Z));
+                }
             }
             else
             {
@@ -278,6 +288,13 @@ public sealed class CompiledTrackPlayer
                     var p = posSpan[i];
                     var curPos = _rig.Skeleton.GetBonePosePosition(boneIdx);
                     _rig.Skeleton.SetBonePosePosition(boneIdx, curPos.Lerp(new Vector3(p.X, p.Y, p.Z), weight));
+                }
+
+                if (wroteScales)
+                {
+                    var s = scaleSpan[i];
+                    var curScale = _rig.Skeleton.GetBonePoseScale(boneIdx);
+                    _rig.Skeleton.SetBonePoseScale(boneIdx, curScale.Lerp(new Vector3(s.X, s.Y, s.Z), weight));
                 }
             }
 

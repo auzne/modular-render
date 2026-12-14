@@ -49,7 +49,38 @@ public readonly record struct ContactPhysicsActorStatus(
     int SceneImpactCount);
 
 /// <summary>
-/// Live secondary-motion, ragdoll, contact-physics &amp; mesh-part inventory summary for a runtime character actor.
+/// Per-bone summary exposed to the Character Inspector for granular soft-tissue toggling.
+/// </summary>
+public readonly record struct SoftTissueBoneInfo(
+    string BoneName,
+    SoftTissueRegion Region,
+    SoftTissueSide Side,
+    int ChainDepth);
+
+/// <summary>
+/// Live deterministic soft-tissue status summary for a runtime character actor.
+/// </summary>
+public readonly record struct SoftTissueActorStatus(
+    bool Enabled,
+    int DiscoveredBoneCount,
+    int DiscoveredBlendShapeCount,
+    int BreastBoneCount,
+    int GluteBoneCount,
+    int BellyBoneCount,
+    int ThighBoneCount,
+    int CustomBoneCount,
+    bool IsBaked,
+    int BakedBoneCount,
+    int BakedVirtualZoneCount,
+    int BakedFrameCount,
+    float BakedFps,
+    int ColliderContactCount,
+    bool UsingShaderFallback,
+    bool UsingBlendShapeFallback,
+    IReadOnlyList<SoftTissueBoneInfo> Bones);
+
+/// <summary>
+/// Live secondary-motion, ragdoll, contact-physics, soft-tissue &amp; mesh-part inventory summary for a runtime character actor.
 /// </summary>
 public readonly record struct SecondaryMotionActorStatus(
     bool HasSimulationData,
@@ -64,7 +95,8 @@ public readonly record struct SecondaryMotionActorStatus(
     IReadOnlyList<string> MeshPartNames,
     IReadOnlyList<CharacterMeshPartPreset> MeshPartPresets,
     RagdollActorStatus RagdollStatus = default,
-    ContactPhysicsActorStatus ContactPhysicsStatus = default);
+    ContactPhysicsActorStatus ContactPhysicsStatus = default,
+    SoftTissueActorStatus SoftTissueStatus = default);
 
 /// <summary>
 /// Manages multiple runtime 3D character rigs inside the <see cref="SubViewport"/>,
@@ -170,6 +202,9 @@ public sealed class CharacterStageController
                 var skeletonLocal = ComputeRelativeTransform(rig.RootNode, rig.Skeleton);
                 var springAdapter = new GodotSpringBoneSkeletonAdapter(rig.Skeleton);
                 var ragdollAdapter = new GodotRagdollSkeletonAdapter(rig);
+                var softTissueAdapter = new GodotSoftTissueSkeletonAdapter(rig, meshes);
+                var softTissueProfile = softTissueAdapter.DiscoverProfile(track.SoftTissue?.CustomBoneNames);
+                var softTissueFallback = new SoftTissueFallbackController(rig, meshes, softTissueProfile);
 
                 actor = new RuntimeActor(
                     track.TrackId,
@@ -178,6 +213,9 @@ public sealed class CharacterStageController
                     player,
                     springAdapter,
                     ragdollAdapter,
+                    softTissueAdapter,
+                    softTissueProfile,
+                    softTissueFallback,
                     meshes,
                     chestBoneIdx,
                     headBoneIdx,
@@ -189,10 +227,18 @@ public sealed class CharacterStageController
 
             actor.Track = track;
             actor.Player.SetTrack(compiledChar.CompiledGraphTrack.HasErrors ? null : compiledChar.CompiledGraphTrack);
+
+            var customBonesKey = ComputeCustomBonesFingerprint(track.SoftTissue?.CustomBoneNames);
+            if (!string.Equals(actor.CustomSoftTissueBonesKey, customBonesKey, StringComparison.Ordinal))
+            {
+                actor.CustomSoftTissueBonesKey = customBonesKey;
+                actor.SoftTissueProfile = actor.SoftTissueSkeletonAdapter.DiscoverProfile(track.SoftTissue?.CustomBoneNames);
+            }
         }
 
         var anyContactEnabled = false;
         var anyRagdollEnabled = false;
+        var anySoftTissuePropCollide = false;
         for (var i = 0; i < compiledTimeline.CharacterTracks.Count; i++)
         {
             var t = compiledTimeline.CharacterTracks[i].Track;
@@ -200,10 +246,12 @@ public sealed class CharacterStageController
                 anyContactEnabled = true;
             if (RagdollSpanEvaluator.HasAnyEnabledSpan(t))
                 anyRagdollEnabled = true;
+            if (t.SoftTissue is { Enabled: true, CollideWithProps: true })
+                anySoftTissuePropCollide = true;
         }
 
         var useCoupledContactMode = compiledTimeline.CharacterTracks.Count >= 2 && (anyContactEnabled || anyRagdollEnabled);
-        var sharedColliderFingerprint = (anyContactEnabled || anyRagdollEnabled)
+        var sharedColliderFingerprint = (anyContactEnabled || anyRagdollEnabled || anySoftTissuePropCollide)
             ? (WorldColliderProvider?.Invoke().Fingerprint ?? string.Empty)
             : string.Empty;
 
@@ -237,7 +285,24 @@ public sealed class CharacterStageController
                 actor.BakedRagdollKey = string.Empty;
             }
 
-            var expectedBakeKey = ComputeSecondaryMotionCacheKey(actor, compiledChar, compiledTimeline.TotalDuration, expectedRagdollKey);
+            var expectedSoftTissueKey = ComputeSoftTissueCacheKey(
+                actor,
+                compiledChar,
+                compiledTimeline,
+                expectedRagdollKey,
+                track.SoftTissue is { Enabled: true, CollideWithProps: true } ? sharedColliderFingerprint : string.Empty);
+            if (!string.Equals(actor.ExpectedSoftTissueKey, expectedSoftTissueKey, StringComparison.Ordinal))
+            {
+                actor.ExpectedSoftTissueKey = expectedSoftTissueKey;
+                actor.BakedSoftTissue = SoftTissueBakeResult.Empty;
+            }
+
+            var expectedBakeKey = ComputeSecondaryMotionCacheKey(
+                actor,
+                compiledChar,
+                compiledTimeline.TotalDuration,
+                expectedRagdollKey,
+                expectedSoftTissueKey);
             if (!string.Equals(actor.ExpectedBakeKey, expectedBakeKey, StringComparison.Ordinal))
             {
                 actor.ExpectedBakeKey = expectedBakeKey;
@@ -278,8 +343,18 @@ public sealed class CharacterStageController
             }
         }
 
-        // Pass 0b: Auto-bake deterministic secondary motion (SpringBone) on demand whenever invalidated
-        // (layered on top of any baked ragdoll poses so hair/cloth naturally follow the falling body).
+        // Pass 0b: Auto-bake deterministic Soft-Tissue physics (layered on top of animation/IK/ragdoll/contact).
+        foreach (var charState in sample.CharacterStates)
+        {
+            if (!_actors.TryGetValue(charState.TrackId, out var actor))
+                continue;
+
+            if (charState.IsVisible && !charState.IsMuted)
+                EnsureSoftTissueBaked(actor);
+        }
+
+        // Pass 0c: Auto-bake deterministic secondary motion (SpringBone) on demand whenever invalidated
+        // (layered on top of ragdoll & soft-tissue poses, automatically skipping any bone claimed by Soft-Tissue).
         foreach (var charState in sample.CharacterStates)
         {
             if (!_actors.TryGetValue(charState.TrackId, out var actor))
@@ -380,6 +455,18 @@ public sealed class CharacterStageController
             ApplyBakedRagdollAtTime(actor, sample.TimeSeconds, totalTimelineDur);
         }
 
+        // Pass 2.4: Overlay deterministic baked Soft-Tissue physics (bones + boneless blendshape/shader fallback).
+        foreach (var (_, (actor, charState, _)) in actorWorldTransforms)
+        {
+            if (!charState.IsVisible || charState.IsMuted || actor.Track.SoftTissue is not { Enabled: true })
+            {
+                actor.SoftTissueFallback.DeactivateShaderFallback();
+                continue;
+            }
+
+            ApplyBakedSoftTissueAtTime(actor, sample.TimeSeconds);
+        }
+
         // Pass 2.5: Overlay deterministic baked secondary motion (SpringBone hair/cloth) on top of posed/ragdolled skeletons.
         foreach (var (_, (actor, charState, _)) in actorWorldTransforms)
         {
@@ -450,8 +537,40 @@ public sealed class CharacterStageController
     }
 
     /// <summary>
+    /// Invalidates cached soft-tissue physics (and dependent SpringBone cache) for one character
+    /// (or all characters when <paramref name="trackId"/> is null) so the next evaluation re-bakes from scratch.
+    /// </summary>
+    public void ForceRebakeSoftTissue(string? trackId = null)
+    {
+        if (!string.IsNullOrWhiteSpace(trackId))
+        {
+            if (_actors.TryGetValue(trackId, out var actor))
+            {
+                actor.ManualSoftTissueRevision++;
+                actor.BakedSoftTissue = SoftTissueBakeResult.Empty;
+                actor.ExpectedSoftTissueKey = $"{actor.ExpectedSoftTissueKey}#strev{actor.ManualSoftTissueRevision}";
+                actor.ManualBakeRevision++;
+                actor.BakedSecondaryMotion = null;
+                actor.ExpectedBakeKey = $"{actor.ExpectedBakeKey}#rev{actor.ManualBakeRevision}";
+            }
+
+            return;
+        }
+
+        foreach (var actor in _actors.Values)
+        {
+            actor.ManualSoftTissueRevision++;
+            actor.BakedSoftTissue = SoftTissueBakeResult.Empty;
+            actor.ExpectedSoftTissueKey = $"{actor.ExpectedSoftTissueKey}#strev{actor.ManualSoftTissueRevision}";
+            actor.ManualBakeRevision++;
+            actor.BakedSecondaryMotion = null;
+            actor.ExpectedBakeKey = $"{actor.ExpectedBakeKey}#rev{actor.ManualBakeRevision}";
+        }
+    }
+
+    /// <summary>
     /// Invalidates cached deterministic ragdoll spans, coupled multi-character contact physics,
-    /// and dependent SpringBone caches so the next evaluation re-bakes from scratch.
+    /// and dependent soft-tissue &amp; SpringBone caches so the next evaluation re-bakes from scratch.
     /// </summary>
     public void ForceRebakeRagdoll(string? trackId = null)
     {
@@ -469,6 +588,9 @@ public sealed class CharacterStageController
                 actor.BakedRagdollSpans.Clear();
                 actor.BakedRagdollKey = string.Empty;
                 actor.ExpectedRagdollKey = $"{actor.ExpectedRagdollKey}#rrev{actor.ManualRagdollRevision}";
+                actor.ManualSoftTissueRevision++;
+                actor.BakedSoftTissue = SoftTissueBakeResult.Empty;
+                actor.ExpectedSoftTissueKey = $"{actor.ExpectedSoftTissueKey}#strev{actor.ManualSoftTissueRevision}";
                 actor.ManualBakeRevision++;
                 actor.BakedSecondaryMotion = null;
                 actor.ExpectedBakeKey = $"{actor.ExpectedBakeKey}#rev{actor.ManualBakeRevision}";
@@ -483,6 +605,9 @@ public sealed class CharacterStageController
             actor.BakedRagdollSpans.Clear();
             actor.BakedRagdollKey = string.Empty;
             actor.ExpectedRagdollKey = $"{actor.ExpectedRagdollKey}#rrev{actor.ManualRagdollRevision}";
+            actor.ManualSoftTissueRevision++;
+            actor.BakedSoftTissue = SoftTissueBakeResult.Empty;
+            actor.ExpectedSoftTissueKey = $"{actor.ExpectedSoftTissueKey}#strev{actor.ManualSoftTissueRevision}";
             actor.ManualBakeRevision++;
             actor.BakedSecondaryMotion = null;
             actor.ExpectedBakeKey = $"{actor.ExpectedBakeKey}#rev{actor.ManualBakeRevision}";
@@ -490,7 +615,7 @@ public sealed class CharacterStageController
     }
 
     /// <summary>
-    /// Invalidates the scene-wide coupled contact/ragdoll physics bake (and all dependent SpringBone caches).
+    /// Invalidates the scene-wide coupled contact/ragdoll physics bake (and all dependent soft-tissue &amp; SpringBone caches).
     /// </summary>
     public void ForceRebakeContactPhysics()
     {
@@ -507,6 +632,9 @@ public sealed class CharacterStageController
             actor.ExpectedRagdollKey = !string.IsNullOrEmpty(_expectedCoupledContactKey)
                 ? _expectedCoupledContactKey
                 : $"{actor.ExpectedRagdollKey}#rrev{actor.ManualRagdollRevision}";
+            actor.ManualSoftTissueRevision++;
+            actor.BakedSoftTissue = SoftTissueBakeResult.Empty;
+            actor.ExpectedSoftTissueKey = $"{actor.ExpectedSoftTissueKey}#strev{actor.ManualSoftTissueRevision}";
             actor.ManualBakeRevision++;
             actor.BakedSecondaryMotion = null;
             actor.ExpectedBakeKey = $"{actor.ExpectedBakeKey}#rev{actor.ManualBakeRevision}";
@@ -532,6 +660,7 @@ public sealed class CharacterStageController
 
             var ragdollStatus = BuildRagdollStatus(actor);
             var contactStatus = BuildContactPhysicsStatus(actor);
+            var softTissueStatus = BuildSoftTissueStatus(actor);
 
             status = new SecondaryMotionActorStatus(
                 HasSimulationData: rigDef.HasSimulationData,
@@ -546,7 +675,8 @@ public sealed class CharacterStageController
                 MeshPartNames: meshPartNames,
                 MeshPartPresets: actor.Rig.MeshPartPresets,
                 RagdollStatus: ragdollStatus,
-                ContactPhysicsStatus: contactStatus);
+                ContactPhysicsStatus: contactStatus,
+                SoftTissueStatus: softTissueStatus);
             return true;
         }
 
@@ -641,6 +771,50 @@ public sealed class CharacterStageController
             RecoilCount: recoils,
             KnockdownCount: knockdowns,
             SceneImpactCount: events.Count);
+    }
+
+    private SoftTissueActorStatus BuildSoftTissueStatus(RuntimeActor actor)
+    {
+        var cfg = actor.Track.SoftTissue ?? new CharacterSoftTissueSettings();
+        var profile = actor.SoftTissueProfile;
+        var bones = new SoftTissueBoneInfo[profile.BoneNodes.Count];
+        for (var i = 0; i < profile.BoneNodes.Count; i++)
+        {
+            var n = profile.BoneNodes[i];
+            bones[i] = new SoftTissueBoneInfo(n.BoneName, n.Region, n.Side, n.ChainDepth);
+        }
+
+        var baked = actor.BakedSoftTissue;
+        var isBaked = cfg.Enabled &&
+                      !string.IsNullOrEmpty(actor.ExpectedSoftTissueKey) &&
+                      string.Equals(baked.CacheKey, actor.ExpectedSoftTissueKey, StringComparison.Ordinal) &&
+                      baked.HasBakedData;
+
+        var frameCount = baked.BonePoseCache is { IsEmpty: false } bc
+            ? bc.FrameCount
+            : baked.FallbackCache.FrameCount;
+        var fps = baked.BonePoseCache is { IsEmpty: false } bc2
+            ? bc2.SampleFps
+            : (!baked.FallbackCache.IsEmpty ? baked.FallbackCache.SampleFps : cfg.SimulationFps);
+
+        return new SoftTissueActorStatus(
+            Enabled: cfg.Enabled,
+            DiscoveredBoneCount: profile.BoneNodes.Count,
+            DiscoveredBlendShapeCount: profile.BlendShapes.Count,
+            BreastBoneCount: profile.CountBonesInRegion(SoftTissueRegion.Breasts),
+            GluteBoneCount: profile.CountBonesInRegion(SoftTissueRegion.Glutes),
+            BellyBoneCount: profile.CountBonesInRegion(SoftTissueRegion.Belly),
+            ThighBoneCount: profile.CountBonesInRegion(SoftTissueRegion.Thighs),
+            CustomBoneCount: profile.CountBonesInRegion(SoftTissueRegion.Custom),
+            IsBaked: isBaked,
+            BakedBoneCount: isBaked ? baked.SimulatedBoneCount : 0,
+            BakedVirtualZoneCount: isBaked ? baked.ActiveVirtualZoneCount : 0,
+            BakedFrameCount: isBaked ? frameCount : 0,
+            BakedFps: fps,
+            ColliderContactCount: isBaked ? baked.ColliderContactCount : 0,
+            UsingShaderFallback: isBaked && !baked.FallbackCache.IsEmpty && !actor.SoftTissueFallback.HasBlendShapeTargets,
+            UsingBlendShapeFallback: isBaked && !baked.FallbackCache.IsEmpty && actor.SoftTissueFallback.HasBlendShapeTargets,
+            Bones: bones);
     }
 
     private bool IsActorDynamicallySimulatedAtTime(RuntimeActor actor, float timeSeconds, float totalTimelineDuration)
@@ -846,6 +1020,136 @@ public sealed class CharacterStageController
         actor.BakedRagdollKey = cacheKey;
     }
 
+    private void ApplyBakedSoftTissueAtTime(RuntimeActor actor, float timeSeconds)
+    {
+        var baked = actor.BakedSoftTissue;
+        if (!baked.HasBakedData)
+        {
+            actor.SoftTissueFallback.DeactivateShaderFallback();
+            return;
+        }
+
+        if (baked.BonePoseCache is { IsEmpty: false } boneCache)
+        {
+            if (actor.Player.ApplyBakedBonePoseCache(boneCache, timeSeconds) > 0)
+                actor.Player.ApplyBoneInheritanceRules();
+        }
+
+        if (!baked.FallbackCache.IsEmpty)
+            actor.SoftTissueFallback.ApplyAtTime(baked.FallbackCache, timeSeconds);
+        else
+            actor.SoftTissueFallback.DeactivateShaderFallback();
+    }
+
+    private void EnsureSoftTissueBaked(RuntimeActor actor)
+    {
+        var settings = actor.Track.SoftTissue ?? new CharacterSoftTissueSettings();
+        if (!settings.Enabled || settings.GlobalIntensity <= 1e-4f || _lastCompiledTimeline is null)
+        {
+            actor.BakedSoftTissue = SoftTissueBakeResult.Empty;
+            return;
+        }
+
+        var cacheKey = actor.ExpectedSoftTissueKey;
+        if (string.IsNullOrEmpty(cacheKey) ||
+            string.Equals(actor.BakedSoftTissue.CacheKey, cacheKey, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var timeline = _lastCompiledTimeline;
+        var duration = MathF.Max(0f, timeline.TotalDuration);
+        var trackId = actor.TrackId;
+        var worldColliders = settings.CollideWithProps
+            ? (WorldColliderProvider?.Invoke() ?? RagdollWorldColliderSet.Empty)
+            : RagdollWorldColliderSet.Empty;
+
+        // Collect other visible characters for optional inter-character soft-tissue compression.
+        List<RuntimeActor>? otherActors = null;
+        if (settings.CollideWithOtherCharacters && _actors.Count >= 2)
+        {
+            otherActors = new List<RuntimeActor>(_actors.Count - 1);
+            foreach (var other in _actors.Values)
+            {
+                if (!string.Equals(other.TrackId, trackId, StringComparison.Ordinal) &&
+                    other.Track.Visible && !other.Track.Muted)
+                {
+                    otherActors.Add(other);
+                }
+            }
+        }
+
+        var externalCapsuleScratch = new List<SoftTissueCapsuleCollider>(24);
+        Func<float, IReadOnlyList<SoftTissueCapsuleCollider>>? externalColliderProvider = null;
+        if (otherActors is { Count: > 0 })
+        {
+            externalColliderProvider = sampleTime =>
+            {
+                externalCapsuleScratch.Clear();
+                var eval = timeline.Evaluate(sampleTime);
+                for (var o = 0; o < otherActors.Count; o++)
+                {
+                    var other = otherActors[o];
+                    if (!eval.CharactersByTrackId.TryGetValue(other.TrackId, out var otherState) ||
+                        !otherState.IsVisible || otherState.IsMuted)
+                    {
+                        continue;
+                    }
+
+                    var owt = otherState.WorldTransform;
+                    var oBasis = Basis.FromEuler(
+                            new Vector3(Mathf.DegToRad(owt.PitchDegrees), Mathf.DegToRad(owt.YawDegrees), Mathf.DegToRad(owt.RollDegrees)),
+                            EulerOrder.Yxz)
+                        .Scaled(Vector3.One * owt.Scale);
+                    var oRootWorld = new Transform3D(oBasis, new Vector3(owt.Position.X, owt.Position.Y, owt.Position.Z));
+                    var oSkelWorld = oRootWorld * other.SkeletonLocalToRoot;
+
+                    other.SoftTissueSkeletonAdapter.UpdateWorldTransform(oSkelWorld, owt.Scale);
+                    other.Player.ApplyEvaluatedState(otherState, oSkelWorld, owt.Scale);
+                    ApplyBakedRagdollAtTime(other, sampleTime, duration);
+                    SoftTissueSolver.ExtractCharacterBodyCapsules(other.SoftTissueSkeletonAdapter, externalCapsuleScratch, isSelfBody: false);
+                }
+
+                return externalCapsuleScratch;
+            };
+        }
+
+        var solver = new SoftTissueSolver();
+        actor.BakedSoftTissue = solver.BakeTimeline(
+            cacheKey,
+            actor.SoftTissueProfile,
+            actor.SoftTissueSkeletonAdapter,
+            settings,
+            worldColliders,
+            duration,
+            sampleTime =>
+            {
+                var eval = timeline.Evaluate(sampleTime);
+                if (!eval.CharactersByTrackId.TryGetValue(trackId, out var charState))
+                    return;
+
+                var wt = charState.WorldTransform;
+                var rootBasis = Basis.FromEuler(
+                        new Vector3(Mathf.DegToRad(wt.PitchDegrees), Mathf.DegToRad(wt.YawDegrees), Mathf.DegToRad(wt.RollDegrees)),
+                        EulerOrder.Yxz)
+                    .Scaled(Vector3.One * wt.Scale);
+                var rootWorld = new Transform3D(rootBasis, new Vector3(wt.Position.X, wt.Position.Y, wt.Position.Z));
+                var skelWorld = rootWorld * actor.SkeletonLocalToRoot;
+
+                actor.SoftTissueSkeletonAdapter.UpdateWorldTransform(skelWorld, wt.Scale);
+                if (charState.IsVisible && !charState.IsMuted)
+                {
+                    actor.Player.ApplyEvaluatedState(charState, skelWorld, wt.Scale);
+                    ApplyBakedRagdollAtTime(actor, sampleTime, duration);
+                }
+                else
+                {
+                    actor.Rig.Skeleton.ResetBonePoses();
+                }
+            },
+            externalColliderProvider);
+    }
+
     private void EnsureSecondaryMotionBaked(RuntimeActor actor)
     {
         var rigDef = actor.Rig.SecondaryMotionRig;
@@ -853,6 +1157,28 @@ public sealed class CharacterStageController
         {
             actor.BakedSecondaryMotion = null;
             return;
+        }
+
+        // Exclude any SpringBone chain whose bones are actively simulated by Soft-Tissue Physics
+        // (e.g., VRM/MMD chest chains) so the two solvers never double-simulate or fight over the same bones.
+        HashSet<string>? softTissueClaimedChains = null;
+        if (actor.Track.SoftTissue is { Enabled: true } &&
+            actor.BakedSoftTissue.BonePoseCache is { IsEmpty: false } stCache)
+        {
+            var claimedBones = new HashSet<string>(stCache.BoneNames, StringComparer.OrdinalIgnoreCase);
+            for (var c = 0; c < rigDef.Chains.Count; c++)
+            {
+                var chain = rigDef.Chains[c];
+                for (var j = 0; j < chain.Joints.Count; j++)
+                {
+                    if (claimedBones.Contains(chain.Joints[j].BoneName))
+                    {
+                        softTissueClaimedChains ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        softTissueClaimedChains.Add(chain.Name);
+                        break;
+                    }
+                }
+            }
         }
 
         var allChainNames = new string[rigDef.Chains.Count];
@@ -883,12 +1209,15 @@ public sealed class CharacterStageController
         var hasPhysicsCues = track.StateCues.Any(c => c.HasPhysicsOverrides);
 
         Func<float, string, bool>? isChainActiveAtTime = null;
-        if (hasPhysicsCues)
+        if (hasPhysicsCues || softTissueClaimedChains is not null)
         {
             var lastEvalTime = float.NaN;
             EvaluatedCharacterStateSnapshot? lastEvalSnap = null;
             isChainActiveAtTime = (sampleTime, chainName) =>
             {
+                if (softTissueClaimedChains is not null && softTissueClaimedChains.Contains(chainName))
+                    return false;
+
                 if (lastEvalSnap is null || MathF.Abs(sampleTime - lastEvalTime) > 1e-6f)
                 {
                     lastEvalTime = sampleTime;
@@ -935,6 +1264,11 @@ public sealed class CharacterStageController
                 {
                     actor.Player.ApplyEvaluatedState(charState, skelWorld, wt.Scale);
                     ApplyBakedRagdollAtTime(actor, sampleTime, duration);
+                    if (actor.Track.SoftTissue is { Enabled: true } &&
+                        actor.BakedSoftTissue.BonePoseCache is { IsEmpty: false } stBoneCache)
+                    {
+                        actor.Player.ApplyBakedBonePoseCache(stBoneCache, sampleTime);
+                    }
                 }
                 else
                 {
@@ -1021,11 +1355,81 @@ public sealed class CharacterStageController
         return sb.ToString();
     }
 
+    private string ComputeSoftTissueCacheKey(
+        RuntimeActor actor,
+        CompiledCharacterTrack compiledChar,
+        CompiledTimeline timeline,
+        string expectedRagdollKey,
+        string propColliderFingerprint)
+    {
+        var cfg = actor.Track.SoftTissue ?? new CharacterSoftTissueSettings();
+        if (!cfg.Enabled || cfg.GlobalIntensity <= 1e-4f)
+            return string.Empty;
+
+        var sb = new StringBuilder(384);
+        sb.Append("st#").Append(actor.ModelPath).Append('|')
+          .Append(actor.ManualSoftTissueRevision).Append('|')
+          .Append(timeline.TotalDuration.ToString("F3", CultureInfo.InvariantCulture)).Append('|')
+          .Append(cfg.ComputeFingerprint()).Append('|')
+          .Append(expectedRagdollKey).Append('|')
+          .Append(propColliderFingerprint).Append('|')
+          .Append(actor.Track.InitialTransform.Position.X.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+          .Append(actor.Track.InitialTransform.Position.Y.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+          .Append(actor.Track.InitialTransform.Position.Z.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+          .Append(actor.Track.InitialTransform.PitchDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
+          .Append(actor.Track.InitialTransform.YawDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
+          .Append(actor.Track.InitialTransform.RollDegrees.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
+          .Append(actor.Track.InitialTransform.Scale.ToString("F3", CultureInfo.InvariantCulture)).Append('|')
+          .Append(actor.Track.EnableRootMotion ? '1' : '0').Append('|')
+          .Append(actor.Track.ScaleRootMotionWithCharacterScale ? '1' : '0').Append('|')
+          .Append(TransformCueEvaluator.ComputeFingerprint(actor.Track.TransformCues)).Append('|');
+        AppendLayersFingerprint(sb, compiledChar);
+
+        if (cfg.CollideWithOtherCharacters && timeline.CharacterTracks.Count >= 2)
+        {
+            sb.Append("|OTHERS:");
+            for (var i = 0; i < timeline.CharacterTracks.Count; i++)
+            {
+                var otherChar = timeline.CharacterTracks[i];
+                var ot = otherChar.Track;
+                if (string.Equals(ot.TrackId, actor.TrackId, StringComparison.Ordinal))
+                    continue;
+                if (!ot.Visible || ot.Muted)
+                    continue;
+
+                sb.Append(ot.TrackId).Append('(')
+                  .Append(ot.InitialTransform.Position.X.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
+                  .Append(ot.InitialTransform.Position.Y.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
+                  .Append(ot.InitialTransform.Position.Z.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
+                  .Append(ot.InitialTransform.YawDegrees.ToString("F1", CultureInfo.InvariantCulture)).Append(',')
+                  .Append(ot.InitialTransform.Scale.ToString("F2", CultureInfo.InvariantCulture)).Append('|')
+                  .Append(TransformCueEvaluator.ComputeFingerprint(ot.TransformCues)).Append('|');
+                AppendLayersFingerprint(sb, otherChar);
+                sb.Append(");");
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private static string ComputeCustomBonesFingerprint(IReadOnlyList<string>? customBones)
+    {
+        if (customBones is null || customBones.Count == 0)
+            return string.Empty;
+
+        return string.Join(",", customBones
+            .Where(b => !string.IsNullOrWhiteSpace(b))
+            .Select(b => b.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(b => b, StringComparer.OrdinalIgnoreCase));
+    }
+
     private static string ComputeSecondaryMotionCacheKey(
         RuntimeActor actor,
         CompiledCharacterTrack compiledChar,
         float totalTimelineDuration,
-        string expectedRagdollKey)
+        string expectedRagdollKey,
+        string expectedSoftTissueKey)
     {
         var sb = new StringBuilder(256);
         sb.Append(actor.ModelPath).Append('|')
@@ -1034,6 +1438,7 @@ public sealed class CharacterStageController
           .Append(actor.Track.SecondaryMotion.ComputeFingerprint()).Append('|')
           .Append(CharacterStateCueEvaluator.ComputePhysicsCuesFingerprint(actor.Track)).Append('|')
           .Append(expectedRagdollKey).Append('|')
+          .Append(expectedSoftTissueKey).Append('|')
           .Append(actor.Track.InitialTransform.Position.X.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
           .Append(actor.Track.InitialTransform.Position.Y.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
           .Append(actor.Track.InitialTransform.Position.Z.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
@@ -1193,6 +1598,9 @@ public sealed class CharacterStageController
             CompiledTrackPlayer player,
             GodotSpringBoneSkeletonAdapter springSkeletonAdapter,
             GodotRagdollSkeletonAdapter ragdollSkeletonAdapter,
+            GodotSoftTissueSkeletonAdapter softTissueSkeletonAdapter,
+            SoftTissueRigProfile softTissueProfile,
+            SoftTissueFallbackController softTissueFallback,
             IReadOnlyList<MeshInstance3D> meshes,
             int chestBoneIndex,
             int headBoneIndex,
@@ -1204,6 +1612,9 @@ public sealed class CharacterStageController
             Player = player;
             SpringSkeletonAdapter = springSkeletonAdapter;
             RagdollSkeletonAdapter = ragdollSkeletonAdapter;
+            SoftTissueSkeletonAdapter = softTissueSkeletonAdapter;
+            SoftTissueProfile = softTissueProfile;
+            SoftTissueFallback = softTissueFallback;
             Meshes = meshes;
             ChestBoneIndex = chestBoneIndex;
             HeadBoneIndex = headBoneIndex;
@@ -1222,6 +1633,10 @@ public sealed class CharacterStageController
         public CompiledTrackPlayer Player { get; }
         public GodotSpringBoneSkeletonAdapter SpringSkeletonAdapter { get; }
         public GodotRagdollSkeletonAdapter RagdollSkeletonAdapter { get; }
+        public GodotSoftTissueSkeletonAdapter SoftTissueSkeletonAdapter { get; }
+        public SoftTissueRigProfile SoftTissueProfile { get; set; }
+        public SoftTissueFallbackController SoftTissueFallback { get; }
+        public string CustomSoftTissueBonesKey { get; set; } = string.Empty;
         public IReadOnlyList<MeshInstance3D> Meshes { get; }
         public int ChestBoneIndex { get; }
         public int HeadBoneIndex { get; }
@@ -1230,6 +1645,9 @@ public sealed class CharacterStageController
         public int ManualBakeRevision { get; set; }
         public string ExpectedBakeKey { get; set; } = string.Empty;
         public BakedBonePoseCache? BakedSecondaryMotion { get; set; }
+        public int ManualSoftTissueRevision { get; set; }
+        public string ExpectedSoftTissueKey { get; set; } = string.Empty;
+        public SoftTissueBakeResult BakedSoftTissue { get; set; } = SoftTissueBakeResult.Empty;
         public int ManualRagdollRevision { get; set; }
         public string ExpectedRagdollKey { get; set; } = string.Empty;
         public string BakedRagdollKey { get; set; } = string.Empty;

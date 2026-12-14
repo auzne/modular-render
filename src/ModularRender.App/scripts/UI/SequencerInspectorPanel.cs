@@ -121,6 +121,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     public event Action<SceneTransformCueTargetKind, string>? AddTransformCueRequested;
     public event Action<float>? JumpToTimeRequested;
     public event Action<string>? RebakeSecondaryMotionRequested;
+    public event Action<string>? RebakeSoftTissueRequested;
     public event Action<string>? RebakeRagdollRequested;
     public event Action? RebakeContactPhysicsRequested;
 

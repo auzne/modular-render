@@ -165,7 +165,16 @@ public sealed class LookbookViewportController
                         var surfaceCount = mesh.GetSurfaceCount();
                         for (var s = 0; s < surfaceCount; s++)
                         {
-                            if (meshes[i].GetActiveMaterial(s) is StandardMaterial3D stdMat)
+                            var activeMat = meshes[i].GetActiveMaterial(s);
+                            if (activeMat is ShaderMaterial sm && SoftTissueFallbackController.IsSoftTissueShaderMaterial(sm))
+                            {
+                                SoftTissueFallbackController.SyncLookbookToSoftTissueMaterial(
+                                    sm,
+                                    state,
+                                    track.TintColor,
+                                    hasAuthoredTexturedMaterials);
+                            }
+                            else if (activeMat is StandardMaterial3D stdMat)
                             {
                                 stdMat.DiffuseMode = state.UseToonShading
                                     ? BaseMaterial3D.DiffuseModeEnum.Toon
@@ -187,23 +196,32 @@ public sealed class LookbookViewportController
             for (var i = 0; i < meshes.Count; i++)
             {
                 var meshInst = meshes[i];
-                var hasHiddenSurface = false;
+                var hasSpecialSurfaceOverride = false;
                 if (meshInst.Mesh is Mesh m)
                 {
                     var sc = m.GetSurfaceCount();
                     for (var s = 0; s < sc; s++)
                     {
-                        if (LoadedCharacterRig.IsHiddenSurfaceMaterial(meshInst.GetSurfaceOverrideMaterial(s)))
+                        var surfMat = meshInst.GetSurfaceOverrideMaterial(s);
+                        if (LoadedCharacterRig.IsHiddenSurfaceMaterial(surfMat))
                         {
-                            hasHiddenSurface = true;
-                            break;
+                            hasSpecialSurfaceOverride = true;
+                        }
+                        else if (surfMat is ShaderMaterial sm && SoftTissueFallbackController.IsSoftTissueShaderMaterial(sm))
+                        {
+                            hasSpecialSurfaceOverride = true;
+                            SoftTissueFallbackController.SyncLookbookToSoftTissueMaterial(
+                                sm,
+                                state,
+                                track.TintColor,
+                                hasAuthoredTexturedMaterials);
                         }
                     }
                 }
 
-                if (hasHiddenSurface)
+                if (hasSpecialSurfaceOverride)
                 {
-                    // Avoid whole-mesh MaterialOverride overriding hidden surfaces on merged glTF/VRM meshes.
+                    // Avoid whole-mesh MaterialOverride overriding hidden or soft-tissue shader surfaces.
                     if (meshInst.MaterialOverride is not null)
                         meshInst.MaterialOverride = null;
                 }

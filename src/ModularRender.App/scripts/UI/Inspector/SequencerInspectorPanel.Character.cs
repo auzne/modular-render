@@ -70,6 +70,22 @@ public sealed partial class SequencerInspectorPanel
         ContactPhysicsReactionMode.KinematicOnly
     ];
 
+    private static readonly SoftTissueFallbackMode[] SoftTissueFallbackModeOrder =
+    [
+        SoftTissueFallbackMode.Auto,
+        SoftTissueFallbackMode.Off,
+        SoftTissueFallbackMode.Force
+    ];
+
+    private static readonly SoftTissueRegion[] SoftTissueRegionOrder =
+    [
+        SoftTissueRegion.Breasts,
+        SoftTissueRegion.Glutes,
+        SoftTissueRegion.Belly,
+        SoftTissueRegion.Thighs,
+        SoftTissueRegion.Custom
+    ];
+
     private Button _addCharStateCueBtn = null!;
     private Button _addCharRagdollSpanBtn = null!;
     private Button _addCharLayerBtn = null!;
@@ -90,6 +106,35 @@ public sealed partial class SequencerInspectorPanel
     private SpinBox _charContactKnockdownDurSpin = null!;
     private CheckBox _charContactIgnoreSyncCheck = null!;
     private Button _charRebakeContactBtn = null!;
+
+    // Soft-Tissue / Flesh Physics section (Step 4.2)
+    private Label _charSoftTissueStatusLabel = null!;
+    private CheckBox _charSoftTissueEnabledCheck = null!;
+    private VBoxContainer _charSoftTissueDetailsBox = null!;
+    private SpinBox _charSoftTissueIntensitySpin = null!;
+    private SpinBox _charSoftTissueCompressionSpin = null!;
+    private SpinBox _charSoftTissueFpsSpin = null!;
+    private CheckBox _charSoftTissueCollideArmsCheck = null!;
+    private CheckBox _charSoftTissueCollidePropsCheck = null!;
+    private CheckBox _charSoftTissueCollideCharsCheck = null!;
+    private OptionButton _charSoftTissueFallbackOption = null!;
+    private SpinBox _charSoftTissueFallbackIntensitySpin = null!;
+    private OptionButton _charSoftTissueRegionOption = null!;
+    private CheckBox _charSoftTissueRegionEnabledCheck = null!;
+    private SpinBox _charSoftTissueRegionStiffnessSpin = null!;
+    private SpinBox _charSoftTissueRegionDampingSpin = null!;
+    private SpinBox _charSoftTissueRegionBounceSpin = null!;
+    private SpinBox _charSoftTissueRegionGravitySpin = null!;
+    private SpinBox _charSoftTissueRegionSquashSpin = null!;
+    private SpinBox _charSoftTissueRegionAngleSpin = null!;
+    private LineEdit _charSoftTissueCustomBonesEdit = null!;
+    private VBoxContainer _charSoftTissueBonesSection = null!;
+    private Button _charSoftTissueBonesToggleBtn = null!;
+    private Tree _charSoftTissueBonesTree = null!;
+    private Button _charRebakeSoftTissueBtn = null!;
+    private IReadOnlyList<SoftTissueBoneInfo> _currentSoftTissueBones = [];
+    private bool _softTissueBonesExpanded = true;
+    private SoftTissueRegion _selectedSoftTissueRegion = SoftTissueRegion.Breasts;
 
 
     // Character Timeline Layer section
@@ -511,6 +556,194 @@ public sealed partial class SequencerInspectorPanel
 
         _charBox.AddChild(new HSeparator());
 
+        // --- Soft-Tissue / Flesh Physics (Step 4.2) ---
+        _charBox.AddChild(new Label
+        {
+            Text = Loc.T("sequencer_inspector.soft_tissue_section_header"),
+            Modulate = new Color(0.96f, 0.68f, 0.78f)
+        });
+
+        _charSoftTissueStatusLabel = new Label
+        {
+            Text = Loc.T("sequencer_inspector.soft_tissue_status_disabled_boneless"),
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Modulate = new Color(0.72f, 0.78f, 0.86f)
+        };
+        _charBox.AddChild(_charSoftTissueStatusLabel);
+
+        _charSoftTissueEnabledCheck = new CheckBox
+        {
+            Text = Loc.T("sequencer_inspector.soft_tissue_enabled"),
+            TooltipText = Loc.T("sequencer_inspector.soft_tissue_enabled_tooltip")
+        };
+        _charSoftTissueEnabledCheck.Toggled += _ => ApplyCharacterFromUi();
+        _charBox.AddChild(_charSoftTissueEnabledCheck);
+
+        _charSoftTissueDetailsBox = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Visible = false
+        };
+        _charBox.AddChild(_charSoftTissueDetailsBox);
+
+        var stPresetsRow = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var naturalStBtn = new Button { Text = Loc.T("sequencer_inspector.soft_tissue_preset_natural") };
+        naturalStBtn.Pressed += () => ApplySoftTissuePreset(SoftTissuePreset.Natural);
+        stPresetsRow.AddChild(naturalStBtn);
+
+        var firmStBtn = new Button { Text = Loc.T("sequencer_inspector.soft_tissue_preset_firm") };
+        firmStBtn.Pressed += () => ApplySoftTissuePreset(SoftTissuePreset.Firm);
+        stPresetsRow.AddChild(firmStBtn);
+
+        var softStBtn = new Button { Text = Loc.T("sequencer_inspector.soft_tissue_preset_soft") };
+        softStBtn.Pressed += () => ApplySoftTissuePreset(SoftTissuePreset.Soft);
+        stPresetsRow.AddChild(softStBtn);
+
+        var stylizedStBtn = new Button { Text = Loc.T("sequencer_inspector.soft_tissue_preset_stylized") };
+        stylizedStBtn.Pressed += () => ApplySoftTissuePreset(SoftTissuePreset.Stylized);
+        stPresetsRow.AddChild(stylizedStBtn);
+
+        var subtleStBtn = new Button { Text = Loc.T("sequencer_inspector.soft_tissue_preset_subtle") };
+        subtleStBtn.Pressed += () => ApplySoftTissuePreset(SoftTissuePreset.Subtle);
+        stPresetsRow.AddChild(subtleStBtn);
+        _charSoftTissueDetailsBox.AddChild(stPresetsRow);
+
+        _charSoftTissueIntensitySpin = new SpinBox { MinValue = 0.0, MaxValue = 2.5, Step = 0.05, Value = 1.0, Suffix = "x" };
+        _charSoftTissueIntensitySpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.soft_tissue_intensity"), _charSoftTissueIntensitySpin));
+
+        _charSoftTissueCompressionSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Value = 1.0, Suffix = "x" };
+        _charSoftTissueCompressionSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.soft_tissue_compression"), _charSoftTissueCompressionSpin));
+
+        _charSoftTissueFpsSpin = new SpinBox { MinValue = 24, MaxValue = 120, Step = 6, Value = 60, Suffix = "Hz" };
+        _charSoftTissueFpsSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_bake_rate"), _charSoftTissueFpsSpin));
+
+        var stColRow = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _charSoftTissueCollideArmsCheck = new CheckBox { Text = Loc.T("sequencer_inspector.soft_tissue_collide_arms") };
+        _charSoftTissueCollideArmsCheck.Toggled += _ => ApplyCharacterFromUi();
+        stColRow.AddChild(_charSoftTissueCollideArmsCheck);
+
+        _charSoftTissueCollidePropsCheck = new CheckBox { Text = Loc.T("sequencer_inspector.soft_tissue_collide_props") };
+        _charSoftTissueCollidePropsCheck.Toggled += _ => ApplyCharacterFromUi();
+        stColRow.AddChild(_charSoftTissueCollidePropsCheck);
+
+        _charSoftTissueCollideCharsCheck = new CheckBox { Text = Loc.T("sequencer_inspector.soft_tissue_collide_chars") };
+        _charSoftTissueCollideCharsCheck.Toggled += _ => ApplyCharacterFromUi();
+        stColRow.AddChild(_charSoftTissueCollideCharsCheck);
+        _charSoftTissueDetailsBox.AddChild(stColRow);
+
+        _charSoftTissueFallbackOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _charSoftTissueFallbackOption.AddItem(Loc.T("sequencer_inspector.soft_tissue_fallback_auto"), 0);
+        _charSoftTissueFallbackOption.AddItem(Loc.T("sequencer_inspector.soft_tissue_fallback_off"), 1);
+        _charSoftTissueFallbackOption.AddItem(Loc.T("sequencer_inspector.soft_tissue_fallback_force"), 2);
+        _charSoftTissueFallbackOption.ItemSelected += _ => ApplyCharacterFromUi();
+        _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.soft_tissue_fallback_mode"), _charSoftTissueFallbackOption));
+
+        _charSoftTissueFallbackIntensitySpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Value = 0.75, Suffix = "x" };
+        _charSoftTissueFallbackIntensitySpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.soft_tissue_fallback_intensity"), _charSoftTissueFallbackIntensitySpin));
+
+        _charSoftTissueRegionOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _charSoftTissueRegionOption.AddItem(Loc.T("sequencer_inspector.soft_tissue_region_breasts"), 0);
+        _charSoftTissueRegionOption.AddItem(Loc.T("sequencer_inspector.soft_tissue_region_glutes"), 1);
+        _charSoftTissueRegionOption.AddItem(Loc.T("sequencer_inspector.soft_tissue_region_belly"), 2);
+        _charSoftTissueRegionOption.AddItem(Loc.T("sequencer_inspector.soft_tissue_region_thighs"), 3);
+        _charSoftTissueRegionOption.AddItem(Loc.T("sequencer_inspector.soft_tissue_region_custom"), 4);
+        _charSoftTissueRegionOption.ItemSelected += idx =>
+        {
+            if (idx >= 0 && idx < SoftTissueRegionOrder.Length)
+            {
+                _selectedSoftTissueRegion = SoftTissueRegionOrder[idx];
+                RefreshSoftTissueRegionFields();
+            }
+        };
+        _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.soft_tissue_region"), _charSoftTissueRegionOption));
+
+        _charSoftTissueRegionEnabledCheck = new CheckBox { Text = Loc.T("sequencer_inspector.soft_tissue_region_enabled") };
+        _charSoftTissueRegionEnabledCheck.Toggled += _ => ApplyCharacterFromUi();
+        _charSoftTissueDetailsBox.AddChild(_charSoftTissueRegionEnabledCheck);
+
+        _charSoftTissueRegionStiffnessSpin = new SpinBox { MinValue = 0.1, MaxValue = 5.0, Step = 0.05, Suffix = "x" };
+        _charSoftTissueRegionStiffnessSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_stiffness"), _charSoftTissueRegionStiffnessSpin));
+
+        _charSoftTissueRegionDampingSpin = new SpinBox { MinValue = 0.05, MaxValue = 3.0, Step = 0.05, Suffix = "x" };
+        _charSoftTissueRegionDampingSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.soft_tissue_damping"), _charSoftTissueRegionDampingSpin));
+
+        _charSoftTissueRegionBounceSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.5, Step = 0.05, Suffix = "x" };
+        _charSoftTissueRegionBounceSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.soft_tissue_bounce"), _charSoftTissueRegionBounceSpin));
+
+        _charSoftTissueRegionGravitySpin = new SpinBox { MinValue = 0.0, MaxValue = 2.5, Step = 0.05, Suffix = "x" };
+        _charSoftTissueRegionGravitySpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.soft_tissue_gravity_sag"), _charSoftTissueRegionGravitySpin));
+
+        _charSoftTissueRegionSquashSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Suffix = "x" };
+        _charSoftTissueRegionSquashSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.soft_tissue_squash_stretch"), _charSoftTissueRegionSquashSpin));
+
+        _charSoftTissueRegionAngleSpin = new SpinBox { MinValue = 0.0, MaxValue = 45.0, Step = 1.0, Suffix = "deg" };
+        _charSoftTissueRegionAngleSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.soft_tissue_max_angle"), _charSoftTissueRegionAngleSpin));
+
+        _charSoftTissueCustomBonesEdit = new LineEdit
+        {
+            PlaceholderText = Loc.T("sequencer_inspector.soft_tissue_custom_bones_placeholder"),
+            TooltipText = Loc.T("sequencer_inspector.soft_tissue_custom_bones_tooltip"),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _charSoftTissueCustomBonesEdit.TextSubmitted += _ => ApplyCharacterFromUi();
+        _charSoftTissueCustomBonesEdit.FocusExited += ApplyCharacterFromUi;
+        _charSoftTissueDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.soft_tissue_custom_bones"), _charSoftTissueCustomBonesEdit));
+
+        _charSoftTissueBonesSection = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Visible = false
+        };
+        _charSoftTissueBonesToggleBtn = new Button
+        {
+            Flat = true,
+            Alignment = HorizontalAlignment.Left,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _charSoftTissueBonesToggleBtn.Pressed += () =>
+        {
+            _softTissueBonesExpanded = !_softTissueBonesExpanded;
+            _charSoftTissueBonesTree.Visible = _softTissueBonesExpanded;
+            UpdateSoftTissueBonesHeaderText();
+        };
+        _charSoftTissueBonesSection.AddChild(_charSoftTissueBonesToggleBtn);
+
+        _charSoftTissueBonesTree = new Tree
+        {
+            Columns = 1,
+            HideRoot = true,
+            SelectMode = Tree.SelectModeEnum.Single,
+            CustomMinimumSize = new Vector2(0, 120),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _charSoftTissueBonesTree.ItemEdited += OnSoftTissueBoneTreeItemEdited;
+        _charSoftTissueBonesSection.AddChild(_charSoftTissueBonesTree);
+        _charSoftTissueDetailsBox.AddChild(_charSoftTissueBonesSection);
+
+        _charRebakeSoftTissueBtn = new Button
+        {
+            Text = Loc.T("sequencer_inspector.soft_tissue_rebake"),
+            TooltipText = Loc.T("sequencer_inspector.soft_tissue_rebake_tooltip")
+        };
+        _charRebakeSoftTissueBtn.Pressed += () =>
+        {
+            if (_selection.TrackId is string tid)
+                RebakeSoftTissueRequested?.Invoke(tid);
+        };
+        _charSoftTissueDetailsBox.AddChild(_charRebakeSoftTissueBtn);
+
+        _charBox.AddChild(new HSeparator());
+
         _addCharStateCueBtn = new Button
         {
             Text = Loc.T("sequencer_inspector.add_part_cue"),
@@ -772,6 +1005,83 @@ public sealed partial class SequencerInspectorPanel
             _charContactStatusLabel.Modulate = new Color(0.86f, 0.84f, 0.62f);
         }
 
+        var st = track.SoftTissue ?? new CharacterSoftTissueSettings();
+        _charSoftTissueEnabledCheck.ButtonPressed = st.Enabled;
+        _charSoftTissueDetailsBox.Visible = st.Enabled;
+        _charSoftTissueIntensitySpin.Value = st.GlobalIntensity;
+        _charSoftTissueCompressionSpin.Value = st.CompressionStrength;
+        _charSoftTissueFpsSpin.Value = st.SimulationFps;
+        _charSoftTissueCollideArmsCheck.ButtonPressed = st.CollideWithSelfArms;
+        _charSoftTissueCollidePropsCheck.ButtonPressed = st.CollideWithProps;
+        _charSoftTissueCollideCharsCheck.ButtonPressed = st.CollideWithOtherCharacters;
+        var fbIdx = Array.IndexOf(SoftTissueFallbackModeOrder, st.BonelessFallbackMode);
+        _charSoftTissueFallbackOption.Selected = fbIdx >= 0 ? fbIdx : 0;
+        _charSoftTissueFallbackIntensitySpin.Value = st.BonelessFallbackIntensity;
+        var regIdx = Array.IndexOf(SoftTissueRegionOrder, _selectedSoftTissueRegion);
+        _charSoftTissueRegionOption.Selected = regIdx >= 0 ? regIdx : 0;
+        ApplyRegionSettingsToSpinners(st.GetRegionSettings(_selectedSoftTissueRegion));
+        _charSoftTissueCustomBonesEdit.Text = st.CustomBoneNames is { Count: > 0 }
+            ? string.Join(", ", st.CustomBoneNames)
+            : string.Empty;
+
+        var stStatus = physStatus is SecondaryMotionActorStatus stParent ? stParent.SoftTissueStatus : default;
+        if (!st.Enabled)
+        {
+            _charSoftTissueStatusLabel.Text = stStatus.DiscoveredBoneCount > 0
+                ? Loc.Format("sequencer_inspector.soft_tissue_status_disabled_bones", stStatus.DiscoveredBoneCount)
+                : Loc.T("sequencer_inspector.soft_tissue_status_disabled_boneless");
+            _charSoftTissueStatusLabel.Modulate = new Color(0.68f, 0.76f, 0.84f);
+        }
+        else if (stStatus.IsBaked)
+        {
+            if (stStatus.BakedBoneCount > 0 && stStatus.BakedVirtualZoneCount > 0)
+            {
+                _charSoftTissueStatusLabel.Text = Loc.Format(
+                    "sequencer_inspector.soft_tissue_status_baked_hybrid",
+                    stStatus.BakedFrameCount,
+                    MathF.Round(stStatus.BakedFps),
+                    stStatus.BakedBoneCount,
+                    stStatus.BakedVirtualZoneCount,
+                    stStatus.ColliderContactCount);
+            }
+            else if (stStatus.BakedBoneCount > 0)
+            {
+                _charSoftTissueStatusLabel.Text = Loc.Format(
+                    "sequencer_inspector.soft_tissue_status_baked_bones",
+                    stStatus.BakedFrameCount,
+                    MathF.Round(stStatus.BakedFps),
+                    stStatus.BakedBoneCount,
+                    stStatus.ColliderContactCount);
+            }
+            else if (stStatus.UsingBlendShapeFallback)
+            {
+                _charSoftTissueStatusLabel.Text = Loc.Format(
+                    "sequencer_inspector.soft_tissue_status_baked_blendshape",
+                    stStatus.BakedFrameCount,
+                    MathF.Round(stStatus.BakedFps),
+                    stStatus.BakedVirtualZoneCount,
+                    stStatus.ColliderContactCount);
+            }
+            else
+            {
+                _charSoftTissueStatusLabel.Text = Loc.Format(
+                    "sequencer_inspector.soft_tissue_status_baked_shader",
+                    stStatus.BakedFrameCount,
+                    MathF.Round(stStatus.BakedFps),
+                    stStatus.BakedVirtualZoneCount,
+                    stStatus.ColliderContactCount);
+            }
+
+            _charSoftTissueStatusLabel.Modulate = new Color(0.96f, 0.72f, 0.82f);
+        }
+        else
+        {
+            _charSoftTissueStatusLabel.Text = Loc.T("sequencer_inspector.soft_tissue_status_pending");
+            _charSoftTissueStatusLabel.Modulate = new Color(0.86f, 0.84f, 0.62f);
+        }
+
+        RebuildSoftTissueBonesTree(stStatus.Bones ?? [], st);
+
         _removeCharBtn.Disabled = _project.CharacterTracks.Count <= 1;
     }
 
@@ -878,11 +1188,203 @@ public sealed partial class SequencerInspectorPanel
                 HoldKnockdownUntilEnd = _charContactHoldKnockdownCheck.ButtonPressed,
                 KnockdownDurationSeconds = (float)_charContactKnockdownDurSpin.Value,
                 IgnoreSyncedPartners = _charContactIgnoreSyncCheck.ButtonPressed
-            }
+            },
+            SoftTissue = BuildSoftTissueFromUi(existing.SoftTissue ?? new CharacterSoftTissueSettings())
         };
 
-        if (bodyTypesChanged || updated != existing)
+        var softTissueCustomChanged = !((existing.SoftTissue?.CustomBoneNames ?? []).SequenceEqual(updated.SoftTissue.CustomBoneNames, StringComparer.Ordinal));
+        if (bodyTypesChanged || softTissueCustomChanged || updated != existing)
             _history.Execute(new UpdateCharacterTrackCommand(_project, updated));
+    }
+
+    private CharacterSoftTissueSettings BuildSoftTissueFromUi(CharacterSoftTissueSettings existing)
+    {
+        var customBones = ParseCsvBoneNames(_charSoftTissueCustomBonesEdit.Text);
+        var customUnchanged = (existing.CustomBoneNames ?? []).SequenceEqual(customBones, StringComparer.Ordinal);
+        var updatedRegion = existing.GetRegionSettings(_selectedSoftTissueRegion) with
+        {
+            Enabled = _charSoftTissueRegionEnabledCheck.ButtonPressed,
+            Stiffness = (float)_charSoftTissueRegionStiffnessSpin.Value,
+            Damping = (float)_charSoftTissueRegionDampingSpin.Value,
+            Bounce = (float)_charSoftTissueRegionBounceSpin.Value,
+            GravitySag = (float)_charSoftTissueRegionGravitySpin.Value,
+            SquashStretch = (float)_charSoftTissueRegionSquashSpin.Value,
+            MaxAngleDegrees = (float)_charSoftTissueRegionAngleSpin.Value
+        };
+
+        var next = existing with
+        {
+            Enabled = _charSoftTissueEnabledCheck.ButtonPressed,
+            GlobalIntensity = (float)_charSoftTissueIntensitySpin.Value,
+            CompressionStrength = (float)_charSoftTissueCompressionSpin.Value,
+            SimulationFps = Math.Clamp((int)Math.Round(_charSoftTissueFpsSpin.Value), 24, 120),
+            CollideWithSelfArms = _charSoftTissueCollideArmsCheck.ButtonPressed,
+            CollideWithProps = _charSoftTissueCollidePropsCheck.ButtonPressed,
+            CollideWithOtherCharacters = _charSoftTissueCollideCharsCheck.ButtonPressed,
+            BonelessFallbackMode = _charSoftTissueFallbackOption.Selected >= 0 && _charSoftTissueFallbackOption.Selected < SoftTissueFallbackModeOrder.Length
+                ? SoftTissueFallbackModeOrder[_charSoftTissueFallbackOption.Selected]
+                : SoftTissueFallbackMode.Auto,
+            BonelessFallbackIntensity = (float)_charSoftTissueFallbackIntensitySpin.Value,
+            CustomBoneNames = customUnchanged ? (existing.CustomBoneNames ?? []) : customBones
+        };
+
+        return _selectedSoftTissueRegion switch
+        {
+            SoftTissueRegion.Breasts => next with { Breasts = updatedRegion },
+            SoftTissueRegion.Glutes => next with { Glutes = updatedRegion },
+            SoftTissueRegion.Belly => next with { Belly = updatedRegion },
+            SoftTissueRegion.Thighs => next with { Thighs = updatedRegion },
+            _ => next with { Custom = updatedRegion }
+        };
+    }
+
+    private void ApplySoftTissuePreset(SoftTissuePreset preset)
+    {
+        if (_project is null || _selection.TrackId is not string tid)
+            return;
+
+        var existing = _project.TryGetCharacterTrack(tid);
+        if (existing is null)
+            return;
+
+        var prev = existing.SoftTissue ?? new CharacterSoftTissueSettings();
+        var presetSettings = CharacterSoftTissueSettings.CreatePreset(preset) with
+        {
+            CustomBoneNames = prev.CustomBoneNames,
+            DisabledBones = prev.DisabledBones,
+            SimulationFps = prev.SimulationFps,
+            CollideWithSelfArms = prev.CollideWithSelfArms,
+            CollideWithProps = prev.CollideWithProps,
+            CollideWithOtherCharacters = prev.CollideWithOtherCharacters,
+            BonelessFallbackMode = prev.BonelessFallbackMode
+        };
+
+        _history.Execute(new UpdateCharacterTrackCommand(_project, existing with { SoftTissue = presetSettings }), allowMerge: false);
+    }
+
+    private void RefreshSoftTissueRegionFields()
+    {
+        if (_project is null || _selection.TrackId is not string tid)
+            return;
+
+        var track = _project.TryGetCharacterTrack(tid);
+        if (track is null)
+            return;
+
+        var prevSuppress = _suppressEvents;
+        _suppressEvents = true;
+        try
+        {
+            ApplyRegionSettingsToSpinners((track.SoftTissue ?? new CharacterSoftTissueSettings()).GetRegionSettings(_selectedSoftTissueRegion));
+        }
+        finally
+        {
+            _suppressEvents = prevSuppress;
+        }
+    }
+
+    private void ApplyRegionSettingsToSpinners(SoftTissueRegionSettings regionCfg)
+    {
+        _charSoftTissueRegionEnabledCheck.ButtonPressed = regionCfg.Enabled;
+        _charSoftTissueRegionStiffnessSpin.Value = regionCfg.Stiffness;
+        _charSoftTissueRegionDampingSpin.Value = regionCfg.Damping;
+        _charSoftTissueRegionBounceSpin.Value = regionCfg.Bounce;
+        _charSoftTissueRegionGravitySpin.Value = regionCfg.GravitySag;
+        _charSoftTissueRegionSquashSpin.Value = regionCfg.SquashStretch;
+        _charSoftTissueRegionAngleSpin.Value = regionCfg.MaxAngleDegrees;
+    }
+
+    private void RebuildSoftTissueBonesTree(IReadOnlyList<SoftTissueBoneInfo> bones, CharacterSoftTissueSettings settings)
+    {
+        _currentSoftTissueBones = bones;
+        _charSoftTissueBonesTree.Clear();
+
+        if (bones.Count == 0)
+        {
+            _charSoftTissueBonesSection.Visible = false;
+            return;
+        }
+
+        _charSoftTissueBonesSection.Visible = true;
+        _charSoftTissueBonesTree.Visible = _softTissueBonesExpanded;
+
+        var prevSuppress = _suppressEvents;
+        _suppressEvents = true;
+        try
+        {
+            var root = _charSoftTissueBonesTree.CreateItem();
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            for (var i = 0; i < bones.Count; i++)
+            {
+                var bone = bones[i];
+                var isEnabled = !settings.IsBoneDisabled(bone.BoneName);
+                var item = _charSoftTissueBonesTree.CreateItem(root);
+                item.SetCellMode(0, TreeItem.TreeCellMode.Check);
+                item.SetEditable(0, true);
+                item.SetChecked(0, isEnabled);
+                item.SetText(0, $"{bone.BoneName} [{bone.Region}]");
+                item.SetMetadata(0, bone.BoneName);
+                item.SetCustomColor(0, isEnabled ? palette.TextPrimary : palette.TextMuted);
+            }
+
+            UpdateSoftTissueBonesHeaderText(settings);
+        }
+        finally
+        {
+            _suppressEvents = prevSuppress;
+        }
+    }
+
+    private void UpdateSoftTissueBonesHeaderText(CharacterSoftTissueSettings? settings = null)
+    {
+        var st = settings;
+        if (st is null && _project is not null && _selection.TrackId is string tid)
+            st = _project.TryGetCharacterTrack(tid)?.SoftTissue;
+
+        var total = _currentSoftTissueBones.Count;
+        var enabled = st is null ? total : _currentSoftTissueBones.Count(b => !st.IsBoneDisabled(b.BoneName));
+        var arrow = _softTissueBonesExpanded ? "v" : ">";
+        _charSoftTissueBonesToggleBtn.Text = Loc.Format("sequencer_inspector.soft_tissue_bones_header", arrow, enabled, total);
+    }
+
+    private void OnSoftTissueBoneTreeItemEdited()
+    {
+        if (_suppressEvents || _project is null || _selection.TrackId is not string tid)
+            return;
+
+        var edited = _charSoftTissueBonesTree.GetEdited();
+        if (edited is null)
+            return;
+
+        var existing = _project.TryGetCharacterTrack(tid);
+        if (existing is null)
+            return;
+
+        var boneName = edited.GetMetadata(0).AsString();
+        if (string.IsNullOrWhiteSpace(boneName))
+            return;
+
+        var st = existing.SoftTissue ?? new CharacterSoftTissueSettings();
+        var disabled = new HashSet<string>(st.DisabledBones ?? [], StringComparer.OrdinalIgnoreCase);
+        if (edited.IsChecked(0))
+            disabled.Remove(boneName);
+        else
+            disabled.Add(boneName);
+
+        var updatedList = disabled.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
+        var updatedTrack = existing with { SoftTissue = st with { DisabledBones = updatedList } };
+        _history.Execute(new UpdateCharacterTrackCommand(_project, updatedTrack), allowMerge: false);
+    }
+
+    private static string[] ParseCsvBoneNames(string? csv)
+    {
+        if (string.IsNullOrWhiteSpace(csv))
+            return [];
+
+        return csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
     }
 
     private void ApplyContactPhysicsPreset(CharacterContactPhysicsSettings preset)

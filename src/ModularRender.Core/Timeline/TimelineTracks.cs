@@ -381,6 +381,13 @@ public sealed record CharacterTrack
     public CharacterContactPhysicsSettings ContactPhysics { get; init; } = new();
 
     /// <summary>
+    /// Deterministic soft-tissue / flesh physics settings (breasts, glutes, belly, thighs jiggle bones
+    /// with collider compression and optional boneless blendshape/shader fallback).
+    /// </summary>
+    [JsonPropertyName("soft_tissue")]
+    public CharacterSoftTissueSettings SoftTissue { get; init; } = new();
+
+    /// <summary>
     /// Returns the ordered timelines for this character (index <c>0</c> = highest priority).
     /// Synthesizes a single Timeline 0 from the legacy scalar fields when <see cref="Timelines"/> is empty.
     /// </summary>
@@ -458,6 +465,9 @@ public sealed record CharacterTrack
 
         if (ContactPhysics is not null)
             errors.AddRange(ContactPhysics.Validate(TrackId));
+
+        if (SoftTissue is not null)
+            errors.AddRange(SoftTissue.Validate(TrackId));
 
         return errors;
     }

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Soft-Tissue / Flesh Physics — Breasts, Glutes, Belly & Thighs (`SoftTissueModels`, `SoftTissueSolver`, `BakedBonePoseCache`, `CharacterTrack`, `GodotSoftTissueSkeletonAdapter`, `SoftTissueFallbackController`, `CharacterStageController`, `LookbookViewportController`, `CompiledTrackPlayer`, `SequencerInspectorPanel.Character`, `MainWorkspace`, `en.json`, `pt-BR.json`)**:
+  - Extended `BakedBonePoseCache` and `CompiledTrackPlayer` with optional per-frame local bone scales so deterministic volume-preserving squash-and-stretch bakes alongside bone rotations and positions (preserved for future Step 4.4 3D Export and Step 4.5 Blender Cycles).
+  - Added `CharacterSoftTissueSettings` (`soft_tissue`), per-region `SoftTissueRegionSettings` (Breasts, Glutes, Belly, Thighs, Custom), 5 anatomical presets (**Natural**, **Firm**, **Soft**, **Stylized**, **Subtle**), and multi-format `SoftTissueRigDiscovery` automatically discovering jiggle bones and blendshapes across glTF, FBX, VRM, and MMD rigs while excluding canonical structural, facial, and costume bones.
+  - Implemented pure-C# deterministic `SoftTissueSolver` (4x sub-stepped spring-mass oscillator with elliptical anatomical limits, gravity sag, Transform Cue teleport guard, volume-preserving squash-and-stretch, self-arm / prop-chair / inter-character collider compression, and automatic SpringBone overlap suppression on claimed bones).
+  - Added deterministic boneless mesh fallback (`SoftTissueFallbackBakeCache` + `SoftTissueFallbackController`) driving auto-discovered soft-tissue blendshapes or a Gaussian-falloff vertex-displacement `.gdshader` (synchronized with Stylized/Clay/PBR Lookbook presets and hidden mesh parts) for models without jiggle bones.
+  - Added the **Soft-Tissue / Flesh Physics** section in the Character Inspector (live bake/contact summary, presets, global intensity/compression/FPS, collision toggles, boneless fallback controls, per-region tuning, custom bone input, per-bone toggle tree, and **Re-Bake Soft-Tissue**) with full `en` and `pt-BR` localization.
+
 ### Changed
 - **GitHub Releases Published as Regular Releases by Default (`.github/workflows/cd.yml`)**: Releases are now published as regular `--latest` releases instead of `--prerelease`, with a new optional `prerelease` checkbox (default `false`) on the manual `workflow_dispatch` CD run to mark a release as a pre-release.
 

@@ -410,6 +410,16 @@ public partial class MainWorkspace
                 "Secondary Motion Re-Baked",
                 $"Re-baked deterministic SpringBone cache for '{trackId}'.");
         };
+        _sequencerPanel.RebakeSoftTissueRequested += trackId =>
+        {
+            _characterStage?.ForceRebakeSoftTissue(trackId);
+            ApplyPlaybackTime(_playbackTime);
+            _sequencerPanel?.RefreshInspector();
+            _notificationsPanel?.Push(
+                NotificationLevel.Success,
+                "Soft-Tissue Physics Re-Baked",
+                $"Re-baked deterministic Soft-Tissue cache for '{trackId}'.");
+        };
         _sequencerPanel.RebakeRagdollRequested += trackId =>
         {
             _characterStage?.ForceRebakeRagdoll(trackId);

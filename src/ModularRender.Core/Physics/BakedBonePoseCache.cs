@@ -6,13 +6,14 @@ namespace ModularRender.Core.Physics;
 
 /// <summary>
 /// Engine-agnostic, deterministic per-frame bone pose cache shared by Step 3.4 Secondary Motion
-/// (SpringBone hair/cloth) and Step 3.5 Deterministic Ragdoll.
-/// Enables zero-allocation, frame-exact playback, reverse scrubbing, and CLI/video export.
+/// (SpringBone hair/cloth), Step 3.5 Deterministic Ragdoll, Step 4.1 Contact Physics, and Step 4.2 Soft-Tissue Physics.
+/// Enables zero-allocation, frame-exact playback, reverse scrubbing, and CLI/video/3D export.
 /// </summary>
 public sealed class BakedBonePoseCache
 {
     private readonly Quaternion[] _localRotations;
     private readonly Vector3[]? _localPositions;
+    private readonly Vector3[]? _localScales;
 
     public BakedBonePoseCache(
         string cacheKey,
@@ -21,7 +22,8 @@ public sealed class BakedBonePoseCache
         int frameCount,
         IReadOnlyList<string> boneNames,
         Quaternion[] localRotations,
-        Vector3[]? localPositions = null)
+        Vector3[]? localPositions = null,
+        Vector3[]? localScales = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cacheKey);
         if (!float.IsFinite(sampleFps) || sampleFps <= 0f)
@@ -38,6 +40,8 @@ public sealed class BakedBonePoseCache
             throw new ArgumentException($"Expected {expectedLength} rotation entries, got {localRotations.Length}.", nameof(localRotations));
         if (localPositions is not null && localPositions.Length != expectedLength)
             throw new ArgumentException($"Expected {expectedLength} position entries, got {localPositions.Length}.", nameof(localPositions));
+        if (localScales is not null && localScales.Length != expectedLength)
+            throw new ArgumentException($"Expected {expectedLength} scale entries, got {localScales.Length}.", nameof(localScales));
 
         CacheKey = cacheKey;
         SampleFps = sampleFps;
@@ -46,6 +50,7 @@ public sealed class BakedBonePoseCache
         BoneNames = boneNames;
         _localRotations = localRotations;
         _localPositions = localPositions;
+        _localScales = localScales;
     }
 
     public string CacheKey { get; }
@@ -54,6 +59,7 @@ public sealed class BakedBonePoseCache
     public int FrameCount { get; }
     public IReadOnlyList<string> BoneNames { get; }
     public bool HasPositions => _localPositions is not null;
+    public bool HasScales => _localScales is not null;
     public int BoneCount => BoneNames.Count;
     public float DurationSeconds => FrameCount <= 1 ? 0f : (FrameCount - 1) / SampleFps;
     public bool IsEmpty => FrameCount == 0 || BoneNames.Count == 0;
@@ -68,7 +74,23 @@ public sealed class BakedBonePoseCache
         Span<Vector3> outPositions,
         out bool wrotePositions)
     {
+        return SamplePose(timeSeconds, outRotations, outPositions, Span<Vector3>.Empty, out wrotePositions, out _);
+    }
+
+    /// <summary>
+    /// Deterministically samples interpolated local bone rotations, optional positions, and optional
+    /// squash-and-stretch scales at <paramref name="timeSeconds"/> with zero heap allocations.
+    /// </summary>
+    public bool SamplePose(
+        float timeSeconds,
+        Span<Quaternion> outRotations,
+        Span<Vector3> outPositions,
+        Span<Vector3> outScales,
+        out bool wrotePositions,
+        out bool wroteScales)
+    {
         wrotePositions = false;
+        wroteScales = false;
         var boneCount = BoneNames.Count;
         if (FrameCount == 0 || boneCount == 0 || outRotations.Length < boneCount)
             return false;
@@ -93,6 +115,13 @@ public sealed class BakedBonePoseCache
                     outPositions[i] = _localPositions[offsetA + i];
                 wrotePositions = true;
             }
+
+            if (_localScales is not null && outScales.Length >= boneCount)
+            {
+                for (var i = 0; i < boneCount; i++)
+                    outScales[i] = _localScales[offsetA + i];
+                wroteScales = true;
+            }
         }
         else if (alpha >= 1f - 1e-5f)
         {
@@ -104,6 +133,13 @@ public sealed class BakedBonePoseCache
                 for (var i = 0; i < boneCount; i++)
                     outPositions[i] = _localPositions[offsetB + i];
                 wrotePositions = true;
+            }
+
+            if (_localScales is not null && outScales.Length >= boneCount)
+            {
+                for (var i = 0; i < boneCount; i++)
+                    outScales[i] = _localScales[offsetB + i];
+                wroteScales = true;
             }
         }
         else
@@ -123,6 +159,13 @@ public sealed class BakedBonePoseCache
                     outPositions[i] = Vector3.Lerp(_localPositions[offsetA + i], _localPositions[offsetB + i], alpha);
                 wrotePositions = true;
             }
+
+            if (_localScales is not null && outScales.Length >= boneCount)
+            {
+                for (var i = 0; i < boneCount; i++)
+                    outScales[i] = Vector3.Lerp(_localScales[offsetA + i], _localScales[offsetB + i], alpha);
+                wroteScales = true;
+            }
         }
 
         return true;
@@ -131,6 +174,20 @@ public sealed class BakedBonePoseCache
     public Quaternion GetFrameBoneRotation(int frameIndex, int boneSlot)
     {
         return _localRotations[(frameIndex * BoneNames.Count) + boneSlot];
+    }
+
+    public Vector3 GetFrameBonePosition(int frameIndex, int boneSlot)
+    {
+        return _localPositions is not null
+            ? _localPositions[(frameIndex * BoneNames.Count) + boneSlot]
+            : Vector3.Zero;
+    }
+
+    public Vector3 GetFrameBoneScale(int frameIndex, int boneSlot)
+    {
+        return _localScales is not null
+            ? _localScales[(frameIndex * BoneNames.Count) + boneSlot]
+            : Vector3.One;
     }
 }
 
@@ -146,6 +203,7 @@ public sealed class BakedBonePoseCacheBuilder
     private readonly string[] _boneNames;
     private readonly Quaternion[] _rotations;
     private readonly Vector3[]? _positions;
+    private readonly Vector3[]? _scales;
 
     public BakedBonePoseCacheBuilder(
         string cacheKey,
@@ -153,7 +211,8 @@ public sealed class BakedBonePoseCacheBuilder
         float startTimeSeconds,
         int frameCount,
         IReadOnlyList<string> boneNames,
-        bool includePositions = false)
+        bool includePositions = false,
+        bool includeScales = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cacheKey);
         if (!float.IsFinite(sampleFps) || sampleFps <= 0f)
@@ -176,6 +235,12 @@ public sealed class BakedBonePoseCacheBuilder
             _rotations[i] = Quaternion.Identity;
 
         _positions = includePositions ? new Vector3[total] : null;
+        if (includeScales)
+        {
+            _scales = new Vector3[total];
+            for (var i = 0; i < total; i++)
+                _scales[i] = Vector3.One;
+        }
     }
 
     public int FrameCount => _frameCount;
@@ -197,6 +262,14 @@ public sealed class BakedBonePoseCacheBuilder
         _positions[(frameIndex * _boneNames.Length) + boneSlot] = localPosition;
     }
 
+    public void SetBoneScale(int frameIndex, int boneSlot, Vector3 localScale)
+    {
+        if (_scales is null || (uint)frameIndex >= (uint)_frameCount || (uint)boneSlot >= (uint)_boneNames.Length)
+            return;
+
+        _scales[(frameIndex * _boneNames.Length) + boneSlot] = localScale;
+    }
+
     public BakedBonePoseCache Build()
     {
         return new BakedBonePoseCache(
@@ -206,6 +279,7 @@ public sealed class BakedBonePoseCacheBuilder
             _frameCount,
             _boneNames,
             _rotations,
-            _positions);
+            _positions,
+            _scales);
     }
 }

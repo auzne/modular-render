@@ -392,6 +392,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _inspector.AddTransformCueRequested += (targetKind, targetId) => AddTransformCueAtTime(targetKind, targetId, _playbackTime);
         _inspector.JumpToTimeRequested += t => ScrubRequested?.Invoke(t);
         _inspector.RebakeSecondaryMotionRequested += trackId => RebakeSecondaryMotionRequested?.Invoke(trackId);
+        _inspector.RebakeSoftTissueRequested += trackId => RebakeSoftTissueRequested?.Invoke(trackId);
         _inspector.RebakeRagdollRequested += trackId => RebakeRagdollRequested?.Invoke(trackId);
         _inspector.RebakeContactPhysicsRequested += () => RebakeContactPhysicsRequested?.Invoke();
         _inspector.SelectionDeleted += () =>
@@ -423,6 +424,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     public event Action<bool>? CameraFollowChanged;
     public event Action<SequencerSelection>? SelectionChanged;
     public event Action<string>? RebakeSecondaryMotionRequested;
+    public event Action<string>? RebakeSoftTissueRequested;
     public event Action<string>? RebakeRagdollRequested;
     public event Action? RebakeContactPhysicsRequested;
 
