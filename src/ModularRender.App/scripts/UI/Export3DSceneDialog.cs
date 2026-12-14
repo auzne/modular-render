@@ -87,7 +87,8 @@ public sealed partial class Export3DSceneDialog : Window
         _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
 
         Title = Loc.T("export3d.title");
-        Size = new Vector2I(580, 620);
+        Size = new Vector2I(600, 610);
+        MinSize = new Vector2I(560, 560);
         Exclusive = false;
         Visible = false;
         CloseRequested += OnCloseRequested;
@@ -221,6 +222,8 @@ public sealed partial class Export3DSceneDialog : Window
 
         _writeSidecarCheck = MakeCheck(Loc.T("export3d.write_sidecar"), false);
         _writeSidecarCheck.TooltipText = Loc.T("export3d.write_sidecar_tooltip");
+        _writeSidecarCheck.ClipText = true;
+        _writeSidecarCheck.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         root.AddChild(_writeSidecarCheck);
 
         root.AddChild(new HSeparator());
@@ -245,7 +248,14 @@ public sealed partial class Export3DSceneDialog : Window
         _progressBar = new ProgressBar { MinValue = 0, MaxValue = 100, Value = 0, ShowPercentage = true };
         root.AddChild(_progressBar);
 
-        _progressLabel = new Label { Text = Loc.T("export3d.ready"), Modulate = new Color(0.8f, 0.85f, 0.92f) };
+        _progressLabel = new Label
+        {
+            Text = Loc.T("export3d.ready"),
+            Modulate = new Color(0.8f, 0.85f, 0.92f),
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+        };
         root.AddChild(_progressLabel);
 
         var actions = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End };
@@ -318,6 +328,7 @@ public sealed partial class Export3DSceneDialog : Window
         _endSpin.Value = MathF.Max(0.1f, duration);
         _progressBar.Value = 0;
         _progressLabel.Text = Loc.T("export3d.ready");
+        _progressLabel.TooltipText = string.Empty;
         UpdateOutputExtension();
         UpdateBackendStatus();
         PopupCentered();
@@ -491,18 +502,21 @@ public sealed partial class Export3DSceneDialog : Window
                 result.FramesExported,
                 result.OutputPath);
             _progressLabel.Text = msg;
+            _progressLabel.TooltipText = msg;
             _reportStatus(msg, false);
         }
         else if (result.Cancelled)
         {
             var msg = Loc.Format("export3d.cancelled", result.FramesExported);
             _progressLabel.Text = msg;
+            _progressLabel.TooltipText = msg;
             _reportStatus(msg, false);
         }
         else
         {
             var msg = Loc.Format("export3d.failed", result.ErrorMessage ?? "Unknown error");
             _progressLabel.Text = msg;
+            _progressLabel.TooltipText = msg;
             _reportStatus(msg, true);
         }
 
@@ -543,7 +557,13 @@ public sealed partial class Export3DSceneDialog : Window
 
     private CheckBox MakeCheck(string text, bool initial)
     {
-        var cb = new CheckBox { Text = text, ButtonPressed = initial };
+        var cb = new CheckBox
+        {
+            Text = text,
+            ButtonPressed = initial,
+            ClipText = true,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+        };
         cb.Toggled += _ => TrySavePersistedSettings();
         return cb;
     }
