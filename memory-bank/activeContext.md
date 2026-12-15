@@ -1,7 +1,7 @@
 # Active Context
 
 ## Current Stage
-**Phase 4 Completed (`v0.19.0`)**:
+**Phase 4 Completed (`v0.19.1`)**:
 - **Step 4.6 — Liquid Simulation Support**:
   - **Deterministic Liquid Surface Props & Baked Liquid Caches (`LiquidModels`, `LiquidShaderGenerator`, `BlenderAlembicBridge`, `SceneProp`, `ScenePropColliderExtractor`, `ProjectPackager`, `ProjectFileInventory`, `SceneExportSidecarWriter`, `BlenderCyclesBridge`)**: Added `ScenePropKind.LiquidSurface` (5 presets: Clear Pool, Ocean Waves, Calm Pond, Stylized Anime Water, Molten Lava; 4-wave Gerstner displacement + analytical normals + up to 8 deterministic character-proximity wake ripples + Fresnel/whitecap/cel/magma `.gdshader`) and `ScenePropKind.LiquidCache` (numeric `.glb`/`.gltf` Mantaflow frame sequence auto-discovery + deterministic `Clamp`/`Loop`/`PingPong`/`HideOutsideRange` evaluation, animated `.glb` morph/node caches, Alembic `.abc` with headless Blender `.abc -> .glb` preview baking, ragdoll collider exclusion, `.mrender` sequence bundling/remapping, Files dock grouped sequence frames, and Step 4.5 Cycles water transmission/wave-bump upgrade + native `bpy.ops.wm.alembic_import`).
   - **Runtime Stage, Export Parity, Inspector, Menus & Localization (`PropStageController`, `DeterministicSceneRenderer`, `Scene3DExporter`, `SequencerInspectorPanel.WorldObjects`, `TimelineSequencerPanel`, `AssetBrowserPanel`, `MainWorkspace`, `en.json`, `pt-BR.json`)**: Added LRU-cached frame swapping & live character-ripple evaluation across interactive playback, Godot deterministic render, and 3D/Cycles export; added Timeline `+ Prop`, File menu, Asset Browser, and Prop Inspector Liquid Surface & Baked Liquid Cache controls with full Undo/Redo and 100% `en`/`pt-BR` localization parity.
