@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-15
+
 ### Added
 - **Vertical Scene Flow Graph, Selected Node Border & Persistent Compatibility Map Options (`SceneFlowGraphEdit`, `AnimationGraphController`, `WorkspaceTheme`, `CompatibilityMapSettings`, `CompatibilityMapPanel`, `MainWorkspace`, `TimelineSequencerPanel.Actions`, `starter_demo.mrender`, `en.json`, `pt-BR.json`, `AppSettingsTests`)**:
   - Switched the Scene Flow Graph to a custom vertical (top-to-bottom) canvas (`SceneFlowGraphEdit`) tailored for the right-hand dock with genuine **top-center input ports** and **bottom-center output ports**, smooth vertical cubic Bezier wires with directional arrowheads, interactive port wiring & pull-to-disconnect, marquee multi-select, grid snap, cursor-anchored zoom/pan, Fit view, updated vertical node spawning/bridge-expansion and `starter_demo.mrender`, and an undoable **Arrange** (`Arrange Vertically`) action.

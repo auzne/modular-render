@@ -2,7 +2,7 @@
 
 An open-source, cross-platform 3D rendering and scene-creation studio featuring built-in modular animations and character models. Build full 3D scenes without scripting using a **Node Graph + Timeline Hybrid** workflow.
 
-> **Current Status:** **v0.19.1 (Phase 4 Complete — Coupled Character-to-Character Contact Physics, Soft-Tissue / Flesh Physics, Custom `.gdshader` Materials & Post-Processing, Native `glTF`/`USD`/`FBX` 3D Scene Export, Headless Blender Cycles Offline Path-Tracing Bridge, Deterministic Liquid Surfaces & Mantaflow/Alembic Liquid Caches, plus VRM 0.x/1.0, Native MMD `.pmx`/`.pmd`/`.vpd`/`.vmd`, `.fbx`, SpringBone, XPBD Ragdoll, Async GPU Video Export, and Signed Linux/Windows/macOS `arm64` Builds)** — see [CHANGELOG.md](CHANGELOG.md) and [memory-bank/roadmap.md](memory-bank/roadmap.md).
+> **Current Status:** **v0.20.0 (Phase 4 Complete — Coupled Character-to-Character Contact Physics, Soft-Tissue / Flesh Physics, Custom `.gdshader` Materials & Post-Processing, Native `glTF`/`USD`/`FBX` 3D Scene Export, Headless Blender Cycles Offline Path-Tracing Bridge, Deterministic Liquid Surfaces & Mantaflow/Alembic Liquid Caches, plus VRM 0.x/1.0, Native MMD `.pmx`/`.pmd`/`.vpd`/`.vmd`, `.fbx`, SpringBone, XPBD Ragdoll, Async GPU Video Export, and Signed Linux/Windows/macOS `arm64` Builds)** — see [CHANGELOG.md](CHANGELOG.md) and [memory-bank/roadmap.md](memory-bank/roadmap.md).
 
 ## Key Features
 - **No-Code Modular Animation Graph**: Chain modular animations visually in a Godot `GraphEdit` with automatic `enter`/`exit` transitions, multi-point `neutral_points` switching, crossfade blending, creator-defined typed animation parameters (`float`/`bool`/`enum`), atomic clipboard (`Ctrl/Cmd+C/V/X/D`), and project-wide Undo/Redo.

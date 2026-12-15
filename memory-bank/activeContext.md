@@ -1,7 +1,7 @@
 # Active Context
 
 ## Current Stage
-**Phase 5 In Progress (Step 5.1 Completed, `v0.19.1` + `[Unreleased]`)**:
+**Phase 5 In Progress (`v0.20.0`)**:
 - **Step 5.1 — Animation Inheritance**:
   - **Schema, Resolver, Library, Compiler & Packaging (`AnimationInheritanceResolver`, `AnimationClipOverride`, `ModularAnimation`, `AnimationClipRef`, `AnimationPackManifest`, `AnimationPackLoader`, `AnimationLibrary`, `CompatibilityGraph`, `CompiledTrack`, `SceneGraphCompiler`, `ProjectPackager`, `ProjectFileInventory`, `starter-humanoid/manifest.json`)**: Added `inherits_from` (intra-pack & cross-pack multi-level inheritance with explicit-vs-omitted override tracking, parameter merging by name, additive tag union, per-clip `SourcePackId` attribution, and cycle/depth/missing-base guards), selective body-part `clip_overrides` compiled into mirrored `CompiledClipOverride`s on `CompiledSegment`, load-order-independent `AnimationLibrary` resolution, ancestor pack bundling/inventory, standalone `.mranim` flattening, and refactored `builtin_starter/locomotion:hand_hold_walk` to inherit `locomotion:walk_casual`.
   - **Runtime Layering, Continuity, Pack Creator & Localization (`CompiledTrackPlayer`, `GltfPoseContinuityProvider`, `PackCreatorDialog`, `AssetBrowserPanel`, `NodeInspectorPanel`, `en.json`, `pt-BR.json`)**: Added zero-allocation deterministic `CompiledClipOverride` pose & face-blendshape layering during playback/crossfades/ghosts, cross-pack continuity scoring, full **Inherits From** + **Override Motion & Timing** + **Body-Part Clip Overrides** authoring and live validation in `PackCreatorDialog`, inheritance indicators in `AssetBrowserPanel` & `NodeInspectorPanel`, and 100% `en`/`pt-BR` localization parity.
