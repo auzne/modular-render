@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-15
+
 ### Added
 - **Step 5.3 — UI Improvements & Built-In Light Theme (`WorkspaceTheme`, `WorkspaceIcons`, `AppSettings`, `WorkspaceDockHost`, `MainWorkspace`, `AppSettingsOverlay`, `ProjectLauncherOverlay`, `TimelineSequencerPanel`, `SceneFlowGraphEdit`, `CompatibilityMapPanel`, `AssetBrowserPanel`, `DiagnosticsDockPanel`, `NotificationsDockPanel`, `ProjectFilesDockPanel`, `SequencerInspectorPanel`, `NodeInspectorPanel`, `ViewportTransformController`, modal dialogs, `en.json`, `pt-BR.json`, `AppSettingsTests`)**:
   - **IntelliJ New UI / Blender-Inspired Visual Polish (Step 5.3.1)**: Extended `WorkspaceThemePalette` with complete semantic elevation, hairline, hover-pill, scrollbar, badge, HUD, and custom-canvas tokens; upgraded `WorkspaceThemeManager.BuildGodotTheme(...)` across all Godot controls (`PanelContainer`, `Button`, `OptionButton`, `MenuButton`, `LineEdit`, `TextEdit`/`CodeEdit`, `SpinBox`, `CheckBox`/`CheckButton`, `TabBar`/`TabContainer`, `Tree`/`ItemList`, `PopupMenu`/`PopupPanel`/dialog `Window`s, `HSeparator`/`VSeparator`, `HSlider`/`VSlider`, `ProgressBar`, slim `HScrollBar`/`VScrollBar`) with reusable `ThemeTypeVariation`s (`WorkspaceThemeVariations`) and `SetLabelColor`; added procedural SVG iconography (`WorkspaceIcons`) for transport, toolbar, dock header controls, graph tools, checkboxes, sliders, and severity badges; and migrated all hardcoded UI colors across panels, docks, overlays, dialogs, and custom canvases to semantic palette tokens without changing the dock layout.
