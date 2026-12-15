@@ -44,6 +44,7 @@ public sealed partial class Export3DSceneDialog : Window
     private readonly CheckBox _embedTexturesCheck;
     private readonly CheckBox _writeSidecarCheck;
     private readonly LineEdit _outputPathEdit;
+    private readonly Button _browseOutputButton;
     private readonly ProgressBar _progressBar;
     private readonly Label _progressLabel;
     private readonly Button _exportButton;
@@ -87,8 +88,8 @@ public sealed partial class Export3DSceneDialog : Window
         _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
 
         Title = Loc.T("export3d.title");
-        Size = new Vector2I(600, 610);
-        MinSize = new Vector2I(560, 560);
+        Size = new Vector2I(660, 660);
+        MinSize = new Vector2I(580, 580);
         Exclusive = false;
         Visible = false;
         CloseRequested += OnCloseRequested;
@@ -239,10 +240,10 @@ public sealed partial class Export3DSceneDialog : Window
             _hasSavedOutputPath = true;
             TrySavePersistedSettings();
         };
-        var browseBtn = new Button { Text = Loc.T("common.browse") };
-        browseBtn.Pressed += OpenBrowseDialog;
+        _browseOutputButton = new Button { Text = Loc.T("common.browse") };
+        _browseOutputButton.Pressed += OpenBrowseDialog;
         pathRow.AddChild(_outputPathEdit);
-        pathRow.AddChild(browseBtn);
+        pathRow.AddChild(_browseOutputButton);
         root.AddChild(MakeRow(Loc.T("export.output_label"), pathRow));
 
         _progressBar = new ProgressBar { MinValue = 0, MaxValue = 100, Value = 0, ShowPercentage = true };
@@ -252,7 +253,8 @@ public sealed partial class Export3DSceneDialog : Window
         {
             Text = Loc.T("export3d.ready"),
             Modulate = new Color(0.8f, 0.85f, 0.92f),
-            ClipText = true,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            MaxLinesVisible = 3,
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
         };
@@ -515,7 +517,8 @@ public sealed partial class Export3DSceneDialog : Window
         else
         {
             var msg = Loc.Format("export3d.failed", result.ErrorMessage ?? "Unknown error");
-            _progressLabel.Text = msg;
+            var singleLine = msg.Replace("\r\n", " ", StringComparison.Ordinal).Replace('\n', ' ').Replace('\r', ' ').Trim();
+            _progressLabel.Text = singleLine;
             _progressLabel.TooltipText = msg;
             _reportStatus(msg, true);
         }
@@ -553,6 +556,16 @@ public sealed partial class Export3DSceneDialog : Window
         _startSpin.Editable = !busy;
         _endSpin.Editable = !busy;
         _outputPathEdit.Editable = !busy;
+        _browseOutputButton.Disabled = busy;
+        _includeCharsCheck.Disabled = busy;
+        _includePropsCheck.Disabled = busy;
+        _includeSceneryCheck.Disabled = busy;
+        _includeFloorCheck.Disabled = busy;
+        _includeCameraCheck.Disabled = busy;
+        _includeLightsCheck.Disabled = busy;
+        _includeBlendShapesCheck.Disabled = busy;
+        _embedTexturesCheck.Disabled = busy;
+        _writeSidecarCheck.Disabled = busy;
     }
 
     private CheckBox MakeCheck(string text, bool initial)

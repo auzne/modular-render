@@ -39,6 +39,7 @@ public sealed partial class ExportRenderDialog : Window
     private readonly SpinBox _startSpin;
     private readonly SpinBox _endSpin;
     private readonly LineEdit _outputPathEdit;
+    private readonly Button _browseOutputButton;
     private readonly Label _ffmpegStatusLabel;
 
     // Step 4.5 Blender Cycles controls
@@ -57,6 +58,8 @@ public sealed partial class ExportRenderDialog : Window
     private readonly CheckBox _cyclesIncludeFloorCheck;
     private readonly CheckBox _cyclesKeepStagingCheck;
     private readonly LineEdit _cyclesBlendPathEdit;
+    private readonly Button _browseBlendButton;
+    private readonly Button _clearBlendButton;
 
     private readonly ProgressBar _progressBar;
     private readonly Label _progressLabel;
@@ -74,8 +77,10 @@ public sealed partial class ExportRenderDialog : Window
     private string? _settingsPersistencePath;
     private string? _configuredFfmpegPath;
     private string? _configuredBlenderPath;
-    private string? _probedBlenderVersion;
-    private string? _probedBlenderPath;
+    private CyclesHardwareCapabilities? _cachedCyclesCaps;
+    private string? _probingBlenderPath;
+    private CyclesDevicePreference _desiredCyclesDevice = CyclesDevicePreference.AutoGpu;
+    private CyclesDenoiserMode _desiredCyclesDenoiser = CyclesDenoiserMode.OpenImageDenoise;
     private string? _defaultExportDirectory;
     private bool _useNativeFileDialogs = true;
     private bool _useAsyncPipeline = true;
@@ -115,8 +120,8 @@ public sealed partial class ExportRenderDialog : Window
         _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
 
         Title = Loc.T("export.title");
-        Size = new Vector2I(600, 620);
-        MinSize = new Vector2I(540, 500);
+        Size = new Vector2I(640, 560);
+        MinSize = new Vector2I(560, 480);
         Exclusive = false;
         Visible = false;
         CloseRequested += OnCloseRequested;
@@ -317,10 +322,10 @@ public sealed partial class ExportRenderDialog : Window
                 TrySavePersistedSettings();
             }
         };
-        var browseBtn = new Button { Text = Loc.T("common.browse") };
-        browseBtn.Pressed += OnBrowsePressed;
+        _browseOutputButton = new Button { Text = Loc.T("common.browse") };
+        _browseOutputButton.Pressed += OnBrowsePressed;
         pathRow.AddChild(_outputPathEdit);
-        pathRow.AddChild(browseBtn);
+        pathRow.AddChild(_browseOutputButton);
         root.AddChild(MakeRow(Loc.T("export.output_label"), pathRow));
 
         _ffmpegStatusLabel = new Label
@@ -365,8 +370,8 @@ public sealed partial class ExportRenderDialog : Window
         _cyclesPanel.AddChild(MakeRow(Loc.T("export.cycles_preset_label"), _cyclesPresetOption));
 
         var cyclesSamplesRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        _cyclesSamplesSpin = new SpinBox { MinValue = 1, MaxValue = 16384, Step = 8, Value = 96, Format = "%s spp", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        _cyclesBouncesSpin = new SpinBox { MinValue = 0, MaxValue = 64, Step = 1, Value = 8, Format = "%s bounces", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _cyclesSamplesSpin = new SpinBox { MinValue = 1, MaxValue = 16384, Step = 1, Rounded = true, Value = 96, Format = "%s spp", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _cyclesBouncesSpin = new SpinBox { MinValue = 0, MaxValue = 64, Step = 1, Rounded = true, Value = 8, Format = "%s bounces", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         cyclesSamplesRow.AddChild(_cyclesSamplesSpin);
         cyclesSamplesRow.AddChild(_cyclesBouncesSpin);
         _cyclesPanel.AddChild(MakeRow(Loc.T("export.cycles_samples_label"), cyclesSamplesRow));
@@ -401,23 +406,34 @@ public sealed partial class ExportRenderDialog : Window
             }
         };
 
-        _cyclesDeviceOption = new OptionButton();
-        _cyclesDeviceOption.AddItem(Loc.T("export.cycles_device_auto"), (int)CyclesDevicePreference.AutoGpu);
-        _cyclesDeviceOption.AddItem(Loc.T("export.cycles_device_cpu"), (int)CyclesDevicePreference.Cpu);
-        _cyclesDeviceOption.AddItem(Loc.T("export.cycles_device_optix"), (int)CyclesDevicePreference.OptiX);
-        _cyclesDeviceOption.AddItem(Loc.T("export.cycles_device_cuda"), (int)CyclesDevicePreference.Cuda);
-        _cyclesDeviceOption.AddItem(Loc.T("export.cycles_device_hip"), (int)CyclesDevicePreference.Hip);
-        _cyclesDeviceOption.AddItem(Loc.T("export.cycles_device_oneapi"), (int)CyclesDevicePreference.OneApi);
-        _cyclesDeviceOption.AddItem(Loc.T("export.cycles_device_metal"), (int)CyclesDevicePreference.Metal);
-        _cyclesDeviceOption.ItemSelected += _ => TrySavePersistedSettings();
+        _cyclesDeviceOption = new OptionButton
+        {
+            FitToLongestItem = false,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
+        PopulateCompatibleCyclesDevices(caps: null, _desiredCyclesDevice);
+        _cyclesDeviceOption.ItemSelected += _ =>
+        {
+            _desiredCyclesDevice = GetSelectedCyclesDevice();
+            TrySavePersistedSettings();
+        };
         _cyclesPanel.AddChild(MakeRow(Loc.T("export.cycles_device_label"), _cyclesDeviceOption));
 
         var denoiseColorRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        _cyclesDenoiserOption = new OptionButton { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        _cyclesDenoiserOption.AddItem(Loc.T("export.cycles_denoiser_oidn"), (int)CyclesDenoiserMode.OpenImageDenoise);
-        _cyclesDenoiserOption.AddItem(Loc.T("export.cycles_denoiser_optix"), (int)CyclesDenoiserMode.OptiX);
-        _cyclesDenoiserOption.AddItem(Loc.T("export.cycles_denoiser_none"), (int)CyclesDenoiserMode.None);
-        _cyclesDenoiserOption.ItemSelected += _ => TrySavePersistedSettings();
+        _cyclesDenoiserOption = new OptionButton
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            FitToLongestItem = false,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
+        PopulateCompatibleCyclesDenoisers(caps: null, _desiredCyclesDenoiser);
+        _cyclesDenoiserOption.ItemSelected += _ =>
+        {
+            _desiredCyclesDenoiser = GetSelectedCyclesDenoiser();
+            TrySavePersistedSettings();
+        };
 
         _cyclesColorMgmtOption = new OptionButton { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         _cyclesColorMgmtOption.AddItem(Loc.T("export.cycles_color_agx"), (int)CyclesColorManagementMode.AgX);
@@ -458,17 +474,17 @@ public sealed partial class ExportRenderDialog : Window
             if (!_suppressSaveSettings)
                 TrySavePersistedSettings();
         };
-        var browseBlendBtn = new Button { Text = Loc.T("common.browse") };
-        browseBlendBtn.Pressed += OnBrowseBlendPressed;
-        var clearBlendBtn = new Button { Text = Loc.T("common.clear") };
-        clearBlendBtn.Pressed += () =>
+        _browseBlendButton = new Button { Text = Loc.T("common.browse") };
+        _browseBlendButton.Pressed += OnBrowseBlendPressed;
+        _clearBlendButton = new Button { Text = Loc.T("common.clear") };
+        _clearBlendButton.Pressed += () =>
         {
             _cyclesBlendPathEdit.Text = string.Empty;
             TrySavePersistedSettings();
         };
         blendRow.AddChild(_cyclesBlendPathEdit);
-        blendRow.AddChild(browseBlendBtn);
-        blendRow.AddChild(clearBlendBtn);
+        blendRow.AddChild(_browseBlendButton);
+        blendRow.AddChild(_clearBlendButton);
         _cyclesPanel.AddChild(MakeRow(Loc.T("export.cycles_save_blend_label"), blendRow));
 
         // --- Footer: Progress & Actions ---
@@ -481,7 +497,10 @@ public sealed partial class ExportRenderDialog : Window
         {
             Text = Loc.T("export.ready"),
             Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary,
-            ClipText = true
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            MaxLinesVisible = 3,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
         };
         outerVBox.AddChild(_progressLabel);
 
@@ -520,6 +539,10 @@ public sealed partial class ExportRenderDialog : Window
         var ffmpeg = FfmpegCliVideoEncoder.DiscoverFfmpegPath(_configuredFfmpegPath);
         if (FfmpegHardwareEncoders.TryGetCachedCapabilities(ffmpeg, out var cachedCaps))
             _cachedHwCaps = cachedCaps;
+
+        var blender = BlenderCliExporter.DiscoverBlenderPath(_configuredBlenderPath);
+        if (BlenderCyclesBridge.TryGetCachedCapabilities(blender, out var cachedBlenderCaps))
+            _cachedCyclesCaps = cachedBlenderCaps;
 
         var clearedExportOverride = false;
 
@@ -601,8 +624,8 @@ public sealed partial class ExportRenderDialog : Window
         }
 
         _progressBar.Value = 0;
-        _progressLabel.Text = Loc.T("export.ready");
-        UpdateEngineUiVisibility();
+        SetProgressMessage(Loc.T("export.ready"));
+        UpdateEngineUiVisibility(recenterIfVisible: false);
         UpdateExtensionAndFfmpegBanner();
         TriggerAsyncHardwareProbe();
         TriggerAsyncBlenderProbe();
@@ -617,11 +640,42 @@ public sealed partial class ExportRenderDialog : Window
             : RenderEngineKind.GodotRealTime;
     }
 
-    private void UpdateEngineUiVisibility()
+    private void UpdateEngineUiVisibility(bool recenterIfVisible = true)
     {
         var isCycles = GetSelectedEngine() == RenderEngineKind.BlenderCycles;
         _cyclesPanel.Visible = isCycles;
         UpdateBlenderStatusLabel();
+        AdjustDialogSizeForEngine(isCycles, recenterIfVisible);
+    }
+
+    private void AdjustDialogSizeForEngine(bool isCycles, bool recenterIfVisible)
+    {
+        var target = isCycles ? new Vector2I(680, 840) : new Vector2I(640, 560);
+        if (!_isHeadless)
+        {
+            try
+            {
+                var usable = DisplayServer.ScreenGetUsableRect(CurrentScreen).Size;
+                if (usable.X > 400 && usable.Y > 400)
+                {
+                    target = new Vector2I(
+                        Math.Min(target.X, usable.X - 60),
+                        Math.Min(target.Y, usable.Y - 80));
+                }
+            }
+            catch (Exception)
+            {
+                // Keep default target size if screen rect is unavailable.
+            }
+        }
+
+        target = new Vector2I(Math.Max(MinSize.X, target.X), Math.Max(MinSize.Y, target.Y));
+        if (Size != target)
+        {
+            Size = target;
+            if (recenterIfVisible && Visible)
+                MoveToCenter();
+        }
     }
 
     private void UpdateBlenderStatusLabel()
@@ -635,11 +689,17 @@ public sealed partial class ExportRenderDialog : Window
             return;
         }
 
-        var versionTag = string.Equals(_probedBlenderPath, blenderPath, StringComparison.OrdinalIgnoreCase) &&
-                         !string.IsNullOrWhiteSpace(_probedBlenderVersion)
-            ? _probedBlenderVersion
+        var activeCaps = _cachedCyclesCaps is not null &&
+                         string.Equals(_cachedCyclesCaps.BlenderPath, Path.GetFullPath(blenderPath), StringComparison.OrdinalIgnoreCase)
+            ? _cachedCyclesCaps
+            : null;
+        var versionTag = !string.IsNullOrWhiteSpace(activeCaps?.BlenderVersion)
+            ? activeCaps!.BlenderVersion!
             : "Blender";
-        _cyclesStatusLabel.Text = Loc.Format("export.cycles_blender_ready", versionTag, blenderPath);
+        var gpuInfo = activeCaps is not null
+            ? activeCaps.FormatSummary()
+            : "GPU: probing...";
+        _cyclesStatusLabel.Text = Loc.Format("export.cycles_blender_ready_detail", versionTag, gpuInfo, blenderPath);
         _cyclesStatusLabel.Modulate = palette.SeveritySuccess;
     }
 
@@ -648,31 +708,156 @@ public sealed partial class ExportRenderDialog : Window
         var blenderPath = BlenderCliExporter.DiscoverBlenderPath(_configuredBlenderPath);
         if (string.IsNullOrWhiteSpace(blenderPath))
         {
+            RefreshCompatibleCyclesOptionsFromCache(null);
             UpdateBlenderStatusLabel();
             return;
         }
 
-        if (string.Equals(_probedBlenderPath, blenderPath, StringComparison.OrdinalIgnoreCase) &&
-            !string.IsNullOrWhiteSpace(_probedBlenderVersion))
+        var fullPath = Path.GetFullPath(blenderPath);
+        if (BlenderCyclesBridge.TryGetCachedCapabilities(fullPath, out var cached))
         {
+            _cachedCyclesCaps = cached;
+            RefreshCompatibleCyclesOptionsFromCache(cached);
             UpdateBlenderStatusLabel();
             return;
         }
 
+        if (string.Equals(_probingBlenderPath, fullPath, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        _probingBlenderPath = fullPath;
         try
         {
-            var version = await BlenderCliExporter.ProbeVersionAsync(blenderPath);
+            var caps = await BlenderCyclesBridge.ProbeCapabilitiesAsync(fullPath);
             if (!IsInsideTree())
                 return;
 
-            _probedBlenderPath = blenderPath;
-            _probedBlenderVersion = version;
+            _cachedCyclesCaps = caps;
+            RefreshCompatibleCyclesOptionsFromCache(caps);
             UpdateBlenderStatusLabel();
         }
         catch (Exception)
         {
             // Keep discovered path banner on probe failure.
         }
+        finally
+        {
+            if (string.Equals(_probingBlenderPath, fullPath, StringComparison.OrdinalIgnoreCase))
+                _probingBlenderPath = null;
+        }
+    }
+
+    private void RefreshCompatibleCyclesOptionsFromCache(CyclesHardwareCapabilities? caps)
+    {
+        _suppressSaveSettings = true;
+        try
+        {
+            PopulateCompatibleCyclesDevices(caps, _desiredCyclesDevice);
+            PopulateCompatibleCyclesDenoisers(caps, _desiredCyclesDenoiser);
+        }
+        finally
+        {
+            _suppressSaveSettings = false;
+        }
+    }
+
+    private void PopulateCompatibleCyclesDevices(CyclesHardwareCapabilities? caps, CyclesDevicePreference desired)
+    {
+        _cyclesDeviceOption.Clear();
+        var supported = new System.Collections.Generic.List<CyclesDevicePreference>();
+
+        if (caps is null || caps.HasAnyGpu)
+        {
+            var autoLabel = caps is { HasAnyGpu: true }
+                ? Loc.Format("export.cycles_device_auto_detected", caps.FormatSummary())
+                : Loc.T("export.cycles_device_auto");
+            _cyclesDeviceOption.AddItem(autoLabel, (int)CyclesDevicePreference.AutoGpu);
+            supported.Add(CyclesDevicePreference.AutoGpu);
+        }
+
+        if (caps is not null)
+        {
+            foreach (var gpu in caps.AvailableGpuBackends)
+            {
+                var baseLabel = gpu.Backend switch
+                {
+                    CyclesDevicePreference.OptiX => Loc.T("export.cycles_device_optix"),
+                    CyclesDevicePreference.Cuda => Loc.T("export.cycles_device_cuda"),
+                    CyclesDevicePreference.Hip => Loc.T("export.cycles_device_hip"),
+                    CyclesDevicePreference.OneApi => Loc.T("export.cycles_device_oneapi"),
+                    CyclesDevicePreference.Metal => Loc.T("export.cycles_device_metal"),
+                    _ => gpu.BackendCode
+                };
+                var label = gpu.DeviceNames.Count > 0 ? $"{baseLabel} — {gpu.DeviceNames[0]}" : baseLabel;
+                _cyclesDeviceOption.AddItem(label, (int)gpu.Backend);
+                supported.Add(gpu.Backend);
+            }
+        }
+
+        _cyclesDeviceOption.AddItem(Loc.T("export.cycles_device_cpu"), (int)CyclesDevicePreference.Cpu);
+        supported.Add(CyclesDevicePreference.Cpu);
+
+        var selected = supported.Contains(desired)
+            ? desired
+            : (supported.Contains(CyclesDevicePreference.AutoGpu) ? CyclesDevicePreference.AutoGpu : CyclesDevicePreference.Cpu);
+        var idx = _cyclesDeviceOption.GetItemIndex((int)selected);
+        if (idx >= 0)
+            _cyclesDeviceOption.Selected = idx;
+    }
+
+    private void PopulateCompatibleCyclesDenoisers(CyclesHardwareCapabilities? caps, CyclesDenoiserMode desired)
+    {
+        _cyclesDenoiserOption.Clear();
+        var supported = new System.Collections.Generic.List<CyclesDenoiserMode>();
+
+        _cyclesDenoiserOption.AddItem(Loc.T("export.cycles_denoiser_oidn"), (int)CyclesDenoiserMode.OpenImageDenoise);
+        supported.Add(CyclesDenoiserMode.OpenImageDenoise);
+
+        // Only expose NVIDIA OptiX Denoiser when an OptiX-capable GPU is actually detected.
+        if (caps is { SupportsOptiXDenoiser: true })
+        {
+            _cyclesDenoiserOption.AddItem(Loc.T("export.cycles_denoiser_optix"), (int)CyclesDenoiserMode.OptiX);
+            supported.Add(CyclesDenoiserMode.OptiX);
+        }
+
+        _cyclesDenoiserOption.AddItem(Loc.T("export.cycles_denoiser_none"), (int)CyclesDenoiserMode.None);
+        supported.Add(CyclesDenoiserMode.None);
+
+        var selected = supported.Contains(desired) ? desired : CyclesDenoiserMode.OpenImageDenoise;
+        var idx = _cyclesDenoiserOption.GetItemIndex((int)selected);
+        if (idx >= 0)
+            _cyclesDenoiserOption.Selected = idx;
+    }
+
+    private CyclesDevicePreference GetSelectedCyclesDevice()
+    {
+        var id = _cyclesDeviceOption.GetSelectedId();
+        return Enum.IsDefined(typeof(CyclesDevicePreference), id)
+            ? (CyclesDevicePreference)id
+            : CyclesDevicePreference.AutoGpu;
+    }
+
+    private CyclesDenoiserMode GetSelectedCyclesDenoiser()
+    {
+        var id = _cyclesDenoiserOption.GetSelectedId();
+        return Enum.IsDefined(typeof(CyclesDenoiserMode), id)
+            ? (CyclesDenoiserMode)id
+            : CyclesDenoiserMode.OpenImageDenoise;
+    }
+
+    private void SetProgressMessage(string fullMessage, bool isError = false)
+    {
+        var collapsed = string.IsNullOrWhiteSpace(fullMessage)
+            ? string.Empty
+            : fullMessage
+                .Replace("\r\n", " ", StringComparison.Ordinal)
+                .Replace('\n', ' ')
+                .Replace('\r', ' ')
+                .Trim();
+        _progressLabel.Text = collapsed;
+        _progressLabel.TooltipText = fullMessage;
+        var palette = WorkspaceThemeManager.CurrentPalette;
+        _progressLabel.Modulate = isError ? palette.SeverityError : palette.TextSecondary;
     }
 
     private void ApplyFpsToUi(int fps)
@@ -930,7 +1115,7 @@ public sealed partial class ExportRenderDialog : Window
         var timeline = _getCompiledTimeline();
         if (timeline is null || timeline.HasErrors)
         {
-            _progressLabel.Text = Loc.T("export.error_fix_timeline");
+            SetProgressMessage(Loc.T("export.error_fix_timeline"), isError: true);
             return;
         }
 
@@ -966,9 +1151,9 @@ public sealed partial class ExportRenderDialog : Window
         _onRenderActiveChanged?.Invoke(true);
         SetBusy(true);
         _progressBar.Value = 0;
-        _progressLabel.Text = engine == RenderEngineKind.BlenderCycles
+        SetProgressMessage(engine == RenderEngineKind.BlenderCycles
             ? Loc.T("export.cycles_starting")
-            : Loc.T("export.starting");
+            : Loc.T("export.starting"));
 
         try
         {
@@ -1002,7 +1187,7 @@ public sealed partial class ExportRenderDialog : Window
                                 var devTag = !string.IsNullOrWhiteSpace(progress.ResolvedDevice)
                                     ? $" [{progress.ResolvedDevice}]"
                                     : string.Empty;
-                                _progressLabel.Text = $"{progress.StageMessage}{devTag}";
+                                SetProgressMessage($"{progress.StageMessage}{devTag}");
                             }).CallDeferred();
                         },
                         _renderCts.Token);
@@ -1027,14 +1212,14 @@ public sealed partial class ExportRenderDialog : Window
                         var encodedTag = _useAsyncPipeline && progress.EncodedFrames < progress.CompletedFrames
                             ? Loc.Format("export.encoded_frames_tag", progress.EncodedFrames, progress.TotalFrames)
                             : string.Empty;
-                        _progressLabel.Text = Loc.Format(
+                        SetProgressMessage(Loc.Format(
                             "export.rendering_frame_detail",
                             progress.CompletedFrames,
                             progress.TotalFrames,
                             encodedTag,
                             $"{progress.TimestampSeconds:0.00}",
                             fpsTag,
-                            codecTag);
+                            codecTag));
                     },
                     _renderCts.Token);
             }
@@ -1052,18 +1237,19 @@ public sealed partial class ExportRenderDialog : Window
                     ? $" in {result.ElapsedSeconds:0.00}s ({avgFps:0.0} fps{codecSuffix})"
                     : string.Empty;
                 var msg = $"Export complete: {result.FramesRendered} frame(s){perfSuffix} -> {result.OutputPath}";
-                _progressLabel.Text = msg;
+                SetProgressMessage(msg);
                 _reportStatus(msg, false);
             }
             else if (result.Cancelled)
             {
-                _progressLabel.Text = Loc.Format("export.cancelled", result.FramesRendered);
-                _reportStatus(_progressLabel.Text, true);
+                var cancelMsg = Loc.Format("export.cancelled", result.FramesRendered);
+                SetProgressMessage(cancelMsg, isError: true);
+                _reportStatus(cancelMsg, true);
             }
             else
             {
                 var err = Loc.Format("export.failed", result.ErrorMessage);
-                _progressLabel.Text = err;
+                SetProgressMessage(err, isError: true);
                 _reportStatus(err, true);
             }
 
@@ -1153,13 +1339,13 @@ public sealed partial class ExportRenderDialog : Window
                     _cyclesBouncesSpin.Value = saved.CyclesMaxBounces.Value;
                 if (saved.CyclesDevice.HasValue && Enum.IsDefined(typeof(CyclesDevicePreference), saved.CyclesDevice.Value))
                 {
-                    var idx = _cyclesDeviceOption.GetItemIndex(saved.CyclesDevice.Value);
-                    if (idx >= 0) _cyclesDeviceOption.Selected = idx;
+                    _desiredCyclesDevice = (CyclesDevicePreference)saved.CyclesDevice.Value;
+                    PopulateCompatibleCyclesDevices(_cachedCyclesCaps, _desiredCyclesDevice);
                 }
                 if (saved.CyclesDenoiser.HasValue && Enum.IsDefined(typeof(CyclesDenoiserMode), saved.CyclesDenoiser.Value))
                 {
-                    var idx = _cyclesDenoiserOption.GetItemIndex(saved.CyclesDenoiser.Value);
-                    if (idx >= 0) _cyclesDenoiserOption.Selected = idx;
+                    _desiredCyclesDenoiser = (CyclesDenoiserMode)saved.CyclesDenoiser.Value;
+                    PopulateCompatibleCyclesDenoisers(_cachedCyclesCaps, _desiredCyclesDenoiser);
                 }
                 if (saved.CyclesColorManagement.HasValue && Enum.IsDefined(typeof(CyclesColorManagementMode), saved.CyclesColorManagement.Value))
                 {
@@ -1273,16 +1459,28 @@ public sealed partial class ExportRenderDialog : Window
 
     private void SetBusy(bool busy)
     {
+        var isVideo = GetSelectedFormat().Kind is RenderOutputKind.Mp4Video or RenderOutputKind.WebMVideo or RenderOutputKind.MkvVideo;
         _renderButton.Disabled = busy;
         _cancelButton.Disabled = !busy;
         _closeButton.Disabled = busy;
         _engineOption.Disabled = busy;
         _formatOption.Disabled = busy;
-        _encoderOption.Disabled = busy || GetSelectedFormat().Kind is RenderOutputKind.PngSequence or RenderOutputKind.ExrSequence;
+        _encoderOption.Disabled = busy || !isVideo;
         _resolutionPresetOption.Disabled = busy;
+        _widthSpin.Editable = !busy;
+        _heightSpin.Editable = !busy;
         _fpsPresetOption.Disabled = busy;
+        _fpsSpin.Editable = !busy;
+        _crfSpin.Editable = !busy && isVideo;
         _lookbookOverrideOption.Disabled = busy;
+        _startSpin.Editable = !busy;
+        _endSpin.Editable = !busy;
+        _outputPathEdit.Editable = !busy;
+        _browseOutputButton.Disabled = busy;
+
         _cyclesPresetOption.Disabled = busy;
+        _cyclesSamplesSpin.Editable = !busy;
+        _cyclesBouncesSpin.Editable = !busy;
         _cyclesDeviceOption.Disabled = busy;
         _cyclesDenoiserOption.Disabled = busy;
         _cyclesColorMgmtOption.Disabled = busy;
@@ -1292,6 +1490,9 @@ public sealed partial class ExportRenderDialog : Window
         _cyclesTransparentBgCheck.Disabled = busy;
         _cyclesIncludeFloorCheck.Disabled = busy;
         _cyclesKeepStagingCheck.Disabled = busy;
+        _cyclesBlendPathEdit.Editable = !busy;
+        _browseBlendButton.Disabled = busy;
+        _clearBlendButton.Disabled = busy;
     }
 
     private VideoEncoderBackend GetSelectedEncoderBackend()

@@ -145,9 +145,10 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         tabsRow.AddChild(_tabPropsBtn);
         tabsRow.AddChild(_tabPacksBtn);
 
-        // 2. Search & Pack filter bar
-        var filterRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        root.AddChild(filterRow);
+        // 2. Search & Pack filter bar (stacked full-width rows so pack names remain readable at all dock widths)
+        var filterCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        filterCol.AddThemeConstantOverride("separation", 4);
+        root.AddChild(filterCol);
 
         _searchInput = new LineEdit
         {
@@ -156,11 +157,12 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         _searchInput.TextChanged += _ => RebuildAssetList();
-        filterRow.AddChild(_searchInput);
+        filterCol.AddChild(_searchInput);
 
         _packFilterOption = new OptionButton
         {
-            CustomMinimumSize = new Vector2(72, 0),
+            CustomMinimumSize = new Vector2(140, 0),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
             FitToLongestItem = false,
             ClipText = true,
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
@@ -172,7 +174,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             _selectedPackFilter = meta.VariantType == Variant.Type.String ? meta.AsString() : string.Empty;
             RebuildAssetList();
         };
-        filterRow.AddChild(_packFilterOption);
+        filterCol.AddChild(_packFilterOption);
 
         // 3. Embedded Live 3D Preview Turntable (isolated OwnWorld3D; sleeps when retracted)
         var previewFrame = new PanelContainer

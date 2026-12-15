@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -22,6 +24,207 @@ public static partial class BlenderCyclesBridge
     public const string FrameMarkerPrefix = "[MR_CYCLES_FRAME]";
     public const string DeviceMarkerPrefix = "[MR_CYCLES_DEVICE]";
     public const string BlendSavedMarkerPrefix = "[MR_CYCLES_BLEND]";
+    public const string CapabilitiesMarkerPrefix = "[MR_CYCLES_CAPS]";
+
+    private static readonly ConcurrentDictionary<string, CyclesHardwareCapabilities> CapabilitiesCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Returns cached Cycles GPU &amp; version capabilities for <paramref name="blenderPath"/> if already probed.
+    /// </summary>
+    public static bool TryGetCachedCapabilities(string? blenderPath, out CyclesHardwareCapabilities? capabilities)
+    {
+        capabilities = null;
+        if (string.IsNullOrWhiteSpace(blenderPath))
+            return false;
+
+        return CapabilitiesCache.TryGetValue(Path.GetFullPath(blenderPath), out capabilities);
+    }
+
+    /// <summary>
+    /// Builds a lightweight Blender Python probe script that inspects <c>bpy.app.version_string</c>
+    /// and every supported Cycles GPU compute backend (<c>OPTIX</c>, <c>CUDA</c>, <c>HIP</c>,
+    /// <c>ONEAPI</c>, <c>METAL</c>) on the local machine.
+    /// </summary>
+    public static string BuildCapabilitiesProbeScript() => """
+        import json, bpy
+        result = {"version": "Blender " + bpy.app.version_string, "backends": {}}
+        try:
+            addon = bpy.context.preferences.addons.get("cycles")
+            if addon is not None:
+                prefs = addon.preferences
+                for backend in ("OPTIX", "CUDA", "HIP", "ONEAPI", "METAL"):
+                    try:
+                        prefs.compute_device_type = backend
+                        if hasattr(prefs, "refresh_devices"):
+                            prefs.refresh_devices()
+                        prefs.get_devices()
+                        devs = prefs.get_devices_for_type(backend) if hasattr(prefs, "get_devices_for_type") else prefs.devices
+                        names = [d.name for d in devs if getattr(d, "type", "CPU") == backend]
+                        if not names:
+                            names = [d.name for d in prefs.devices if getattr(d, "type", "CPU") == backend]
+                        if names:
+                            result["backends"][backend] = names
+                    except Exception:
+                        continue
+        except Exception:
+            pass
+        print("[MR_CYCLES_CAPS] " + json.dumps(result), flush=True)
+        """;
+
+    /// <summary>
+    /// Parses the <c>[MR_CYCLES_CAPS]</c> JSON payload emitted by <see cref="BuildCapabilitiesProbeScript"/>.
+    /// </summary>
+    public static CyclesHardwareCapabilities ParseCapabilitiesProbeOutput(string blenderPath, string? stdout)
+    {
+        var backends = new List<CyclesGpuBackendInfo>();
+        string? version = null;
+
+        if (!string.IsNullOrWhiteSpace(stdout))
+        {
+            using var reader = new StringReader(stdout);
+            string? line;
+            while ((line = reader.ReadLine()) is not null)
+            {
+                var trimmed = line.Trim();
+                if (!trimmed.StartsWith(CapabilitiesMarkerPrefix, StringComparison.Ordinal))
+                    continue;
+
+                var json = trimmed[CapabilitiesMarkerPrefix.Length..].Trim();
+                try
+                {
+                    using var doc = JsonDocument.Parse(json);
+                    if (doc.RootElement.TryGetProperty("version", out var verEl) && verEl.ValueKind == JsonValueKind.String)
+                        version = verEl.GetString();
+
+                    if (doc.RootElement.TryGetProperty("backends", out var backendsEl) && backendsEl.ValueKind == JsonValueKind.Object)
+                    {
+                        foreach (var prop in backendsEl.EnumerateObject())
+                        {
+                            var code = prop.Name.Trim().ToUpperInvariant();
+                            var mapped = code switch
+                            {
+                                "OPTIX" => (CyclesDevicePreference?)CyclesDevicePreference.OptiX,
+                                "CUDA" => CyclesDevicePreference.Cuda,
+                                "HIP" => CyclesDevicePreference.Hip,
+                                "ONEAPI" => CyclesDevicePreference.OneApi,
+                                "METAL" => CyclesDevicePreference.Metal,
+                                _ => null
+                            };
+                            if (mapped is null || prop.Value.ValueKind != JsonValueKind.Array)
+                                continue;
+
+                            var names = new List<string>();
+                            foreach (var item in prop.Value.EnumerateArray())
+                            {
+                                var n = item.GetString()?.Trim();
+                                if (!string.IsNullOrEmpty(n))
+                                    names.Add(n);
+                            }
+
+                            if (names.Count > 0)
+                                backends.Add(new CyclesGpuBackendInfo(mapped.Value, code, names));
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    // Ignore malformed probe output and fall back to CPU-only list.
+                }
+
+                break;
+            }
+        }
+
+        return new CyclesHardwareCapabilities
+        {
+            BlenderPath = blenderPath,
+            BlenderVersion = version,
+            AvailableGpuBackends = backends
+        };
+    }
+
+    /// <summary>
+    /// Probes the local Blender installation once (cached by executable path) to discover its version
+    /// and verified compatible Cycles GPU compute backends &amp; OptiX denoiser support.
+    /// </summary>
+    public static async Task<CyclesHardwareCapabilities?> ProbeCapabilitiesAsync(
+        string? configuredOverridePath = null,
+        CancellationToken cancellationToken = default)
+    {
+        var blenderPath = BlenderCliExporter.DiscoverBlenderPath(configuredOverridePath);
+        if (string.IsNullOrWhiteSpace(blenderPath))
+            return null;
+
+        var fullPath = Path.GetFullPath(blenderPath);
+        if (CapabilitiesCache.TryGetValue(fullPath, out var cached))
+            return cached;
+
+        var probeScriptPath = Path.Combine(Path.GetTempPath(), $"mr_cycles_probe_{Guid.NewGuid():N}.py");
+        try
+        {
+            await File.WriteAllTextAsync(probeScriptPath, BuildCapabilitiesProbeScript(), cancellationToken).ConfigureAwait(false);
+
+            using var proc = new Process
+            {
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = fullPath,
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                }
+            };
+            proc.StartInfo.ArgumentList.Add("--background");
+            proc.StartInfo.ArgumentList.Add("--factory-startup");
+            proc.StartInfo.ArgumentList.Add("--python");
+            proc.StartInfo.ArgumentList.Add(probeScriptPath);
+
+            if (!proc.Start())
+                return null;
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(15));
+
+            var stdoutTask = proc.StandardOutput.ReadToEndAsync(timeoutCts.Token);
+            var stderrTask = proc.StandardError.ReadToEndAsync(timeoutCts.Token);
+            await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+            var stdout = await stdoutTask.ConfigureAwait(false);
+            _ = await stderrTask.ConfigureAwait(false);
+
+            var caps = ParseCapabilitiesProbeOutput(fullPath, stdout);
+            if (string.IsNullOrWhiteSpace(caps.BlenderVersion))
+            {
+                var fallbackVer = await BlenderCliExporter.ProbeVersionAsync(fullPath, cancellationToken).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(fallbackVer))
+                    caps = caps with { BlenderVersion = fallbackVer };
+            }
+
+            CapabilitiesCache[fullPath] = caps;
+            return caps;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(probeScriptPath))
+                    File.Delete(probeScriptPath);
+            }
+            catch (Exception)
+            {
+                // Ignore temp cleanup failure.
+            }
+        }
+    }
 
     [GeneratedRegex(@"Fra:(\d+).*?(?:Sample\s+(\d+)/(\d+))", RegexOptions.Compiled)]
     private static partial Regex NativeCyclesSampleRegex();
@@ -141,6 +344,9 @@ public static partial class BlenderCyclesBridge
         sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"scene.cycles.transmission_bounces = {transmissionBounces}"));
         sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"scene.cycles.transparent_max_bounces = {transparentBounces}"));
         sb.AppendLine("scene.cycles.sample_clamp_indirect = 10.0");
+        sb.AppendLine("# Keep textures, shaders, and static BVH resident in GPU VRAM across animation frames");
+        sb.AppendLine("if hasattr(scene.render, 'use_persistent_data'):");
+        sb.AppendLine("    scene.render.use_persistent_data = True");
         sb.AppendLine();
         sb.AppendLine("def configure_cycles_device(pref):");
         sb.AppendLine("    if pref == 'CPU':");
@@ -156,12 +362,14 @@ public static partial class BlenderCyclesBridge
         sb.AppendLine("        for backend in candidates:");
         sb.AppendLine("            try:");
         sb.AppendLine("                prefs.compute_device_type = backend");
+        sb.AppendLine("                if hasattr(prefs, 'refresh_devices'):");
+        sb.AppendLine("                    prefs.refresh_devices()");
         sb.AppendLine("                prefs.get_devices()");
         sb.AppendLine("                gpu_found = False");
         sb.AppendLine("                for dev in prefs.devices:");
-        sb.AppendLine("                    is_gpu = (dev.type != 'CPU')");
-        sb.AppendLine("                    dev.use = is_gpu");
-        sb.AppendLine("                    if is_gpu:");
+        sb.AppendLine("                    is_target_gpu = (getattr(dev, 'type', 'CPU') == backend)");
+        sb.AppendLine("                    dev.use = is_target_gpu");
+        sb.AppendLine("                    if is_target_gpu:");
         sb.AppendLine("                        gpu_found = True");
         sb.AppendLine("                if gpu_found:");
         sb.AppendLine("                    scene.cycles.device = 'GPU'");
@@ -174,6 +382,9 @@ public static partial class BlenderCyclesBridge
         sb.AppendLine("    return 'CPU'");
         sb.AppendLine();
         sb.AppendLine($"resolved_device = configure_cycles_device('{devicePref}')");
+        sb.AppendLine("if resolved_device != 'CPU' and hasattr(scene.cycles, 'use_auto_tile'):");
+        sb.AppendLine("    if scene.render.resolution_x * scene.render.resolution_y <= 3840 * 2160:");
+        sb.AppendLine("        scene.cycles.use_auto_tile = False");
         sb.AppendLine($"print('{DeviceMarkerPrefix} ' + resolved_device, flush=True)");
         sb.AppendLine();
         sb.AppendLine($"denoiser_pref = '{denoiserPref}'");
@@ -191,6 +402,16 @@ public static partial class BlenderCyclesBridge
         sb.AppendLine("            scene.cycles.denoiser = 'OPENIMAGEDENOISE'");
         sb.AppendLine("        except Exception:");
         sb.AppendLine("            scene.cycles.use_denoising = False");
+        sb.AppendLine("    # Run OpenImageDenoise on GPU (Blender 4.1+) when rendering on GPU to eliminate CPU spikes between frames");
+        sb.AppendLine("    try:");
+        sb.AppendLine("        if hasattr(scene.cycles, 'denoising_use_gpu'):");
+        sb.AppendLine("            scene.cycles.denoising_use_gpu = (resolved_device != 'CPU')");
+        sb.AppendLine("        if hasattr(scene.cycles, 'denoising_input_passes'):");
+        sb.AppendLine("            scene.cycles.denoising_input_passes = 'RGB_ALBEDO_NORMAL'");
+        sb.AppendLine("        if hasattr(scene.cycles, 'denoising_prefilter'):");
+        sb.AppendLine($"            scene.cycles.denoising_prefilter = '{(samples <= 128 ? "FAST" : "ACCURATE")}'");
+        sb.AppendLine("    except Exception:");
+        sb.AppendLine("        pass");
         sb.AppendLine();
         sb.AppendLine("# --- Sync Camera (Vertical FOV, Clips, Animated DOF) from Sidecar ---");
         sb.AppendLine("cam_obj = next((o for o in bpy.data.objects if o.type == 'CAMERA' and 'MainCamera' in o.name), None)");
@@ -461,7 +682,10 @@ public static partial class BlenderCyclesBridge
             sb.AppendLine("scene.render.image_settings.file_format = 'PNG'");
             sb.AppendLine("scene.render.image_settings.color_mode = 'RGBA' if scene.render.film_transparent else 'RGB'");
             sb.AppendLine("scene.render.image_settings.color_depth = '8'");
-            sb.AppendLine("scene.render.image_settings.compression = 15");
+            // Zero-compression fast PNG write for temporary video-staging frames eliminates CPU zlib stalls between frames.
+            sb.AppendLine(renderSettings.IsVideo
+                ? "scene.render.image_settings.compression = 0"
+                : "scene.render.image_settings.compression = 15");
         }
         sb.AppendLine("scene.render.use_file_extension = True");
         sb.AppendLine($"scene.render.filepath = os.path.join(output_dir, '{safePrefix}######')");

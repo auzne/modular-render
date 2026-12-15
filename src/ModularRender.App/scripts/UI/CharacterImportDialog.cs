@@ -51,8 +51,8 @@ public sealed partial class CharacterImportDialog : Window
         _rigAdapter = rigAdapter ?? throw new ArgumentNullException(nameof(rigAdapter));
 
         Title = Loc.T("char_import.title");
-        Size = new Vector2I(600, 440);
-        MinSize = new Vector2I(520, 380);
+        Size = new Vector2I(700, 540);
+        MinSize = new Vector2I(560, 440);
         Exclusive = false;
         Visible = false;
         CloseRequested += Hide;

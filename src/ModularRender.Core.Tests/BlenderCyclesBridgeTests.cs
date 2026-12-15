@@ -217,8 +217,18 @@ public sealed class BlenderCyclesBridgeTests
             cycles with { Denoiser = CyclesDenoiserMode.None, ColorManagement = CyclesColorManagementMode.Filmic },
             "frame_");
         Assert.Contains("scene.render.image_settings.file_format = 'PNG'", pngScript);
+        Assert.Contains("scene.render.image_settings.compression = 0", pngScript);
+        Assert.Contains("scene.render.use_persistent_data = True", pngScript);
+        Assert.Contains("scene.cycles.denoising_use_gpu = (resolved_device != 'CPU')", pngScript);
+        Assert.Contains("scene.cycles.use_auto_tile = False", pngScript);
         Assert.Contains("denoiser_pref = 'NONE'", pngScript);
         Assert.Contains("desired_vt = 'Filmic'", pngScript);
+
+        var pngSeqScript = BlenderCyclesBridge.BuildRenderScript(
+            pngRenderSettings with { OutputKind = RenderOutputKind.PngSequence, OutputPath = "/tmp/out/shot.png" },
+            cycles,
+            "shot_");
+        Assert.Contains("scene.render.image_settings.compression = 15", pngSeqScript);
 
         // Verify syntax with python3 -m py_compile when python3 is present on the host.
         var tempPy = Path.Combine(Path.GetTempPath(), $"mr_cycles_syntax_{Guid.NewGuid():N}.py");
@@ -233,6 +243,53 @@ public sealed class BlenderCyclesBridgeTests
             if (File.Exists(tempPy))
                 File.Delete(tempPy);
         }
+    }
+
+    [Fact]
+    public void CapabilitiesProbe_BuildsValidPythonAndFiltersGpuBackendsAndOptiXDenoiser()
+    {
+        var probeScript = BlenderCyclesBridge.BuildCapabilitiesProbeScript();
+        Assert.Contains(BlenderCyclesBridge.CapabilitiesMarkerPrefix, probeScript);
+        Assert.Contains("refresh_devices", probeScript);
+
+        var tempPy = Path.Combine(Path.GetTempPath(), $"mr_cycles_probe_syntax_{Guid.NewGuid():N}.py");
+        try
+        {
+            File.WriteAllText(tempPy, probeScript);
+            if (TryRunPythonSyntaxCheck(tempPy, out var pyError))
+                Assert.True(string.IsNullOrEmpty(pyError), $"Probe script syntax error: {pyError}");
+        }
+        finally
+        {
+            if (File.Exists(tempPy))
+                File.Delete(tempPy);
+        }
+
+        // AMD HIP-only machine: must expose HIP & CPU, and NOT expose OptiX / CUDA / OptiX denoiser.
+        const string amdStdout = """
+            Blender 4.3.2
+            [MR_CYCLES_CAPS] {"version": "Blender 4.3.2", "backends": {"HIP": ["AMD Radeon RX 7800 XT"]}}
+            """;
+        var amdCaps = BlenderCyclesBridge.ParseCapabilitiesProbeOutput("/usr/bin/blender", amdStdout);
+        Assert.Equal("Blender 4.3.2", amdCaps.BlenderVersion);
+        Assert.True(amdCaps.HasAnyGpu);
+        Assert.True(amdCaps.SupportsBackend(CyclesDevicePreference.AutoGpu));
+        Assert.True(amdCaps.SupportsBackend(CyclesDevicePreference.Cpu));
+        Assert.True(amdCaps.SupportsBackend(CyclesDevicePreference.Hip));
+        Assert.False(amdCaps.SupportsBackend(CyclesDevicePreference.OptiX));
+        Assert.False(amdCaps.SupportsBackend(CyclesDevicePreference.Cuda));
+        Assert.False(amdCaps.SupportsOptiXDenoiser);
+        Assert.Contains("HIP (AMD Radeon RX 7800 XT)", amdCaps.FormatSummary());
+
+        // NVIDIA RTX machine: exposes OptiX, CUDA, and OptiX denoiser.
+        const string nvStdout = """
+            [MR_CYCLES_CAPS] {"version": "Blender 4.3.2", "backends": {"OPTIX": ["NVIDIA GeForce RTX 4080"], "CUDA": ["NVIDIA GeForce RTX 4080"]}}
+            """;
+        var nvCaps = BlenderCyclesBridge.ParseCapabilitiesProbeOutput("/usr/bin/blender", nvStdout);
+        Assert.True(nvCaps.SupportsOptiXDenoiser);
+        Assert.True(nvCaps.SupportsBackend(CyclesDevicePreference.OptiX));
+        Assert.True(nvCaps.SupportsBackend(CyclesDevicePreference.Cuda));
+        Assert.False(nvCaps.SupportsBackend(CyclesDevicePreference.Hip));
     }
 
     [Fact]

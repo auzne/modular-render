@@ -234,6 +234,58 @@ public readonly record struct CyclesProgressEvent(
     string? StageMessage = null);
 
 /// <summary>
+/// Detected Blender Cycles GPU compute backend and its enumerated device names.
+/// </summary>
+public sealed record CyclesGpuBackendInfo(
+    CyclesDevicePreference Backend,
+    string BackendCode,
+    IReadOnlyList<string> DeviceNames);
+
+/// <summary>
+/// Cached hardware &amp; version capabilities probed from a local Blender executable.
+/// </summary>
+public sealed record CyclesHardwareCapabilities
+{
+    public required string BlenderPath { get; init; }
+    public string? BlenderVersion { get; init; }
+    public IReadOnlyList<CyclesGpuBackendInfo> AvailableGpuBackends { get; init; } = [];
+
+    public bool HasAnyGpu => AvailableGpuBackends.Count > 0;
+
+    public bool SupportsOptiXDenoiser => SupportsBackend(CyclesDevicePreference.OptiX);
+
+    public bool SupportsBackend(CyclesDevicePreference pref)
+    {
+        if (pref is CyclesDevicePreference.AutoGpu or CyclesDevicePreference.Cpu)
+            return true;
+
+        for (var i = 0; i < AvailableGpuBackends.Count; i++)
+        {
+            if (AvailableGpuBackends[i].Backend == pref && AvailableGpuBackends[i].DeviceNames.Count > 0)
+                return true;
+        }
+
+        return false;
+    }
+
+    public string FormatSummary()
+    {
+        if (AvailableGpuBackends.Count == 0)
+            return "CPU only";
+
+        var parts = new List<string>(AvailableGpuBackends.Count);
+        for (var i = 0; i < AvailableGpuBackends.Count; i++)
+        {
+            var b = AvailableGpuBackends[i];
+            var devName = b.DeviceNames.Count > 0 ? b.DeviceNames[0] : b.BackendCode;
+            parts.Add($"{b.BackendCode} ({devName})");
+        }
+
+        return string.Join(", ", parts);
+    }
+}
+
+/// <summary>
 /// Result of executing the headless Blender Cycles frame-rendering stage.
 /// </summary>
 public sealed record BlenderCyclesRunResult
