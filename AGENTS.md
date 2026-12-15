@@ -1,23 +1,23 @@
 # Project Memory & Agent Instructions
 
 ## Memory Bank Policy
-Use the `memory-bank/` directory in this repository to record and recall project decisions, architecture, specifications, and current progress without needing to re-read the entire codebase every session.
+Use the `.memory-bank/` directory in this repository to record and recall project decisions, architecture, specifications, and current progress without needing to re-read the entire codebase every session.
 
-### Files in `memory-bank/`
-- `memory-bank/projectbrief.md` — High-level vision, goals, licensing, platform targets, and scope.
-- `memory-bank/animation-system.md` — Modular animation data model, transition rules, and JSON schema.
-- `memory-bank/techContext.md` — Chosen languages, engines/frameworks, file formats, and tooling.
-- `memory-bank/systemPatterns.md` — Repository layout, architecture, and decoupled subsystem design.
-- `memory-bank/roadmap.md` — Phased development plan and milestones.
-- `memory-bank/activeContext.md` — Current focus, open questions, and recent decisions.
+### Files in `.memory-bank/`
+- `.memory-bank/projectbrief.md` — High-level vision, goals, licensing, platform targets, and scope.
+- `.memory-bank/animation-system.md` — Modular animation data model, transition rules, and JSON schema.
+- `.memory-bank/techContext.md` — Chosen languages, engines/frameworks, file formats, and tooling.
+- `.memory-bank/systemPatterns.md` — Repository layout, architecture, and decoupled subsystem design.
+- `.memory-bank/roadmap.md` — Phased development plan and milestones.
+- `.memory-bank/activeContext.md` — Current focus, open questions, and recent decisions.
 
 ### Workflow Rules
-1. Read relevant `memory-bank/` files at the start of a task to restore context.
-2. Update the relevant `memory-bank/` files whenever specifications, architecture, or milestones change.
+1. Read relevant `.memory-bank/` files at the start of a task to restore context.
+2. Update the relevant `.memory-bank/` files whenever specifications, architecture, or milestones change.
 3. Do not make major architectural or technology decisions unilaterally; propose options and confirm with the user first.
 4. Make clean, logical git commits as changes and milestones are completed.
 5. Keep `CHANGELOG.md` (following Keep a Changelog 1.1.0 format) updated under `[Unreleased]` for notable changes.
-6. Use `./tools/bump_version.py <major|minor|patch|X.Y.Z>` to bump versions across `Directory.Build.props`, `project.godot`, C# fallbacks, `README.md`, `CHANGELOG.md`, and `memory-bank/` and create an annotated git tag (e.g., `v0.15.0`) automatically for every SemVer release. Git in this repo is configured to send tags along automatically, so do not suggest pushing tags separately.
+6. Use `./tools/bump_version.py <major|minor|patch|X.Y.Z>` to bump versions across `Directory.Build.props`, `project.godot`, C# fallbacks, `README.md`, `CHANGELOG.md`, and `.memory-bank/` and create an annotated git tag (e.g., `v0.15.0`) automatically for every SemVer release. Git in this repo is configured to send tags along automatically, so do not suggest pushing tags separately.
 7. In GitHub Actions workflows, prefer official `actions/*` or verified-creator actions; if using an action from a non-verified creator, ask the user for confirmation first.
 8. Early development policy: the project has no external users yet, so do not add backward-compatibility shims or legacy schema fallbacks — prefer clean, direct designs and schemas.
 

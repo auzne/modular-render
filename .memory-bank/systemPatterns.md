@@ -18,7 +18,7 @@ modular-render/
 ├── LICENSE                         # GPL-3.0 (code) + user-output clarification
 ├── ASSETS_LICENSE.md               # CC0 1.0 (Public Domain) for built-in 3D models & animations
 ├── AGENTS.md                       # Project memory & workflow rules
-├── memory-bank/                    # Persistent project context
+├── .memory-bank/                    # Persistent project context
 ├── src/
 │   ├── ModularRender.Core/         # Pure C# (.NET 10): animation schema, graph solver, physics (SpringBone/Ragdoll), rigging parsers (VRM/MMD), IK/steering, lip-sync, packaging, export, localization
 │   ├── ModularRender.Core.Tests/   # xUnit tests (191 tests covering transitions, animation inheritance & clip overrides, layering, IK, pose continuity, VRM/MMD/.vpd/.vmd, full 3D SceneTransform/TransformCues, SpringBone, Ragdoll, coupled multi-character Contact Physics, Soft-Tissue Physics, Deterministic Object Deformation, Custom Shaders & packaging, 3D Scene Export glTF/USD/FBX/sidecar, Blender Cycles offline render bridge, Liquid Simulation surfaces & Mantaflow/Alembic caches, directory scanning, settings/paths, async export, en/pt-BR localization)

@@ -122,7 +122,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Workspace UI Modularization (`TimelineSequencerPanel`, `SequencerInspectorPanel`, `MainWorkspace`)**: Split the three largest App UI classes into focused, behavior-preserving partial modules (`scripts/UI/Timeline/*.cs`, `scripts/UI/Inspector/*.cs`, and `scripts/Workspace/*.cs`) to prepare clean extension points for Phase 4 features.
-- **CD Workflow Run Title, Artifact Retention & Release Naming (`.github/workflows/cd.yml`, `docs/export-and-packaging.md`, `README.md`, `memory-bank/`)**: Added dynamic `run-name` so `workflow_run`-triggered CD runs display the triggering CI run's commit title (with tag/ref fallback for manual dispatches), set `retention-days: 2` on CD packaged platform archives (alongside `retention-days: 1` on CI build artifacts), and removed `experimental`, `alpha`, and `unsigned` qualifiers from CI/CD job/step names and documentation.
+- **CD Workflow Run Title, Artifact Retention & Release Naming (`.github/workflows/cd.yml`, `docs/export-and-packaging.md`, `README.md`, `.memory-bank/`)**: Added dynamic `run-name` so `workflow_run`-triggered CD runs display the triggering CI run's commit title (with tag/ref fallback for manual dispatches), set `retention-days: 2` on CD packaged platform archives (alongside `retention-days: 1` on CI build artifacts), and removed `experimental`, `alpha`, and `unsigned` qualifiers from CI/CD job/step names and documentation.
 
 ### Fixed
 - **Director Assist Camera Teleport on Character Transform Cues (`DirectorAssistSolver`, `CompiledTimeline`)**: Clamped the Director Assist intra-shot smoothing window to the latest active `SceneTransformCue` timestamp on the tracked character (or its active multi-character sync leader), so following camera shots teleport cleanly with the character instead of physically gliding/swinging across pre-teleport coordinates.
@@ -143,7 +143,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **CD Workflow Branch & PR Gating (`.github/workflows/cd.yml`, `.github/workflows/ci.yml`, `docs/export-and-packaging.md`)**: Restricted `cd.yml` `workflow_run` triggers and `resolve-release` gating to non-PR `push` runs from the repository's `master`/`main` branch, and restricted CI Release artifact uploads to non-PR `master`/`main` runs.
-- **Phase 4 Roadmap (`memory-bank/roadmap.md`, `memory-bank/activeContext.md`)**: Added **Character-to-Character Contact Physics (Punches, Shoves & Bumps)** built on the deterministic XPBD ragdoll & `BakedBonePoseCache` pipeline.
+- **Phase 4 Roadmap (`.memory-bank/roadmap.md`, `.memory-bank/activeContext.md`)**: Added **Character-to-Character Contact Physics (Punches, Shoves & Bumps)** built on the deterministic XPBD ragdoll & `BakedBonePoseCache` pipeline.
 
 ### Fixed
 - **Paused-Timeline Viewport & Inspector Transform Preview Not Updating (`TransformCueEvaluator`, `UpsertTransformCueCommand`, `PropSteeringSolver`, `CompiledTimeline`, `ViewportTransformController`, `SequencerInspectorPanel`, `TimelineSequencerPanel`, `MainWorkspace`)**:
@@ -462,7 +462,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Click-to-open persistent flyout drawers with resizable inner edges, Pin/Float toggling, drag-and-drop repositioning across Left/Right/Bottom drop guides, 1-click `Dock` side menus, and a top-bar `View` menu (`Retract All Panels`, `Pin All Panels`, `Reset Default Layout`).
 
 ### Changed
-- Scoped `.github/workflows/ci.yml` `push` and `pull_request` triggers with `paths:` filters (`src/**`, `assets/**`, `ModularRender.sln`, `*.props`, `*.targets`, `global.json`, `.github/workflows/ci.yml`) so docs-only or memory-bank commits skip redundant CI runs.
+- Scoped `.github/workflows/ci.yml` `push` and `pull_request` triggers with `paths:` filters (`src/**`, `assets/**`, `ModularRender.sln`, `*.props`, `*.targets`, `global.json`, `.github/workflows/ci.yml`) so docs-only or .memory-bank commits skip redundant CI runs.
 
 ### Fixed
 - Fixed deterministic video and image-sequence rendering (`DeterministicSceneRenderer`) outputting solid grey frames by resolving the active 3D scene world via `SubViewport.FindWorld3D()` (required when `own_world_3d = true` in Godot 4), synchronizing `ProcessFrame` + `FramePostDraw` for `Skeleton3D` skin updates, copying MSAA/AA/cull settings, and pausing live viewport playback in `MainWorkspace` during active export jobs.
@@ -553,7 +553,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `AnimationGraphController` now updates existing `GraphNode` controls in-place instead of rebuilding every node on parameter edits and eliminates duplicate UI refreshes between `TrackCompiled` and `SelectionChanged`.
 - `SceneFlowGraph.UpdateLink` now rejects duplicate `(FromNodeId, ToNodeId)` endpoint collisions.
 - `IClipMetadataProvider` and `GltfClipMetadataProvider` now support pack-scoped clip duration resolution via `IPackAssetResolver`.
-- Updated Phase 2–3 roadmap and specifications (`memory-bank/`) to plan 1-click "Lookbook" Studio Presets, "Director Assist" Smart Camera Presets, Headless CLI `--render` mode, Transition Ghost / Onion-Skin Preview, Automated Pose Continuity Scoring, Prop Interaction Anchors, and Audio-Driven Auto Lip-Sync.
+- Updated Phase 2–3 roadmap and specifications (`.memory-bank/`) to plan 1-click "Lookbook" Studio Presets, "Director Assist" Smart Camera Presets, Headless CLI `--render` mode, Transition Ghost / Onion-Skin Preview, Automated Pose Continuity Scoring, Prop Interaction Anchors, and Audio-Driven Auto Lip-Sync.
 
 ## [0.2.0] - 2026-12-02
 
@@ -581,14 +581,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Disabled `ImplicitUsings` in `Directory.Build.props` and added explicit `using` directives across all C# source and test files.
-- Expanded project specifications and roadmap (`memory-bank/`) to include built-in & creator-defined animation parameters, global Animation Compatibility Graph, shortest-path & seeded Random Bridge Auto-Connector (simple-path cycle prevention, configurable `max_hops` node parameter defaulting to `3`, and "Expand into Nodes"), command-based Undo/Redo starting in Phase 1, instant runtime Stylized ↔ PBR preset switching (OpenGL Compatibility low priority), unified ZIP `.mranim`/`.mrpack` bundles, hybrid `.mrender` project packaging, Phase 3–4 Contact IK height adjustments, model-defined + software-simulated hair physics, and a low-priority backlog item for deterministic object deformation.
+- Expanded project specifications and roadmap (`.memory-bank/`) to include built-in & creator-defined animation parameters, global Animation Compatibility Graph, shortest-path & seeded Random Bridge Auto-Connector (simple-path cycle prevention, configurable `max_hops` node parameter defaulting to `3`, and "Expand into Nodes"), command-based Undo/Redo starting in Phase 1, instant runtime Stylized ↔ PBR preset switching (OpenGL Compatibility low priority), unified ZIP `.mranim`/`.mrpack` bundles, hybrid `.mrender` project packaging, Phase 3–4 Contact IK height adjustments, model-defined + software-simulated hair physics, and a low-priority backlog item for deterministic object deformation.
 - Added Godot `.NET` local NuGet source setup note to `README.md`.
-- Documented staged macOS support plan in `memory-bank/roadmap.md` and `memory-bank/systemPatterns.md` (macOS-friendly cross-platform habits in Phases 1–2, experimental `macos-latest` CI & unsigned `arm64` build in Phase 3, full support in Phase 4).
+- Documented staged macOS support plan in `.memory-bank/roadmap.md` and `.memory-bank/systemPatterns.md` (macOS-friendly cross-platform habits in Phases 1–2, experimental `macos-latest` CI & unsigned `arm64` build in Phase 3, full support in Phase 4).
 
 ## [0.1.0] - 2026-12-02
 
 ### Added
-- Project memory bank (`memory-bank/`) and workspace agent rules (`AGENTS.md`) capturing specifications, modular animation design, system architecture, and phased roadmap.
+- Project memory bank (`.memory-bank/`) and workspace agent rules (`AGENTS.md`) capturing specifications, modular animation design, system architecture, and phased roadmap.
 - Dual-licensing documentation: GPL-3.0 for source code (`LICENSE`, with user-output clarification in `README.md`) and CC0 1.0 Universal for built-in assets (`ASSETS_LICENSE.md`).
 - Pure-C# domain library (`src/ModularRender.Core`) with initial modular animation schema (`ModularAnimation`, `AnimationClipRef`, `MotionMode`) and core abstractions (`ICharacterRigAdapter`, `IVideoEncoder`).
 - xUnit test project (`src/ModularRender.Core.Tests`) with initial schema and JSON round-trip unit tests.

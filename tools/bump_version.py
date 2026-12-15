@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bump the Modular Render SemVer version across all project files, CHANGELOG, and memory-bank.
+"""Bump the Modular Render SemVer version across all project files, CHANGELOG, and .memory-bank.
 
 Examples:
     ./tools/bump_version.py minor            # 0.14.0 -> 0.15.0 (commits + annotated tag v0.15.0)
@@ -28,8 +28,8 @@ MAIN_WORKSPACE = REPO_ROOT / "src/ModularRender.App/scripts/MainWorkspace.cs"
 APP_SETTINGS_OVERLAY = REPO_ROOT / "src/ModularRender.App/scripts/UI/AppSettingsOverlay.cs"
 CHANGELOG = REPO_ROOT / "CHANGELOG.md"
 README = REPO_ROOT / "README.md"
-ACTIVE_CONTEXT = REPO_ROOT / "memory-bank/activeContext.md"
-PROJECT_BRIEF = REPO_ROOT / "memory-bank/projectbrief.md"
+ACTIVE_CONTEXT = REPO_ROOT / ".memory-bank/activeContext.md"
+PROJECT_BRIEF = REPO_ROOT / ".memory-bank/projectbrief.md"
 
 MANAGED_FILES = [
     DIRECTORY_BUILD_PROPS,
@@ -146,7 +146,7 @@ def update_project_brief(text: str, old_ver: str, new_ver: str) -> str:
         text,
         rf'(## Status\s*\n\*\*[^*\n]*\(`v){re.escape(old_ver)}(`\)\*\*)',
         rf"\g<1>{new_ver}\g<2>",
-        "memory-bank/projectbrief.md Status version",
+        ".memory-bank/projectbrief.md Status version",
     )
 
 
@@ -156,7 +156,7 @@ def update_active_context(text: str, old_ver: str, new_ver: str) -> str:
         text,
         rf'(## Current Stage\s*\n\*\*[^*\n(]+\()`v{re.escape(old_ver)}`[^)]*(\)\*\*:)',
         rf"\g<1>`v{new_ver}`\g<2>",
-        "memory-bank/activeContext.md Current Stage header",
+        ".memory-bank/activeContext.md Current Stage header",
     )
     # 2. Promote top [Unreleased] bullet to vNEW if present.
     text = re.sub(
@@ -213,7 +213,7 @@ def ensure_clean_worktree() -> None:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
-        description="Bump Modular Render version across Directory.Build.props, project.godot, C# fallbacks, README, CHANGELOG, and memory-bank."
+        description="Bump Modular Render version across Directory.Build.props, project.godot, C# fallbacks, README, CHANGELOG, and .memory-bank."
     )
     parser.add_argument(
         "target",
