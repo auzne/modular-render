@@ -190,6 +190,7 @@ public sealed record WorkspaceThemePalette
 public static class WorkspaceThemeManager
 {
     public const string DarkThemeId = "dark";
+    public const string LightThemeId = "light";
 
     private static readonly Dictionary<string, WorkspaceThemePalette> Palettes = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, Theme> BuiltThemes = new(StringComparer.OrdinalIgnoreCase);
@@ -353,6 +354,160 @@ public static class WorkspaceThemeManager
         MapEdgeRoute = new Color(0.98f, 0.82f, 0.30f, 0.98f)
     };
 
+    /// <summary>
+    /// Built-in Light theme inspired by JetBrains IntelliJ Light New UI and Blender.
+    /// </summary>
+    public static WorkspaceThemePalette LightPalette { get; } = new()
+    {
+        Id = LightThemeId,
+        DisplayNameKey = "theme.light",
+        DefaultDisplayName = "Light Studio",
+        IsLight = true,
+
+        // Surface elevation stepping (soft neutral cool-gray chrome -> crisp white elevated cards/inputs)
+        BackgroundBase = new Color(0.918f, 0.925f, 0.941f, 1f),      // #EAECEF
+        SurfaceRail = new Color(0.957f, 0.961f, 0.973f, 1f),         // #F4F5F8
+        SurfacePanel = new Color(0.969f, 0.973f, 0.980f, 1f),        // #F7F8FA
+        SurfaceElevated = new Color(1.000f, 1.000f, 1.000f, 1f),     // #FFFFFF
+        SurfaceHeader = new Color(0.941f, 0.945f, 0.961f, 1f),       // #F0F1F5
+        SurfaceInput = new Color(1.000f, 1.000f, 1.000f, 1f),        // #FFFFFF
+        SurfaceOverlayBackdrop = new Color(0.10f, 0.12f, 0.16f, 0.44f),
+        ShadowColor = new Color(0.08f, 0.11f, 0.18f, 0.16f),
+
+        // Controls & hover pills
+        ButtonNormal = new Color(1.000f, 1.000f, 1.000f, 1f),        // #FFFFFF
+        ButtonHover = new Color(0.937f, 0.945f, 0.965f, 1f),         // #EFF1F6
+        ButtonPressed = new Color(0.831f, 0.886f, 0.996f, 1f),       // #D4E2FE
+        ButtonDisabled = new Color(0.945f, 0.949f, 0.961f, 0.85f),
+        HoverPill = new Color(0.10f, 0.14f, 0.24f, 0.065f),
+        PressedPill = new Color(0.208f, 0.455f, 0.941f, 0.17f),
+
+        // Crisp 1px hairlines (#D3D5DB-style) & calm focus ring
+        BorderSubtle = new Color(0.827f, 0.835f, 0.859f, 1f),        // #D3D5DB
+        BorderStrong = new Color(0.714f, 0.733f, 0.776f, 1f),        // #B6BBC6
+        BorderAccent = new Color(0.208f, 0.455f, 0.941f, 0.95f),     // #3574F0
+        DividerSubtle = new Color(0.867f, 0.875f, 0.898f, 1f),       // #DDDFE5
+
+        // Typography (high-contrast dark slate)
+        TextPrimary = new Color(0.114f, 0.125f, 0.149f, 1f),         // #1D2026
+        TextSecondary = new Color(0.302f, 0.325f, 0.380f, 1f),       // #4D5361
+        TextMuted = new Color(0.455f, 0.482f, 0.541f, 1f),           // #747B8A
+        TextOnAccent = new Color(1.00f, 1.00f, 1.00f, 1f),
+
+        // Accents & selection
+        AccentPrimary = new Color(0.208f, 0.455f, 0.941f, 1f),       // #3574F0
+        AccentHover = new Color(0.141f, 0.373f, 0.839f, 1f),         // #245FD6
+        AccentSoft = new Color(0.208f, 0.455f, 0.941f, 0.13f),
+        SelectionFill = new Color(0.208f, 0.455f, 0.941f, 0.16f),
+        SelectionBorder = new Color(0.208f, 0.455f, 0.941f, 0.95f),
+
+        // Legible high-contrast semantic statuses
+        SeverityError = new Color(0.788f, 0.165f, 0.216f, 1f),       // #C92A37
+        SeverityWarning = new Color(0.659f, 0.408f, 0.000f, 1f),     // #A86800
+        SeverityInfo = new Color(0.106f, 0.431f, 0.761f, 1f),        // #1B6EC2
+        SeveritySuccess = new Color(0.122f, 0.478f, 0.243f, 1f),     // #1F7A3E
+        WarningBannerBg = new Color(1.000f, 0.961f, 0.871f, 1f),     // #FFF5DE
+        BadgeBackground = new Color(0.898f, 0.910f, 0.933f, 1f),
+
+        // Slim scrollbars
+        ScrollbarTrack = new Color(0f, 0f, 0f, 0f),
+        ScrollbarThumb = new Color(0.45f, 0.48f, 0.55f, 0.38f),
+        ScrollbarThumbHover = new Color(0.32f, 0.36f, 0.44f, 0.68f),
+
+        // Drop guides & viewport HUD
+        DropZoneFill = new Color(0.208f, 0.455f, 0.941f, 0.12f),
+        DropZoneFillHover = new Color(0.208f, 0.455f, 0.941f, 0.26f),
+        DropZoneBorder = new Color(0.208f, 0.455f, 0.941f, 0.68f),
+        DropZoneBorderHover = new Color(0.141f, 0.373f, 0.839f, 0.98f),
+        HudOverlayBg = new Color(0.988f, 0.992f, 1.000f, 0.94f),
+        HudOverlayBorder = new Color(0.208f, 0.455f, 0.941f, 0.88f),
+
+        // Custom Canvases
+        CanvasBackground = new Color(0.937f, 0.945f, 0.961f, 1f),    // #EFF1F5
+        CanvasGridMinor = new Color(0.710f, 0.737f, 0.792f, 0.40f),
+        CanvasGridMajor = new Color(0.588f, 0.624f, 0.698f, 0.56f),
+
+        // Timeline Sequencer
+        TimelineRulerBg = new Color(0.898f, 0.910f, 0.933f, 1f),     // #E5E8EE
+        TimelineRulerBorder = new Color(0.769f, 0.788f, 0.827f, 1f),
+        TimelineRulerTickMajor = new Color(0.36f, 0.39f, 0.45f, 0.90f),
+        TimelineRulerTickMinor = new Color(0.55f, 0.58f, 0.65f, 0.72f),
+        TimelineRulerText = new Color(0.22f, 0.24f, 0.29f, 1f),
+        TimelineRowEven = new Color(1.00f, 1.00f, 1.00f, 0.38f),
+        TimelineRowOdd = new Color(0.84f, 0.86f, 0.91f, 0.24f),
+        TimelinePlayhead = new Color(0.863f, 0.208f, 0.271f, 1f),    // #DC3545
+        TimelineEndMarker = new Color(0.78f, 0.47f, 0.06f, 0.82f),
+        TimelineSelectionBorder = new Color(0.87f, 0.53f, 0.00f, 1f),
+        TimelineCrossfadeBar = new Color(0.94f, 0.70f, 0.14f, 0.92f),
+        TimelineDropFill = new Color(0.208f, 0.455f, 0.941f, 0.15f),
+        TimelineDropBorder = new Color(0.141f, 0.373f, 0.839f, 0.95f),
+
+        TimelineHeaderBgCamera = new Color(0.937f, 0.918f, 0.973f, 1f),
+        TimelineHeaderBgEnvironment = new Color(0.973f, 0.953f, 0.894f, 1f),
+        TimelineHeaderBgAudio = new Color(0.902f, 0.957f, 0.949f, 1f),
+        TimelineHeaderBgScenery = new Color(0.906f, 0.961f, 0.925f, 1f),
+        TimelineHeaderBgRagdoll = new Color(0.976f, 0.925f, 0.910f, 1f),
+        TimelineHeaderBgTransform = new Color(0.902f, 0.945f, 0.980f, 1f),
+
+        TimelineHeaderTextCamera = new Color(0.38f, 0.21f, 0.62f, 1f),
+        TimelineHeaderTextEnvironment = new Color(0.55f, 0.36f, 0.04f, 1f),
+        TimelineHeaderTextAudio = new Color(0.08f, 0.43f, 0.39f, 1f),
+        TimelineHeaderTextScenery = new Color(0.11f, 0.45f, 0.27f, 1f),
+        TimelineHeaderTextRagdoll = new Color(0.65f, 0.24f, 0.11f, 1f),
+        TimelineHeaderTextTransform = new Color(0.10f, 0.38f, 0.62f, 1f),
+        TimelineHeaderTextParts = new Color(0.08f, 0.44f, 0.42f, 1f),
+
+        TimelineClipEnter = new Color(0.18f, 0.46f, 0.72f, 0.94f),
+        TimelineClipMain = new Color(0.18f, 0.54f, 0.38f, 0.94f),
+        TimelineClipExit = new Color(0.72f, 0.43f, 0.18f, 0.94f),
+        TimelineClipBridge = new Color(0.49f, 0.32f, 0.74f, 0.94f),
+        TimelineClipCamera = new Color(0.46f, 0.29f, 0.66f, 0.94f),
+        TimelineClipCameraDisabled = new Color(0.62f, 0.61f, 0.67f, 0.80f),
+        TimelineClipEnvironment = new Color(0.72f, 0.50f, 0.12f, 0.92f),
+        TimelineClipAudio = new Color(0.14f, 0.50f, 0.46f, 0.92f),
+        TimelineClipAudioMuted = new Color(0.60f, 0.64f, 0.65f, 0.80f),
+        TimelineClipRagdoll = new Color(0.76f, 0.33f, 0.19f, 0.94f),
+        TimelineClipRagdollDisabled = new Color(0.65f, 0.60f, 0.60f, 0.78f),
+        TimelineClipCueBoth = new Color(0.19f, 0.48f, 0.58f, 0.94f),
+        TimelineClipCuePhysics = new Color(0.20f, 0.54f, 0.39f, 0.94f),
+        TimelineClipCueMesh = new Color(0.29f, 0.42f, 0.68f, 0.94f),
+        TimelineClipTransformMove = new Color(0.19f, 0.46f, 0.74f, 0.94f),
+        TimelineClipTransformRotate = new Color(0.20f, 0.54f, 0.36f, 0.94f),
+        TimelineClipTransformScale = new Color(0.70f, 0.43f, 0.18f, 0.94f),
+        TimelineClipTransformMulti = new Color(0.20f, 0.51f, 0.68f, 0.94f),
+        TimelineLaneTintScenery = new Color(0.15f, 0.58f, 0.38f, 0.14f),
+        TimelineLaneTintTransform = new Color(0.16f, 0.45f, 0.75f, 0.13f),
+        TimelineLaneTintCues = new Color(0.13f, 0.50f, 0.50f, 0.13f),
+        TimelineLaneTintRagdoll = new Color(0.76f, 0.32f, 0.18f, 0.14f),
+        TimelineLaneTintEnvStylized = new Color(0.18f, 0.48f, 0.74f, 0.15f),
+        TimelineLaneTintEnvPbr = new Color(0.74f, 0.50f, 0.14f, 0.15f),
+
+        // Scene Flow Graph category accents (vibrant yet balanced on light cards)
+        GraphCategoryIdle = new Color(0.16f, 0.52f, 0.84f, 1f),
+        GraphCategoryLocomotion = new Color(0.14f, 0.58f, 0.38f, 1f),
+        GraphCategorySit = new Color(0.80f, 0.48f, 0.10f, 1f),
+        GraphCategoryEmote = new Color(0.82f, 0.25f, 0.39f, 1f),
+        GraphCategoryBridge = new Color(0.54f, 0.31f, 0.82f, 1f),
+        GraphCategoryDefault = new Color(0.32f, 0.48f, 0.66f, 1f),
+        GraphParamText = new Color(0.12f, 0.48f, 0.34f, 1f),
+
+        // Compatibility Map canvas
+        MapGroupBg = new Color(0.99f, 0.99f, 1.00f, 0.98f),
+        MapGroupBridgeBg = new Color(0.94f, 0.90f, 0.99f, 0.98f),
+        MapGroupSourceBg = new Color(0.21f, 0.45f, 0.88f, 0.98f),
+        MapGroupHopBg = new Color(0.78f, 0.52f, 0.10f, 0.96f),
+        MapGroupTargetBg = new Color(0.15f, 0.54f, 0.36f, 0.96f),
+        MapGroupBodyBg = new Color(0.965f, 0.973f, 0.988f, 0.95f),
+        MapSubNodeBg = new Color(1.00f, 1.00f, 1.00f, 0.98f),
+        MapSubNodeHoverBg = new Color(0.91f, 0.94f, 0.99f, 0.98f),
+        MapSubNodeSelectedBg = new Color(0.21f, 0.45f, 0.88f, 0.98f),
+        MapEdgeDefault = new Color(0.45f, 0.50f, 0.59f, 0.48f),
+        MapEdgeParent = new Color(0.18f, 0.48f, 0.82f, 0.64f),
+        MapEdgeDirect = new Color(0.12f, 0.58f, 0.40f, 0.92f),
+        MapEdgeWarning = new Color(0.80f, 0.45f, 0.08f, 0.88f),
+        MapEdgeRoute = new Color(0.86f, 0.54f, 0.04f, 0.98f)
+    };
+
     public static string CurrentThemeId
     {
         get
@@ -509,6 +664,7 @@ public static class WorkspaceThemeManager
 
         _initialized = true;
         Palettes[DarkPalette.Id] = DarkPalette;
+        Palettes[LightPalette.Id] = LightPalette;
     }
 
     private static Theme BuildGodotTheme(WorkspaceThemePalette p)

@@ -43,6 +43,9 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
 
     private readonly LineEdit _searchEdit;
     private readonly Button _showPathToggle;
+    private readonly Button _expandBtn;
+    private readonly Button _collapseBtn;
+    private readonly Button _refreshBtn;
     private readonly Label _summaryLabel;
     private readonly Tree _tree;
     private readonly PopupMenu _contextMenu;
@@ -98,35 +101,35 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
         _showPathToggle.Toggled += visible => SetPathColumnVisible(visible);
         toolbar.AddChild(_showPathToggle);
 
-        var expandBtn = new Button
+        _expandBtn = new Button
         {
             Text = string.Empty,
             ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton,
             Icon = WorkspaceIcons.Get(WorkspaceIconKind.Plus, palette.TextSecondary, 13),
             TooltipText = Loc.T("files_dock.expand_all")
         };
-        expandBtn.Pressed += () => SetAllGroupsCollapsed(false);
-        toolbar.AddChild(expandBtn);
+        _expandBtn.Pressed += () => SetAllGroupsCollapsed(false);
+        toolbar.AddChild(_expandBtn);
 
-        var collapseBtn = new Button
+        _collapseBtn = new Button
         {
             Text = string.Empty,
             ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton,
             Icon = WorkspaceIcons.Get(WorkspaceIconKind.Minus, palette.TextSecondary, 13),
             TooltipText = Loc.T("files_dock.collapse_all")
         };
-        collapseBtn.Pressed += () => SetAllGroupsCollapsed(true);
-        toolbar.AddChild(collapseBtn);
+        _collapseBtn.Pressed += () => SetAllGroupsCollapsed(true);
+        toolbar.AddChild(_collapseBtn);
 
-        var refreshBtn = new Button
+        _refreshBtn = new Button
         {
             Text = Loc.T("files_dock.refresh"),
             ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton,
             Icon = WorkspaceIcons.Get(WorkspaceIconKind.Refresh, palette.TextSecondary, 13),
             TooltipText = Loc.T("files_dock.refresh_tooltip")
         };
-        refreshBtn.Pressed += RefreshFromLastContext;
-        toolbar.AddChild(refreshBtn);
+        _refreshBtn.Pressed += RefreshFromLastContext;
+        toolbar.AddChild(_refreshBtn);
 
         _summaryLabel = new Label
         {
@@ -170,7 +173,13 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
         WorkspaceThemeManager.ThemeChanged -= OnWorkspaceThemeChanged;
     }
 
-    private void OnWorkspaceThemeChanged(WorkspaceThemePalette _) => RebuildTree();
+    private void OnWorkspaceThemeChanged(WorkspaceThemePalette palette)
+    {
+        _expandBtn.Icon = WorkspaceIcons.Get(WorkspaceIconKind.Plus, palette.TextSecondary, 13);
+        _collapseBtn.Icon = WorkspaceIcons.Get(WorkspaceIconKind.Minus, palette.TextSecondary, 13);
+        _refreshBtn.Icon = WorkspaceIcons.Get(WorkspaceIconKind.Refresh, palette.TextSecondary, 13);
+        RebuildTree();
+    }
 
     public event Action<int, int>? FileCountsChanged;
 

@@ -14,7 +14,8 @@
       "starter_pack_failed": "Failed to load starter pack: {0}"
     },
     "theme": {
-      "dark": "Dark Studio"
+      "dark": "Dark Studio",
+      "light": "Light Studio"
     },
     "common": {
       "close": "Close",
@@ -144,6 +145,8 @@
       "default_lookbook_label": "Default Lookbook Preset",
       "default_lookbook_desc": "Starting lighting and shading style used when creating a New Empty Project.",
       "workspace_section": "Workspace & Controls",
+      "theme_label": "Appearance Theme",
+      "theme_desc": "Switch between Dark Studio and Light Studio. Applies immediately across the entire workspace without restarting.",
       "show_launcher_label": "Startup Behavior",
       "show_launcher_check": "Show Project Launcher window on startup",
       "show_launcher_desc": "When unchecked, Modular Render opens straight into the workspace.",

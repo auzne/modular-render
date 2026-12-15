@@ -164,7 +164,7 @@ public partial class MainWorkspace : Control
             _appSettingsStore.SyncGodotOverrideCfg();
 
         Loc.Initialize(appSettings.LocaleCode);
-        WorkspaceThemeManager.ApplyTo(this);
+        WorkspaceThemeManager.SetTheme(appSettings.ThemeId, this);
         WorkspaceThemeManager.ThemeChanged += OnWorkspaceThemeChanged;
 
         _appVersion = ProjectSettings.GetSetting("application/config/version", "0.20.0").AsString();

@@ -27,6 +27,7 @@ public sealed class AppSettingsTests
         Assert.False(defaults.ShowTransitionGhostsByDefault);
         Assert.True(defaults.ShowPropAnchorGizmos);
         Assert.Equal("en", defaults.LocaleCode);
+        Assert.Equal(AppSettings.DefaultThemeId, defaults.ThemeId);
         Assert.Null(defaults.FfmpegExecutablePath);
         Assert.Equal(30, defaults.DefaultProjectFps);
         Assert.Null(defaults.DefaultExportDirectory);
@@ -47,6 +48,7 @@ public sealed class AppSettingsTests
             ViewportMaxFps = 9999,
             DefaultLookbookPreset = (LookbookPresetId)999,
             LocaleCode = "   ",
+            ThemeId = "  unknown-theme  ",
             FfmpegExecutablePath = "   ",
             DefaultProjectFps = 500,
             DefaultExportDirectory = "  /tmp/exports  "
@@ -60,9 +62,14 @@ public sealed class AppSettingsTests
         Assert.Equal(360, normalized.ViewportMaxFps);
         Assert.Equal(LookbookPresetId.SoftStudioPbr, normalized.DefaultLookbookPreset);
         Assert.Equal("en", normalized.LocaleCode);
+        Assert.Equal(AppSettings.DefaultThemeId, normalized.ThemeId);
         Assert.Null(normalized.FfmpegExecutablePath);
         Assert.Equal(120, normalized.DefaultProjectFps);
         Assert.Equal("/tmp/exports", normalized.DefaultExportDirectory);
+
+        Assert.Equal(AppSettings.LightThemeId, (new AppSettings { ThemeId = "  LIGHT " }).Normalize().ThemeId);
+        Assert.Equal(AppSettings.DefaultThemeId, (new AppSettings { ThemeId = "DARK" }).Normalize().ThemeId);
+        Assert.Equal(AppSettings.DefaultThemeId, AppSettings.NormalizeThemeId(null));
     }
 
     [Fact]
@@ -113,6 +120,7 @@ public sealed class AppSettingsTests
                 ShowTransitionGhostsByDefault = true,
                 ShowPropAnchorGizmos = false,
                 LocaleCode = "pt-BR",
+                ThemeId = AppSettings.LightThemeId,
                 FfmpegExecutablePath = "/usr/bin/ffmpeg",
                 DefaultProjectFps = 60,
                 DefaultExportDirectory = "/tmp/out",

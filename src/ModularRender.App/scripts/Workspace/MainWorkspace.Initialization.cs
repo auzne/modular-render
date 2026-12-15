@@ -1209,6 +1209,9 @@ public partial class MainWorkspace
         _exportDialog?.ApplyAppSettings(settings);
         _export3DDialog?.ApplyAppSettings(settings);
         Loc.SetLocale(settings.LocaleCode);
+
+        if (!string.Equals(WorkspaceThemeManager.CurrentThemeId, settings.ThemeId, StringComparison.OrdinalIgnoreCase))
+            WorkspaceThemeManager.SetTheme(settings.ThemeId, this);
     }
 
     private void OnSettingsRestartRequested()

@@ -43,6 +43,8 @@ public enum ViewportMsaaLevel
 public sealed record AppSettings
 {
     public const int CurrentSchemaVersion = 1;
+    public const string DefaultThemeId = "dark";
+    public const string LightThemeId = "light";
 
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 
@@ -72,6 +74,7 @@ public sealed record AppSettings
     public bool ShowTransitionGhostsByDefault { get; init; } = false;
     public bool ShowPropAnchorGizmos { get; init; } = true;
     public string LocaleCode { get; init; } = "en";
+    public string ThemeId { get; init; } = DefaultThemeId;
 
     // --- Export & Tools ---
     public string? FfmpegExecutablePath { get; init; }
@@ -109,6 +112,7 @@ public sealed record AppSettings
         var normalizedFpsCap = ViewportMaxFps <= 0 ? 0 : Math.Clamp(ViewportMaxFps, 15, 360);
         var normalizedProjectFps = Math.Clamp(DefaultProjectFps, 1, 120);
         var normalizedLocale = string.IsNullOrWhiteSpace(LocaleCode) ? "en" : LocaleCode.Trim();
+        var normalizedThemeId = NormalizeThemeId(ThemeId);
         var normalizedFfmpeg = string.IsNullOrWhiteSpace(FfmpegExecutablePath) ? null : FfmpegExecutablePath.Trim();
         var normalizedBlender = string.IsNullOrWhiteSpace(BlenderExecutablePath) ? null : BlenderExecutablePath.Trim();
         var normalizedExportDir = string.IsNullOrWhiteSpace(DefaultExportDirectory) ? null : DefaultExportDirectory.Trim();
@@ -127,12 +131,26 @@ public sealed record AppSettings
             ViewportMaxFps = normalizedFpsCap,
             DefaultLookbookPreset = lookbook,
             LocaleCode = normalizedLocale,
+            ThemeId = normalizedThemeId,
             FfmpegExecutablePath = normalizedFfmpeg,
             BlenderExecutablePath = normalizedBlender,
             DefaultProjectFps = normalizedProjectFps,
             DefaultExportDirectory = normalizedExportDir,
             PreferredVideoEncoder = videoEncoder,
             AsyncExportQueueCapacity = queueCapacity
+        };
+    }
+
+    public static string NormalizeThemeId(string? themeId)
+    {
+        if (string.IsNullOrWhiteSpace(themeId))
+            return DefaultThemeId;
+
+        return themeId.Trim().ToLowerInvariant() switch
+        {
+            LightThemeId => LightThemeId,
+            DefaultThemeId => DefaultThemeId,
+            _ => DefaultThemeId
         };
     }
 

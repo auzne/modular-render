@@ -45,6 +45,8 @@ public sealed partial class AppSettingsOverlay : Control
     private readonly OptionButton _defaultLookbookOption;
 
     // Workspace & Controls
+    private readonly OptionButton _themeOption;
+    private readonly List<string> _themeIds = [];
     private readonly CheckBox _showLauncherCheck;
     private readonly CheckBox _nativeDialogsCheck;
     private readonly CheckBox _invertTimelineScrollCheck;
@@ -306,6 +308,14 @@ public sealed partial class AppSettingsOverlay : Control
         _workspacePage = workspaceBox;
 
         workspaceBox.AddChild(MakeSectionHeader(Loc.T("settings.workspace_section")));
+
+        _themeOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        PopulateThemeOptions();
+        _themeOption.ItemSelected += _ => CommitFromUi();
+        workspaceBox.AddChild(MakeSettingRow(
+            Loc.T("settings.theme_label"),
+            Loc.T("settings.theme_desc"),
+            _themeOption));
 
         _showLauncherCheck = new CheckBox { Text = Loc.T("settings.show_launcher_check") };
         _showLauncherCheck.Toggled += _ => CommitFromUi();
@@ -643,6 +653,22 @@ public sealed partial class AppSettingsOverlay : Control
         }
     }
 
+    private void PopulateThemeOptions()
+    {
+        _themeOption.Clear();
+        _themeIds.Clear();
+
+        var index = 0;
+        foreach (var theme in WorkspaceThemeManager.AvailableThemes)
+        {
+            _themeIds.Add(theme.Id);
+            var display = Loc.T(theme.DisplayNameKey);
+            if (string.IsNullOrWhiteSpace(display))
+                display = theme.DefaultDisplayName;
+            _themeOption.AddItem(display, index++);
+        }
+    }
+
     private void SyncUiFromSettings(AppSettings settings)
     {
         _suppressUiEvents = true;
@@ -653,6 +679,9 @@ public sealed partial class AppSettingsOverlay : Control
             _vsyncCheck.ButtonPressed = settings.VSyncEnabled;
             SelectOptionById(_maxFpsOption, settings.ViewportMaxFps, fallbackIndex: 0);
             SelectOptionById(_defaultLookbookOption, (int)settings.DefaultLookbookPreset, fallbackIndex: 0);
+
+            var themeIdx = _themeIds.FindIndex(id => string.Equals(id, settings.ThemeId, StringComparison.OrdinalIgnoreCase));
+            _themeOption.Selected = themeIdx >= 0 ? themeIdx : 0;
 
             _showLauncherCheck.ButtonPressed = settings.ShowLauncherOnStartup;
             _nativeDialogsCheck.ButtonPressed = settings.UseNativeFileDialogs;
@@ -693,6 +722,9 @@ public sealed partial class AppSettingsOverlay : Control
         var selectedLocale = _localeOption.Selected >= 0 && _localeOption.Selected < _localeCodes.Count
             ? _localeCodes[_localeOption.Selected]
             : "en";
+        var selectedTheme = _themeOption.Selected >= 0 && _themeOption.Selected < _themeIds.Count
+            ? _themeIds[_themeOption.Selected]
+            : AppSettings.DefaultThemeId;
 
         var updated = new AppSettings
         {
@@ -708,6 +740,7 @@ public sealed partial class AppSettingsOverlay : Control
             ShowTransitionGhostsByDefault = _defaultGhostsCheck.ButtonPressed,
             ShowPropAnchorGizmos = _showPropGizmosCheck.ButtonPressed,
             LocaleCode = selectedLocale,
+            ThemeId = selectedTheme,
             FfmpegExecutablePath = _ffmpegPathEdit.Text.Trim(),
             BlenderExecutablePath = _blenderPathEdit.Text.Trim(),
             DefaultProjectFps = _defaultProjectFpsOption.GetSelectedId(),

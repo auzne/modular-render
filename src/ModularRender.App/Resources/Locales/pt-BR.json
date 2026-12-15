@@ -14,7 +14,8 @@
       "starter_pack_failed": "Falha ao carregar o pacote inicial: {0}"
     },
     "theme": {
-      "dark": "Estúdio Escuro"
+      "dark": "Estúdio Escuro",
+      "light": "Estúdio Claro"
     },
     "common": {
       "close": "Fechar",
@@ -144,6 +145,8 @@
       "default_lookbook_label": "Predefinição Lookbook Padrão",
       "default_lookbook_desc": "Estilo inicial de iluminação e sombreamento usado ao criar um Novo Projeto Vazio.",
       "workspace_section": "Área de Trabalho e Controles",
+      "theme_label": "Tema da Aparência",
+      "theme_desc": "Alterne entre Estúdio Escuro e Estúdio Claro. Aplicado imediatamente em toda a área de trabalho sem reiniciar.",
       "show_launcher_label": "Comportamento na Inicialização",
       "show_launcher_check": "Mostrar janela do Inicializador de Projetos ao iniciar",
       "show_launcher_desc": "Quando desmarcado, o Modular Render abre diretamente na área de trabalho.",
