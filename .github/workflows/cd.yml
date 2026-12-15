@@ -247,7 +247,7 @@ jobs:
           chmod +x "${STAGE_DIR}/modular-render.x86_64"
 
           # Smoke-test exported Linux binary with Headless CLI deterministic PNG render
-          "${STAGE_DIR}/modular-render.x86_64" --headless -- --render demo --out /tmp/release_smoke/frame.png --fps 10 --width 128 --height 72 --end 0.2 --format png
+          "${STAGE_DIR}/modular-render.x86_64" --headless -- --render "${STAGE_DIR}/assets/examples/starter_demo.mrender" --out /tmp/release_smoke/frame.png --fps 10 --width 128 --height 72 --end 0.2 --format png
           test -f /tmp/release_smoke/frame_000001.png
 
           mkdir -p dist/artifacts
@@ -524,7 +524,7 @@ jobs:
 
           # Smoke-test exported macOS arm64 binary with Headless CLI deterministic PNG render
           EXPORTED_BIN="$(find "${APP_BUNDLE}/Contents/MacOS" -maxdepth 1 -type f -perm +111 | head -n 1)"
-          "${EXPORTED_BIN}" --headless -- --render demo --out /tmp/release_smoke_macos/frame.png --fps 10 --width 128 --height 72 --end 0.2 --format png
+          "${EXPORTED_BIN}" --headless -- --render "${RESOURCES_ASSETS}/examples/starter_demo.mrender" --out /tmp/release_smoke_macos/frame.png --fps 10 --width 128 --height 72 --end 0.2 --format png
           test -f /tmp/release_smoke_macos/frame_000001.png
 
           mkdir -p dist/artifacts

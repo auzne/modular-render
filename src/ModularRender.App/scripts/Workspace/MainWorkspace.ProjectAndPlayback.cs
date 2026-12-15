@@ -168,11 +168,13 @@ public partial class MainWorkspace
 
         if (_topBarTitleLabel is not null)
         {
+            var baseHeader = Loc.Format("app.header_version", _appVersion).TrimEnd(' ', '|');
             _topBarTitleLabel.Text = _windowChrome is { IsIntegratedChromeEnabled: true }
                 ? (_isProjectDirty
-                    ? $"{Loc.Format("app.header_version", _appVersion)} · {_project.Name} *"
-                    : $"{Loc.Format("app.header_version", _appVersion)} · {_project.Name}")
-                : Loc.Format("app.header_version", _appVersion);
+                    ? $"{baseHeader} · {_project.Name} *"
+                    : $"{baseHeader} · {_project.Name}")
+                : baseHeader;
+            _topBarTitleLabel.TooltipText = formattedTitle;
         }
 
         if (_isHeadless)
@@ -639,9 +641,18 @@ public partial class MainWorkspace
             return;
 
         var followingDirector = !_pilotFreeOrbit && _project.CameraTrack.Enabled;
-        _cameraModeButton.Text = followingDirector
-            ? Loc.T("transport.cam_director")
-            : Loc.T("transport.cam_free_orbit");
+        if (_compactTransportControls)
+        {
+            _cameraModeButton.Text = followingDirector
+                ? Loc.T("transport.cam_director_short")
+                : Loc.T("transport.cam_free_orbit_short");
+        }
+        else
+        {
+            _cameraModeButton.Text = followingDirector
+                ? Loc.T("transport.cam_director")
+                : Loc.T("transport.cam_free_orbit");
+        }
     }
 
     private (SceneVec3 Position, SceneVec3 Target, float FovDegrees) CaptureViewportCameraState()
@@ -669,7 +680,9 @@ public partial class MainWorkspace
     {
         if (_playPauseButton is not null)
         {
-            _playPauseButton.Text = _isPlaying ? Loc.T("transport.pause") : Loc.T("transport.play");
+            _playPauseButton.Text = _ultraCompactTransportControls
+                ? string.Empty
+                : (_isPlaying ? Loc.T("transport.pause") : Loc.T("transport.play"));
             _playPauseButton.Icon = WorkspaceIcons.Get(
                 _isPlaying ? WorkspaceIconKind.Pause : WorkspaceIconKind.Play,
                 WorkspaceThemeManager.CurrentPalette.TextOnAccent,
@@ -754,17 +767,11 @@ public partial class MainWorkspace
         }
 
         var request = parsed.Request;
-        var useStarterDemo = string.Equals(request.ProjectArchivePath, "demo", StringComparison.OrdinalIgnoreCase) &&
-                             !File.Exists(request.ProjectArchivePath);
-
-        if (!useStarterDemo)
+        if (!_packageController.OpenProjectFromPath(request.ProjectArchivePath))
         {
-            if (!_packageController.OpenProjectFromPath(request.ProjectArchivePath))
-            {
-                GD.PushError($"CLI --render failed: could not open project archive '{request.ProjectArchivePath}'.");
-                GetTree().Quit(1);
-                return;
-            }
+            GD.PushError($"CLI --render failed: could not open project archive '{request.ProjectArchivePath}'.");
+            GetTree().Quit(1);
+            return;
         }
 
         if (_compiledTimeline is null || _compiledTimeline.HasErrors)
@@ -881,17 +888,11 @@ public partial class MainWorkspace
         }
 
         var request = parsed.Request;
-        var useStarterDemo = string.Equals(request.ProjectArchivePath, "demo", StringComparison.OrdinalIgnoreCase) &&
-                             !File.Exists(request.ProjectArchivePath);
-
-        if (!useStarterDemo)
+        if (!_packageController.OpenProjectFromPath(request.ProjectArchivePath))
         {
-            if (!_packageController.OpenProjectFromPath(request.ProjectArchivePath))
-            {
-                GD.PushError($"CLI --export-3d failed: could not open project archive '{request.ProjectArchivePath}'.");
-                GetTree().Quit(1);
-                return;
-            }
+            GD.PushError($"CLI --export-3d failed: could not open project archive '{request.ProjectArchivePath}'.");
+            GetTree().Quit(1);
+            return;
         }
 
         if (_compiledTimeline is null || _compiledTimeline.HasErrors)
@@ -973,25 +974,6 @@ public partial class MainWorkspace
 
         project.SetDefaultLookbookPreset(defaultLookbook);
         return project;
-    }
-
-    private SceneProject LoadStarterDemoProject()
-    {
-        var demoPath = BuiltinPackLocator.FindStarterDemoProjectPath();
-        if (demoPath is not null)
-        {
-            var result = ProjectPackager.LoadFromArchive(demoPath, _animationLibrary, _assetResolver);
-            if (result.IsSuccess && result.Project is not null)
-                return result.Project;
-
-            GD.PushWarning($"Failed to load starter demo '{demoPath}': {string.Join("; ", result.Errors)}. Falling back to empty scene.");
-        }
-        else
-        {
-            GD.PushWarning($"Starter demo project '{BuiltinPackLocator.StarterDemoFileName}' not found under assets/examples/. Falling back to empty scene.");
-        }
-
-        return CreateEmptySceneProject();
     }
 
     private RagdollWorldColliderSet BuildRagdollWorldColliders()

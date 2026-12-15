@@ -540,9 +540,18 @@ public sealed class CompiledTrackPlayer
                 else
                 {
                     var angle = deltaRot.GetAngle();
-                    weightedDelta = angle > 1e-5f
-                        ? new Quaternion(deltaRot.GetAxis(), angle * rule.Weight).Normalized()
-                        : Quaternion.Identity;
+                    if (angle > 1e-4f)
+                    {
+                        var axis = deltaRot.GetAxis();
+                        var axisLenSq = axis.LengthSquared();
+                        weightedDelta = axisLenSq > 1e-8f
+                            ? new Quaternion(axis / MathF.Sqrt(axisLenSq), angle * rule.Weight).Normalized()
+                            : Quaternion.Identity;
+                    }
+                    else
+                    {
+                        weightedDelta = Quaternion.Identity;
+                    }
                 }
 
                 if (weightedDelta != Quaternion.Identity)
@@ -1099,12 +1108,15 @@ public sealed class CompiledTrackPlayer
             }
             else
             {
-                var delta = restRot.Inverse() * curRot;
+                var delta = (restRot.Inverse() * curRot).Normalized();
                 var angle = delta.GetAngle();
                 if (angle > 1e-4f)
                 {
                     var axis = delta.GetAxis();
-                    scaled = (restRot * new Quaternion(axis, Mathf.Min(Mathf.Pi * 0.85f, angle * factor))).Normalized();
+                    var axisLenSq = axis.LengthSquared();
+                    scaled = axisLenSq > 1e-8f
+                        ? (restRot * new Quaternion(axis / MathF.Sqrt(axisLenSq), Mathf.Min(Mathf.Pi * 0.85f, angle * factor))).Normalized()
+                        : curRot;
                 }
                 else
                 {

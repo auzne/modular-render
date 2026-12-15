@@ -48,7 +48,9 @@ public enum WorkspaceIconKind
     WindowMinimize,
     WindowMaximize,
     WindowRestore,
-    WindowClose
+    WindowClose,
+    FullscreenEnter,
+    FullscreenExit
 }
 
 /// <summary>
@@ -252,6 +254,18 @@ public static class WorkspaceIcons
             WorkspaceIconKind.WindowClose =>
                 $"<line x1=\"3.6\" y1=\"3.6\" x2=\"12.4\" y2=\"12.4\" stroke=\"{color}\" stroke-width=\"1.5\" stroke-linecap=\"round\"/>" +
                 $"<line x1=\"12.4\" y1=\"3.6\" x2=\"3.6\" y2=\"12.4\" stroke=\"{color}\" stroke-width=\"1.5\" stroke-linecap=\"round\"/>",
+
+            WorkspaceIconKind.FullscreenEnter =>
+                $"<polyline points=\"2.5,6.2 2.5,2.5 6.2,2.5\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>" +
+                $"<polyline points=\"9.8,2.5 13.5,2.5 13.5,6.2\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>" +
+                $"<polyline points=\"13.5,9.8 13.5,13.5 9.8,13.5\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>" +
+                $"<polyline points=\"6.2,13.5 2.5,13.5 2.5,9.8\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
+
+            WorkspaceIconKind.FullscreenExit =>
+                $"<polyline points=\"6.2,2.5 6.2,6.2 2.5,6.2\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>" +
+                $"<polyline points=\"9.8,2.5 9.8,6.2 13.5,6.2\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>" +
+                $"<polyline points=\"13.5,9.8 9.8,9.8 9.8,13.5\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>" +
+                $"<polyline points=\"2.5,9.8 6.2,9.8 6.2,13.5\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
 
             _ => string.Empty
         };

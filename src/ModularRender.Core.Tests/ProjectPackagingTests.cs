@@ -359,30 +359,43 @@ public sealed class ProjectPackagingTests
     {
         var repoRoot = FindRepoRoot();
         var starterDir = Path.Combine(repoRoot, "assets", "builtin-packs", "starter-humanoid");
+        var expressiveDir = Path.Combine(repoRoot, "assets", "builtin-packs", "studio-expressive");
         var demoPath = Path.Combine(repoRoot, "assets", "examples", "starter_demo.mrender");
 
         Assert.True(File.Exists(demoPath), $"Missing example starter demo at '{demoPath}'.");
 
         var starterLoad = AnimationPackLoader.LoadFromDirectory(starterDir, verifyReferencedFiles: true);
         Assert.True(starterLoad.IsSuccess, string.Join("; ", starterLoad.Errors));
+        var expressiveLoad = AnimationPackLoader.LoadFromDirectory(expressiveDir, verifyReferencedFiles: true);
+        Assert.True(expressiveLoad.IsSuccess, string.Join("; ", expressiveLoad.Errors));
 
         var library = new AnimationLibrary();
         library.RegisterPack(starterLoad.Manifest!);
+        library.RegisterPack(expressiveLoad.Manifest!);
         var resolver = new MultiPackAssetResolver();
         resolver.RegisterDirectoryPack(starterLoad.Manifest!.PackId, starterDir);
+        resolver.RegisterDirectoryPack(expressiveLoad.Manifest!.PackId, expressiveDir);
 
         var loaded = ProjectPackager.LoadFromArchive(demoPath, library, resolver);
         Assert.True(loaded.IsSuccess, string.Join("; ", loaded.Errors));
         Assert.Empty(loaded.Warnings);
         Assert.NotNull(loaded.Project);
-        Assert.Equal(2, loaded.Project.CharacterTracks.Count);
-        Assert.Single(loaded.Project.Props);
+        Assert.Equal(4, loaded.Project.CharacterTracks.Count);
+        Assert.Equal(3, loaded.Project.Props.Count);
         Assert.Single(loaded.Project.SyncGroups);
+        Assert.Equal(2, loaded.Project.CustomShaders.Count);
+        Assert.Single(loaded.Project.AudioTracks);
+        Assert.Equal(5, loaded.Project.CameraTrack.Shots.Count);
+        Assert.Equal(2, loaded.Project.EnvironmentTrack.Cues.Count);
 
         var compat = CompatibilityGraph.Build(library);
         var compiled = TimelineCompiler.Compile(loaded.Project, library, compat);
         Assert.False(compiled.HasErrors, string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
-        Assert.True(compiled.TotalDuration > 7.5f);
+        // Intentional multi-layer upper-body override on Hero emits BODY_PART_CONFLICT; no other warnings should occur.
+        Assert.DoesNotContain(
+            compiled.Diagnostics,
+            d => d.Severity == DiagnosticSeverity.Warning && d.Code != "BODY_PART_CONFLICT");
+        Assert.True(compiled.TotalDuration > 12.0f);
     }
 
     [Fact]

@@ -34,6 +34,10 @@ public sealed partial class WindowChromeController : Control
     private bool _isCustomMaximizedWindows;
     private Rect2I _savedWindowedRect;
     private bool _lastKnownMaximized;
+    private bool _isViewerFullscreen;
+    private DisplayServer.WindowMode _savedWindowModeBeforeFullscreen = DisplayServer.WindowMode.Windowed;
+    private bool _savedCustomMaximizedBeforeFullscreen;
+    private Rect2I _savedRectBeforeFullscreen;
 
     public WindowChromeController()
     {
@@ -268,6 +272,80 @@ public sealed partial class WindowChromeController : Control
         {
             // Ignore in restricted display servers.
         }
+    }
+
+    /// <summary>
+    /// Enters or exits OS fullscreen mode while preserving the exact prior windowed/maximized
+    /// state (including Windows borderless taskbar-safe maximize state) so exiting returns cleanly.
+    /// </summary>
+    public void SetWindowFullscreen(bool enabled)
+    {
+        if (_isHeadless || _isViewerFullscreen == enabled)
+            return;
+
+        _isViewerFullscreen = enabled;
+
+        try
+        {
+            if (enabled)
+            {
+                _savedWindowModeBeforeFullscreen = DisplayServer.WindowGetMode();
+                _savedCustomMaximizedBeforeFullscreen = _isWindows && _isCustomMaximizedWindows;
+                if (_savedCustomMaximizedBeforeFullscreen)
+                {
+                    _savedRectBeforeFullscreen = _savedWindowedRect;
+                }
+                else
+                {
+                    _savedRectBeforeFullscreen = new Rect2I(
+                        DisplayServer.WindowGetPosition(),
+                        DisplayServer.WindowGetSize());
+                }
+
+                DisplayServer.WindowSetMode(DisplayServer.WindowMode.Fullscreen);
+            }
+            else
+            {
+                if (_savedCustomMaximizedBeforeFullscreen && _integratedEnabled)
+                {
+                    DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+                    DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, true);
+                    _savedWindowedRect = _savedRectBeforeFullscreen;
+                    var screen = DisplayServer.WindowGetCurrentScreen();
+                    var usable = DisplayServer.ScreenGetUsableRect(screen);
+                    if (usable.Size.X > 200 && usable.Size.Y > 200)
+                    {
+                        DisplayServer.WindowSetPosition(usable.Position);
+                        DisplayServer.WindowSetSize(usable.Size);
+                        _isCustomMaximizedWindows = true;
+                    }
+                }
+                else
+                {
+                    var restoreMode = _savedWindowModeBeforeFullscreen is DisplayServer.WindowMode.Fullscreen or DisplayServer.WindowMode.ExclusiveFullscreen
+                        ? DisplayServer.WindowMode.Maximized
+                        : _savedWindowModeBeforeFullscreen;
+                    DisplayServer.WindowSetMode(restoreMode);
+                    if (_integratedEnabled)
+                        DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, true);
+                    if (restoreMode == DisplayServer.WindowMode.Windowed &&
+                        _savedRectBeforeFullscreen.Size.X > 200 &&
+                        _savedRectBeforeFullscreen.Size.Y > 200)
+                    {
+                        DisplayServer.WindowSetPosition(_savedRectBeforeFullscreen.Position);
+                        DisplayServer.WindowSetSize(_savedRectBeforeFullscreen.Size);
+                    }
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // Ignore in restricted display servers.
+        }
+
+        _lastKnownMaximized = QueryIsMaximizedOrFullscreen();
+        SyncMaximizeStateVisuals();
+        QueueRedraw();
     }
 
     public void ToggleMaximizeRestore()

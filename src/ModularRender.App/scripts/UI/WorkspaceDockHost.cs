@@ -112,6 +112,51 @@ public sealed partial class WorkspaceDockHost : Control
     private bool _suppressRebuild;
     private bool _suppressPersistence;
     private bool _isDraggingDockPanel;
+    private bool _isCenterFullscreen;
+
+    public bool IsCenterFullscreen => _isCenterFullscreen;
+
+    /// <summary>
+    /// Temporarily hides all edge rails, pinned dock zones, and flyout overlays so the center
+    /// 3D viewport fills 100% of the stage without mutating or persisting any panel layout state.
+    /// </summary>
+    public void SetCenterFullscreen(bool enabled)
+    {
+        if (_isCenterFullscreen == enabled)
+            return;
+
+        _isCenterFullscreen = enabled;
+        if (enabled && _isDraggingDockPanel)
+        {
+            _isDraggingDockPanel = false;
+            _dropOverlayLayer.Visible = false;
+        }
+
+        ApplyCenterFullscreenVisibility();
+        if (!enabled)
+            CallDeferred(nameof(ApplyPinnedPanelSizes));
+    }
+
+    private void ApplyCenterFullscreenVisibility()
+    {
+        if (_isCenterFullscreen)
+        {
+            _leftRailPanel.Visible = false;
+            _rightRailPanel.Visible = false;
+            _bottomRailPanel.Visible = false;
+            _leftDockHost.Visible = false;
+            _rightDockHost.Visible = false;
+            _bottomDockHost.Visible = false;
+            _flyoutLayer.Visible = false;
+            _dropOverlayLayer.Visible = false;
+        }
+        else
+        {
+            _flyoutLayer.Visible = true;
+            _dropOverlayLayer.Visible = _isDraggingDockPanel;
+            RebuildLayout(persist: false);
+        }
+    }
 
     public WorkspaceDockHost(Control centerContent)
     {
@@ -584,6 +629,18 @@ public sealed partial class WorkspaceDockHost : Control
         RebuildRail(DockZone.Left, _leftRailPanel, _leftRailBox);
         RebuildRail(DockZone.Right, _rightRailPanel, _rightRailBox);
         RebuildRail(DockZone.Bottom, _bottomRailPanel, _bottomRailBox);
+
+        if (_isCenterFullscreen)
+        {
+            _leftRailPanel.Visible = false;
+            _rightRailPanel.Visible = false;
+            _bottomRailPanel.Visible = false;
+            _leftDockHost.Visible = false;
+            _rightDockHost.Visible = false;
+            _bottomDockHost.Visible = false;
+            _flyoutLayer.Visible = false;
+            _dropOverlayLayer.Visible = false;
+        }
 
         if (persist && !_suppressPersistence)
             TrySavePersistedLayout();

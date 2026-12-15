@@ -155,17 +155,17 @@
       "main": {
         "file": "clips/jog_relaxed.glb",
         "clip": "JogRelaxed",
-        "duration_seconds": 0.95
+        "duration_seconds": 0.92
       },
       "enter": {
         "file": "clips/jog_enter.glb",
         "clip": "JogEnter",
-        "duration_seconds": 0.32
+        "duration_seconds": 0.35
       },
       "exit": {
         "file": "clips/jog_exit.glb",
         "clip": "JogExit",
-        "duration_seconds": 0.36
+        "duration_seconds": 0.38
       },
       "neutral_points": [
         0.0,
@@ -193,7 +193,7 @@
       "main": {
         "file": "clips/jump_hop.glb",
         "clip": "JumpHop",
-        "duration_seconds": 1.1
+        "duration_seconds": 1.15
       },
       "neutral_points": [
         0.0

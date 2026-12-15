@@ -22,7 +22,11 @@ public partial class MainWorkspace
     {
         var rootVBox = GetNode<VBoxContainer>("RootVBox");
         rootVBox.AddThemeConstantOverride("separation", 0);
+        rootVBox.GrowHorizontal = GrowDirection.End;
+        rootVBox.GrowVertical = GrowDirection.End;
+        rootVBox.ClipContents = true;
         var topBar = GetNode<PanelContainer>("RootVBox/TopBar");
+        _topBar = topBar;
         var mainVSplit = GetNode<VSplitContainer>("RootVBox/MainVSplit");
         var topHSplit = GetNode<HSplitContainer>("RootVBox/MainVSplit/TopHSplit");
         var viewportPanel = GetNode<PanelContainer>("RootVBox/MainVSplit/TopHSplit/ViewportPanel");
@@ -83,6 +87,7 @@ public partial class MainWorkspace
         viewportContainer.SizeFlagsVertical = SizeFlags.ExpandFill;
         viewportContainer.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         viewportVBox.AddChild(viewportContainer);
+        BuildFullscreenHudOverlay(viewportContainer);
         viewportVBox.AddChild(BuildTransportBar());
 
         // 3. Build Chrome-style Integrated Window Chrome & Top Toolbar
@@ -648,8 +653,8 @@ public partial class MainWorkspace
         _dockHost.EnableLayoutPersistence(ResolveConfigFilePath("workspace_layout.json"));
         _commandHistory.HistoryChanged += (_, _) => OnHistoryOrProjectMutated();
 
-        // 7. Load initial starter demo SceneProject from assets/examples/starter_demo.mrender
-        LoadSceneProject(LoadStarterDemoProject(), emitStartupLogs: true);
+        // 7. Load initial empty SceneProject
+        LoadSceneProject(CreateEmptySceneProject(), emitStartupLogs: true);
 
         // 8. Startup Project Launcher (Godot / VS / Blender style) for interactive desktop launches
         _launcherOverlay = new ProjectLauncherOverlay(appVersion, _recentProjects);
@@ -659,16 +664,6 @@ public partial class MainWorkspace
             {
                 _packageController?.ClearCurrentProjectPath();
                 LoadSceneProject(CreateEmptySceneProject(), emitStartupLogs: false);
-                _hasActiveUserSession = true;
-                _launcherOverlay.HideLauncher();
-            });
-        };
-        _launcherOverlay.StarterDemoRequested += () =>
-        {
-            ConfirmDiscardUnsavedChanges(() =>
-            {
-                _packageController?.ClearCurrentProjectPath();
-                LoadSceneProject(LoadStarterDemoProject(), emitStartupLogs: false);
                 _hasActiveUserSession = true;
                 _launcherOverlay.HideLauncher();
             });
@@ -728,6 +723,8 @@ public partial class MainWorkspace
     {
         topBar.ThemeTypeVariation = WorkspaceThemeVariations.TopBarPanel;
         topBar.MouseFilter = MouseFilterEnum.Stop;
+        topBar.ClipContents = true;
+        topBar.CustomMinimumSize = Vector2.Zero;
 
         foreach (var child in topBar.GetChildren())
         {
@@ -735,24 +732,51 @@ public partial class MainWorkspace
             child.QueueFree();
         }
 
-        var row = new HBoxContainer
+        var outerRow = new HBoxContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             MouseFilter = MouseFilterEnum.Pass
         };
-        row.AddThemeConstantOverride("separation", 5);
-        topBar.AddChild(row);
+        outerRow.AddThemeConstantOverride("separation", 4);
+        topBar.AddChild(outerRow);
         _windowChrome?.AttachDragSurface(topBar);
+        _windowChrome?.AttachDragSurface(outerRow);
+
+        // Plain Control host breaks minimum-width propagation so TopBar can NEVER push
+        // Left/Right dock rails or Window Minimize/Maximize/Close buttons off-screen.
+        var leftSlot = new Control
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(120f, 28f),
+            ClipContents = true,
+            MouseFilter = MouseFilterEnum.Pass
+        };
+        outerRow.AddChild(leftSlot);
+        _windowChrome?.AttachDragSurface(leftSlot);
+
+        var row = new HBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            MouseFilter = MouseFilterEnum.Pass
+        };
+        row.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        row.AddThemeConstantOverride("separation", 5);
+        leftSlot.AddChild(row);
         _windowChrome?.AttachDragSurface(row);
 
         _topBarTitleLabel = new Label
         {
-            Text = Loc.Format("app.header_version", appVersion),
+            Text = Loc.Format("app.header_version", appVersion).TrimEnd(' ', '|'),
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
             MouseFilter = MouseFilterEnum.Ignore
         };
         row.AddChild(_topBarTitleLabel);
 
-        row.AddChild(new VSeparator { MouseFilter = MouseFilterEnum.Ignore });
+        _topBarTitleSeparator = new VSeparator { MouseFilter = MouseFilterEnum.Ignore };
+        row.AddChild(_topBarTitleSeparator);
 
         var fileMenu = new MenuButton
         {
@@ -781,7 +805,6 @@ public partial class MainWorkspace
         filePopup.AddItem(Loc.T("menu.file.export_3d"), 16);
         filePopup.AddSeparator();
         filePopup.AddItem(Loc.T("menu.file.settings"), 11);
-        filePopup.AddItem(Loc.T("menu.file.reset_demo"), 5);
         filePopup.IdPressed += id =>
         {
             switch (id)
@@ -797,13 +820,6 @@ public partial class MainWorkspace
                     break;
                 case 4:
                     ConfirmDiscardUnsavedChanges(() => _packageController?.PromptOpenProject());
-                    break;
-                case 5:
-                    ConfirmDiscardUnsavedChanges(() =>
-                    {
-                        _packageController?.ClearCurrentProjectPath();
-                        LoadSceneProject(LoadStarterDemoProject(), emitStartupLogs: false);
-                    });
                     break;
                 case 6:
                     _exportDialog?.OpenWithTimeline(_compiledTimeline);
@@ -929,23 +945,40 @@ public partial class MainWorkspace
         _settingsButton.Pressed += () => _settingsOverlay?.ShowSettings();
         row.AddChild(_settingsButton);
 
-        row.AddChild(new VSeparator { MouseFilter = MouseFilterEnum.Ignore });
+        // Instant Stylized <-> Real-Time PBR toggle + 5 1-Click Lookbook Studio Presets (wide layout)
+        _lookbookStrip = new HBoxContainer { MouseFilter = MouseFilterEnum.Pass };
+        _lookbookStrip.AddThemeConstantOverride("separation", 5);
+        row.AddChild(_lookbookStrip);
 
-        // Instant Stylized <-> Real-Time PBR toggle + 5 1-Click Lookbook Studio Presets
+        _lookbookStrip.AddChild(new VSeparator { MouseFilter = MouseFilterEnum.Ignore });
+
         _tierFlipButton = new Button
         {
             Text = Loc.T("menu.lookbook.mode_pbr_to_stylized"),
             TooltipText = Loc.T("menu.lookbook.tier_flip_tooltip")
         };
         _tierFlipButton.Pressed += FlipRenderTier;
-        row.AddChild(_tierFlipButton);
+        _lookbookStrip.AddChild(_tierFlipButton);
 
         _lookbookButtons.Clear();
-        AddLookbookQuickButton(row, LookbookPresetId.SoftStudioPbr, Loc.T("menu.lookbook.studio_pbr"));
-        AddLookbookQuickButton(row, LookbookPresetId.GoldenHourRim, Loc.T("menu.lookbook.golden_hour"));
-        AddLookbookQuickButton(row, LookbookPresetId.HighContrastNoir, Loc.T("menu.lookbook.noir"));
-        AddLookbookQuickButton(row, LookbookPresetId.AnimeCelInkOutlines, Loc.T("menu.lookbook.anime_cel"));
-        AddLookbookQuickButton(row, LookbookPresetId.ClayMannequin, Loc.T("menu.lookbook.clay"));
+        AddLookbookQuickButton(_lookbookStrip, LookbookPresetId.SoftStudioPbr, Loc.T("menu.lookbook.studio_pbr"));
+        AddLookbookQuickButton(_lookbookStrip, LookbookPresetId.GoldenHourRim, Loc.T("menu.lookbook.golden_hour"));
+        AddLookbookQuickButton(_lookbookStrip, LookbookPresetId.HighContrastNoir, Loc.T("menu.lookbook.noir"));
+        AddLookbookQuickButton(_lookbookStrip, LookbookPresetId.AnimeCelInkOutlines, Loc.T("menu.lookbook.anime_cel"));
+        AddLookbookQuickButton(_lookbookStrip, LookbookPresetId.ClayMannequin, Loc.T("menu.lookbook.clay"));
+
+        // Compact Lookbook dropdown MenuButton (automatically shown on narrow windows)
+        _lookbookCompactMenu = new MenuButton
+        {
+            Text = Loc.T("menu.lookbook.title"),
+            Flat = false,
+            Visible = false,
+            CustomMinimumSize = new Vector2(68f, 0f),
+            TooltipText = Loc.T("menu.lookbook.tier_flip_tooltip")
+        };
+        _lookbookCompactMenu.AboutToPopup += RefreshCompactLookbookMenuItems;
+        _lookbookCompactMenu.GetPopup().IdPressed += OnCompactLookbookMenuIdPressed;
+        row.AddChild(_lookbookCompactMenu);
 
         _statusLabel = new Label
         {
@@ -953,12 +986,119 @@ public partial class MainWorkspace
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             HorizontalAlignment = HorizontalAlignment.Right,
             ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
             MouseFilter = MouseFilterEnum.Ignore
         };
         row.AddChild(_statusLabel);
 
+        // Window controls stay anchored on the far right outside leftSlot so they can never clip off-screen.
         if (_windowChrome is not null)
-            row.AddChild(_windowChrome.CreateWindowButtonsContainer(includeLeadingSeparator: true));
+            outerRow.AddChild(_windowChrome.CreateWindowButtonsContainer(includeLeadingSeparator: true));
+
+        topBar.Resized += UpdateResponsiveTopBarLayout;
+        CallDeferred(nameof(UpdateResponsiveTopBarLayout));
+    }
+
+    private void RefreshCompactLookbookMenuItems()
+    {
+        if (_lookbookCompactMenu is null)
+            return;
+
+        var popup = _lookbookCompactMenu.GetPopup();
+        popup.Clear();
+
+        var flipLabel = _tierFlipButton?.Text ?? Loc.T("menu.lookbook.mode_pbr_to_stylized");
+        popup.AddItem(flipLabel, 100);
+        popup.AddSeparator();
+
+        var active = _project.EnvironmentTrack.DefaultPreset;
+        (LookbookPresetId Preset, string Key, int Id)[] items =
+        [
+            (LookbookPresetId.SoftStudioPbr, "menu.lookbook.studio_pbr", 1),
+            (LookbookPresetId.GoldenHourRim, "menu.lookbook.golden_hour", 2),
+            (LookbookPresetId.HighContrastNoir, "menu.lookbook.noir", 3),
+            (LookbookPresetId.AnimeCelInkOutlines, "menu.lookbook.anime_cel", 4),
+            (LookbookPresetId.ClayMannequin, "menu.lookbook.clay", 5)
+        ];
+
+        foreach (var (preset, key, id) in items)
+        {
+            popup.AddCheckItem(Loc.T(key), id);
+            popup.SetItemChecked(popup.ItemCount - 1, preset == active);
+        }
+    }
+
+    private void OnCompactLookbookMenuIdPressed(long id)
+    {
+        switch (id)
+        {
+            case 100:
+                FlipRenderTier();
+                break;
+            case 1:
+                ApplyLookbookQuickPreset(LookbookPresetId.SoftStudioPbr);
+                break;
+            case 2:
+                ApplyLookbookQuickPreset(LookbookPresetId.GoldenHourRim);
+                break;
+            case 3:
+                ApplyLookbookQuickPreset(LookbookPresetId.HighContrastNoir);
+                break;
+            case 4:
+                ApplyLookbookQuickPreset(LookbookPresetId.AnimeCelInkOutlines);
+                break;
+            case 5:
+                ApplyLookbookQuickPreset(LookbookPresetId.ClayMannequin);
+                break;
+        }
+    }
+
+    private void UpdateResponsiveTopBarLayout()
+    {
+        if (_topBar is null)
+            return;
+
+        var w = _topBar.Size.X;
+        if (w <= 1f)
+            return;
+
+        var showFullLookbook = w >= 1340f;
+        var showStatus = w >= 1460f || (!showFullLookbook && w >= 920f);
+        var showTitle = w >= 720f;
+        var compactButtons = w < 1040f;
+
+        if (_lookbookStrip is not null)
+            _lookbookStrip.Visible = showFullLookbook;
+        if (_lookbookCompactMenu is not null)
+            _lookbookCompactMenu.Visible = !showFullLookbook;
+        if (_statusLabel is not null)
+            _statusLabel.Visible = showStatus;
+
+        if (_topBarTitleLabel is not null)
+        {
+            _topBarTitleLabel.Visible = showTitle;
+            if (showTitle)
+            {
+                var maxTitleWidth = showFullLookbook
+                    ? MathF.Min(260f, MathF.Max(110f, w - 1180f))
+                    : MathF.Min(260f, MathF.Max(90f, w - 540f));
+                _topBarTitleLabel.CustomMinimumSize = new Vector2(maxTitleWidth, 0f);
+            }
+        }
+
+        if (_topBarTitleSeparator is not null)
+            _topBarTitleSeparator.Visible = showTitle;
+
+        if (_compactTopBarButtons != compactButtons)
+        {
+            _compactTopBarButtons = compactButtons;
+            if (_undoButton is not null)
+                _undoButton.Text = compactButtons ? string.Empty : Loc.T("menu.edit.undo");
+            if (_redoButton is not null)
+                _redoButton.Text = compactButtons ? string.Empty : Loc.T("menu.edit.redo");
+            if (_settingsButton is not null)
+                _settingsButton.Text = compactButtons ? string.Empty : Loc.T("menu.settings.title");
+        }
     }
 
     private void OnDockLayoutChanged()
@@ -996,6 +1136,9 @@ public partial class MainWorkspace
         }
 
         popup.AddSeparator();
+        popup.AddCheckItem(Loc.T("menu.view.fullscreen_viewer"), 103);
+        popup.SetItemChecked(popup.ItemCount - 1, _isViewportFullscreen);
+        popup.AddSeparator();
         popup.AddItem(Loc.T("menu.view.retract_all"), 100);
         popup.AddItem(Loc.T("menu.view.pin_all"), 101);
         popup.AddItem(Loc.T("menu.view.reset_layout"), 102);
@@ -1023,6 +1166,9 @@ public partial class MainWorkspace
             case 102:
                 _dockHost.ResetDefaultLayout();
                 return;
+            case 103:
+                ToggleViewportFullscreen();
+                return;
         }
 
         var panels = _dockHost.Panels;
@@ -1049,15 +1195,28 @@ public partial class MainWorkspace
         var palette = WorkspaceThemeManager.CurrentPalette;
         var panel = new PanelContainer
         {
-            ThemeTypeVariation = WorkspaceThemeVariations.TransportPanel
+            ThemeTypeVariation = WorkspaceThemeVariations.TransportPanel,
+            ClipContents = true,
+            CustomMinimumSize = Vector2.Zero
         };
+        _transportPanel = panel;
         var vbox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         vbox.AddThemeConstantOverride("separation", 4);
         panel.AddChild(vbox);
 
+        // Plain Control host prevents Transport Bar controls from forcing the center viewport wider than the window.
+        var controlsHost = new Control
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(120f, 28f),
+            ClipContents = true
+        };
+        vbox.AddChild(controlsHost);
+
         var controlsRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        controlsRow.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         controlsRow.AddThemeConstantOverride("separation", 6);
-        vbox.AddChild(controlsRow);
+        controlsHost.AddChild(controlsRow);
 
         _playPauseButton = new Button
         {
@@ -1130,6 +1289,7 @@ public partial class MainWorkspace
             MinValue = 0.0,
             MaxValue = 1.0,
             Step = 0.01,
+            CustomMinimumSize = new Vector2(48f, 0f),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ShrinkCenter
         };
@@ -1151,15 +1311,63 @@ public partial class MainWorkspace
         };
         controlsRow.AddChild(_timeLabel);
 
+        _fullscreenButton = new Button
+        {
+            Text = string.Empty,
+            ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton,
+            Icon = WorkspaceIcons.Get(WorkspaceIconKind.FullscreenEnter, palette.TextPrimary, 14),
+            CustomMinimumSize = new Vector2(28, 0),
+            FocusMode = FocusModeEnum.None,
+            TooltipText = Loc.T("transport.fullscreen_enter_tooltip")
+        };
+        _fullscreenButton.Pressed += ToggleViewportFullscreen;
+        controlsRow.AddChild(_fullscreenButton);
+
         _activeReadoutLabel = new Label
         {
             Text = "Ready",
             ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel,
-            ClipText = true
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
         };
         vbox.AddChild(_activeReadoutLabel);
 
+        panel.Resized += UpdateResponsiveTransportLayout;
+        CallDeferred(nameof(UpdateResponsiveTransportLayout));
+
         return panel;
+    }
+
+    private void UpdateResponsiveTransportLayout()
+    {
+        if (_transportPanel is null)
+            return;
+
+        var w = _transportPanel.Size.X;
+        if (w <= 1f)
+            return;
+
+        var compact = w < 780f;
+        var ultraCompact = w < 540f;
+
+        if (_compactTransportControls != compact || _ultraCompactTransportControls != ultraCompact)
+        {
+            _compactTransportControls = compact;
+            _ultraCompactTransportControls = ultraCompact;
+
+            if (_resetOrbitButton is not null)
+                _resetOrbitButton.Text = compact ? string.Empty : Loc.T("transport.reset_orbit");
+            if (_ghostsCheck is not null)
+            {
+                _ghostsCheck.Visible = !ultraCompact;
+                _ghostsCheck.Text = compact ? Loc.T("transport.ghosts_short") : Loc.T("transport.ghosts");
+            }
+            if (_timeLabel is not null)
+                _timeLabel.CustomMinimumSize = new Vector2(ultraCompact ? 78f : 108f, 0f);
+
+            UpdateCameraModeButton();
+            UpdateTransportUi();
+        }
     }
 
     private void OnWorkspaceThemeChanged(WorkspaceThemePalette palette)
@@ -1179,12 +1387,116 @@ public partial class MainWorkspace
             _resetOrbitButton.Icon = WorkspaceIcons.Get(WorkspaceIconKind.OrbitReset, palette.TextSecondary, 14);
         if (_playPauseButton is not null)
             _playPauseButton.Icon = WorkspaceIcons.Get(_isPlaying ? WorkspaceIconKind.Pause : WorkspaceIconKind.Play, palette.TextOnAccent, 13);
+        UpdateFullscreenUiVisuals(palette);
         if (_statusLabel is not null)
             WorkspaceThemeManager.SetLabelColor(_statusLabel, _lastStatusWasError ? palette.SeverityError : palette.SeveritySuccess);
 
         _viewportTransform?.RefreshTheme(palette);
         _graphController?.RefreshTheme();
         RefreshViewMenuItems();
+    }
+
+    private void BuildFullscreenHudOverlay(Control host)
+    {
+        var palette = WorkspaceThemeManager.CurrentPalette;
+        var pill = new PanelContainer
+        {
+            Visible = false,
+            MouseFilter = MouseFilterEnum.Stop,
+            ZIndex = 20
+        };
+        pill.SetAnchorsAndOffsetsPreset(LayoutPreset.TopRight, LayoutPresetMode.Minsize, margin: 12);
+        pill.GrowHorizontal = GrowDirection.Begin;
+        pill.GrowVertical = GrowDirection.End;
+        _fullscreenHudPill = pill;
+
+        var hbox = new HBoxContainer();
+        hbox.AddThemeConstantOverride("separation", 6);
+        pill.AddChild(hbox);
+
+        var showControlsBtn = new Button
+        {
+            Text = Loc.T("transport.fullscreen_show_controls"),
+            ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton,
+            FocusMode = FocusModeEnum.None
+        };
+        showControlsBtn.Pressed += ToggleFullscreenTransportControls;
+        hbox.AddChild(showControlsBtn);
+
+        _fullscreenHudExitButton = new Button
+        {
+            Text = Loc.T("transport.fullscreen_exit"),
+            ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton,
+            Icon = WorkspaceIcons.Get(WorkspaceIconKind.FullscreenExit, palette.TextPrimary, 14),
+            FocusMode = FocusModeEnum.None
+        };
+        _fullscreenHudExitButton.Pressed += () => SetViewportFullscreen(false);
+        hbox.AddChild(_fullscreenHudExitButton);
+
+        UpdateFullscreenUiVisuals(palette);
+        host.AddChild(pill);
+    }
+
+    private void ToggleViewportFullscreen() => SetViewportFullscreen(!_isViewportFullscreen);
+
+    private void SetViewportFullscreen(bool enabled)
+    {
+        if (_isViewportFullscreen == enabled)
+            return;
+
+        _isViewportFullscreen = enabled;
+        _fullscreenTransportVisible = true;
+
+        if (_topBar is not null)
+            _topBar.Visible = !enabled;
+
+        _dockHost?.SetCenterFullscreen(enabled);
+        _windowChrome?.SetWindowFullscreen(enabled);
+
+        if (_transportPanel is not null)
+            _transportPanel.Visible = true;
+
+        if (_fullscreenHudPill is not null)
+            _fullscreenHudPill.Visible = false;
+
+        UpdateFullscreenUiVisuals(WorkspaceThemeManager.CurrentPalette);
+        RefreshViewMenuItems();
+    }
+
+    private void ToggleFullscreenTransportControls()
+    {
+        if (!_isViewportFullscreen)
+            return;
+
+        _fullscreenTransportVisible = !_fullscreenTransportVisible;
+        if (_transportPanel is not null)
+            _transportPanel.Visible = _fullscreenTransportVisible;
+        if (_fullscreenHudPill is not null)
+            _fullscreenHudPill.Visible = !_fullscreenTransportVisible;
+    }
+
+    private void UpdateFullscreenUiVisuals(WorkspaceThemePalette palette)
+    {
+        if (_fullscreenButton is not null)
+        {
+            _fullscreenButton.Icon = WorkspaceIcons.Get(
+                _isViewportFullscreen ? WorkspaceIconKind.FullscreenExit : WorkspaceIconKind.FullscreenEnter,
+                palette.TextPrimary,
+                14);
+            _fullscreenButton.TooltipText = Loc.T(
+                _isViewportFullscreen ? "transport.fullscreen_exit_tooltip" : "transport.fullscreen_enter_tooltip");
+        }
+
+        if (_fullscreenHudExitButton is not null)
+            _fullscreenHudExitButton.Icon = WorkspaceIcons.Get(WorkspaceIconKind.FullscreenExit, palette.TextPrimary, 14);
+
+        if (_fullscreenHudPill is not null)
+        {
+            var bg = new Color(palette.SurfaceElevated.R, palette.SurfaceElevated.G, palette.SurfaceElevated.B, 0.86f);
+            _fullscreenHudPill.AddThemeStyleboxOverride(
+                "panel",
+                WorkspaceThemeManager.CreateFlatBox(bg, palette.BorderStrong, borderWidth: 1, cornerRadius: 6, padH: 8, padV: 4));
+        }
     }
 
     private static string ResolveConfigFilePath(string fileName) => AppPaths.GetConfigFilePath(fileName);

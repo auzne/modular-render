@@ -6,8 +6,8 @@ namespace ModularRender.App.UI;
 
 /// <summary>
 /// Startup Project Launcher screen (inspired by Godot, Visual Studio, and Blender) allowing
-/// users to create a clean empty project, launch the interactive Starter Demo, open an existing
-/// <c>.mrender</c> project, or reopen recently used projects.
+/// users to create a clean empty project, open an existing <c>.mrender</c> project, or reopen
+/// recently used projects.
 /// </summary>
 public sealed partial class ProjectLauncherOverlay : Control
 {
@@ -17,7 +17,6 @@ public sealed partial class ProjectLauncherOverlay : Control
     private readonly ColorRect _backdrop;
     private readonly PanelContainer _card;
     private readonly PanelContainer _newEmptyCard;
-    private readonly PanelContainer _starterDemoCard;
     private readonly PanelContainer _openExistingCard;
     private readonly VBoxContainer _recentListBox;
     private readonly Button _returnWorkspaceButton;
@@ -142,13 +141,6 @@ public sealed partial class ProjectLauncherOverlay : Control
             () => NewEmptyProjectRequested?.Invoke());
         startCol.AddChild(_newEmptyCard);
 
-        _starterDemoCard = BuildActionCard(
-            Loc.T("launcher.starter_demo_title"),
-            Loc.T("launcher.starter_demo_desc"),
-            palette.SeveritySuccess,
-            () => StarterDemoRequested?.Invoke());
-        startCol.AddChild(_starterDemoCard);
-
         _openExistingCard = BuildActionCard(
             Loc.T("launcher.open_existing_title"),
             Loc.T("launcher.open_existing_desc"),
@@ -259,9 +251,6 @@ public sealed partial class ProjectLauncherOverlay : Control
         _newEmptyCard.AddThemeStyleboxOverride(
             "panel",
             WorkspaceThemeManager.CreateFlatBox(palette.SurfaceElevated, palette.AccentPrimary, borderWidth: 1, cornerRadius: 6, padH: 12, padV: 10));
-        _starterDemoCard.AddThemeStyleboxOverride(
-            "panel",
-            WorkspaceThemeManager.CreateFlatBox(palette.SurfaceElevated, palette.SeveritySuccess, borderWidth: 1, cornerRadius: 6, padH: 12, padV: 10));
         _openExistingCard.AddThemeStyleboxOverride(
             "panel",
             WorkspaceThemeManager.CreateFlatBox(palette.SurfaceElevated, palette.BorderStrong, borderWidth: 1, cornerRadius: 6, padH: 12, padV: 10));
@@ -270,7 +259,6 @@ public sealed partial class ProjectLauncherOverlay : Control
     }
 
     public event Action? NewEmptyProjectRequested;
-    public event Action? StarterDemoRequested;
     public event Action? OpenProjectDialogRequested;
     public event Action<string>? OpenRecentProjectRequested;
     public event Action? SettingsRequested;

@@ -5,7 +5,7 @@
   "version": "1.0.0",
   "author": "modular-render contributors",
   "license": "CC0-1.0",
-  "description": "Minimal CC0 humanoid mannequin and modular animation set demonstrating intra-group switches, enter/exit transitions, reversed-enter exits, and stance bridges.",
+  "description": "Sculpted CC0 humanoid studio figures and polished modular animation set demonstrating intra-group switches, enter/exit transitions, reversed-enter exits, stance bridges, animation inheritance, and multi-character sync.",
   "animations": [
     {
       "schema_version": 1,
@@ -64,7 +64,7 @@
       "display_name": "Walk (Casual)",
       "loop": true,
       "motion_mode": "root_motion",
-      "root_velocity_mps": 1.15,
+      "root_velocity_mps": 1.2,
       "main": {
         "file": "clips/walk_casual.glb",
         "clip": "WalkCasual",
@@ -73,7 +73,7 @@
       "enter": {
         "file": "clips/walk_start.glb",
         "clip": "WalkStart",
-        "duration_seconds": 0.4
+        "duration_seconds": 0.45
       },
       "exit": {
         "file": "clips/walk_stop.glb",
@@ -122,16 +122,16 @@
       "display_name": "Run (Energetic)",
       "loop": true,
       "motion_mode": "root_motion",
-      "root_velocity_mps": 2.4,
+      "root_velocity_mps": 2.6,
       "main": {
         "file": "clips/run_energetic.glb",
         "clip": "RunEnergetic",
-        "duration_seconds": 0.75
+        "duration_seconds": 0.72
       },
       "enter": {
         "file": "clips/run_start.glb",
         "clip": "RunStart",
-        "duration_seconds": 0.35
+        "duration_seconds": 0.38
       },
       "neutral_points": [
         0.0,
@@ -178,7 +178,7 @@
       "main": {
         "file": "clips/stand_to_sit.glb",
         "clip": "StandToSit",
-        "duration_seconds": 0.7
+        "duration_seconds": 0.8
       },
       "neutral_points": [
         0.0
@@ -205,7 +205,7 @@
       "main": {
         "file": "clips/sit_to_stand.glb",
         "clip": "SitToStand",
-        "duration_seconds": 0.7
+        "duration_seconds": 0.8
       },
       "neutral_points": [
         0.0
@@ -289,7 +289,7 @@
       "main": {
         "file": "clips/wave_hello.glb",
         "clip": "WaveHello",
-        "duration_seconds": 1.4
+        "duration_seconds": 1.5
       },
       "neutral_points": [
         0.0
@@ -357,7 +357,7 @@
             "duration_seconds": 1.2
           },
           "relative_offset": {
-            "x": 0.68,
+            "x": 0.62,
             "y": 0.0,
             "z": 0.0
           },
@@ -372,7 +372,7 @@
       "character_id": "humanoid_mannequin",
       "display_name": "Studio Mannequin",
       "file": "characters/humanoid_mannequin.glb",
-      "description": "Balanced CC0 humanoid reference mannequin on SkeletonProfileHumanoid.",
+      "description": "Sculpted CC0 articulated humanoid studio figure with spherical joints and lip-sync/expression morphs.",
       "tags": [
         "mannequin",
         "balanced",
@@ -387,7 +387,7 @@
       "character_id": "stylized_hero",
       "display_name": "Stylized Hero",
       "file": "characters/stylized_hero.glb",
-      "description": "Athletic taller stylized humanoid with cobalt/cream/gold blocking.",
+      "description": "Athletic taller sculpted hero in cobalt armor, gold trim, swept hair crest, and facial morphs.",
       "tags": [
         "stylized",
         "hero",
@@ -402,7 +402,7 @@
       "character_id": "chibi_companion",
       "display_name": "Compact Companion",
       "file": "characters/chibi_companion.glb",
-      "description": "Compact stylized companion ideal for retargeting and height-compensated IK.",
+      "description": "Compact stylized companion with twin-bun hair, coral tunic, facial morphs, and height-compensated IK.",
       "tags": [
         "stylized",
         "compact",
@@ -417,7 +417,7 @@
       "character_id": "studio_robot",
       "display_name": "Studio Bot",
       "file": "characters/studio_robot.glb",
-      "description": "Articulated geometric robotics mannequin with cyan optical visor.",
+      "description": "Articulated chamfered robotics figure with glowing cyan optical visor, chest reactor, and speech morphs.",
       "tags": [
         "robot",
         "scifi",

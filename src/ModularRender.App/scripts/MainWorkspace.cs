@@ -98,8 +98,21 @@ public partial class MainWorkspace : Control
     private ProjectLauncherOverlay? _launcherOverlay;
     private AppSettingsOverlay? _settingsOverlay;
     private WindowChromeController? _windowChrome;
+    private PanelContainer? _topBar;
+    private PanelContainer? _transportPanel;
+    private Button? _fullscreenButton;
+    private PanelContainer? _fullscreenHudPill;
+    private Button? _fullscreenHudExitButton;
+    private bool _isViewportFullscreen;
+    private bool _fullscreenTransportVisible = true;
     private Label? _topBarTitleLabel;
+    private VSeparator? _topBarTitleSeparator;
+    private HBoxContainer? _lookbookStrip;
+    private MenuButton? _lookbookCompactMenu;
     private MenuButton? _viewMenuButton;
+    private bool _compactTopBarButtons;
+    private bool _compactTransportControls;
+    private bool _ultraCompactTransportControls;
     private WorkspacePackageController? _packageController;
     private DeterministicSceneRenderer? _sceneRenderer;
     private OfflineCyclesRenderer? _cyclesRenderer;
@@ -273,6 +286,20 @@ public partial class MainWorkspace : Control
             return;
         }
 
+        if (keyEvent.Keycode == Key.F11)
+        {
+            ToggleViewportFullscreen();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
+        if (_isViewportFullscreen && keyEvent.Keycode == Key.Escape)
+        {
+            SetViewportFullscreen(false);
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
         if (keyEvent.IsCommandOrControlPressed())
         {
             if (keyEvent.Keycode == Key.Z && keyEvent.ShiftPressed)
@@ -377,6 +404,11 @@ public partial class MainWorkspace : Control
         if (keyEvent.Keycode == Key.Space)
         {
             TogglePlayPause();
+            GetViewport().SetInputAsHandled();
+        }
+        else if (_isViewportFullscreen && keyEvent.Keycode == Key.H)
+        {
+            ToggleFullscreenTransportControls();
             GetViewport().SetInputAsHandled();
         }
         else if (keyEvent.Keycode == Key.C)
