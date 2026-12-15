@@ -31,8 +31,37 @@ public sealed partial class AppSettingsOverlay : Control
     private readonly string _runningMethodRaw;
     private readonly string _startupLocaleCode;
 
+    private const float DefaultCardWidth = 1080f;
+    private const float DefaultCardHeight = 720f;
+    private const float MinCardWidth = 720f;
+    private const float MinCardHeight = 480f;
+    private const float ViewportMarginX = 24f;
+    private const float ViewportMarginTop = 40f;
+    private const float ViewportMarginBottom = 24f;
+    private const float ResizeEdgeSize = 7f;
+    private const float ResizeCornerSize = 14f;
+
+    [Flags]
+    private enum CardResizeEdges
+    {
+        None = 0,
+        Left = 1,
+        Right = 2,
+        Top = 4,
+        Bottom = 8
+    }
+
     private readonly ColorRect _backdrop;
+    private readonly Control _cardShell;
     private readonly PanelContainer _card;
+    private readonly ResizeGripControl _resizeGrip;
+    private bool _hasPositionedCard;
+    private bool _draggingCard;
+    private Vector2 _cardDragOffset;
+    private CardResizeEdges _activeResizeEdges = CardResizeEdges.None;
+    private Vector2 _resizeStartMouse;
+    private Vector2 _resizeStartPos;
+    private Vector2 _resizeStartSize;
     private readonly LineEdit _searchEdit;
     private readonly Label _searchCountLabel;
     private readonly PanelContainer _sidebarPanel;
@@ -127,17 +156,23 @@ public sealed partial class AppSettingsOverlay : Control
         _backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(_backdrop);
 
-        var center = new CenterContainer { MouseFilter = MouseFilterEnum.Stop };
-        center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        AddChild(center);
+        // Resizable & draggable Settings window shell
+        _cardShell = new Control
+        {
+            Name = "SettingsCardShell",
+            MouseFilter = MouseFilterEnum.Pass,
+            Size = new Vector2(DefaultCardWidth, DefaultCardHeight)
+        };
+        AddChild(_cardShell);
 
         _card = new PanelContainer
         {
-            CustomMinimumSize = new Vector2(880, 580),
-            SizeFlagsHorizontal = SizeFlags.ShrinkCenter,
-            SizeFlagsVertical = SizeFlags.ShrinkCenter
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            MouseFilter = MouseFilterEnum.Stop
         };
-        center.AddChild(_card);
+        _card.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _cardShell.AddChild(_card);
 
         var rootVBox = new VBoxContainer
         {
@@ -147,9 +182,14 @@ public sealed partial class AppSettingsOverlay : Control
         rootVBox.AddThemeConstantOverride("separation", 14);
         _card.AddChild(rootVBox);
 
-        // 1. Header
-        var headerRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        // 1. Header (also acts as drag bar to reposition the Settings dialog)
+        var headerRow = new HBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            MouseFilter = MouseFilterEnum.Stop
+        };
         headerRow.AddThemeConstantOverride("separation", 12);
+        headerRow.GuiInput += HandleHeaderDragInput;
         rootVBox.AddChild(headerRow);
 
         var titleCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -435,7 +475,7 @@ public sealed partial class AppSettingsOverlay : Control
             Loc.T("settings.integrated_titlebar_label"),
             Loc.T("settings.integrated_titlebar_desc"),
             _integratedTitleBarCheck,
-            "window title bar titlebar borderless chrome minimize maximize close header decorations");
+            "window title bar titlebar borderless minimize maximize close header decorations");
 
         _showLauncherCheck = new CheckBox { Text = Loc.T("settings.show_launcher_check") };
         _showLauncherCheck.Toggled += _ => CommitFromUi();
@@ -826,6 +866,13 @@ public sealed partial class AppSettingsOverlay : Control
         closeBtn.Pressed += HideSettings;
         footerRow.AddChild(closeBtn);
 
+        // Subtle visual corner resize grip + invisible 8-edge resize handles around _cardShell
+        _resizeGrip = new ResizeGripControl();
+        _cardShell.AddChild(_resizeGrip);
+        BuildCardResizeHandles();
+
+        Resized += ClampCardBoundsToViewport;
+
         RefreshTheme(palette);
         SelectCategory(0);
         SyncUiFromSettings(_store.Current);
@@ -856,6 +903,7 @@ public sealed partial class AppSettingsOverlay : Control
         cardStyle.ShadowColor = palette.ShadowColor;
         _card.AddThemeStyleboxOverride("panel", cardStyle);
         _searchEdit.RightIcon = WorkspaceIcons.Get(WorkspaceIconKind.Search, palette.TextMuted, 14);
+        _resizeGrip.QueueRedraw();
 
         UpdateToolStatusLabels();
     }
@@ -877,6 +925,10 @@ public sealed partial class AppSettingsOverlay : Control
         SyncUiFromSettings(_store.Current);
         TriggerHardwareProbe(_store.Current.FfmpegExecutablePath);
         Visible = true;
+        if (!_hasPositionedCard)
+            ResetCardToDefaultCenteredBounds();
+        else
+            ClampCardBoundsToViewport();
         MoveToFront();
     }
 
@@ -1558,5 +1610,199 @@ public sealed partial class AppSettingsOverlay : Control
         vbox.AddChild(desc);
 
         return panel;
+    }
+
+    private void ResetCardToDefaultCenteredBounds()
+    {
+        var viewportSize = Size.X > 100f && Size.Y > 100f ? Size : GetViewportRect().Size;
+        var maxW = MathF.Max(MinCardWidth, viewportSize.X - (ViewportMarginX * 2f));
+        var maxH = MathF.Max(MinCardHeight, viewportSize.Y - ViewportMarginTop - ViewportMarginBottom);
+        var targetW = MathF.Min(DefaultCardWidth, maxW);
+        var targetH = MathF.Min(DefaultCardHeight, maxH);
+        var posX = MathF.Max(ViewportMarginX, (viewportSize.X - targetW) * 0.5f);
+        var posY = MathF.Max(ViewportMarginTop, ViewportMarginTop + ((viewportSize.Y - ViewportMarginTop - ViewportMarginBottom - targetH) * 0.5f));
+
+        _cardShell.Size = new Vector2(targetW, targetH);
+        _cardShell.Position = new Vector2(posX, posY);
+        _hasPositionedCard = true;
+    }
+
+    private void ClampCardBoundsToViewport()
+    {
+        if (!_hasPositionedCard)
+            return;
+
+        var viewportSize = Size.X > 100f && Size.Y > 100f ? Size : GetViewportRect().Size;
+        var availW = MathF.Max(320f, viewportSize.X - (ViewportMarginX * 2f));
+        var availH = MathF.Max(240f, viewportSize.Y - ViewportMarginTop - ViewportMarginBottom);
+        var minW = MathF.Min(MinCardWidth, availW);
+        var minH = MathF.Min(MinCardHeight, availH);
+
+        var w = Math.Clamp(_cardShell.Size.X, minW, availW);
+        var h = Math.Clamp(_cardShell.Size.Y, minH, availH);
+        var x = Math.Clamp(_cardShell.Position.X, ViewportMarginX, MathF.Max(ViewportMarginX, viewportSize.X - ViewportMarginX - w));
+        var y = Math.Clamp(_cardShell.Position.Y, ViewportMarginTop, MathF.Max(ViewportMarginTop, viewportSize.Y - ViewportMarginBottom - h));
+
+        _cardShell.Size = new Vector2(w, h);
+        _cardShell.Position = new Vector2(x, y);
+    }
+
+    private void HandleHeaderDragInput(InputEvent @event)
+    {
+        if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left } mb)
+        {
+            if (mb.Pressed)
+            {
+                _draggingCard = true;
+                _cardDragOffset = GetLocalMousePosition() - _cardShell.Position;
+                AcceptEvent();
+            }
+            else if (_draggingCard)
+            {
+                _draggingCard = false;
+                AcceptEvent();
+            }
+        }
+        else if (_draggingCard && @event is InputEventMouseMotion)
+        {
+            var mouse = GetLocalMousePosition();
+            _cardShell.Position = mouse - _cardDragOffset;
+            ClampCardBoundsToViewport();
+            AcceptEvent();
+        }
+    }
+
+    private void BuildCardResizeHandles()
+    {
+        AddCardResizeStrip("CardResizeLeft", CardResizeEdges.Left, CursorShape.Hsize,
+            0f, 0f, 0f, 1f, 0f, ResizeCornerSize, ResizeEdgeSize, -ResizeCornerSize);
+        AddCardResizeStrip("CardResizeRight", CardResizeEdges.Right, CursorShape.Hsize,
+            1f, 0f, 1f, 1f, -ResizeEdgeSize, ResizeCornerSize, 0f, -ResizeCornerSize);
+        AddCardResizeStrip("CardResizeTop", CardResizeEdges.Top, CursorShape.Vsize,
+            0f, 0f, 1f, 0f, ResizeCornerSize, 0f, -ResizeCornerSize, ResizeEdgeSize);
+        AddCardResizeStrip("CardResizeBottom", CardResizeEdges.Bottom, CursorShape.Vsize,
+            0f, 1f, 1f, 1f, ResizeCornerSize, -ResizeEdgeSize, -ResizeCornerSize, 0f);
+
+        AddCardResizeStrip("CardResizeTopLeft", CardResizeEdges.Left | CardResizeEdges.Top, CursorShape.Fdiagsize,
+            0f, 0f, 0f, 0f, 0f, 0f, ResizeCornerSize, ResizeCornerSize);
+        AddCardResizeStrip("CardResizeTopRight", CardResizeEdges.Right | CardResizeEdges.Top, CursorShape.Bdiagsize,
+            1f, 0f, 1f, 0f, -ResizeCornerSize, 0f, 0f, ResizeCornerSize);
+        AddCardResizeStrip("CardResizeBottomLeft", CardResizeEdges.Left | CardResizeEdges.Bottom, CursorShape.Bdiagsize,
+            0f, 1f, 0f, 1f, 0f, -ResizeCornerSize, ResizeCornerSize, 0f);
+        AddCardResizeStrip("CardResizeBottomRight", CardResizeEdges.Right | CardResizeEdges.Bottom, CursorShape.Fdiagsize,
+            1f, 1f, 1f, 1f, -ResizeCornerSize, -ResizeCornerSize, 0f, 0f);
+    }
+
+    private void AddCardResizeStrip(
+        string name,
+        CardResizeEdges edges,
+        CursorShape cursor,
+        float anchorLeft,
+        float anchorTop,
+        float anchorRight,
+        float anchorBottom,
+        float offLeft,
+        float offTop,
+        float offRight,
+        float offBottom)
+    {
+        var strip = new Control
+        {
+            Name = name,
+            AnchorLeft = anchorLeft,
+            AnchorTop = anchorTop,
+            AnchorRight = anchorRight,
+            AnchorBottom = anchorBottom,
+            OffsetLeft = offLeft,
+            OffsetTop = offTop,
+            OffsetRight = offRight,
+            OffsetBottom = offBottom,
+            MouseFilter = MouseFilterEnum.Stop,
+            MouseDefaultCursorShape = cursor
+        };
+
+        strip.GuiInput += @event =>
+        {
+            if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left } mb)
+            {
+                if (mb.Pressed)
+                {
+                    _activeResizeEdges = edges;
+                    _resizeStartMouse = GetLocalMousePosition();
+                    _resizeStartPos = _cardShell.Position;
+                    _resizeStartSize = _cardShell.Size;
+                    strip.AcceptEvent();
+                }
+                else if (_activeResizeEdges != CardResizeEdges.None)
+                {
+                    _activeResizeEdges = CardResizeEdges.None;
+                    strip.AcceptEvent();
+                }
+            }
+            else if (_activeResizeEdges != CardResizeEdges.None && @event is InputEventMouseMotion)
+            {
+                ApplyCardResize(GetLocalMousePosition());
+                strip.AcceptEvent();
+            }
+        };
+
+        _cardShell.AddChild(strip);
+    }
+
+    private void ApplyCardResize(Vector2 currentMouse)
+    {
+        var viewportSize = Size.X > 100f && Size.Y > 100f ? Size : GetViewportRect().Size;
+        var minX = ViewportMarginX;
+        var minY = ViewportMarginTop;
+        var maxRight = viewportSize.X - ViewportMarginX;
+        var maxBottom = viewportSize.Y - ViewportMarginBottom;
+        var minW = MathF.Min(MinCardWidth, MathF.Max(320f, maxRight - minX));
+        var minH = MathF.Min(MinCardHeight, MathF.Max(240f, maxBottom - minY));
+
+        var delta = currentMouse - _resizeStartMouse;
+        var left = _resizeStartPos.X;
+        var top = _resizeStartPos.Y;
+        var right = _resizeStartPos.X + _resizeStartSize.X;
+        var bottom = _resizeStartPos.Y + _resizeStartSize.Y;
+
+        if (_activeResizeEdges.HasFlag(CardResizeEdges.Left))
+            left = Math.Clamp(_resizeStartPos.X + delta.X, minX, right - minW);
+
+        if (_activeResizeEdges.HasFlag(CardResizeEdges.Right))
+            right = Math.Clamp(_resizeStartPos.X + _resizeStartSize.X + delta.X, left + minW, maxRight);
+
+        if (_activeResizeEdges.HasFlag(CardResizeEdges.Top))
+            top = Math.Clamp(_resizeStartPos.Y + delta.Y, minY, bottom - minH);
+
+        if (_activeResizeEdges.HasFlag(CardResizeEdges.Bottom))
+            bottom = Math.Clamp(_resizeStartPos.Y + _resizeStartSize.Y + delta.Y, top + minH, maxBottom);
+
+        _cardShell.Position = new Vector2(left, top);
+        _cardShell.Size = new Vector2(right - left, bottom - top);
+    }
+
+    private sealed partial class ResizeGripControl : Control
+    {
+        public ResizeGripControl()
+        {
+            Name = "SettingsResizeGrip";
+            AnchorLeft = 1f;
+            AnchorTop = 1f;
+            AnchorRight = 1f;
+            AnchorBottom = 1f;
+            OffsetLeft = -16f;
+            OffsetTop = -16f;
+            OffsetRight = -3f;
+            OffsetBottom = -3f;
+            MouseFilter = MouseFilterEnum.Ignore;
+        }
+
+        public override void _Draw()
+        {
+            var c = WorkspaceThemeManager.CurrentPalette.TextMuted;
+            var lineColor = new Color(c.R, c.G, c.B, 0.55f);
+            DrawLine(new Vector2(Size.X - 3f, Size.Y - 11f), new Vector2(Size.X - 11f, Size.Y - 3f), lineColor, 1.3f, antialiased: true);
+            DrawLine(new Vector2(Size.X - 3f, Size.Y - 7f), new Vector2(Size.X - 7f, Size.Y - 3f), lineColor, 1.3f, antialiased: true);
+        }
     }
 }

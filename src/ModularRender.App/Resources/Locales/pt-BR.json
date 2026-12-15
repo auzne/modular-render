@@ -167,7 +167,7 @@
       "theme_desc": "Alterne entre Estúdio Escuro e Estúdio Claro. Aplicado imediatamente em toda a área de trabalho sem reiniciar.",
       "integrated_titlebar_label": "Barra de Título da Janela",
       "integrated_titlebar_check": "Integrar botões Minimizar, Maximizar e Fechar na barra superior",
-      "integrated_titlebar_desc": "Oculta a barra de título do sistema operacional para um visual unificado estilo Chrome que economiza espaço vertical. Desmarque para usar a moldura nativa do sistema.",
+      "integrated_titlebar_desc": "Oculta a barra de título do sistema operacional para uma moldura unificada que economiza espaço vertical. Desmarque para usar a moldura nativa do sistema.",
       "show_launcher_label": "Comportamento na Inicialização",
       "show_launcher_check": "Mostrar janela do Inicializador de Projetos ao iniciar",
       "show_launcher_desc": "Quando desmarcado, o Modular Render abre diretamente na área de trabalho.",

@@ -167,7 +167,7 @@
       "theme_desc": "Switch between Dark Studio and Light Studio. Applies immediately across the entire workspace without restarting.",
       "integrated_titlebar_label": "Window Title Bar",
       "integrated_titlebar_check": "Integrate Minimize, Maximize, and Close buttons into the top bar",
-      "integrated_titlebar_desc": "Hides the OS window title bar for a unified Chrome-style frame that saves vertical workspace space. Uncheck to use native OS window decorations.",
+      "integrated_titlebar_desc": "Hides the OS window title bar for a unified window frame that saves vertical workspace space. Uncheck to use native OS window decorations.",
       "show_launcher_label": "Startup Behavior",
       "show_launcher_check": "Show Project Launcher window on startup",
       "show_launcher_desc": "When unchecked, Modular Render opens straight into the workspace.",
