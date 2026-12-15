@@ -22,7 +22,7 @@ An open-source 3D rendering and scene-creation software featuring built-in modul
   - **Built-in Assets**: **CC0 1.0 (Public Domain)** so users face zero attribution or copyleft friction in their renders/projects.
 
 ## Status
-**Phase 4 Complete (`v0.18.1`)** — Full Node Graph + Timeline Hybrid studio with:
+**Phase 4 Complete (`v0.19.0`)** — Full Node Graph + Timeline Hybrid studio with:
 - Multi-layer `BodyPartMask` compositing, Audio-Driven Auto Lip-Sync, Prop Interaction Anchors, analytical Contact IK & Multi-Character Sync Locks (`v0.7.0`–`v0.8.2`),
 - Expanded CC0 Built-in Library, Asset Browser with live 3D previews, Automated Pose Continuity Scoring, Pack Creator/Validator, 30-bone finger/toe retargeting, user-defined `body_types`, Blender-style `G`/`R`/`S` full 3D viewport transforms, instantaneous `SceneTransformCue`s, and `.glb`/`.gltf`/`.fbx` Custom Props & Scenery (`v0.9.0`–`v0.15.2`),
 - Full VRM 0.x/1.0 & native pure-C# MMD (`.pmx`/`.pmd` + `.vpd`/`.vmd`) support, deterministic SpringBone hair/cloth physics, XPBD Articulated Ragdoll, coupled multi-character Contact Physics (Step 4.1), Soft-Tissue / Flesh Physics with boneless shader/blendshape fallback (Step 4.2), Custom Shaders `.gdshader` (Step 4.3), 3D Scene & Animation Export `glTF`/`USD`/`FBX` (Step 4.4), Offline Photorealistic Render Bridge via headless Blender Cycles (Step 4.5), Deterministic Liquid Surfaces & Mantaflow/Alembic Liquid Caches (Step 4.6), and Release Checksums / GPG Signing / Build Provenance (Step 4.7).

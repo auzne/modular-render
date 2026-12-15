@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-14
+
 ### Added
 - **Step 4.6 — Liquid Simulation Support (Deterministic Water/Lava Surfaces & Baked Mantaflow/Alembic Liquid Caches) (`LiquidModels`, `LiquidShaderGenerator`, `BlenderAlembicBridge`, `SceneProp`, `ScenePropColliderExtractor`, `ProjectPackager`, `ProjectFileInventory`, `SceneExportSidecarWriter`, `BlenderCyclesBridge`, `PropStageController`, `DeterministicSceneRenderer`, `Scene3DExporter`, `SequencerInspectorPanel.WorldObjects`, `TimelineSequencerPanel`, `AssetBrowserPanel`, `MainWorkspace`, `en.json`, `pt-BR.json`, `LiquidSimulationTests`)**:
   - Added deterministic shader-driven **`LiquidSurface`** props (`ScenePropKind.LiquidSurface`, `LiquidSurfaceSettings`, `LiquidShaderGenerator`) with 5 built-in presets (**Clear Pool**, **Ocean Waves**, **Calm Pond**, **Stylized Anime Water**, **Molten Lava / Magma**), 4-wave directional Gerstner displacement with analytical normals synced to timeline `u_time`, deterministic character-proximity expanding wake ripples (`ripple_points[8]`), Fresnel absorption, crest whitecaps, cel-stepped stylized shading, magma emission, Clay Mannequin compatibility, and Step 4.3 Custom Shader layering.
