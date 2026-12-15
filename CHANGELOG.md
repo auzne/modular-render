@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Step 5.1 — Animation Inheritance (`AnimationInheritanceResolver`, `AnimationClipOverride`, `ModularAnimation`, `AnimationClipRef`, `AnimationPackManifest`, `AnimationPackLoader`, `AnimationLibrary`, `CompatibilityGraph`, `CompiledTrack`, `SceneGraphCompiler`, `ProjectPackager`, `ProjectFileInventory`, `CompiledTrackPlayer`, `GltfPoseContinuityProvider`, `PackCreatorDialog`, `AssetBrowserPanel`, `NodeInspectorPanel`, `starter-humanoid/manifest.json`, `en.json`, `pt-BR.json`, `AnimationInheritanceTests`)**:
+  - Added modular animation inheritance via `inherits_from` (supporting same-pack `<group_id>:<animation_id>` and cross-pack `<pack_id>/<group_id>:<animation_id>` multi-level chains) and selective body-part clip layering via `clip_overrides` (`affected_body_parts`, `clip`, `apply_to_transitions`, `loop`, `speed`), with explicit-vs-omitted override tracking so derived JSON manifests only emit overridden fields while cleanly inheriting `main`/`enter`/`exit` clips, stances, motion mode, timing, neutral points, body-part masks, and parameters (merged by name) plus additive tag unions.
+  - Added pure-C# `AnimationInheritanceResolver` with syntax validation, direct/multi-hop/cross-pack cycle guards (`INHERITANCE_CYCLE`), max-depth guards (`INHERITANCE_DEPTH_EXCEEDED`), missing-base diagnostics (`MISSING_INHERITANCE_BASE`), per-clip `SourcePackId` attribution, and load-order-independent dynamic resolution in `AnimationLibrary`; integrated into `AnimationPackManifest.Validate()`, `CompatibilityGraph`, `SceneGraphCompiler` (propagating & mirroring `CompiledClipOverride`s onto `CompiledSegment`s), `ProjectPackager`, `ProjectFileInventory`, and standalone `.mranim` export flattening.
+  - Added zero-allocation deterministic `CompiledClipOverride` pose & face-blendshape layering in `CompiledTrackPlayer`, cross-pack inherited clip resolution in `GltfPoseContinuityProvider`, full **Inherits From** + **Override Motion & Timing** + **Body-Part Clip Overrides** authoring and live validation in `PackCreatorDialog`, inheritance indicators in `AssetBrowserPanel` and `NodeInspectorPanel`, refactored `builtin_starter/locomotion:hand_hold_walk` to inherit from `locomotion:walk_casual`, maintained 100% `en`/`pt-BR` localization parity, and added 5 new xUnit tests (`AnimationInheritanceTests`).
+
 ## [0.19.1] - 2026-12-14
 
 ### Fixed

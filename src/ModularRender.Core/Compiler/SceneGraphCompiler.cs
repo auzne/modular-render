@@ -86,6 +86,26 @@ public static class SceneGraphCompiler
                 continue;
             }
 
+            if (library.TryGetInheritanceIssue(step.Node.AnimationId, out var inheritanceIssue) && inheritanceIssue is not null)
+            {
+                diagnostics.Add(new CompileDiagnostic(
+                    DiagnosticSeverity.Error,
+                    inheritanceIssue.Code,
+                    $"Node '{step.Node.NodeId}' references animation '{step.Node.AnimationId}' with broken inheritance: {inheritanceIssue.Message}",
+                    NodeId: step.Node.NodeId));
+                continue;
+            }
+
+            if (animation.Main is null)
+            {
+                diagnostics.Add(new CompileDiagnostic(
+                    DiagnosticSeverity.Error,
+                    "MISSING_MAIN_CLIP",
+                    $"Node '{step.Node.NodeId}' references animation '{step.Node.AnimationId}' which has no main clip after inheritance resolution.",
+                    NodeId: step.Node.NodeId));
+                continue;
+            }
+
             authoredAnimations[step.Node.NodeId] = animation;
 
             foreach (var paramError in step.Node.Parameters.Validate())
@@ -147,6 +167,18 @@ public static class SceneGraphCompiler
                 : anim.AffectedBodyParts;
             var resolvedCustomParams = BuildResolvedParameters(anim, parameters);
 
+            if (!TryBuildCompiledClipOverrides(
+                    anim,
+                    parameters.Mirror,
+                    clipMetadataProvider,
+                    current.Node.NodeId,
+                    diagnostics,
+                    out var mainClipOverrides,
+                    out var transitionClipOverrides))
+            {
+                return BuildErrorTrack(graph.GraphId, diagnostics, resolvedBridges);
+            }
+
             var incomingTransition = current.IncomingTransition;
             var outgoingTransition = next?.IncomingTransition;
             var isIntraGroupEntry = incomingTransition?.Kind == TransitionKind.IntraGroupSwitch;
@@ -162,9 +194,10 @@ public static class SceneGraphCompiler
             // 1. Enter Phase
             if (shouldPlayEnter && anim.Enter is not null)
             {
+                var enterPackId = anim.Enter.SourcePackId ?? anim.PackId;
                 if (!TryResolveClipDuration(
                         clipMetadataProvider,
-                        anim.PackId,
+                        enterPackId,
                         anim.Enter,
                         current.Node.NodeId,
                         $"{anim.Id} (enter)",
@@ -205,7 +238,7 @@ public static class SceneGraphCompiler
                     SegmentIndex = segments.Count,
                     SourceNodeId = current.Node.NodeId,
                     IsBridgeSegment = current.IsBridge,
-                    PackId = anim.PackId,
+                    PackId = enterPackId,
                     AnimationId = anim.Id,
                     GroupId = anim.GroupId,
                     Role = ClipRole.Enter,
@@ -223,6 +256,7 @@ public static class SceneGraphCompiler
                     StartNormalizedTime = 0f,
                     ExitNormalizedPhase = 1f,
                     ResolvedParameters = resolvedCustomParams,
+                    ClipOverrides = transitionClipOverrides,
                     PropAnchorTarget = parameters.PropAnchorTarget,
                     EntryStance = anim.EntryStance,
                     ExitStance = anim.EffectiveExitStance
@@ -241,9 +275,20 @@ public static class SceneGraphCompiler
             }
 
             // 2. Main Phase
+            if (anim.Main is null)
+            {
+                diagnostics.Add(new CompileDiagnostic(
+                    DiagnosticSeverity.Error,
+                    "MISSING_MAIN_CLIP",
+                    $"Animation '{anim.Id}' has no main clip.",
+                    NodeId: current.Node.NodeId));
+                return BuildErrorTrack(graph.GraphId, diagnostics, resolvedBridges);
+            }
+
+            var mainPackId = anim.Main.SourcePackId ?? anim.PackId;
             if (!TryResolveClipDuration(
                     clipMetadataProvider,
-                    anim.PackId,
+                    mainPackId,
                     anim.Main,
                     current.Node.NodeId,
                     $"{anim.Id} (main)",
@@ -292,7 +337,7 @@ public static class SceneGraphCompiler
                 SegmentIndex = segments.Count,
                 SourceNodeId = current.Node.NodeId,
                 IsBridgeSegment = current.IsBridge,
-                PackId = anim.PackId,
+                PackId = mainPackId,
                 AnimationId = anim.Id,
                 GroupId = anim.GroupId,
                 Role = ClipRole.Main,
@@ -310,6 +355,7 @@ public static class SceneGraphCompiler
                 StartNormalizedTime = timing.StartNormalizedPhase,
                 ExitNormalizedPhase = timing.ExitNormalizedPhase,
                 ResolvedParameters = resolvedCustomParams,
+                ClipOverrides = mainClipOverrides,
                 PropAnchorTarget = parameters.PropAnchorTarget,
                 EntryStance = anim.EntryStance,
                 ExitStance = anim.EffectiveExitStance
@@ -339,9 +385,10 @@ public static class SceneGraphCompiler
 
                 if (exitClip is not null)
                 {
+                    var exitPackId = exitClip.SourcePackId ?? anim.PackId;
                     if (!TryResolveClipDuration(
                             clipMetadataProvider,
-                            anim.PackId,
+                            exitPackId,
                             exitClip,
                             current.Node.NodeId,
                             $"{anim.Id} ({(reversed ? "reversed enter as exit" : "exit")})",
@@ -360,7 +407,7 @@ public static class SceneGraphCompiler
                         SegmentIndex = segments.Count,
                         SourceNodeId = current.Node.NodeId,
                         IsBridgeSegment = current.IsBridge,
-                        PackId = anim.PackId,
+                        PackId = exitPackId,
                         AnimationId = anim.Id,
                         GroupId = anim.GroupId,
                         Role = role,
@@ -378,6 +425,7 @@ public static class SceneGraphCompiler
                         StartNormalizedTime = reversed ? 1f : 0f,
                         ExitNormalizedPhase = reversed ? 0f : 1f,
                         ResolvedParameters = resolvedCustomParams,
+                        ClipOverrides = transitionClipOverrides,
                         PropAnchorTarget = parameters.PropAnchorTarget,
                         EntryStance = anim.EntryStance,
                         ExitStance = anim.EffectiveExitStance
@@ -667,6 +715,62 @@ public static class SceneGraphCompiler
         }
 
         return result;
+    }
+
+    private static bool TryBuildCompiledClipOverrides(
+        ModularAnimation anim,
+        bool mirror,
+        IClipMetadataProvider? clipMetadataProvider,
+        string nodeId,
+        List<CompileDiagnostic> diagnostics,
+        out IReadOnlyList<CompiledClipOverride> mainOverrides,
+        out IReadOnlyList<CompiledClipOverride> transitionOverrides)
+    {
+        if (anim.ClipOverrides.Count == 0)
+        {
+            mainOverrides = [];
+            transitionOverrides = [];
+            return true;
+        }
+
+        var mainList = new List<CompiledClipOverride>(anim.ClipOverrides.Count);
+        var transList = new List<CompiledClipOverride>();
+
+        for (var i = 0; i < anim.ClipOverrides.Count; i++)
+        {
+            var ov = anim.ClipOverrides[i];
+            var ovPackId = ov.Clip.SourcePackId ?? anim.PackId;
+            if (!TryResolveClipDuration(
+                    clipMetadataProvider,
+                    ovPackId,
+                    ov.Clip,
+                    nodeId,
+                    $"{anim.Id} (clip_override[{i}])",
+                    diagnostics,
+                    out var ovDuration))
+            {
+                mainOverrides = [];
+                transitionOverrides = [];
+                return false;
+            }
+
+            var ovMask = mirror ? BodyPartMaskUtility.Mirror(ov.AffectedBodyParts) : ov.AffectedBodyParts;
+            var compiled = new CompiledClipOverride(
+                PackId: ovPackId,
+                Clip: ov.Clip,
+                ClipRawDurationSeconds: ovDuration,
+                AffectedBodyParts: ovMask,
+                Loop: ov.Loop,
+                Speed: ov.Speed);
+
+            mainList.Add(compiled);
+            if (ov.ApplyToTransitions)
+                transList.Add(compiled);
+        }
+
+        mainOverrides = mainList;
+        transitionOverrides = transList;
+        return true;
     }
 
     private static bool TryResolveClipDuration(

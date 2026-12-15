@@ -18,11 +18,24 @@ namespace ModularRender.App.UI;
 /// </summary>
 public sealed partial class PackCreatorDialog : Window
 {
+    private sealed class DraftClipOverride
+    {
+        public BodyPartMask AffectedBodyParts { get; set; } = BodyPartMask.RightArm | BodyPartMask.RightHand;
+        public string File { get; set; } = string.Empty;
+        public string Clip { get; set; } = string.Empty;
+        public bool Loop { get; set; } = true;
+        public bool ApplyToTransitions { get; set; }
+        public float Speed { get; set; } = 1.0f;
+        public string? SourcePackId { get; set; }
+    }
+
     private sealed class DraftAnimation
     {
         public string GroupId { get; set; } = "emote";
         public string AnimationId { get; set; } = "custom_anim";
         public string DisplayName { get; set; } = "Custom Animation";
+        public string InheritsFrom { get; set; } = string.Empty;
+        public bool OverrideMotionAndTiming { get; set; } = true;
         public bool Loop { get; set; }
         public MotionMode MotionMode { get; set; } = MotionMode.InPlace;
         public float RootVelocityMps { get; set; }
@@ -40,6 +53,9 @@ public sealed partial class PackCreatorDialog : Window
         public string TagsCsv { get; set; } = "custom";
         public string CompatibleBodyTypesCsv { get; set; } = string.Empty;
         public BodyPartMask AffectedBodyParts { get; set; } = BodyPartMask.FullBody;
+        public List<DraftClipOverride> ClipOverrides { get; set; } = [];
+        public IReadOnlyList<AnimationParameterDefinition> Parameters { get; set; } = [];
+        public IReadOnlyList<SyncParticipantDefinition>? Participants { get; set; }
         public string? SourcePackId { get; set; }
     }
 
@@ -60,6 +76,10 @@ public sealed partial class PackCreatorDialog : Window
     private readonly LineEdit _animGroupEdit;
     private readonly LineEdit _animIdEdit;
     private readonly LineEdit _animNameEdit;
+    private readonly LineEdit _inheritsFromEdit;
+    private readonly OptionButton _inheritsFromPicker;
+    private readonly Label _inheritsStatusLabel;
+    private readonly CheckBox _overrideMotionTimingCheck;
     private readonly CheckBox _animLoopCheck;
     private readonly OptionButton _motionModeOption;
     private readonly SpinBox _rootVelSpin;
@@ -77,6 +97,7 @@ public sealed partial class PackCreatorDialog : Window
     private readonly LineEdit _tagsEdit;
     private readonly LineEdit _compatibleBodyTypesEdit;
     private readonly OptionButton _bodyPartsPresetOption;
+    private readonly VBoxContainer _clipOverridesBox;
     private readonly CheckBox _importAfterExportCheck;
     private readonly RichTextLabel _validationReport;
 
@@ -213,6 +234,51 @@ public sealed partial class PackCreatorDialog : Window
         _animIdEdit = AddFieldRow(animGrid, Loc.T("pack_creator.anim_id"), "custom_anim", OnAnimFieldChanged);
         _animNameEdit = AddFieldRow(animGrid, Loc.T("pack_creator.display_name"), "Custom Animation", OnAnimFieldChanged);
 
+        animGrid.AddChild(new Label { Text = Loc.T("pack_creator.inherits_from") });
+        var inheritsRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _inheritsFromEdit = new LineEdit
+        {
+            PlaceholderText = Loc.T("pack_creator.inherits_placeholder"),
+            ClearButtonEnabled = true,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+        };
+        _inheritsFromEdit.TextChanged += OnInheritsFromTextChanged;
+        inheritsRow.AddChild(_inheritsFromEdit);
+
+        _inheritsFromPicker = new OptionButton
+        {
+            CustomMinimumSize = new Vector2(180, 0),
+            FitToLongestItem = false,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
+        _inheritsFromPicker.ItemSelected += OnInheritsFromPickerSelected;
+        inheritsRow.AddChild(_inheritsFromPicker);
+        animGrid.AddChild(inheritsRow);
+
+        animGrid.AddChild(new Control());
+        _inheritsStatusLabel = new Label
+        {
+            Visible = false,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+        };
+        animGrid.AddChild(_inheritsStatusLabel);
+
+        animGrid.AddChild(new Label { Text = Loc.T("pack_creator.override_motion_timing") });
+        _overrideMotionTimingCheck = new CheckBox
+        {
+            Text = Loc.T("pack_creator.override_motion_timing_check"),
+            ButtonPressed = true
+        };
+        _overrideMotionTimingCheck.Toggled += _ =>
+        {
+            ApplyUiToSelectedDraft();
+            RefreshInheritancePreviewAndState();
+        };
+        animGrid.AddChild(_overrideMotionTimingCheck);
+
         animGrid.AddChild(new Label { Text = Loc.T("pack_creator.looping") });
         _animLoopCheck = new CheckBox { Text = Loc.T("pack_creator.loop_main_clip") };
         _animLoopCheck.Toggled += _ => ApplyUiToSelectedDraft();
@@ -258,6 +324,24 @@ public sealed partial class PackCreatorDialog : Window
         _bodyPartsPresetOption.AddItem(Loc.T("pack_creator.parts_head_torso"), (int)(BodyPartMask.Head | BodyPartMask.SpineTorso));
         _bodyPartsPresetOption.ItemSelected += _ => ApplyUiToSelectedDraft();
         animGrid.AddChild(_bodyPartsPresetOption);
+
+        // Body-Part Clip Overrides section (for selective body-part overrides on inherited/derived animations)
+        rightCol.AddChild(new HSeparator());
+        var ovHeader = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        rightCol.AddChild(ovHeader);
+        ovHeader.AddChild(new Label
+        {
+            Text = Loc.T("pack_creator.clip_overrides_header"),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+        });
+        var addOverrideBtn = new Button { Text = Loc.T("pack_creator.add_clip_override") };
+        addOverrideBtn.Pressed += AddClipOverrideToSelectedDraft;
+        ovHeader.AddChild(addOverrideBtn);
+
+        _clipOverridesBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _clipOverridesBox.AddThemeConstantOverride("separation", 4);
+        rightCol.AddChild(_clipOverridesBox);
 
         // 3. Bottom Validation Report & Options
         var bottomBar = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -357,28 +441,56 @@ public sealed partial class PackCreatorDialog : Window
         _draftAnims.Clear();
         foreach (var anim in pack.GetNormalizedAnimations())
         {
+            var isDerived = anim.HasBaseAnimation;
+            var hasMotionOverride = !isDerived ||
+                                    anim.HasExplicitLoop ||
+                                    anim.HasExplicitMotionMode ||
+                                    anim.RootVelocityMetersPerSecond.HasValue ||
+                                    anim.HasExplicitDefaultBlendSeconds ||
+                                    anim.HasExplicitAffectedBodyParts;
+
             _draftAnims.Add(new DraftAnimation
             {
                 GroupId = anim.GroupId,
                 AnimationId = anim.AnimationId,
                 DisplayName = anim.EffectiveDisplayName,
+                InheritsFrom = anim.InheritsFrom ?? string.Empty,
+                OverrideMotionAndTiming = hasMotionOverride,
                 Loop = anim.Loop,
                 MotionMode = anim.MotionMode,
                 RootVelocityMps = anim.RootVelocityMetersPerSecond ?? 0f,
-                MainFile = anim.Main.File,
-                MainClip = anim.Main.Clip,
+                MainFile = anim.Main?.File ?? string.Empty,
+                MainClip = anim.Main?.Clip ?? string.Empty,
                 EnterFile = anim.Enter?.File ?? string.Empty,
                 EnterClip = anim.Enter?.Clip ?? string.Empty,
                 ExitFile = anim.Exit?.File ?? string.Empty,
                 ExitClip = anim.Exit?.Clip ?? string.Empty,
-                ParentGroupsCsv = string.Join(", ", anim.ParentGroups),
+                ParentGroupsCsv = isDerived && !anim.HasExplicitParentGroups
+                    ? string.Empty
+                    : string.Join(", ", anim.ParentGroups),
                 EntryStance = anim.EntryStance ?? string.Empty,
                 ExitStance = anim.ExitStance ?? string.Empty,
-                NeutralPointsCsv = string.Join(", ", anim.NeutralPoints.Select(n => n.ToString("0.##", CultureInfo.InvariantCulture))),
+                NeutralPointsCsv = isDerived && !anim.HasExplicitNeutralPoints
+                    ? string.Empty
+                    : string.Join(", ", anim.NeutralPoints.Select(n => n.ToString("0.##", CultureInfo.InvariantCulture))),
                 DefaultBlendSeconds = anim.DefaultBlendSeconds,
                 TagsCsv = string.Join(", ", anim.Tags),
-                CompatibleBodyTypesCsv = string.Join(", ", anim.CompatibleBodyTypes),
+                CompatibleBodyTypesCsv = isDerived && !anim.HasExplicitCompatibleBodyTypes
+                    ? string.Empty
+                    : string.Join(", ", anim.CompatibleBodyTypes),
                 AffectedBodyParts = anim.AffectedBodyParts,
+                ClipOverrides = anim.ClipOverrides.Select(ov => new DraftClipOverride
+                {
+                    AffectedBodyParts = ov.AffectedBodyParts,
+                    File = ov.Clip.File,
+                    Clip = ov.Clip.Clip,
+                    Loop = ov.Loop,
+                    ApplyToTransitions = ov.ApplyToTransitions,
+                    Speed = ov.Speed,
+                    SourcePackId = ov.Clip.SourcePackId ?? pack.PackId
+                }).ToList(),
+                Parameters = anim.Parameters,
+                Participants = anim.Participants,
                 SourcePackId = pack.PackId
             });
         }
@@ -449,6 +561,8 @@ public sealed partial class PackCreatorDialog : Window
             GroupId = src.GroupId,
             AnimationId = $"{src.AnimationId}_copy",
             DisplayName = $"{src.DisplayName} (Copy)",
+            InheritsFrom = src.InheritsFrom,
+            OverrideMotionAndTiming = src.OverrideMotionAndTiming,
             Loop = src.Loop,
             MotionMode = src.MotionMode,
             RootVelocityMps = src.RootVelocityMps,
@@ -466,6 +580,18 @@ public sealed partial class PackCreatorDialog : Window
             TagsCsv = src.TagsCsv,
             CompatibleBodyTypesCsv = src.CompatibleBodyTypesCsv,
             AffectedBodyParts = src.AffectedBodyParts,
+            ClipOverrides = src.ClipOverrides.Select(ov => new DraftClipOverride
+            {
+                AffectedBodyParts = ov.AffectedBodyParts,
+                File = ov.File,
+                Clip = ov.Clip,
+                Loop = ov.Loop,
+                ApplyToTransitions = ov.ApplyToTransitions,
+                Speed = ov.Speed,
+                SourcePackId = ov.SourcePackId
+            }).ToList(),
+            Parameters = src.Parameters,
+            Participants = src.Participants,
             SourcePackId = src.SourcePackId
         });
         RefreshDraftAnimList(selectIndex: _draftAnims.Count - 1);
@@ -487,7 +613,7 @@ public sealed partial class PackCreatorDialog : Window
     {
         _animList.Clear();
         foreach (var d in _draftAnims)
-            _animList.AddItem($"[{d.GroupId}] {d.DisplayName} ({d.AnimationId})");
+            _animList.AddItem(FormatDraftListLabel(d));
 
         if (selectIndex >= 0 && selectIndex < _draftAnims.Count)
         {
@@ -497,7 +623,14 @@ public sealed partial class PackCreatorDialog : Window
         else
         {
             _selectedAnimIndex = -1;
+            RebuildClipOverridesUi();
         }
+    }
+
+    private static string FormatDraftListLabel(DraftAnimation d)
+    {
+        var inh = string.IsNullOrWhiteSpace(d.InheritsFrom) ? string.Empty : $" ↳ {d.InheritsFrom}";
+        return $"[{d.GroupId}] {d.DisplayName} ({d.AnimationId}){inh}";
     }
 
     private void SelectDraftAnimation(int index)
@@ -514,6 +647,9 @@ public sealed partial class PackCreatorDialog : Window
         _animGroupEdit.Text = d.GroupId;
         _animIdEdit.Text = d.AnimationId;
         _animNameEdit.Text = d.DisplayName;
+        _inheritsFromEdit.Text = d.InheritsFrom;
+        RebuildInheritsFromPicker(d);
+        _overrideMotionTimingCheck.ButtonPressed = d.OverrideMotionAndTiming;
         _animLoopCheck.ButtonPressed = d.Loop;
         _motionModeOption.Selected = _motionModeOption.GetItemIndex((int)d.MotionMode);
         _rootVelSpin.Value = d.RootVelocityMps;
@@ -533,9 +669,406 @@ public sealed partial class PackCreatorDialog : Window
         var maskIdx = _bodyPartsPresetOption.GetItemIndex((int)d.AffectedBodyParts);
         _bodyPartsPresetOption.Selected = maskIdx >= 0 ? maskIdx : 0;
         _suppressUiEvents = false;
+
+        RebuildClipOverridesUi();
+        RefreshInheritancePreviewAndState();
     }
 
     private void OnAnimFieldChanged(string _) => ApplyUiToSelectedDraft();
+
+    private void OnInheritsFromTextChanged(string _)
+    {
+        if (_suppressUiEvents)
+            return;
+
+        ApplyUiToSelectedDraft();
+        RefreshInheritancePreviewAndState();
+    }
+
+    private void OnInheritsFromPickerSelected(long idx)
+    {
+        if (_suppressUiEvents || _selectedAnimIndex < 0 || _selectedAnimIndex >= _draftAnims.Count)
+            return;
+
+        var meta = _inheritsFromPicker.GetItemMetadata((int)idx);
+        var chosen = meta.VariantType == Variant.Type.String ? meta.AsString() : string.Empty;
+        var d = _draftAnims[_selectedAnimIndex];
+        var wasStandalone = string.IsNullOrWhiteSpace(d.InheritsFrom);
+
+        _suppressUiEvents = true;
+        _inheritsFromEdit.Text = chosen;
+        if (wasStandalone && !string.IsNullOrWhiteSpace(chosen))
+        {
+            // When newly switching a standalone draft onto a base animation, default to inheriting
+            // base timing/motion/mask so creators don't accidentally clobber the base animation.
+            _overrideMotionTimingCheck.ButtonPressed = false;
+        }
+        else if (string.IsNullOrWhiteSpace(chosen))
+        {
+            _overrideMotionTimingCheck.ButtonPressed = true;
+        }
+        _suppressUiEvents = false;
+
+        ApplyUiToSelectedDraft();
+        RefreshInheritancePreviewAndState();
+        RunValidationAndDisplay();
+    }
+
+    private void RebuildInheritsFromPicker(DraftAnimation currentDraft)
+    {
+        _inheritsFromPicker.Clear();
+        _inheritsFromPicker.AddItem(Loc.T("pack_creator.inherits_none"), 0);
+        _inheritsFromPicker.SetItemMetadata(0, string.Empty);
+
+        var selectedIdx = 0;
+        var itemIdx = 1;
+        var currentLocalId = $"{currentDraft.GroupId}:{currentDraft.AnimationId}";
+
+        foreach (var other in _draftAnims)
+        {
+            if (ReferenceEquals(other, currentDraft))
+                continue;
+
+            var otherLocal = $"{other.GroupId}:{other.AnimationId}";
+            if (string.Equals(otherLocal, currentLocalId, StringComparison.Ordinal))
+                continue;
+
+            _inheritsFromPicker.AddItem(Loc.Format("pack_creator.inherits_draft_item", other.DisplayName, otherLocal), itemIdx);
+            _inheritsFromPicker.SetItemMetadata(itemIdx, otherLocal);
+            if (string.Equals(currentDraft.InheritsFrom.Trim(), otherLocal, StringComparison.Ordinal))
+                selectedIdx = itemIdx;
+            itemIdx++;
+        }
+
+        foreach (var anim in _library.Animations.Values
+                     .OrderBy(a => a.PackId, StringComparer.OrdinalIgnoreCase)
+                     .ThenBy(a => a.GroupId, StringComparer.OrdinalIgnoreCase)
+                     .ThenBy(a => a.EffectiveDisplayName, StringComparer.OrdinalIgnoreCase))
+        {
+            _inheritsFromPicker.AddItem(
+                Loc.Format("pack_creator.inherits_library_item", anim.PackId ?? "lib", anim.EffectiveDisplayName, anim.LocalId),
+                itemIdx);
+            _inheritsFromPicker.SetItemMetadata(itemIdx, anim.Id);
+            if (string.Equals(currentDraft.InheritsFrom.Trim(), anim.Id, StringComparison.Ordinal))
+                selectedIdx = itemIdx;
+            itemIdx++;
+        }
+
+        _inheritsFromPicker.Selected = selectedIdx;
+    }
+
+    private void RefreshInheritancePreviewAndState()
+    {
+        if (_selectedAnimIndex < 0 || _selectedAnimIndex >= _draftAnims.Count)
+            return;
+
+        var d = _draftAnims[_selectedAnimIndex];
+        var hasBase = !string.IsNullOrWhiteSpace(d.InheritsFrom);
+        _overrideMotionTimingCheck.Disabled = !hasBase;
+
+        var motionEditable = !hasBase || d.OverrideMotionAndTiming;
+        _animLoopCheck.Disabled = !motionEditable;
+        _motionModeOption.Disabled = !motionEditable;
+        _rootVelSpin.Editable = motionEditable;
+        _blendSpin.Editable = motionEditable;
+        _bodyPartsPresetOption.Disabled = !motionEditable;
+
+        if (!hasBase)
+        {
+            _inheritsStatusLabel.Visible = false;
+            _mainFileEdit.PlaceholderText = string.Empty;
+            _mainClipEdit.PlaceholderText = string.Empty;
+            _enterFileEdit.PlaceholderText = string.Empty;
+            _enterClipEdit.PlaceholderText = string.Empty;
+            _exitFileEdit.PlaceholderText = string.Empty;
+            _exitClipEdit.PlaceholderText = string.Empty;
+            _parentGroupsEdit.PlaceholderText = string.Empty;
+            _entryStanceEdit.PlaceholderText = string.Empty;
+            _exitStanceEdit.PlaceholderText = string.Empty;
+            _neutralPointsEdit.PlaceholderText = string.Empty;
+            _compatibleBodyTypesEdit.PlaceholderText = Loc.T("pack_creator.body_types_placeholder");
+            return;
+        }
+
+        var (manifest, _, _) = BuildCandidatePackage(singleAnimationOnly: false, applyUiFirst: false);
+        var normalized = manifest.GetNormalizedAnimations();
+        var resolution = AnimationInheritanceResolver.ResolveAll(normalized, _library.Animations);
+        var currentAnim = _selectedAnimIndex < normalized.Count ? normalized[_selectedAnimIndex] : null;
+        var resolvedBase = ResolveBasePreviewAnimation(d, manifest.PackId, resolution.ResolvedAnimations);
+
+        _inheritsStatusLabel.Visible = true;
+        if (currentAnim is not null && resolution.IssuesByAnimationId.TryGetValue(currentAnim.Id, out var issue))
+        {
+            _inheritsStatusLabel.Text = Loc.Format("pack_creator.inherits_status_error", issue.Message);
+            _inheritsStatusLabel.Modulate = new Color(0.96f, 0.42f, 0.42f);
+        }
+        else if (resolvedBase is not null)
+        {
+            _inheritsStatusLabel.Text = Loc.Format("pack_creator.inherits_status_resolved", resolvedBase.EffectiveDisplayName);
+            _inheritsStatusLabel.Modulate = new Color(0.42f, 0.89f, 0.60f);
+
+            _mainFileEdit.PlaceholderText = resolvedBase.Main is not null
+                ? Loc.Format("pack_creator.inherited_placeholder", resolvedBase.Main.File)
+                : string.Empty;
+            _mainClipEdit.PlaceholderText = resolvedBase.Main is not null
+                ? Loc.Format("pack_creator.inherited_placeholder", resolvedBase.Main.Clip)
+                : string.Empty;
+            _enterFileEdit.PlaceholderText = resolvedBase.Enter is not null
+                ? Loc.Format("pack_creator.inherited_placeholder", resolvedBase.Enter.File)
+                : string.Empty;
+            _enterClipEdit.PlaceholderText = resolvedBase.Enter is not null
+                ? Loc.Format("pack_creator.inherited_placeholder", resolvedBase.Enter.Clip)
+                : string.Empty;
+            _exitFileEdit.PlaceholderText = resolvedBase.Exit is not null
+                ? Loc.Format("pack_creator.inherited_placeholder", resolvedBase.Exit.File)
+                : string.Empty;
+            _exitClipEdit.PlaceholderText = resolvedBase.Exit is not null
+                ? Loc.Format("pack_creator.inherited_placeholder", resolvedBase.Exit.Clip)
+                : string.Empty;
+            _parentGroupsEdit.PlaceholderText = Loc.Format("pack_creator.inherited_placeholder", string.Join(", ", resolvedBase.ParentGroups));
+            _entryStanceEdit.PlaceholderText = Loc.Format("pack_creator.inherited_placeholder", resolvedBase.EntryStance ?? "any");
+            _exitStanceEdit.PlaceholderText = Loc.Format("pack_creator.inherited_placeholder", resolvedBase.EffectiveExitStance ?? "any");
+            _neutralPointsEdit.PlaceholderText = Loc.Format(
+                "pack_creator.inherited_placeholder",
+                string.Join(", ", resolvedBase.NeutralPoints.Select(n => n.ToString("0.##", CultureInfo.InvariantCulture))));
+            _compatibleBodyTypesEdit.PlaceholderText = resolvedBase.CompatibleBodyTypes.Count > 0
+                ? Loc.Format("pack_creator.inherited_placeholder", string.Join(", ", resolvedBase.CompatibleBodyTypes))
+                : Loc.T("pack_creator.body_types_placeholder");
+
+            if (!d.OverrideMotionAndTiming)
+            {
+                _suppressUiEvents = true;
+                _animLoopCheck.ButtonPressed = resolvedBase.Loop;
+                _motionModeOption.Selected = _motionModeOption.GetItemIndex((int)resolvedBase.MotionMode);
+                _rootVelSpin.Value = resolvedBase.RootVelocityMetersPerSecond ?? 0f;
+                _blendSpin.Value = resolvedBase.DefaultBlendSeconds;
+                var baseMaskIdx = _bodyPartsPresetOption.GetItemIndex((int)resolvedBase.AffectedBodyParts);
+                if (baseMaskIdx >= 0)
+                    _bodyPartsPresetOption.Selected = baseMaskIdx;
+                _suppressUiEvents = false;
+            }
+        }
+        else
+        {
+            _inheritsStatusLabel.Text = Loc.Format("pack_creator.inherits_status_missing", d.InheritsFrom.Trim());
+            _inheritsStatusLabel.Modulate = new Color(0.96f, 0.72f, 0.25f);
+        }
+    }
+
+    private ModularAnimation? ResolveBasePreviewAnimation(
+        DraftAnimation draft,
+        string draftPackId,
+        IReadOnlyDictionary<string, ModularAnimation> resolvedDrafts)
+    {
+        var rawRef = draft.InheritsFrom.Trim();
+        if (string.IsNullOrWhiteSpace(rawRef))
+            return null;
+
+        var targetId = rawRef.Contains('/') ? rawRef : $"{draftPackId}/{rawRef}";
+        if (resolvedDrafts.TryGetValue(targetId, out var fromDraft))
+            return fromDraft;
+
+        if (_library.TryGetAnimation(targetId, out var fromLib) && fromLib is not null)
+            return fromLib;
+
+        if (!rawRef.Contains('/') && _library.TryGetAnimation(rawRef, out var directLib) && directLib is not null)
+            return directLib;
+
+        return null;
+    }
+
+    private void AddClipOverrideToSelectedDraft()
+    {
+        if (_selectedAnimIndex < 0 || _selectedAnimIndex >= _draftAnims.Count)
+            return;
+
+        var d = _draftAnims[_selectedAnimIndex];
+        d.ClipOverrides.Add(new DraftClipOverride
+        {
+            AffectedBodyParts = BodyPartMask.RightArm | BodyPartMask.RightHand,
+            File = "clips/wave_hello.glb",
+            Clip = "WaveHello",
+            Loop = true,
+            ApplyToTransitions = false,
+            Speed = 1.0f,
+            SourcePackId = d.SourcePackId ?? (_library.Packs.ContainsKey("builtin_starter") ? "builtin_starter" : null)
+        });
+
+        RebuildClipOverridesUi();
+        RunValidationAndDisplay();
+    }
+
+    private void RebuildClipOverridesUi()
+    {
+        foreach (var child in _clipOverridesBox.GetChildren())
+            child.QueueFree();
+
+        if (_selectedAnimIndex < 0 || _selectedAnimIndex >= _draftAnims.Count)
+            return;
+
+        var d = _draftAnims[_selectedAnimIndex];
+        if (d.ClipOverrides.Count == 0)
+        {
+            _clipOverridesBox.AddChild(new Label
+            {
+                Text = Loc.T("pack_creator.clip_overrides_empty"),
+                AutowrapMode = TextServer.AutowrapMode.WordSmart,
+                Modulate = WorkspaceThemeManager.CurrentPalette.TextMuted
+            });
+            return;
+        }
+
+        for (var i = 0; i < d.ClipOverrides.Count; i++)
+        {
+            var ovIndex = i;
+            var ov = d.ClipOverrides[ovIndex];
+
+            var card = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            var vbox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            vbox.AddThemeConstantOverride("separation", 4);
+            card.AddChild(vbox);
+
+            var topRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            vbox.AddChild(topRow);
+
+            topRow.AddChild(new Label { Text = Loc.T("pack_creator.override_parts_label") });
+            var partsOpt = BuildOverrideBodyPartOption(ov.AffectedBodyParts);
+            partsOpt.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            partsOpt.ItemSelected += sel =>
+            {
+                ov.AffectedBodyParts = (BodyPartMask)partsOpt.GetItemId((int)sel);
+                RunValidationAndDisplay();
+            };
+            topRow.AddChild(partsOpt);
+
+            var loopCheck = new CheckBox { Text = Loc.T("pack_creator.override_loop"), ButtonPressed = ov.Loop };
+            loopCheck.Toggled += pressed => ov.Loop = pressed;
+            topRow.AddChild(loopCheck);
+
+            var transCheck = new CheckBox { Text = Loc.T("pack_creator.override_transitions"), ButtonPressed = ov.ApplyToTransitions };
+            transCheck.Toggled += pressed => ov.ApplyToTransitions = pressed;
+            topRow.AddChild(transCheck);
+
+            topRow.AddChild(new Label { Text = Loc.T("pack_creator.override_speed") });
+            var speedSpin = new SpinBox { MinValue = 0.1, MaxValue = 4.0, Step = 0.05, Value = ov.Speed, CustomMinimumSize = new Vector2(68, 0) };
+            speedSpin.ValueChanged += val => ov.Speed = (float)val;
+            topRow.AddChild(speedSpin);
+
+            var removeBtn = new Button { Text = "-" };
+            removeBtn.Pressed += () =>
+            {
+                if (ovIndex >= 0 && ovIndex < d.ClipOverrides.Count)
+                {
+                    d.ClipOverrides.RemoveAt(ovIndex);
+                    RebuildClipOverridesUi();
+                    RunValidationAndDisplay();
+                }
+            };
+            topRow.AddChild(removeBtn);
+
+            var clipRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            vbox.AddChild(clipRow);
+
+            var fileEdit = new LineEdit
+            {
+                Text = ov.File,
+                PlaceholderText = Loc.T("pack_creator.override_file_placeholder"),
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+            };
+            fileEdit.TextChanged += txt => ov.File = txt.Trim();
+            clipRow.AddChild(fileEdit);
+
+            var clipEdit = new LineEdit
+            {
+                Text = ov.Clip,
+                PlaceholderText = Loc.T("pack_creator.override_clip_placeholder"),
+                CustomMinimumSize = new Vector2(140, 0)
+            };
+            clipEdit.TextChanged += txt => ov.Clip = txt.Trim();
+
+            var browseBtn = new Button { Text = "..." };
+            browseBtn.Pressed += () => BrowseClipOverrideFile(ovIndex, fileEdit, clipEdit);
+            clipRow.AddChild(browseBtn);
+            clipRow.AddChild(clipEdit);
+
+            _clipOverridesBox.AddChild(card);
+        }
+    }
+
+    private static OptionButton BuildOverrideBodyPartOption(BodyPartMask selected)
+    {
+        var opt = new OptionButton();
+        (string Key, BodyPartMask Mask)[] presets =
+        [
+            ("pack_creator.parts_right_arm_hand", BodyPartMask.RightArm | BodyPartMask.RightHand),
+            ("pack_creator.parts_left_arm_hand", BodyPartMask.LeftArm | BodyPartMask.LeftHand),
+            ("pack_creator.parts_arms_hands", BodyPartMask.ArmsAndHands),
+            ("pack_creator.parts_upper_body", BodyPartMask.UpperBody),
+            ("pack_creator.parts_right_arm_head", BodyPartMask.RightArm | BodyPartMask.RightHand | BodyPartMask.Head),
+            ("pack_creator.parts_head_torso", BodyPartMask.Head | BodyPartMask.SpineTorso),
+            ("pack_creator.parts_head", BodyPartMask.Head),
+            ("pack_creator.parts_face", BodyPartMask.FaceBlendshapes),
+            ("pack_creator.parts_lower_body", BodyPartMask.LowerBody),
+            ("pack_creator.parts_full_body", BodyPartMask.FullBody)
+        ];
+
+        var selectedIdx = 0;
+        for (var i = 0; i < presets.Length; i++)
+        {
+            opt.AddItem(Loc.T(presets[i].Key), (int)presets[i].Mask);
+            if (presets[i].Mask == selected)
+                selectedIdx = i;
+        }
+
+        if (presets.All(p => p.Mask != selected) && selected != BodyPartMask.None)
+        {
+            opt.AddItem(BodyPartMaskUtility.FormatDisplay(selected), (int)selected);
+            selectedIdx = presets.Length;
+        }
+
+        opt.Selected = selectedIdx;
+        return opt;
+    }
+
+    private void BrowseClipOverrideFile(int overrideIndex, LineEdit fileEdit, LineEdit? clipEdit)
+    {
+        OpenFileDialog(
+            FileDialog.FileModeEnum.OpenFile,
+            Loc.T("pack_creator.select_clip_title"),
+            ["*.glb, *.gltf, *.fbx, *.vpd, *.vmd ; 3D Animation / Pose File (glTF / FBX / MMD VPD / VMD)"],
+            null,
+            selectedPath =>
+            {
+                if (_selectedAnimIndex < 0 || _selectedAnimIndex >= _draftAnims.Count)
+                    return;
+
+                var d = _draftAnims[_selectedAnimIndex];
+                if (overrideIndex < 0 || overrideIndex >= d.ClipOverrides.Count)
+                    return;
+
+                var detectedClipName = Path.GetFileNameWithoutExtension(selectedPath);
+                try
+                {
+                    var clips = _rigAdapter.GetOrLoadRawClips(selectedPath);
+                    if (clips.Count > 0)
+                        detectedClipName = clips.Keys.First();
+                }
+                catch (Exception)
+                {
+                    // Fallback to filename stem.
+                }
+
+                var ov = d.ClipOverrides[overrideIndex];
+                ov.File = selectedPath;
+                ov.Clip = detectedClipName;
+                ov.SourcePackId = null;
+                fileEdit.Text = selectedPath;
+                if (clipEdit is not null)
+                    clipEdit.Text = detectedClipName;
+
+                RunValidationAndDisplay();
+            });
+    }
 
     private void ApplyUiToSelectedDraft()
     {
@@ -546,6 +1079,8 @@ public sealed partial class PackCreatorDialog : Window
         d.GroupId = _animGroupEdit.Text.Trim();
         d.AnimationId = _animIdEdit.Text.Trim();
         d.DisplayName = _animNameEdit.Text.Trim();
+        d.InheritsFrom = _inheritsFromEdit.Text.Trim();
+        d.OverrideMotionAndTiming = string.IsNullOrWhiteSpace(d.InheritsFrom) || _overrideMotionTimingCheck.ButtonPressed;
         d.Loop = _animLoopCheck.ButtonPressed;
         d.MotionMode = (MotionMode)_motionModeOption.GetItemId(_motionModeOption.Selected);
         d.RootVelocityMps = (float)_rootVelSpin.Value;
@@ -564,20 +1099,18 @@ public sealed partial class PackCreatorDialog : Window
         d.CompatibleBodyTypesCsv = _compatibleBodyTypesEdit.Text;
         d.AffectedBodyParts = (BodyPartMask)_bodyPartsPresetOption.GetItemId(_bodyPartsPresetOption.Selected);
 
-        _animList.SetItemText(_selectedAnimIndex, $"[{d.GroupId}] {d.DisplayName} ({d.AnimationId})");
+        _animList.SetItemText(_selectedAnimIndex, FormatDraftListLabel(d));
     }
 
-    private (AnimationPackManifest Manifest, Dictionary<string, byte[]> Payloads, List<string> FileWarnings) BuildCandidatePackage(bool singleAnimationOnly)
+    private (AnimationPackManifest Manifest, Dictionary<string, byte[]> Payloads, List<string> FileWarnings) BuildCandidatePackage(
+        bool singleAnimationOnly,
+        bool applyUiFirst = true)
     {
-        ApplyUiToSelectedDraft();
-
-        var selectedDrafts = singleAnimationOnly && _selectedAnimIndex >= 0 && _selectedAnimIndex < _draftAnims.Count
-            ? new List<DraftAnimation> { _draftAnims[_selectedAnimIndex] }
-            : _draftAnims;
+        if (applyUiFirst)
+            ApplyUiToSelectedDraft();
 
         var payloads = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         var fileWarnings = new List<string>();
-        var anims = new List<ModularAnimation>(selectedDrafts.Count);
 
         string NormalizeAndCollectClipFile(string rawPath, string? sourcePackId)
         {
@@ -616,9 +1149,15 @@ public sealed partial class PackCreatorDialog : Window
         }
 
         var packId = string.IsNullOrWhiteSpace(_packIdEdit.Text) ? "custom_pack" : _packIdEdit.Text.Trim();
-        foreach (var d in selectedDrafts)
+        var allBuiltAnims = new List<ModularAnimation>(_draftAnims.Count);
+
+        foreach (var d in _draftAnims)
         {
-            var mainRel = NormalizeAndCollectClipFile(d.MainFile, d.SourcePackId);
+            var isDerived = !string.IsNullOrWhiteSpace(d.InheritsFrom);
+            var hasMain = !string.IsNullOrWhiteSpace(d.MainFile) || !string.IsNullOrWhiteSpace(d.MainClip);
+            var mainRef = (!isDerived || hasMain)
+                ? new AnimationClipRef(NormalizeAndCollectClipFile(d.MainFile, d.SourcePackId), d.MainClip)
+                : null;
             var enterRef = !string.IsNullOrWhiteSpace(d.EnterFile) && !string.IsNullOrWhiteSpace(d.EnterClip)
                 ? new AnimationClipRef(NormalizeAndCollectClipFile(d.EnterFile, d.SourcePackId), d.EnterClip)
                 : null;
@@ -631,27 +1170,97 @@ public sealed partial class PackCreatorDialog : Window
             var tags = ParseCsv(d.TagsCsv);
             var compatibleBodyTypes = ParseCsv(d.CompatibleBodyTypesCsv);
 
-            anims.Add(new ModularAnimation
+            var clipOverrides = new List<AnimationClipOverride>(d.ClipOverrides.Count);
+            foreach (var ov in d.ClipOverrides)
+            {
+                var ovRel = NormalizeAndCollectClipFile(ov.File, ov.SourcePackId ?? d.SourcePackId);
+                clipOverrides.Add(new AnimationClipOverride
+                {
+                    AffectedBodyParts = ov.AffectedBodyParts,
+                    Clip = new AnimationClipRef(ovRel, ov.Clip),
+                    Loop = ov.Loop,
+                    ApplyToTransitions = ov.ApplyToTransitions,
+                    Speed = ov.Speed
+                });
+            }
+
+            if (d.Participants is { Count: > 0 })
+            {
+                foreach (var participant in d.Participants)
+                    NormalizeAndCollectClipFile(participant.Clip.File, participant.Clip.SourcePackId ?? d.SourcePackId);
+            }
+
+            var emitMotionOverrides = !isDerived || d.OverrideMotionAndTiming;
+            allBuiltAnims.Add(new ModularAnimation
             {
                 PackId = packId,
                 GroupId = d.GroupId,
                 AnimationId = d.AnimationId,
                 DisplayName = d.DisplayName,
-                Loop = d.Loop,
-                MotionMode = d.MotionMode,
-                RootVelocityMetersPerSecond = d.MotionMode == MotionMode.RootMotion && d.RootVelocityMps > 0f ? d.RootVelocityMps : null,
-                AffectedBodyParts = d.AffectedBodyParts,
-                Main = new AnimationClipRef(mainRel, d.MainClip),
+                InheritsFrom = isDerived ? d.InheritsFrom.Trim() : null,
+                LoopOverride = emitMotionOverrides ? d.Loop : null,
+                MotionModeOverride = emitMotionOverrides ? d.MotionMode : null,
+                RootVelocityMetersPerSecond = emitMotionOverrides && d.MotionMode == MotionMode.RootMotion && d.RootVelocityMps > 0f
+                    ? d.RootVelocityMps
+                    : null,
+                AffectedBodyPartsOverride = emitMotionOverrides ? d.AffectedBodyParts : null,
+                Main = mainRef,
                 Enter = enterRef,
                 Exit = exitRef,
-                NeutralPoints = neutralPoints.Count > 0 ? neutralPoints : [0.0f],
-                DefaultBlendSeconds = d.DefaultBlendSeconds,
-                ParentGroups = parentGroups,
+                NeutralPointsOverride = !isDerived
+                    ? (neutralPoints.Count > 0 ? neutralPoints : [0.0f])
+                    : (neutralPoints.Count > 0 ? neutralPoints : null),
+                DefaultBlendSecondsOverride = emitMotionOverrides ? d.DefaultBlendSeconds : null,
+                ParentGroupsOverride = !isDerived
+                    ? parentGroups
+                    : (parentGroups.Count > 0 ? parentGroups : null),
                 EntryStance = string.IsNullOrWhiteSpace(d.EntryStance) ? null : d.EntryStance,
                 ExitStance = string.IsNullOrWhiteSpace(d.ExitStance) ? null : d.ExitStance,
                 Tags = tags,
-                CompatibleBodyTypes = compatibleBodyTypes
+                CompatibleBodyTypesOverride = !isDerived
+                    ? compatibleBodyTypes
+                    : (compatibleBodyTypes.Count > 0 ? compatibleBodyTypes : null),
+                Parameters = d.Parameters,
+                Participants = d.Participants,
+                ClipOverrides = clipOverrides
             });
+        }
+
+        var outputAnims = allBuiltAnims;
+        if (singleAnimationOnly && _selectedAnimIndex >= 0 && _selectedAnimIndex < allBuiltAnims.Count)
+        {
+            var chosen = allBuiltAnims[_selectedAnimIndex];
+            if (chosen.HasBaseAnimation)
+            {
+                // Resolve inheritance so a standalone .mranim export is self-contained even if it inherited
+                // from another draft animation in this pack.
+                var resolved = AnimationInheritanceResolver.ResolveAll(allBuiltAnims, _library.Animations);
+                if (resolved.ResolvedAnimations.TryGetValue(chosen.Id, out var merged) &&
+                    !resolved.IssuesByAnimationId.ContainsKey(chosen.Id))
+                {
+                    void CollectResolvedClip(AnimationClipRef? clip)
+                    {
+                        if (clip is null || string.IsNullOrWhiteSpace(clip.File))
+                            return;
+                        var clean = clip.File.Replace('\\', '/').TrimStart('/');
+                        if (!payloads.ContainsKey(clean) &&
+                            _assetResolver.TryReadBytes(clip.SourcePackId ?? packId, clean, out var bytes))
+                        {
+                            payloads[clean] = bytes;
+                        }
+                    }
+
+                    CollectResolvedClip(merged.Main);
+                    CollectResolvedClip(merged.Enter);
+                    CollectResolvedClip(merged.Exit);
+                    foreach (var ov in merged.ClipOverrides)
+                        CollectResolvedClip(ov.Clip);
+
+                    chosen = merged with { InheritsFrom = null };
+                }
+            }
+
+            outputAnims = [chosen];
         }
 
         var manifest = new AnimationPackManifest
@@ -662,7 +1271,7 @@ public sealed partial class PackCreatorDialog : Window
             Author = string.IsNullOrWhiteSpace(_packAuthorEdit.Text) ? null : _packAuthorEdit.Text.Trim(),
             License = string.IsNullOrWhiteSpace(_packLicenseEdit.Text) ? null : _packLicenseEdit.Text.Trim(),
             Description = string.IsNullOrWhiteSpace(_packDescEdit.Text) ? null : _packDescEdit.Text.Trim(),
-            Animations = anims
+            Animations = outputAnims
         };
 
         return (manifest, payloads, fileWarnings);
@@ -671,13 +1280,30 @@ public sealed partial class PackCreatorDialog : Window
     private void RunValidationAndDisplay()
     {
         var (manifest, payloads, fileWarnings) = BuildCandidatePackage(singleAnimationOnly: false);
-        var errors = manifest.Validate();
+        var errors = manifest.Validate().ToList();
+        var normalized = manifest.GetNormalizedAnimations();
+        var inheritance = AnimationInheritanceResolver.ResolveAll(normalized, _library.Animations);
+        var derivedCount = normalized.Count(a => a.HasBaseAnimation);
+
+        foreach (var issue in inheritance.IssuesByAnimationId.Values)
+        {
+            if (!errors.Any(e => e.Contains(issue.Message, StringComparison.Ordinal)))
+                errors.Add($"[{issue.Code}] {issue.Message}");
+        }
+
         var lines = new List<string>();
 
         if (errors.Count == 0 && fileWarnings.Count == 0)
             lines.Add($"[color=#6BE399][b]VALID PACK[/b][/color] — '{manifest.Name}' ({manifest.Animations.Count} anim(s), {payloads.Count} clip asset(s) ready to export).");
         else
             lines.Add($"[color=#F5B841][b]VALIDATION SUMMARY[/b][/color] — {errors.Count} error(s), {fileWarnings.Count} warning(s).");
+
+        if (derivedCount > 0)
+        {
+            var resolvedDerived = derivedCount - inheritance.IssuesByAnimationId.Count;
+            var inhColor = inheritance.HasIssues ? "#F56B6B" : "#7AC4F5";
+            lines.Add($"[color={inhColor}][b]INHERITANCE[/b][/color] — {resolvedDerived}/{derivedCount} derived animation(s) resolved.");
+        }
 
         foreach (var err in errors)
             lines.Add($"[color=#F56B6B]  [ERROR] {err}[/color]");
@@ -688,8 +1314,10 @@ public sealed partial class PackCreatorDialog : Window
         if (errors.Count == 0 && manifest.Animations.Count >= 2)
         {
             var clipPathLookup = BuildDraftClipDiskLookup();
-            var scores = _continuityProvider.ScoreCandidatePack(manifest, rel =>
-                clipPathLookup.TryGetValue(rel, out var diskPath) ? diskPath : null);
+            var scores = _continuityProvider.ScoreCandidatePack(
+                manifest,
+                rel => clipPathLookup.TryGetValue(rel, out var diskPath) ? diskPath : null,
+                externalBaseLibrary: _library);
 
             if (scores.Count > 0)
             {
@@ -743,6 +1371,8 @@ public sealed partial class PackCreatorDialog : Window
             Register(d.MainFile, d.SourcePackId);
             Register(d.EnterFile, d.SourcePackId);
             Register(d.ExitFile, d.SourcePackId);
+            foreach (var ov in d.ClipOverrides)
+                Register(ov.File, ov.SourcePackId ?? d.SourcePackId);
         }
 
         return map;

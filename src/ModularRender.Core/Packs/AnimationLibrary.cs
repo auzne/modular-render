@@ -20,11 +20,17 @@ public sealed record PackCharacterAsset(string PackId, string PackName, Characte
 public sealed class AnimationLibrary
 {
     private readonly Dictionary<string, AnimationPackManifest> _packs = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, ModularAnimation> _animations = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ModularAnimation> _rawAnimations = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<string>> _packAnimationIds = new(StringComparer.Ordinal);
+    private IReadOnlyDictionary<string, ModularAnimation> _resolvedAnimations =
+        new Dictionary<string, ModularAnimation>(StringComparer.Ordinal);
+    private IReadOnlyDictionary<string, AnimationInheritanceIssue> _inheritanceIssues =
+        new Dictionary<string, AnimationInheritanceIssue>(StringComparer.Ordinal);
 
     public IReadOnlyDictionary<string, AnimationPackManifest> Packs => _packs;
-    public IReadOnlyDictionary<string, ModularAnimation> Animations => _animations;
+    public IReadOnlyDictionary<string, ModularAnimation> Animations => _resolvedAnimations;
+    public IReadOnlyDictionary<string, ModularAnimation> RawAnimations => _rawAnimations;
+    public IReadOnlyDictionary<string, AnimationInheritanceIssue> InheritanceIssues => _inheritanceIssues;
 
     public IReadOnlyList<PackCharacterAsset> GetAllCharacters()
     {
@@ -36,7 +42,7 @@ public sealed class AnimationLibrary
 
     /// <summary>
     /// Validates and registers an entire pack manifest, stamping <see cref="AnimationPackManifest.PackId"/>
-    /// onto animations that omit <c>pack_id</c>.
+    /// onto animations that omit <c>pack_id</c> and resolving all inheritance chains across loaded packs.
     /// </summary>
     public void RegisterPack(AnimationPackManifest manifest)
     {
@@ -52,7 +58,7 @@ public sealed class AnimationLibrary
         var normalizedAnimations = manifest.GetNormalizedAnimations();
         foreach (var anim in normalizedAnimations)
         {
-            if (_animations.ContainsKey(anim.Id))
+            if (_rawAnimations.ContainsKey(anim.Id))
                 throw new InvalidOperationException($"Animation '{anim.Id}' is already registered.");
         }
 
@@ -60,11 +66,12 @@ public sealed class AnimationLibrary
         var ids = new List<string>(normalizedAnimations.Count);
         foreach (var anim in normalizedAnimations)
         {
-            _animations[anim.Id] = anim;
+            _rawAnimations[anim.Id] = anim;
             ids.Add(anim.Id);
         }
 
         _packAnimationIds[manifest.PackId] = ids;
+        RebuildResolvedAnimations();
     }
 
     /// <summary>
@@ -97,9 +104,10 @@ public sealed class AnimationLibrary
         if (_packAnimationIds.Remove(packId, out var ids))
         {
             foreach (var id in ids)
-                _animations.Remove(id);
+                _rawAnimations.Remove(id);
         }
 
+        RebuildResolvedAnimations();
         return true;
     }
 
@@ -114,8 +122,10 @@ public sealed class AnimationLibrary
         if (errors.Count > 0)
             throw new ArgumentException($"Invalid modular animation '{animation.Id}': {string.Join("; ", errors)}", nameof(animation));
 
-        if (!_animations.TryAdd(animation.Id, animation))
+        if (!_rawAnimations.TryAdd(animation.Id, animation))
             throw new InvalidOperationException($"Animation '{animation.Id}' is already registered.");
+
+        RebuildResolvedAnimations();
     }
 
     public bool TryGetAnimation(string id, out ModularAnimation? animation)
@@ -126,7 +136,29 @@ public sealed class AnimationLibrary
             return false;
         }
 
-        return _animations.TryGetValue(id, out animation);
+        return _resolvedAnimations.TryGetValue(id, out animation);
+    }
+
+    public bool TryGetRawAnimation(string id, out ModularAnimation? animation)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            animation = null;
+            return false;
+        }
+
+        return _rawAnimations.TryGetValue(id, out animation);
+    }
+
+    public bool TryGetInheritanceIssue(string id, out AnimationInheritanceIssue? issue)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            issue = null;
+            return false;
+        }
+
+        return _inheritanceIssues.TryGetValue(id, out issue);
     }
 
     public ModularAnimation GetAnimation(string id)
@@ -141,7 +173,7 @@ public sealed class AnimationLibrary
         if (string.IsNullOrWhiteSpace(localId))
             return [];
 
-        return _animations.Values
+        return _resolvedAnimations.Values
             .Where(a => string.Equals(a.LocalId, localId, StringComparison.Ordinal))
             .OrderBy(a => a.Id, StringComparer.Ordinal)
             .ToArray();
@@ -152,7 +184,7 @@ public sealed class AnimationLibrary
         if (string.IsNullOrWhiteSpace(groupId))
             return [];
 
-        return _animations.Values
+        return _resolvedAnimations.Values
             .Where(a => string.Equals(a.GroupId, groupId, StringComparison.Ordinal))
             .OrderBy(a => a.Id, StringComparer.Ordinal)
             .ToArray();
@@ -163,7 +195,7 @@ public sealed class AnimationLibrary
         if (string.IsNullOrWhiteSpace(tag))
             return [];
 
-        return _animations.Values
+        return _resolvedAnimations.Values
             .Where(a => a.Tags.Any(t => string.Equals(t, tag, StringComparison.OrdinalIgnoreCase)))
             .OrderBy(a => a.Id, StringComparer.Ordinal)
             .ToArray();
@@ -171,10 +203,17 @@ public sealed class AnimationLibrary
 
     public IReadOnlyList<string> GetAllGroups()
     {
-        return _animations.Values
+        return _resolvedAnimations.Values
             .Select(a => a.GroupId)
             .Distinct(StringComparer.Ordinal)
             .OrderBy(g => g, StringComparer.Ordinal)
             .ToArray();
+    }
+
+    private void RebuildResolvedAnimations()
+    {
+        var result = AnimationInheritanceResolver.ResolveAll(_rawAnimations.Values);
+        _resolvedAnimations = result.ResolvedAnimations;
+        _inheritanceIssues = result.IssuesByAnimationId;
     }
 }

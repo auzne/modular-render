@@ -35,6 +35,15 @@ public sealed record ModularAnimation
                !string.Equals(sourceStance!.Trim(), targetStance!.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
+    private bool? _loop;
+    private MotionMode? _motionMode;
+    private BodyPartMask? _affectedBodyParts;
+    private IReadOnlyList<float>? _neutralPoints;
+    private float? _defaultBlendSeconds;
+    private IReadOnlyList<string>? _parentGroups;
+    private IReadOnlyList<string>? _compatibleBodyTypes;
+    private IReadOnlyList<AnimationClipOverride>? _clipOverrides;
+
     [JsonPropertyName("schema_version")]
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 
@@ -49,6 +58,29 @@ public sealed record ModularAnimation
 
     [JsonPropertyName("display_name")]
     public string? DisplayName { get; init; }
+
+    /// <summary>
+    /// Optional base animation reference (<c>&lt;group_id&gt;:&lt;animation_id&gt;</c> within the same pack,
+    /// or pack-qualified <c>&lt;pack_id&gt;/&lt;group_id&gt;:&lt;animation_id&gt;</c> across packs).
+    /// Omitted fields inherit from the resolved base animation; <see cref="ClipOverrides"/> layer selective
+    /// body-part clips on top of the inherited animation.
+    /// </summary>
+    [JsonPropertyName("inherits_from")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InheritsFrom { get; init; }
+
+    /// <summary>
+    /// True when this animation declares <see cref="InheritsFrom"/>.
+    /// </summary>
+    [JsonIgnore]
+    public bool HasBaseAnimation => !string.IsNullOrWhiteSpace(InheritsFrom);
+
+    /// <summary>
+    /// Ordered ancestor IDs (immediate parent first, root ancestor last) populated by
+    /// <see cref="AnimationInheritanceResolver"/> during resolution. Empty for standalone animations.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<string> ResolvedInheritanceChain { get; init; } = [];
 
     /// <summary>
     /// Local identifier within a pack: "&lt;group_id&gt;:&lt;animation_id&gt;".
@@ -69,57 +101,167 @@ public sealed record ModularAnimation
     [JsonIgnore]
     public string EffectiveDisplayName => string.IsNullOrWhiteSpace(DisplayName) ? AnimationId : DisplayName;
 
+    [JsonIgnore]
+    public bool HasExplicitLoop => _loop.HasValue;
+
     [JsonPropertyName("loop")]
-    public bool Loop { get; init; } = true;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LoopOverride
+    {
+        get => HasBaseAnimation ? _loop : (_loop ?? true);
+        init => _loop = value;
+    }
+
+    [JsonIgnore]
+    public bool Loop
+    {
+        get => _loop ?? true;
+        init => _loop = value;
+    }
+
+    [JsonIgnore]
+    public bool HasExplicitMotionMode => _motionMode.HasValue;
 
     [JsonPropertyName("motion_mode")]
-    public MotionMode MotionMode { get; init; } = MotionMode.RootMotion;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MotionMode? MotionModeOverride
+    {
+        get => HasBaseAnimation ? _motionMode : (_motionMode ?? MotionMode.RootMotion);
+        init => _motionMode = value;
+    }
+
+    [JsonIgnore]
+    public MotionMode MotionMode
+    {
+        get => _motionMode ?? MotionMode.RootMotion;
+        init => _motionMode = value;
+    }
+
+    [JsonIgnore]
+    public bool HasExplicitAffectedBodyParts => _affectedBodyParts.HasValue;
+
+    [JsonPropertyName("affected_body_parts")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BodyPartMask? AffectedBodyPartsOverride
+    {
+        get => HasBaseAnimation ? _affectedBodyParts : (_affectedBodyParts ?? BodyPartMask.FullBody);
+        init => _affectedBodyParts = value;
+    }
 
     /// <summary>
     /// Anatomical body parts controlled by this animation. Defaults to <see cref="BodyPartMask.FullBody"/>
-    /// when omitted in JSON for full backward compatibility.
+    /// when omitted on standalone animations, or inherits from the base animation when <see cref="InheritsFrom"/> is set.
     /// </summary>
-    [JsonPropertyName("affected_body_parts")]
-    public BodyPartMask AffectedBodyParts { get; init; } = BodyPartMask.FullBody;
+    [JsonIgnore]
+    public BodyPartMask AffectedBodyParts
+    {
+        get => _affectedBodyParts ?? BodyPartMask.FullBody;
+        init => _affectedBodyParts = value;
+    }
 
     [JsonPropertyName("main")]
-    public required AnimationClipRef Main { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AnimationClipRef? Main { get; init; }
 
     [JsonPropertyName("enter")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AnimationClipRef? Enter { get; init; }
 
     [JsonPropertyName("exit")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AnimationClipRef? Exit { get; init; }
+
+    [JsonIgnore]
+    public bool HasExplicitNeutralPoints => _neutralPoints is not null;
+
+    [JsonPropertyName("neutral_points")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<float>? NeutralPointsOverride
+    {
+        get => HasBaseAnimation ? _neutralPoints : (_neutralPoints ?? [0.0f]);
+        init => _neutralPoints = value;
+    }
 
     /// <summary>
     /// Normalized timestamps in [0.0, 1.0] within <see cref="Main"/> that serve as
     /// optimal intra-group switch points. Can be overridden per node in a scene graph.
     /// </summary>
-    [JsonPropertyName("neutral_points")]
-    public IReadOnlyList<float> NeutralPoints { get; init; } = [0.0f];
+    [JsonIgnore]
+    public IReadOnlyList<float> NeutralPoints
+    {
+        get => _neutralPoints ?? [0.0f];
+        init => _neutralPoints = value;
+    }
+
+    [JsonIgnore]
+    public bool HasExplicitDefaultBlendSeconds => _defaultBlendSeconds.HasValue;
 
     [JsonPropertyName("default_blend_seconds")]
-    public float DefaultBlendSeconds { get; init; } = 0.15f;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public float? DefaultBlendSecondsOverride
+    {
+        get => HasBaseAnimation ? _defaultBlendSeconds : (_defaultBlendSeconds ?? 0.15f);
+        init => _defaultBlendSeconds = value;
+    }
+
+    [JsonIgnore]
+    public float DefaultBlendSeconds
+    {
+        get => _defaultBlendSeconds ?? 0.15f;
+        init => _defaultBlendSeconds = value;
+    }
+
+    [JsonIgnore]
+    public bool HasExplicitParentGroups => _parentGroups is not null;
 
     [JsonPropertyName("parent_groups")]
-    public IReadOnlyList<string> ParentGroups { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? ParentGroupsOverride
+    {
+        get => HasBaseAnimation ? _parentGroups : (_parentGroups ?? []);
+        init => _parentGroups = value;
+    }
+
+    [JsonIgnore]
+    public IReadOnlyList<string> ParentGroups
+    {
+        get => _parentGroups ?? [];
+        init => _parentGroups = value;
+    }
 
     [JsonPropertyName("entry_stance")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? EntryStance { get; init; }
 
     [JsonPropertyName("exit_stance")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ExitStance { get; init; }
 
     [JsonPropertyName("tags")]
     public IReadOnlyList<string> Tags { get; init; } = [];
+
+    [JsonIgnore]
+    public bool HasExplicitCompatibleBodyTypes => _compatibleBodyTypes is not null;
+
+    [JsonPropertyName("compatible_body_types")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? CompatibleBodyTypesOverride
+    {
+        get => HasBaseAnimation ? _compatibleBodyTypes : (_compatibleBodyTypes ?? []);
+        init => _compatibleBodyTypes = value;
+    }
 
     /// <summary>
     /// Optional advisory list of compatible character body types / races (e.g., <c>["humanoid"]</c>,
     /// <c>["bird"]</c>, <c>["dog"]</c>). Empty means compatible with any character; mismatches emit
     /// non-blocking suggestions only.
     /// </summary>
-    [JsonPropertyName("compatible_body_types")]
-    public IReadOnlyList<string> CompatibleBodyTypes { get; init; } = [];
+    [JsonIgnore]
+    public IReadOnlyList<string> CompatibleBodyTypes
+    {
+        get => _compatibleBodyTypes ?? [];
+        init => _compatibleBodyTypes = value;
+    }
 
     /// <summary>
     /// Optional creator-defined typed custom parameter schemas (<c>float</c>, <c>bool</c>, <c>enum</c>)
@@ -133,6 +275,7 @@ public sealed record ModularAnimation
     /// specifying per-role clips, relative spatial offsets, and optional Contact IK hand/contact bones.
     /// </summary>
     [JsonPropertyName("participants")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<SyncParticipantDefinition>? Participants { get; init; }
 
     /// <summary>
@@ -146,7 +289,28 @@ public sealed record ModularAnimation
     /// preview or synthesized displacement when clips are authored in-place.
     /// </summary>
     [JsonPropertyName("root_velocity_mps")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public float? RootVelocityMetersPerSecond { get; init; }
+
+    /// <summary>
+    /// Optional selective body-part clip overrides layered on top of this animation's base clip
+    /// (commonly used with <see cref="InheritsFrom"/> to replace e.g. arm/hand or head motion while
+    /// inheriting the base walk/idle locomotion).
+    /// </summary>
+    [JsonPropertyName("clip_overrides")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AnimationClipOverride>? ClipOverridesJson
+    {
+        get => _clipOverrides is { Count: > 0 } ? _clipOverrides : null;
+        init => _clipOverrides = value;
+    }
+
+    [JsonIgnore]
+    public IReadOnlyList<AnimationClipOverride> ClipOverrides
+    {
+        get => _clipOverrides ?? [];
+        init => _clipOverrides = value;
+    }
 
     /// <summary>
     /// Returns <see cref="ExitStance"/> if explicitly specified; otherwise falls back to <see cref="EntryStance"/>.
@@ -177,32 +341,55 @@ public sealed record ModularAnimation
         ValidateIdentifier(GroupId, "group_id", errors);
         ValidateIdentifier(AnimationId, "animation_id", errors);
 
-        ValidateClipRef(Main, "main", required: true, errors);
+        if (InheritsFrom is not null)
+        {
+            if (!AnimationInheritanceResolver.TryParseReference(InheritsFrom, out _, out _, out _, out var refError))
+            {
+                errors.Add(refError!);
+            }
+            else
+            {
+                var targetId = AnimationInheritanceResolver.ResolveTargetId(this);
+                if (string.Equals(targetId, Id, StringComparison.Ordinal))
+                    errors.Add($"inherits_from ('{InheritsFrom}') cannot reference the animation itself ('{Id}').");
+            }
+        }
+
+        ValidateClipRef(Main, "main", required: !HasBaseAnimation, errors);
         ValidateClipRef(Enter, "enter", required: false, errors);
         ValidateClipRef(Exit, "exit", required: false, errors);
 
-        if (DefaultBlendSeconds < 0f || !float.IsFinite(DefaultBlendSeconds))
-            errors.Add("default_blend_seconds must be a finite value >= 0.");
+        if (!HasBaseAnimation || HasExplicitDefaultBlendSeconds)
+        {
+            if (DefaultBlendSeconds < 0f || !float.IsFinite(DefaultBlendSeconds))
+                errors.Add("default_blend_seconds must be a finite value >= 0.");
+        }
 
         if (RootVelocityMetersPerSecond is float rootVel && (!float.IsFinite(rootVel) || rootVel < 0f))
             errors.Add("root_velocity_mps must be a finite value >= 0 when specified.");
 
-        if (!BodyPartMaskUtility.IsValidMask(AffectedBodyParts) || AffectedBodyParts == BodyPartMask.None)
-            errors.Add("affected_body_parts must specify at least one valid body-part flag.");
-
-        if (NeutralPoints is null || NeutralPoints.Count == 0)
+        if (!HasBaseAnimation || HasExplicitAffectedBodyParts)
         {
-            errors.Add("neutral_points must contain at least one normalized point in [0.0, 1.0].");
+            if (!BodyPartMaskUtility.IsValidMask(AffectedBodyParts) || AffectedBodyParts == BodyPartMask.None)
+                errors.Add("affected_body_parts must specify at least one valid body-part flag.");
         }
-        else
+
+        if (!HasBaseAnimation || HasExplicitNeutralPoints)
         {
-            var seen = new HashSet<float>();
-            foreach (var point in NeutralPoints)
+            if (NeutralPoints is null || NeutralPoints.Count == 0)
             {
-                if (!float.IsFinite(point) || point < 0f || point > 1f)
-                    errors.Add($"neutral_points contains out-of-range value: {point} (expected [0.0, 1.0]).");
-                else if (!seen.Add(point))
-                    errors.Add($"neutral_points contains duplicate value: {point}.");
+                errors.Add("neutral_points must contain at least one normalized point in [0.0, 1.0].");
+            }
+            else
+            {
+                var seen = new HashSet<float>();
+                foreach (var point in NeutralPoints)
+                {
+                    if (!float.IsFinite(point) || point < 0f || point > 1f)
+                        errors.Add($"neutral_points contains out-of-range value: {point} (expected [0.0, 1.0]).");
+                    else if (!seen.Add(point))
+                        errors.Add($"neutral_points contains duplicate value: {point}.");
+                }
             }
         }
 
@@ -227,6 +414,22 @@ public sealed record ModularAnimation
                     errors.Add($"participants contains duplicate role '{participant.Role}'.");
 
                 errors.AddRange(participant.Validate());
+            }
+        }
+
+        if (ClipOverrides is { Count: > 0 })
+        {
+            for (var i = 0; i < ClipOverrides.Count; i++)
+            {
+                var ov = ClipOverrides[i];
+                if (ov is null)
+                {
+                    errors.Add($"clip_overrides[{i}] must not be null.");
+                    continue;
+                }
+
+                foreach (var ovErr in ov.Validate())
+                    errors.Add($"clip_overrides[{i}]: {ovErr}");
             }
         }
 

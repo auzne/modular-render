@@ -97,11 +97,13 @@ public sealed class GltfPoseContinuityProvider : IPoseContinuityProvider
 
     /// <summary>
     /// Scores all direct compatible pairs within a single candidate <see cref="AnimationPackManifest"/>
-    /// (used by the in-app Pack Creator &amp; Validator before exporting).
+    /// (used by the in-app Pack Creator &amp; Validator before exporting), resolving any intra-pack or
+    /// cross-pack animation inheritance first.
     /// </summary>
     public IReadOnlyList<PoseContinuityScore> ScoreCandidatePack(
         AnimationPackManifest manifest,
-        Func<string, string?> resolveClipPath)
+        Func<string, string?> resolveClipPath,
+        AnimationLibrary? externalBaseLibrary = null)
     {
         ArgumentNullException.ThrowIfNull(manifest);
         ArgumentNullException.ThrowIfNull(resolveClipPath);
@@ -110,17 +112,43 @@ public sealed class GltfPoseContinuityProvider : IPoseContinuityProvider
         if (normalized.Count < 2)
             return [];
 
-        var graph = CompatibilityGraph.Build(normalized);
+        var inheritance = AnimationInheritanceResolver.ResolveAll(normalized, externalBaseLibrary?.Animations);
+        var resolvedAnims = inheritance.ResolvedAnimations.Values
+            .Where(a => !inheritance.IssuesByAnimationId.ContainsKey(a.Id) && a.Main is not null)
+            .OrderBy(a => a.Id, StringComparer.Ordinal)
+            .ToArray();
+        if (resolvedAnims.Length < 2)
+            return [];
+
+        var graph = CompatibilityGraph.Build(resolvedAnims);
         var tempPoses = new Dictionary<string, AnimationBoundaryPoses>(StringComparer.Ordinal);
-        foreach (var anim in normalized)
+        foreach (var anim in resolvedAnims)
         {
-            var sampled = SampleAnimationBoundaryPoses(anim, resolveClipPath);
+            var sampled = SampleAnimationBoundaryPoses(anim, (packId, relPath) =>
+            {
+                if (string.IsNullOrWhiteSpace(packId) ||
+                    string.Equals(packId, manifest.PackId, StringComparison.Ordinal))
+                {
+                    var local = resolveClipPath(relPath);
+                    if (!string.IsNullOrWhiteSpace(local))
+                        return local;
+                }
+
+                if (_assetResolver.TryResolveFilePath(packId, relPath, out var external) &&
+                    !string.IsNullOrWhiteSpace(external) &&
+                    File.Exists(external))
+                {
+                    return external;
+                }
+
+                return File.Exists(relPath) ? relPath : null;
+            });
             if (sampled is not null)
                 tempPoses[anim.Id] = sampled;
         }
 
         var scores = new List<PoseContinuityScore>();
-        foreach (var src in normalized)
+        foreach (var src in resolvedAnims)
         {
             if (!tempPoses.TryGetValue(src.Id, out var srcPose))
                 continue;
@@ -151,9 +179,10 @@ public sealed class GltfPoseContinuityProvider : IPoseContinuityProvider
         if (_boundaryCache.TryGetValue(anim.Id, out var cached))
             return cached;
 
-        var sampled = SampleAnimationBoundaryPoses(anim, relPath =>
+        var sampled = SampleAnimationBoundaryPoses(anim, (packId, relPath) =>
         {
-            if (_assetResolver.TryResolveFilePath(anim.PackId, relPath, out var resolved) &&
+            var effectivePack = string.IsNullOrWhiteSpace(packId) ? anim.PackId : packId;
+            if (_assetResolver.TryResolveFilePath(effectivePack, relPath, out var resolved) &&
                 !string.IsNullOrWhiteSpace(resolved) &&
                 File.Exists(resolved))
             {
@@ -169,7 +198,7 @@ public sealed class GltfPoseContinuityProvider : IPoseContinuityProvider
 
     private AnimationBoundaryPoses? SampleAnimationBoundaryPoses(
         ModularAnimation anim,
-        Func<string, string?> resolveClipPath)
+        Func<string?, string, string?> resolveClipPath)
     {
         var neutralPoints = anim.NeutralPoints;
         var entryNeutral = neutralPoints.Count > 0 ? neutralPoints[0] : 0f;
@@ -178,14 +207,14 @@ public sealed class GltfPoseContinuityProvider : IPoseContinuityProvider
         BoundaryPoseSnapshot? entryPose = null;
         if (anim.Enter is not null)
         {
-            var enterPath = resolveClipPath(anim.Enter.File);
+            var enterPath = resolveClipPath(anim.Enter.SourcePackId ?? anim.PackId, anim.Enter.File);
             if (enterPath is not null)
                 entryPose = _rigAdapter.SampleCanonicalBoundaryPose(enterPath, anim.Enter.Clip, 0f);
         }
 
-        if (entryPose is null)
+        if (entryPose is null && anim.Main is not null)
         {
-            var mainPath = resolveClipPath(anim.Main.File);
+            var mainPath = resolveClipPath(anim.Main.SourcePackId ?? anim.PackId, anim.Main.File);
             if (mainPath is not null)
                 entryPose = _rigAdapter.SampleCanonicalBoundaryPose(mainPath, anim.Main.Clip, entryNeutral);
         }
@@ -193,21 +222,21 @@ public sealed class GltfPoseContinuityProvider : IPoseContinuityProvider
         BoundaryPoseSnapshot? exitPose = null;
         if (anim.Exit is not null)
         {
-            var exitPath = resolveClipPath(anim.Exit.File);
+            var exitPath = resolveClipPath(anim.Exit.SourcePackId ?? anim.PackId, anim.Exit.File);
             if (exitPath is not null)
                 exitPose = _rigAdapter.SampleCanonicalBoundaryPose(exitPath, anim.Exit.Clip, 1f);
         }
         else if (anim.Enter is not null)
         {
             // ModularAnimation convention: omitted exit clip plays enter in reverse -> ends at enter t=0.
-            var enterPath = resolveClipPath(anim.Enter.File);
+            var enterPath = resolveClipPath(anim.Enter.SourcePackId ?? anim.PackId, anim.Enter.File);
             if (enterPath is not null)
                 exitPose = _rigAdapter.SampleCanonicalBoundaryPose(enterPath, anim.Enter.Clip, 0f);
         }
 
-        if (exitPose is null)
+        if (exitPose is null && anim.Main is not null)
         {
-            var mainPath = resolveClipPath(anim.Main.File);
+            var mainPath = resolveClipPath(anim.Main.SourcePackId ?? anim.PackId, anim.Main.File);
             if (mainPath is not null)
                 exitPose = _rigAdapter.SampleCanonicalBoundaryPose(mainPath, anim.Main.Clip, anim.Loop ? exitNeutral : 1f);
         }

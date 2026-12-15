@@ -367,10 +367,24 @@ public sealed partial class NodeInspectorPanel : PanelContainer
                 ? BodyPartMask.FullBody
                 : (node.Parameters.Mirror ? BodyPartMaskUtility.Mirror(anim.AffectedBodyParts) : anim.AffectedBodyParts);
             var bodyPartsLine = Loc.Format("inspector.body_parts", BodyPartMaskUtility.FormatDisplay(effectiveMask));
+            var inheritsLine = string.Empty;
+            if (anim is { HasBaseAnimation: true })
+            {
+                var baseId = anim.ResolvedInheritanceChain.Count > 0
+                    ? anim.ResolvedInheritanceChain[0]
+                    : anim.InheritsFrom!;
+                var baseLabel = _library.TryGetAnimation(baseId, out var baseAnim) && baseAnim is not null
+                    ? baseAnim.EffectiveDisplayName
+                    : baseId;
+                inheritsLine = anim.ClipOverrides.Count > 0
+                    ? "\n" + Loc.Format("inspector.inherits_from_overrides", baseLabel, anim.ClipOverrides.Count)
+                    : "\n" + Loc.Format("inspector.inherits_from", baseLabel);
+            }
+
             _nodeMetaLabel.Text =
                 $"ID: {node.AnimationId}\n" +
                 $"Group: {anim?.GroupId ?? "?"} | Neutral: [{neutralSummary}]\n" +
-                $"{bodyPartsLine}\n" +
+                $"{bodyPartsLine}{inheritsLine}\n" +
                 $"Tags: {tagsSummary}";
 
             _setEntryButton.Disabled = isEntry;
@@ -383,7 +397,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
             _timingModeOption.Selected = useDuration ? 1 : 0;
             _loopCountSpin.Value = p.LoopCount ?? 1;
             _loopCountSpin.Editable = !useDuration;
-            _durationSpin.Value = p.DurationSeconds ?? (anim?.Main.DurationSeconds ?? 1.5f);
+            _durationSpin.Value = p.DurationSeconds ?? (anim?.Main?.DurationSeconds ?? 1.5f);
             _durationSpin.Editable = useDuration;
 
             _neutralOverrideCheck.ButtonPressed = p.NeutralPointOverride.HasValue;

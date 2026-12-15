@@ -11,8 +11,9 @@ Animations are authored as self-contained modular units combining animation clip
 | `group_id` | `string` | Logical **shared global group** identifier (e.g., `locomotion`, `chair_sit`). Animations sharing the same `group_id` — even across different packs — can switch directly via `neutral_points` without `enter`/`exit` transitions (with a UI warning if stances mismatch; creators wanting isolated groups can namespace `group_id`, e.g. `parkour.vault`). |
 | `animation_id` | `string` | Unique identifier within the group (e.g., `walk_normal`, `run_fast`). |
 | `display_name` | `string?` | Optional human-readable label for UI nodes (defaults to `animation_id`). |
+| `inherits_from` | `string?` | Optional base animation reference (`<group_id>:<animation_id>` in the same pack or `<pack_id>/<group_id>:<animation_id>` across packs). Omitted fields inherit from the resolved base; `parameters` merge by name and `tags` merge additively. |
 | `id` | `string` | Pack-qualified unique ID: `<pack_id>/<group_id>:<animation_id>` (falls back to `LocalId` `<group_id>:<animation_id>` when `pack_id` is absent). |
-| `main` | `ClipRef` | Core animation clip (`file`, `clip`, and optional cached `duration_seconds` with runtime `IClipMetadataProvider` fallback). |
+| `main` | `ClipRef?` | Core animation clip (`file`, `clip`, and optional cached `duration_seconds` with runtime `IClipMetadataProvider` fallback). Required on standalone animations; optional when `inherits_from` is set. |
 | `loop` | `bool` | Whether `main` loops (`true` for walk/idle) or plays once (`false` for jump/open-door). |
 | `motion_mode` | `enum` | `root_motion` (animation drives character displacement/rotation) or `in_place` (character follows a user-defined path/transform). |
 | `root_velocity_mps` | `float?` | Optional forward root velocity hint (meters/second at `1.0x` speed) for deterministic root-motion preview or synthesized displacement when clips are authored in-place. |
@@ -27,6 +28,7 @@ Animations are authored as self-contained modular units combining animation clip
 | `parameters` | `AnimationParameterDefinition[]` | Optional creator-defined typed parameter schemas (`float` with min/max/step/default, `bool`, or `enum` with options/default) resolved onto `CompiledSegment` and interpolated across crossfades. |
 | `affected_body_parts` | `BodyPartMask` | Optional `[Flags]` body-part mask (`hips_root`, `spine_torso`, `head`, `face_blendshapes`, `left_arm`, `left_hand`, `right_arm`, `right_hand`, `left_leg`, `right_leg`, plus presets `lower_body`, `upper_body`, `arms_and_hands`, `full_body`). Defaults to `full_body` when omitted; automatically left/right mirrored on `CompiledSegment` when `Mirror = true`. |
 | `participants` | `SyncParticipantDefinition[]` | Optional multi-character synchronized animation roles (`role`, `clip`, `relative_offset`, `relative_yaw_degrees`, `contact_bone`) used with timeline `MultiCharacterSyncGroup` locks. |
+| `clip_overrides` | `AnimationClipOverride[]` | Optional selective body-part clip overrides (`affected_body_parts`, `clip`, `apply_to_transitions`, `loop`, `speed`) layered deterministically on top of the base animation clip (inheriting and stacking across ancestor chains). |
 | `tags` | `string[]` | Search/filter tags (also used to constrain Auto-Connector / Random Bridge paths, e.g., `"casual"`, `"dramatic"`). |
 
 ### Per-Node Parameters (Scene Flow Graph)
@@ -52,8 +54,10 @@ Animations are authored as self-contained modular units combining animation clip
   - `secondary_motion` (`SecondaryMotionSettings`) drives deterministic Verlet `SpringBoneSolver` hair/cloth simulation baked into `BakedBonePoseCache`.
   - `ragdoll_spans` (`CharacterRagdollSpan`) drives deterministic XPBD articulated humanoid `RagdollSolver` spans with inherited bone velocities, directional impulses, muscle tone, floor/prop/scenery collisions, optional smooth recovery blend-out, and SpringBone hair/cloth layered automatically on top.
 
-### Backlog Extension Fields
-- **Animation Inheritance (Backlog)**: Optional `inherits` base reference (e.g., `hand-holding-walk` inheriting `walk` and overriding only affected body-part clips/parameters).
+### Animation Inheritance & Selective Body-Part Clip Overrides (Implemented in Step 5.1)
+- **Base Inheritance (`inherits_from` & `AnimationInheritanceResolver`)**: A modular animation may declare `inherits_from` pointing to another animation in the same pack (`<group_id>:<animation_id>`) or another loaded pack (`<pack_id>/<group_id>:<animation_id>`), supporting multi-level chains up to depth `16` with strict cycle detection (`INHERITANCE_CYCLE`), depth guards (`INHERITANCE_DEPTH_EXCEEDED`), and missing-base diagnostics (`MISSING_INHERITANCE_BASE`).
+- **Selective Override Semantics**: Omitted fields (`main`, `enter`, `exit`, `loop`, `motion_mode`, `root_velocity_mps`, `affected_body_parts`, `neutral_points`, `default_blend_seconds`, `parent_groups`, `entry_stance`, `exit_stance`, `compatible_body_types`, `participants`) inherit cleanly from the resolved base animation and stay omitted when re-serialized; `parameters` merge by `name` (child overrides same-named or appends new), `tags` merge additively, and inherited `AnimationClipRef`s retain their owning `SourcePackId` for cross-pack asset resolution and `.mrender` bundling.
+- **Selective Body-Part Clip Overrides (`clip_overrides`)**: Derived (or standalone) animations may attach ordered `AnimationClipOverride` entries targeting specific `BodyPartMask` regions (with `loop`, `speed`, and `apply_to_transitions`), compiled into mirrored `CompiledClipOverride`s on `CompiledSegment` and composited deterministically with zero per-frame allocations in `CompiledTrackPlayer`. Built-in `builtin_starter/locomotion:hand_hold_walk` inherits directly from `locomotion:walk_casual`.
 
 ## Compatibility Graph & Smart Auto-Connector
 

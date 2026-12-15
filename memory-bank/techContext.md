@@ -24,7 +24,7 @@
     - Deterministic 3D scene & animation export (`glTF 2.0` `.glb`/`.gltf` via Godot `GltfDocument`, pure-C# OpenUSD `.usda`/`.usdz`, pure-C# Binary FBX 7.4 `.fbx`, optional headless Blender CLI conversion, and `*.mrscene.json` Step 4.5 sidecars) via `Export 3D Scene...` dialog and CLI `--export-3d`.
     - Offline photorealistic path-tracing via headless **Blender Cycles** (`BlenderCyclesBridge`, `OfflineCyclesRenderer`, `ExportRenderDialog` engine selector, `File -> Offline Photorealistic Render (Blender Cycles)...`, and CLI `--render --engine cycles`).
     - Deterministic liquid simulation support (`ScenePropKind.LiquidSurface` Gerstner/character-ripple water/lava props + `ScenePropKind.LiquidCache` Mantaflow `.glb` frame sequences & Alembic `.abc` caches with Blender CLI preview baking and native Cycles water/Alembic rendering).
-  - **Next (Phase 5)**: Step 5.1 Animation Inheritance, Step 5.2 Deterministic Object Deformation, Step 5.3 UI Improvements & Additional Themes, and Step 5.4 Starter Demo Analysis & Animation Polish. *(Optional native C++ GDExtension `src/native/` SPH/FLIP particle solver remains in the future backlog.)*
+  - **Next (Phase 5)**: Step 5.2 Deterministic Object Deformation, Step 5.3 UI Improvements & Additional Themes, and Step 5.4 Starter Demo Analysis & Animation Polish *(Step 5.1 Animation Inheritance completed)*. *(Optional native C++ GDExtension `src/native/` SPH/FLIP particle solver remains in the future backlog.)*
 
 ## Local Dev Environment (EndeavourOS / Arch-based)
 - **Installed & Verified**:

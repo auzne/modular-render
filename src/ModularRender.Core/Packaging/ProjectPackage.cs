@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ModularRender.Core.Animations;
 using ModularRender.Core.Interactions;
 using ModularRender.Core.Packs;
 using ModularRender.Core.Physics;
@@ -884,11 +885,35 @@ public static class ProjectPackager
         {
             foreach (var node in graph.Nodes.Values)
             {
-                if (library.TryGetAnimation(node.AnimationId, out var anim) &&
-                    anim is not null &&
-                    !string.IsNullOrWhiteSpace(anim.PackId))
+                if (library.TryGetAnimation(node.AnimationId, out var anim) && anim is not null)
                 {
-                    packIds.Add(anim.PackId);
+                    if (!string.IsNullOrWhiteSpace(anim.PackId))
+                        packIds.Add(anim.PackId);
+
+                    static void AddClipPack(AnimationClipRef? clip, HashSet<string> target)
+                    {
+                        if (clip is not null && !string.IsNullOrWhiteSpace(clip.SourcePackId))
+                            target.Add(clip.SourcePackId);
+                    }
+
+                    AddClipPack(anim.Main, packIds);
+                    AddClipPack(anim.Enter, packIds);
+                    AddClipPack(anim.Exit, packIds);
+                    if (anim.Participants is { Count: > 0 })
+                    {
+                        foreach (var participant in anim.Participants)
+                            AddClipPack(participant.Clip, packIds);
+                    }
+
+                    foreach (var ov in anim.ClipOverrides)
+                        AddClipPack(ov.Clip, packIds);
+
+                    foreach (var ancestorId in anim.ResolvedInheritanceChain)
+                    {
+                        var ancSlash = ancestorId.IndexOf('/');
+                        if (ancSlash > 0)
+                            packIds.Add(ancestorId[..ancSlash]);
+                    }
                 }
                 else
                 {

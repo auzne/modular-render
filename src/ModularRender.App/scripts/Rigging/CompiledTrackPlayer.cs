@@ -33,8 +33,10 @@ public sealed class CompiledTrackPlayer
     private readonly int _boneCount;
     private readonly BonePoseSample[] _primaryPoses;
     private readonly BonePoseSample[] _secondaryPoses;
+    private readonly BonePoseSample[] _overridePoses;
     private readonly bool[] _primaryTouched;
     private readonly bool[] _secondaryTouched;
+    private readonly bool[] _overrideTouched;
     private readonly BodyPartMask[] _boneMasks;
     private readonly bool[] _claimedBones;
     private readonly bool[] _layerOwnedBones;
@@ -74,8 +76,10 @@ public sealed class CompiledTrackPlayer
         _boneCount = _rig.Skeleton.GetBoneCount();
         _primaryPoses = new BonePoseSample[_boneCount];
         _secondaryPoses = new BonePoseSample[_boneCount];
+        _overridePoses = new BonePoseSample[_boneCount];
         _primaryTouched = new bool[_boneCount];
         _secondaryTouched = new bool[_boneCount];
+        _overrideTouched = new bool[_boneCount];
         _boneMasks = BuildBoneBodyPartMasks(_rig.Skeleton, _boneCount);
         _claimedBones = new bool[_boneCount];
         _layerOwnedBones = new bool[_boneCount];
@@ -482,8 +486,11 @@ public sealed class CompiledTrackPlayer
         Array.Clear(_claimedBones, 0, _boneCount);
         Array.Clear(_claimedBlendShapes, 0, _claimedBlendShapes.Length);
 
+        var evalTrackTime = segment.Speed > 1e-4f
+            ? segment.StartTime + (localClipTimeSeconds / segment.Speed)
+            : segment.StartTime;
         var singleSample = new TrackSample(
-            TimeSeconds: segment.StartTime,
+            TimeSeconds: evalTrackTime,
             Primary: new SegmentSample(segment, localClipTimeSeconds, 0f, 1f),
             Secondary: null,
             BlendWeight: 0f);
@@ -569,6 +576,7 @@ public sealed class CompiledTrackPlayer
             return 0;
 
         SampleBoundClip(primaryClip, sample.Primary.LocalClipTimeSeconds, _primaryPoses, _primaryTouched);
+        ApplyClipOverridesToPoseBuffer(sample.Primary.Segment, sample.TimeSeconds, _primaryPoses, _primaryTouched);
         var primaryMask = sample.Primary.Segment.AffectedBodyParts;
 
         var hasSecondary = false;
@@ -579,6 +587,7 @@ public sealed class CompiledTrackPlayer
             if (secondaryClip is not null)
             {
                 SampleBoundClip(secondaryClip, sample.Secondary.LocalClipTimeSeconds, _secondaryPoses, _secondaryTouched);
+                ApplyClipOverridesToPoseBuffer(sample.Secondary.Segment, sample.TimeSeconds, _secondaryPoses, _secondaryTouched);
                 secondaryMask = sample.Secondary.Segment.AffectedBodyParts;
                 hasSecondary = true;
             }
@@ -646,9 +655,12 @@ public sealed class CompiledTrackPlayer
         var effectiveLayerMask = hasSecondary ? (primaryMask | secondaryMask) : primaryMask;
         ApplyClipBlendShapesForOwnedLayer(
             primaryClip,
+            sample.Primary.Segment,
             sample.Primary.LocalClipTimeSeconds,
             hasSecondary ? ResolveBoundClip(sample.Secondary!.Segment) : null,
+            hasSecondary ? sample.Secondary!.Segment : null,
             hasSecondary ? sample.Secondary!.LocalClipTimeSeconds : 0f,
+            sample.TimeSeconds,
             alpha,
             effectiveLayerMask);
         ApplyCustomParametersForOwnedLayer(sample, effectiveLayerMask);
@@ -799,21 +811,61 @@ public sealed class CompiledTrackPlayer
 
     private BoundClip? ResolveBoundClip(CompiledSegment segment)
     {
-        var key = (segment.PackId, segment.Clip.File, segment.Clip.Clip, segment.Mirror);
+        return ResolveBoundClip(segment.PackId, segment.Clip, segment.Mirror);
+    }
+
+    private BoundClip? ResolveBoundClip(string? packId, AnimationClipRef clip, bool mirror)
+    {
+        var key = (packId, clip.File, clip.Clip, mirror);
         if (_boundClipCache.TryGetValue(key, out var cached))
             return cached;
 
         BoundClip? bound = null;
-        if (_assetResolver.TryResolveFilePath(segment.PackId, segment.Clip.File, out var resolvedPath) &&
+        if (_assetResolver.TryResolveFilePath(packId, clip.File, out var resolvedPath) &&
             File.Exists(resolvedPath))
         {
-            var anim = _adapter.LoadAndRetargetClip(resolvedPath, segment.Clip.Clip, _rig, segment.Mirror);
+            var anim = _adapter.LoadAndRetargetClip(resolvedPath, clip.Clip, _rig, mirror);
             if (anim is not null)
                 bound = BindClipToSkeleton(anim);
         }
 
         _boundClipCache[key] = bound;
         return bound;
+    }
+
+    private void ApplyClipOverridesToPoseBuffer(
+        CompiledSegment segment,
+        float trackTimeSeconds,
+        BonePoseSample[] poseBuffer,
+        bool[] touchedBuffer)
+    {
+        var overrides = segment.ClipOverrides;
+        if (overrides.Count == 0)
+            return;
+
+        for (var i = 0; i < overrides.Count; i++)
+        {
+            var ov = overrides[i];
+            var ovClip = ResolveBoundClip(ov.PackId ?? segment.PackId, ov.Clip, segment.Mirror);
+            if (ovClip is null)
+                continue;
+
+            var ovTime = ov.EvaluateClipTime(segment.StartTime, segment.Speed, trackTimeSeconds);
+            SampleBoundClip(ovClip, ovTime, _overridePoses, _overrideTouched);
+
+            var ovMask = ov.AffectedBodyParts;
+            for (var boneIdx = 0; boneIdx < _boneCount; boneIdx++)
+            {
+                if (!_overrideTouched[boneIdx])
+                    continue;
+
+                if ((ovMask & _boneMasks[boneIdx]) == BodyPartMask.None)
+                    continue;
+
+                poseBuffer[boneIdx] = _overridePoses[boneIdx];
+                touchedBuffer[boneIdx] = true;
+            }
+        }
     }
 
     private BoundClip BindClipToSkeleton(Animation anim)
@@ -897,39 +949,74 @@ public sealed class CompiledTrackPlayer
 
     private void ApplyClipBlendShapesForOwnedLayer(
         BoundClip primaryClip,
+        CompiledSegment primarySegment,
         float primaryTime,
         BoundClip? secondaryClip,
+        CompiledSegment? secondarySegment,
         float secondaryTime,
+        float trackTimeSeconds,
         float blendWeight,
         BodyPartMask effectiveLayerMask)
     {
         if (!effectiveLayerMask.HasFlag(BodyPartMask.FaceBlendshapes))
             return;
 
-        if (primaryClip.BlendShapeTracks.Length == 0 && (secondaryClip is null || secondaryClip.BlendShapeTracks.Length == 0))
+        var activePrimary = ResolveFaceBlendShapeClip(primaryClip, primarySegment, primaryTime, trackTimeSeconds, out var activePrimaryTime);
+        var hasSecondary = secondaryClip is not null && secondarySegment is not null && blendWeight > 0f;
+        BoundClip? activeSecondary = null;
+        var activeSecondaryTime = 0f;
+        if (hasSecondary)
+            activeSecondary = ResolveFaceBlendShapeClip(secondaryClip!, secondarySegment!, secondaryTime, trackTimeSeconds, out activeSecondaryTime);
+
+        if (activePrimary.BlendShapeTracks.Length == 0 && (activeSecondary is null || activeSecondary.BlendShapeTracks.Length == 0))
             return;
 
-        var primaryClamped = Mathf.Clamp(primaryTime, 0f, primaryClip.Animation.Length);
-        var hasSecondary = secondaryClip is not null && blendWeight > 0f;
+        var primaryClamped = Mathf.Clamp(activePrimaryTime, 0f, activePrimary.Animation.Length);
         var primaryScale = hasSecondary ? (1f - blendWeight) : 1f;
 
-        for (var i = 0; i < primaryClip.BlendShapeTracks.Length; i++)
+        for (var i = 0; i < activePrimary.BlendShapeTracks.Length; i++)
         {
-            var bt = primaryClip.BlendShapeTracks[i];
-            var weight = primaryClip.Animation.BlendShapeTrackInterpolate(bt.TrackIndex, primaryClamped) * primaryScale;
+            var bt = activePrimary.BlendShapeTracks[i];
+            var weight = activePrimary.Animation.BlendShapeTrackInterpolate(bt.TrackIndex, primaryClamped) * primaryScale;
             ApplySingleBoundBlendShape(bt, weight);
         }
 
-        if (hasSecondary && secondaryClip is not null)
+        if (hasSecondary && activeSecondary is not null)
         {
-            var secClamped = Mathf.Clamp(secondaryTime, 0f, secondaryClip.Animation.Length);
-            for (var i = 0; i < secondaryClip.BlendShapeTracks.Length; i++)
+            var secClamped = Mathf.Clamp(activeSecondaryTime, 0f, activeSecondary.Animation.Length);
+            for (var i = 0; i < activeSecondary.BlendShapeTracks.Length; i++)
             {
-                var bt = secondaryClip.BlendShapeTracks[i];
-                var weight = secondaryClip.Animation.BlendShapeTrackInterpolate(bt.TrackIndex, secClamped) * blendWeight;
+                var bt = activeSecondary.BlendShapeTracks[i];
+                var weight = activeSecondary.Animation.BlendShapeTrackInterpolate(bt.TrackIndex, secClamped) * blendWeight;
                 ApplySingleBoundBlendShape(bt, weight, additive: true);
             }
         }
+    }
+
+    private BoundClip ResolveFaceBlendShapeClip(
+        BoundClip baseClip,
+        CompiledSegment segment,
+        float baseClipTime,
+        float trackTimeSeconds,
+        out float resolvedClipTime)
+    {
+        var overrides = segment.ClipOverrides;
+        for (var i = overrides.Count - 1; i >= 0; i--)
+        {
+            var ov = overrides[i];
+            if (!ov.AffectedBodyParts.HasFlag(BodyPartMask.FaceBlendshapes))
+                continue;
+
+            var ovClip = ResolveBoundClip(ov.PackId ?? segment.PackId, ov.Clip, segment.Mirror);
+            if (ovClip is not null && ovClip.BlendShapeTracks.Length > 0)
+            {
+                resolvedClipTime = ov.EvaluateClipTime(segment.StartTime, segment.Speed, trackTimeSeconds);
+                return ovClip;
+            }
+        }
+
+        resolvedClipTime = baseClipTime;
+        return baseClip;
     }
 
     private void ApplySingleBoundBlendShape(BoundBlendShapeTrack bt, float weight, bool additive = false)

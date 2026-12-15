@@ -137,6 +137,7 @@ public sealed record AnimationPackManifest
         }
 
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        var normalizedList = new List<ModularAnimation>(Animations.Count);
         for (var i = 0; i < Animations.Count; i++)
         {
             var raw = Animations[i];
@@ -149,6 +150,7 @@ public sealed record AnimationPackManifest
             var normalized = string.IsNullOrWhiteSpace(raw.PackId)
                 ? raw with { PackId = PackId }
                 : raw;
+            normalizedList.Add(normalized);
 
             foreach (var animError in normalized.Validate())
                 errors.Add($"animations[{i}] ({normalized.LocalId}): {animError}");
@@ -156,6 +158,9 @@ public sealed record AnimationPackManifest
             if (!seenIds.Add(normalized.Id))
                 errors.Add($"Duplicate animation id '{normalized.Id}' in pack '{PackId}'.");
         }
+
+        foreach (var inheritanceError in AnimationInheritanceResolver.ValidateIntraPackInheritance(PackId, normalizedList))
+            errors.Add(inheritanceError);
 
         return errors;
     }

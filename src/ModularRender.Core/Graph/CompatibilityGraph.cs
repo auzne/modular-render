@@ -75,18 +75,47 @@ public sealed class CompatibilityGraph
     public static CompatibilityGraph Build(AnimationLibrary library)
     {
         ArgumentNullException.ThrowIfNull(library);
-        return Build(library.Animations.Values);
+
+        // Exclude animations with unresolved/cyclic inheritance so AutoConnector never routes through broken entries.
+        var validAnimations = library.Animations.Values
+            .Where(a => !library.InheritanceIssues.ContainsKey(a.Id) && a.Main is not null);
+        return Build(validAnimations);
     }
 
     public static CompatibilityGraph Build(IEnumerable<ModularAnimation> animations)
     {
         ArgumentNullException.ThrowIfNull(animations);
 
-        var animationMap = new Dictionary<string, ModularAnimation>(StringComparer.Ordinal);
+        var inputList = new List<ModularAnimation>();
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        var needsInheritanceResolution = false;
         foreach (var anim in animations)
         {
-            if (!animationMap.TryAdd(anim.Id, anim))
+            if (!seenIds.Add(anim.Id))
                 throw new ArgumentException($"Duplicate animation id '{anim.Id}' when building CompatibilityGraph.", nameof(animations));
+
+            if (anim.HasBaseAnimation && anim.ResolvedInheritanceChain.Count == 0)
+                needsInheritanceResolution = true;
+
+            inputList.Add(anim);
+        }
+
+        Dictionary<string, ModularAnimation> animationMap;
+        if (needsInheritanceResolution)
+        {
+            var resolution = AnimationInheritanceResolver.ResolveAll(inputList);
+            animationMap = new Dictionary<string, ModularAnimation>(StringComparer.Ordinal);
+            foreach (var kvp in resolution.ResolvedAnimations)
+            {
+                if (!resolution.IssuesByAnimationId.ContainsKey(kvp.Key) && kvp.Value.Main is not null)
+                    animationMap[kvp.Key] = kvp.Value;
+            }
+        }
+        else
+        {
+            animationMap = new Dictionary<string, ModularAnimation>(inputList.Count, StringComparer.Ordinal);
+            foreach (var anim in inputList)
+                animationMap[anim.Id] = anim;
         }
 
         var orderedAnimations = animationMap.Values

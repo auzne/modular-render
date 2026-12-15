@@ -339,10 +339,31 @@ public static class ProjectFileInventory
                     if (!string.IsNullOrWhiteSpace(anim.PackId))
                         referencedPackIds.Add(anim.PackId);
 
+                    foreach (var ancestorId in anim.ResolvedInheritanceChain)
+                    {
+                        var ancSlash = ancestorId.IndexOf('/');
+                        if (ancSlash > 0)
+                            referencedPackIds.Add(ancestorId[..ancSlash]);
+                    }
+
                     var animLabel = anim.EffectiveDisplayName;
-                    AddClipRefIfPresent(usedClipRefs, anim.PackId, animLabel, anim.Main);
-                    AddClipRefIfPresent(usedClipRefs, anim.PackId, animLabel, anim.Enter);
-                    AddClipRefIfPresent(usedClipRefs, anim.PackId, animLabel, anim.Exit);
+                    AddClipRefIfPresent(usedClipRefs, anim.Main?.SourcePackId ?? anim.PackId, animLabel, anim.Main);
+                    AddClipRefIfPresent(usedClipRefs, anim.Enter?.SourcePackId ?? anim.PackId, animLabel, anim.Enter);
+                    AddClipRefIfPresent(usedClipRefs, anim.Exit?.SourcePackId ?? anim.PackId, animLabel, anim.Exit);
+
+                    if (anim.Participants is { Count: > 0 })
+                    {
+                        foreach (var participant in anim.Participants)
+                            AddClipRefIfPresent(usedClipRefs, participant.Clip?.SourcePackId ?? anim.PackId, animLabel, participant.Clip);
+                    }
+
+                    foreach (var ov in anim.ClipOverrides)
+                    {
+                        var ovPack = ov.Clip.SourcePackId ?? anim.PackId;
+                        if (!string.IsNullOrWhiteSpace(ovPack))
+                            referencedPackIds.Add(ovPack);
+                        AddClipRefIfPresent(usedClipRefs, ovPack, animLabel, ov.Clip);
+                    }
                 }
                 else
                 {

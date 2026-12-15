@@ -45,6 +45,41 @@ public sealed record ResolvedBridgeInfo(
     int Seed);
 
 /// <summary>
+/// A selective body-part clip override resolved onto a <see cref="CompiledSegment"/> (e.g. from an
+/// inherited animation's <c>clip_overrides</c>). Layered deterministically over the segment's base clip
+/// strictly for bones matching <see cref="AffectedBodyParts"/>.
+/// </summary>
+public sealed record CompiledClipOverride(
+    string? PackId,
+    AnimationClipRef Clip,
+    float ClipRawDurationSeconds,
+    BodyPartMask AffectedBodyParts,
+    bool Loop = true,
+    float Speed = 1.0f)
+{
+    /// <summary>
+    /// Deterministically evaluates the local clip timestamp for this override at <paramref name="trackTimeSeconds"/>.
+    /// </summary>
+    public float EvaluateClipTime(float segmentStartTime, float segmentSpeed, float trackTimeSeconds)
+    {
+        if (ClipRawDurationSeconds <= 0f)
+            return 0f;
+
+        var elapsed = MathF.Max(0f, trackTimeSeconds - segmentStartTime);
+        var rawSeconds = elapsed * segmentSpeed * Speed;
+        if (Loop)
+        {
+            var wrapped = rawSeconds % ClipRawDurationSeconds;
+            if (wrapped < 0f)
+                wrapped += ClipRawDurationSeconds;
+            return wrapped >= ClipRawDurationSeconds ? 0f : wrapped;
+        }
+
+        return Math.Clamp(rawSeconds, 0f, ClipRawDurationSeconds);
+    }
+}
+
+/// <summary>
 /// A single deterministic clip playback segment on a <see cref="CompiledTrack"/>.
 /// </summary>
 public sealed record CompiledSegment
@@ -73,6 +108,7 @@ public sealed record CompiledSegment
     public float StartNormalizedTime { get; init; }
     public float ExitNormalizedPhase { get; init; }
     public IReadOnlyDictionary<string, ParameterValue> ResolvedParameters { get; init; } = EmptyParameters;
+    public IReadOnlyList<CompiledClipOverride> ClipOverrides { get; init; } = [];
     public PropAnchorTarget? PropAnchorTarget { get; init; }
     public string? EntryStance { get; init; }
     public string? ExitStance { get; init; }

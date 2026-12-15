@@ -327,9 +327,18 @@ public static class AnimationPackLoader
 
         foreach (var anim in manifest.GetNormalizedAnimations())
         {
-            CollectFile(anim.Main.File);
+            CollectFile(anim.Main?.File);
             CollectFile(anim.Enter?.File);
             CollectFile(anim.Exit?.File);
+
+            if (anim.Participants is { Count: > 0 })
+            {
+                foreach (var participant in anim.Participants)
+                    CollectFile(participant.Clip?.File);
+            }
+
+            foreach (var ov in anim.ClipOverrides)
+                CollectFile(ov.Clip.File);
         }
 
         foreach (var character in manifest.Characters)
@@ -368,6 +377,14 @@ public static class AnimationPackLoader
             ? (string.IsNullOrWhiteSpace(sourcePackId) ? $"mranim_{animation.AnimationId}" : $"{sourcePackId}_{animation.AnimationId}")
             : exportPackId;
 
+        // Flatten local inheritance when exporting a standalone single-animation .mranim so the bundle
+        // remains self-contained and valid without the original pack.
+        var exportedAnimation = animation with
+        {
+            PackId = targetPackId,
+            InheritsFrom = null
+        };
+
         var manifest = new AnimationPackManifest
         {
             PackId = targetPackId,
@@ -376,7 +393,7 @@ public static class AnimationPackLoader
             Author = author,
             License = license,
             Description = $"Single-animation portable bundle exported from '{animation.Id}'.",
-            Animations = [animation with { PackId = targetPackId }]
+            Animations = [exportedAnimation]
         };
 
         var payloads = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
@@ -391,7 +408,8 @@ public static class AnimationPackLoader
             if (string.IsNullOrEmpty(normalized) || payloads.ContainsKey(normalized))
                 return;
 
-            if (resolver.TryReadBytes(sourcePackId, normalized, out var data))
+            var clipPackId = string.IsNullOrWhiteSpace(clip.SourcePackId) ? sourcePackId : clip.SourcePackId;
+            if (resolver.TryReadBytes(clipPackId, normalized, out var data))
                 payloads[normalized] = data;
             else
                 missingFiles.Add(normalized);
@@ -400,6 +418,15 @@ public static class AnimationPackLoader
         CollectFromSource(animation.Main);
         CollectFromSource(animation.Enter);
         CollectFromSource(animation.Exit);
+
+        if (animation.Participants is { Count: > 0 })
+        {
+            foreach (var participant in animation.Participants)
+                CollectFromSource(participant.Clip);
+        }
+
+        foreach (var ov in animation.ClipOverrides)
+            CollectFromSource(ov.Clip);
 
         SaveToArchive(manifest, outputArchivePath, payloads);
         return missingFiles;
@@ -441,6 +468,15 @@ public static class AnimationPackLoader
             CheckClip(animation.Main, $"{animation.Id} (main)");
             CheckClip(animation.Enter, $"{animation.Id} (enter)");
             CheckClip(animation.Exit, $"{animation.Id} (exit)");
+
+            if (animation.Participants is { Count: > 0 })
+            {
+                foreach (var participant in animation.Participants)
+                    CheckClip(participant.Clip, $"{animation.Id} (participant:{participant.Role})");
+            }
+
+            for (var i = 0; i < animation.ClipOverrides.Count; i++)
+                CheckClip(animation.ClipOverrides[i].Clip, $"{animation.Id} (clip_override[{i}])");
         }
 
         foreach (var character in manifest.Characters)

@@ -609,7 +609,17 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 : string.Empty;
             var bodyMatch = BodyTypeCompatibility.Evaluate(ActiveCharacterBodyTypes, anim.CompatibleBodyTypes);
             var bodyHint = bodyMatch == BodyTypeMatchStatus.SuggestionMismatch ? " (diff body type)" : string.Empty;
-            var metaText = $"[{anim.GroupId}] {anim.EntryStance ?? "any"}->{anim.EffectiveExitStance ?? "any"}{partsSuffix}{bodyTypesSuffix}{bodyHint}";
+            var inheritsSuffix = string.Empty;
+            if (anim.HasBaseAnimation)
+            {
+                var baseId = anim.ResolvedInheritanceChain.Count > 0 ? anim.ResolvedInheritanceChain[0] : anim.InheritsFrom!;
+                var baseLabel = _library.TryGetAnimation(baseId, out var baseAnim) && baseAnim is not null
+                    ? baseAnim.EffectiveDisplayName
+                    : baseId;
+                inheritsSuffix = " | " + Loc.Format("browser.inherits_badge", baseLabel);
+            }
+
+            var metaText = $"[{anim.GroupId}] {anim.EntryStance ?? "any"}->{anim.EffectiveExitStance ?? "any"}{partsSuffix}{inheritsSuffix}{bodyTypesSuffix}{bodyHint}";
             var metaColor = bodyMatch == BodyTypeMatchStatus.SuggestionMismatch
                 ? new Color(0.95f, 0.78f, 0.36f)
                 : WorkspaceThemeManager.CurrentPalette.TextSecondary;
