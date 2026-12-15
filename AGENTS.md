@@ -19,7 +19,7 @@ Use the `.memory-bank/` directory in this repository to record and recall projec
 5. Keep `CHANGELOG.md` (following Keep a Changelog 1.1.0 format) updated under `[Unreleased]` for notable changes.
 6. Use `./tools/bump_version.py <major|minor|patch|X.Y.Z>` to bump versions across `Directory.Build.props`, `project.godot`, C# fallbacks, `README.md`, `CHANGELOG.md`, and `.memory-bank/` and create an annotated git tag (e.g., `v0.15.0`) automatically for every SemVer release. Git in this repo is configured to send tags along automatically, so do not suggest pushing tags separately.
 7. In GitHub Actions workflows, prefer official `actions/*` or verified-creator actions; if using an action from a non-verified creator, ask the user for confirmation first.
-8. Early development policy: the project has no external users yet, so do not add backward-compatibility shims or legacy schema fallbacks — prefer clean, direct designs and schemas.
+8. Compatibility policy (`v1.0.0+`): enforce backward compatibility across `.mrender` projects, `.mrpack`/`.mranim` animation packs, settings, and CLI contracts by default; whenever a proposed change would break compatibility, explicitly alert the user and ask for confirmation before proceeding.
 
 ## Model Selection Guidance (Advise-Only, Token-Conscious)
 Do not automatically escalate subagent model tiers on your own. Always use **`Gemini 4 Neon (High)`** by default for all normal engineering work, including multi-file features, full batches, steps, and phases. Only recommend switching to **`Gemini 4 Carbon`** (via `/model`) for **singular, narrowly-scoped specific tasks** that genuinely require the extra reasoning/processing:

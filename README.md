@@ -16,11 +16,9 @@ An open-source, cross-platform 3D rendering and scene-creation studio featuring 
 - **Deterministic Export, 3D Scene Export, Offline Blender Cycles & Headless CLI Mode**: Save portable `.mrender` ZIP projects, export deterministic `PNG`/`EXR` sequences or async GPU-accelerated `MP4`/`WebM`/`MKV` video (`Ctrl/Cmd+E`), export complete baked 3D scenes to **`glTF 2.0` (`.glb`/`.gltf`), `OpenUSD` (`.usda`/`.usdz`), and `Binary FBX 7.4` (`.fbx`)** (GUI & CLI `--export-3d`), or render cinematic photorealistic path-traced shots via the **Headless Blender Cycles Bridge** (`--render --engine cycles`) with GPU auto-probing, GPU OIDN/OptiX denoising, AgX color management, and optional `.blend` export. See [docs/export-and-packaging.md](docs/export-and-packaging.md).
 
 ## Post-1.0 Roadmap & Backlog
-All planned v1.0.0 milestones (**Phases 0–5**) are complete. Future post-1.0 backlog directions tracked in [.memory-bank/roadmap.md](.memory-bank/roadmap.md) include:
-- **AI Toolkit / MCP Server (`ModularRender.Mcp`)**: Pure-C# MCP server & CLI/SDK enabling AI agents to inspect packs, author `.mrender` scenes from prompts, validate timelines, and trigger headless `--render` / `--export-3d` jobs.
-- **High-Contrast Theme & Custom JSON Theme Editor**: Accessibility-focused High-Contrast palette and importable/exportable JSON studio themes.
-- **Creator Documentation & GitHub Wiki**: End-to-end rigging, modular animation authoring, and studio workflow guides.
-- **Community Pack Repository & Translations**: Discoverable `.mrpack`/`.mranim` sharing and additional community locale catalogs.
+All planned v1.0.0 milestones (**Phases 0–5**) are complete. Planned **Phase 6** milestones and long-term backlog items are tracked in [.memory-bank/roadmap.md](.memory-bank/roadmap.md), including:
+- **Phase 6 (Priority-Ordered)**: Auto-Save & Crash Recovery, Timeline Beat Markers & Audio Waveforms, Facial Expression / Eye Look-At / Blink Track, 3D Viewport Path Splines, Placeable Custom Lights & `.hdr`/`.exr` Skyboxes, Clip Trimmer & Visual Bone Remapper, Multi-Shot Batch Render Queue, Reusable Scene Prefabs, Color Grading LUTs (`.cube`), Customizable Shortcuts & Command Palette, Deterministic VFX Props, and BVH/Webcam Mocap Import.
+- **Long-Term Backlog**: AI Toolkit / MCP Server (`ModularRender.Mcp`), High-Contrast & Custom JSON Themes, GitHub Wiki & Creator Docs, Community Pack Repository, and Community Translations.
 
 > **Release Verification:** Automated releases publish `SHA256SUMS.txt`, optional GPG signatures (`SHA256SUMS.txt.asc`), and GitHub Build Provenance Attestations — see [docs/export-and-packaging.md](docs/export-and-packaging.md) for verification instructions and Windows/macOS first-launch notes.
 

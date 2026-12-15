@@ -1,7 +1,10 @@
 # Active Context
 
 ## Current Stage
-**Phase 5 Completed (`v1.0.0`)**:
+**Phase 5 Completed / Phase 6 Planned (`v1.0.0`)**:
+- **Post-1.0 Planning & Compatibility Policy (`AGENTS.md`, `.memory-bank/roadmap.md`, `.memory-bank/projectbrief.md`)**:
+  - Updated Rule 8 in `AGENTS.md` to enforce backward compatibility across `.mrender` projects, `.mrpack`/`.mranim` packs, settings, and CLI contracts for `v1.0.0+` (requiring explicit user alert & confirmation before any breaking change).
+  - Added priority-ordered **Phase 6** (`Steps 6.1–6.12`) to `.memory-bank/roadmap.md`: Auto-Save & Crash Recovery, Timeline Beat Markers & Audio Waveforms, Facial Expression/Eye Look-At/Blink Track, 3D Viewport Path Splines, Placeable Custom Lights & `.hdr`/`.exr` Skyboxes, Clip Trimmer/Loop Slicer & Visual Bone Remapper, Multi-Shot/Batch Render Queue, Reusable Scene Prefabs & Shot Presets, `.cube` LUTs & Post-FX Curves, Customizable Shortcuts & Command Palette, Deterministic Particle/VFX Props, and BVH/Webcam Mocap Import.
 - **Fullscreen Scene Viewer & Narrow-Window / Dock Polish (`MainWorkspace`, `WorkspaceDockHost`, `WindowChromeController`, `WorkspaceIcons`, `en.json`, `pt-BR.json`)**:
   - Added non-destructive **Fullscreen Scene Viewer** (`F11`, Transport Bar button, `View → Fullscreen Scene Viewer`) hiding the top bar and docks/rails without mutating layout, keeping transport/scrubbing/camera controls accessible, supporting `H` pure edge-to-edge HUD toggle with a compact floating top-right pill, and cleanly restoring prior window/dock state on `F11`/`Esc` (fixing dock-drop overlay sticking visible on exit).
   - Fixed narrow-window horizontal overflow on `TopBar`/`TransportBar` (collapsing Lookbook presets into a compact dropdown below `1340px`, compacting button labels, pinning window controls far right) and `MenuButton` press clipping / snug non-Cycles `ExportRenderDialog` sizing.
