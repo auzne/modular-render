@@ -244,9 +244,10 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         Refresh();
     }
 
-    public override void _Ready()
+    public override void _EnterTree()
     {
         WorkspaceThemeManager.ThemeChanged += OnWorkspaceThemeChanged;
+        OnWorkspaceThemeChanged(WorkspaceThemeManager.CurrentPalette);
     }
 
     public override void _ExitTree()

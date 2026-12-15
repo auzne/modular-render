@@ -163,9 +163,10 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
         AddChild(_contextMenu);
     }
 
-    public override void _Ready()
+    public override void _EnterTree()
     {
         WorkspaceThemeManager.ThemeChanged += OnWorkspaceThemeChanged;
+        OnWorkspaceThemeChanged(WorkspaceThemeManager.CurrentPalette);
     }
 
     public override void _ExitTree()

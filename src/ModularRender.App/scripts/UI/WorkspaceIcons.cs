@@ -39,6 +39,9 @@ public enum WorkspaceIconKind
     SeveritySuccess,
     CheckBoxChecked,
     CheckBoxUnchecked,
+    RadioChecked,
+    RadioUnchecked,
+    SubmenuArrow,
     SliderGrabber,
     SliderGrabberHover,
     SliderGrabberDisabled
@@ -212,6 +215,16 @@ public static class WorkspaceIcons
 
             WorkspaceIconKind.CheckBoxUnchecked =>
                 $"<rect x=\"1.5\" y=\"1.5\" width=\"13\" height=\"13\" rx=\"3.2\" fill=\"{accent}\" stroke=\"{color}\" stroke-width=\"1.4\"/>",
+
+            WorkspaceIconKind.RadioChecked =>
+                $"<circle cx=\"8\" cy=\"8\" r=\"6.2\" fill=\"{color}\" stroke=\"{color}\" stroke-width=\"1.2\"/>" +
+                $"<circle cx=\"8\" cy=\"8\" r=\"2.6\" fill=\"{accent}\"/>",
+
+            WorkspaceIconKind.RadioUnchecked =>
+                $"<circle cx=\"8\" cy=\"8\" r=\"6.2\" fill=\"{accent}\" stroke=\"{color}\" stroke-width=\"1.4\"/>",
+
+            WorkspaceIconKind.SubmenuArrow =>
+                $"<polyline points=\"6,3.5 10.5,8 6,12.5\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
 
             WorkspaceIconKind.SliderGrabber =>
                 $"<circle cx=\"8\" cy=\"8\" r=\"5.2\" fill=\"{color}\" stroke=\"{accent}\" stroke-width=\"1.6\"/>",

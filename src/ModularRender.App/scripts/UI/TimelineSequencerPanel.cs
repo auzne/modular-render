@@ -453,9 +453,10 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         set => _canvas.ContactImpactProvider = value;
     }
 
-    public override void _Ready()
+    public override void _EnterTree()
     {
         WorkspaceThemeManager.ThemeChanged += OnWorkspaceThemeChanged;
+        OnWorkspaceThemeChanged(WorkspaceThemeManager.CurrentPalette);
     }
 
     public override void _ExitTree()

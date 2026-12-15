@@ -566,9 +566,10 @@ public sealed partial class AppSettingsOverlay : Control
         SyncUiFromSettings(_store.Current);
     }
 
-    public override void _Ready()
+    public override void _EnterTree()
     {
         WorkspaceThemeManager.ThemeChanged += RefreshTheme;
+        RefreshTheme(WorkspaceThemeManager.CurrentPalette);
     }
 
     public override void _ExitTree()

@@ -730,9 +730,10 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         return ($"  Incompatible (no bridge within {bridgeOptions.MaxHops} hop(s))", palette.TextMuted);
     }
 
-    public override void _Ready()
+    public override void _EnterTree()
     {
         WorkspaceThemeManager.ThemeChanged += OnWorkspaceThemeChanged;
+        OnWorkspaceThemeChanged(WorkspaceThemeManager.CurrentPalette);
     }
 
     public override void _ExitTree()

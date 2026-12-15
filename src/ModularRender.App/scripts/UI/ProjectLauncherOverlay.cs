@@ -231,9 +231,10 @@ public sealed partial class ProjectLauncherOverlay : Control
         RefreshRecentProjects();
     }
 
-    public override void _Ready()
+    public override void _EnterTree()
     {
         WorkspaceThemeManager.ThemeChanged += RefreshTheme;
+        RefreshTheme(WorkspaceThemeManager.CurrentPalette);
     }
 
     public override void _ExitTree()

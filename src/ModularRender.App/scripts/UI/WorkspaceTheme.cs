@@ -714,6 +714,7 @@ public static class WorkspaceThemeManager
         theme.SetColor("font_disabled_color", "OptionButton", p.TextMuted);
         theme.SetConstant("h_separation", "OptionButton", 6);
         theme.SetConstant("arrow_margin", "OptionButton", 6);
+        theme.SetConstant("modulate_arrow", "OptionButton", 1);
 
         theme.SetStylebox("normal", "MenuButton", CreatePillBox(Colors.Transparent, cornerRadius: 5, padH: 8, padV: 4));
         theme.SetStylebox("hover", "MenuButton", CreatePillBox(p.HoverPill, cornerRadius: 5, padH: 8, padV: 4));
@@ -842,7 +843,9 @@ public static class WorkspaceThemeManager
 
         // 9. Tree & ItemList
         var treePanel = CreateFlatBox(p.SurfaceInput, p.BorderSubtle, borderWidth: 1, cornerRadius: 5, padH: 4, padV: 4);
+        var treeHovered = CreatePillBox(p.HoverPill, cornerRadius: 4, padH: 4, padV: 2);
         var treeSelected = CreateFlatBox(p.SelectionFill, p.BorderAccent, borderWidth: 1, cornerRadius: 4, padH: 4, padV: 2);
+        var treeHoveredSelected = CreateFlatBox(p.PressedPill, p.BorderAccent, borderWidth: 1, cornerRadius: 4, padH: 4, padV: 2);
         var treeTitle = new StyleBoxFlat
         {
             BgColor = p.SurfaceHeader,
@@ -868,34 +871,56 @@ public static class WorkspaceThemeManager
 
         theme.SetStylebox("panel", "Tree", treePanel);
         theme.SetStylebox("focus", "Tree", emptyFocus);
+        theme.SetStylebox("hovered", "Tree", treeHovered);
+        theme.SetStylebox("hovered_dimmed", "Tree", treeHovered);
+        theme.SetStylebox("hovered_selected", "Tree", treeHoveredSelected);
+        theme.SetStylebox("hovered_selected_focus", "Tree", treeHoveredSelected);
         theme.SetStylebox("selected", "Tree", treeSelected);
         theme.SetStylebox("selected_focus", "Tree", treeSelected);
+        theme.SetStylebox("cursor", "Tree", emptyFocus);
+        theme.SetStylebox("cursor_unfocused", "Tree", noBox);
+        theme.SetStylebox("button_hover", "Tree", treeHovered);
+        theme.SetStylebox("button_pressed", "Tree", treeSelected);
         theme.SetStylebox("title_button_normal", "Tree", treeTitle);
         theme.SetStylebox("title_button_hover", "Tree", treeTitleHover);
         theme.SetStylebox("title_button_pressed", "Tree", treeTitleHover);
         theme.SetColor("font_color", "Tree", p.TextPrimary);
+        theme.SetColor("font_hovered_color", "Tree", p.TextPrimary);
+        theme.SetColor("font_hovered_dimmed_color", "Tree", p.TextPrimary);
+        theme.SetColor("font_hovered_selected_color", "Tree", p.TextPrimary);
         theme.SetColor("font_selected_color", "Tree", p.TextPrimary);
+        theme.SetColor("font_disabled_color", "Tree", p.TextMuted);
+        theme.SetColor("custom_button_font_highlight", "Tree", p.AccentHover);
         theme.SetColor("title_button_color", "Tree", p.TextSecondary);
         theme.SetColor("guide_color", "Tree", p.DividerSubtle);
         theme.SetColor("relationship_line_color", "Tree", p.BorderSubtle);
         theme.SetColor("drop_position_color", "Tree", p.AccentPrimary);
+        theme.SetIcon("checked", "Tree", checkedIcon);
+        theme.SetIcon("unchecked", "Tree", uncheckedIcon);
+        theme.SetIcon("checked_disabled", "Tree", checkedDisabledIcon);
+        theme.SetIcon("unchecked_disabled", "Tree", uncheckedDisabledIcon);
         theme.SetConstant("v_separation", "Tree", 4);
         theme.SetConstant("item_margin", "Tree", 14);
 
         theme.SetStylebox("panel", "ItemList", treePanel);
         theme.SetStylebox("focus", "ItemList", emptyFocus);
+        theme.SetStylebox("hovered", "ItemList", treeHovered);
+        theme.SetStylebox("hovered_selected", "ItemList", treeHoveredSelected);
+        theme.SetStylebox("hovered_selected_focus", "ItemList", treeHoveredSelected);
         theme.SetStylebox("selected", "ItemList", treeSelected);
         theme.SetStylebox("selected_focus", "ItemList", treeSelected);
         theme.SetColor("font_color", "ItemList", p.TextPrimary);
+        theme.SetColor("font_hovered_color", "ItemList", p.TextPrimary);
+        theme.SetColor("font_hovered_selected_color", "ItemList", p.TextPrimary);
         theme.SetColor("font_selected_color", "ItemList", p.TextPrimary);
+        theme.SetColor("font_disabled_color", "ItemList", p.TextMuted);
+        theme.SetColor("font_disabled_hovered_color", "ItemList", p.TextMuted);
         theme.SetColor("guide_color", "ItemList", p.DividerSubtle);
 
         // 10. PopupMenu, PopupPanel & Dialog Windows
-        var popupPanel = CreateFlatBox(p.SurfaceElevated, p.BorderStrong, borderWidth: 1, cornerRadius: 6, padH: 5, padV: 6);
-        popupPanel.ShadowSize = 10;
-        popupPanel.ShadowColor = p.ShadowColor;
-        popupPanel.ShadowOffset = new Vector2(0f, 3f);
-
+        // Note: PopupMenu / PopupPanel are borderless subwindows sized strictly to their panel box,
+        // so keeping shadow_size = 0 avoids clipped bottom-edge shadow strips below context menus.
+        var popupPanel = CreateFlatBox(p.SurfaceElevated, p.BorderStrong, borderWidth: 1, cornerRadius: 5, padH: 5, padV: 5);
         var popupHover = CreatePillBox(p.SelectionFill, cornerRadius: 4, padH: 6, padV: 4);
         var popupSep = new StyleBoxLine
         {
@@ -905,14 +930,27 @@ public static class WorkspaceThemeManager
             GrowEnd = -4
         };
 
+        var radioCheckedIcon = WorkspaceIcons.Get(WorkspaceIconKind.RadioChecked, p.AccentPrimary, 14, p.TextOnAccent);
+        var radioUncheckedIcon = WorkspaceIcons.Get(WorkspaceIconKind.RadioUnchecked, p.BorderStrong, 14, p.SurfaceInput);
+        var submenuIcon = WorkspaceIcons.Get(WorkspaceIconKind.SubmenuArrow, p.TextSecondary, 13);
+
         theme.SetStylebox("panel", "PopupMenu", popupPanel);
         theme.SetStylebox("hover", "PopupMenu", popupHover);
         theme.SetStylebox("separator", "PopupMenu", popupSep);
+        theme.SetStylebox("labeled_separator_left", "PopupMenu", popupSep);
+        theme.SetStylebox("labeled_separator_right", "PopupMenu", popupSep);
         theme.SetColor("font_color", "PopupMenu", p.TextPrimary);
         theme.SetColor("font_hover_color", "PopupMenu", p.TextPrimary);
         theme.SetColor("font_disabled_color", "PopupMenu", p.TextMuted);
         theme.SetColor("font_accelerator_color", "PopupMenu", p.TextMuted);
         theme.SetColor("font_separator_color", "PopupMenu", p.TextMuted);
+        theme.SetIcon("checked", "PopupMenu", checkedIcon);
+        theme.SetIcon("unchecked", "PopupMenu", uncheckedIcon);
+        theme.SetIcon("checked_disabled", "PopupMenu", checkedDisabledIcon);
+        theme.SetIcon("unchecked_disabled", "PopupMenu", uncheckedDisabledIcon);
+        theme.SetIcon("radio_checked", "PopupMenu", radioCheckedIcon);
+        theme.SetIcon("radio_unchecked", "PopupMenu", radioUncheckedIcon);
+        theme.SetIcon("submenu", "PopupMenu", submenuIcon);
         theme.SetConstant("v_separation", "PopupMenu", 5);
         theme.SetConstant("item_start_padding", "PopupMenu", 6);
         theme.SetConstant("item_end_padding", "PopupMenu", 8);
@@ -925,8 +963,18 @@ public static class WorkspaceThemeManager
         theme.SetStylebox("panel", "FileDialog", dialogPanel);
         theme.SetColor("title_color", "Window", p.TextPrimary);
         theme.SetColor("title_outline_modulate", "Window", Colors.Transparent);
-        theme.SetStylebox("embedded_border", "Window", CreateFlatBox(p.SurfaceHeader, p.BorderStrong, borderWidth: 1, cornerRadius: 6, padH: 8, padV: 6));
-        theme.SetStylebox("embedded_unfocused_border", "Window", CreateFlatBox(p.SurfaceRail, p.BorderSubtle, borderWidth: 1, cornerRadius: 6, padH: 8, padV: 6));
+        var winBorderFocused = CreateFlatBox(p.SurfaceHeader, p.BorderStrong, borderWidth: 1, cornerRadius: 6, padH: 8, padV: 6);
+        winBorderFocused.ExpandMarginLeft = 8;
+        winBorderFocused.ExpandMarginTop = 32;
+        winBorderFocused.ExpandMarginRight = 8;
+        winBorderFocused.ExpandMarginBottom = 6;
+        var winBorderUnfocused = CreateFlatBox(p.SurfaceRail, p.BorderSubtle, borderWidth: 1, cornerRadius: 6, padH: 8, padV: 6);
+        winBorderUnfocused.ExpandMarginLeft = 8;
+        winBorderUnfocused.ExpandMarginTop = 32;
+        winBorderUnfocused.ExpandMarginRight = 8;
+        winBorderUnfocused.ExpandMarginBottom = 6;
+        theme.SetStylebox("embedded_border", "Window", winBorderFocused);
+        theme.SetStylebox("embedded_unfocused_border", "Window", winBorderUnfocused);
 
         // 11. Separators
         theme.SetStylebox("separator", "HSeparator", new StyleBoxLine { Color = p.DividerSubtle, Thickness = 1 });

@@ -159,9 +159,10 @@ public sealed partial class SceneFlowGraphEdit : Control
         RefreshTheme(WorkspaceThemeManager.CurrentPalette);
     }
 
-    public override void _Ready()
+    public override void _EnterTree()
     {
         WorkspaceThemeManager.ThemeChanged += RefreshTheme;
+        RefreshTheme(WorkspaceThemeManager.CurrentPalette);
     }
 
     public override void _ExitTree()
