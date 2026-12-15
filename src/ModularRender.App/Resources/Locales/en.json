@@ -1242,7 +1242,8 @@
     "graph": {
       "bridge_label": "Bridge ({0}): {1}",
       "arrange_vertical": "Arrange",
-      "arrange_vertical_tooltip": "Arrange Scene Flow Graph nodes vertically (top-to-bottom)"
+      "arrange_vertical_tooltip": "Arrange Scene Flow Graph nodes vertically (top-to-bottom)",
+      "snap_grid": "Snap"
     },
     "workspace": {
       "scene_name_prompt": "Scene Name:",

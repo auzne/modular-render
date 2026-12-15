@@ -1248,7 +1248,7 @@ public sealed partial class WorkspaceDockHost : Control
             return;
         }
 
-        if (root is SpinBox or LineEdit or Tree or ColorPickerButton or HSlider or GraphEdit)
+        if (root is SpinBox or LineEdit or Tree or ColorPickerButton or HSlider or GraphEdit or SceneFlowGraphEdit)
             return;
 
         foreach (var child in root.GetChildren())

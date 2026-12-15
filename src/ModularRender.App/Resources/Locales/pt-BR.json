@@ -1242,7 +1242,8 @@
     "graph": {
       "bridge_label": "Ponte ({0}): {1}",
       "arrange_vertical": "Organizar",
-      "arrange_vertical_tooltip": "Organizar nós do Grafo de Fluxo de Cena verticalmente (de cima para baixo)"
+      "arrange_vertical_tooltip": "Organizar nós do Grafo de Fluxo de Cena verticalmente (de cima para baixo)",
+      "snap_grid": "Grade"
     },
     "workspace": {
       "scene_name_prompt": "Nome da Cena:",
