@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-15
+
 ### Added
 - **Fullscreen Scene Viewer (`MainWorkspace`, `WorkspaceDockHost`, `WindowChromeController`, `WorkspaceIcons`, `en.json`, `pt-BR.json`)**: Added a non-destructive **Fullscreen Scene Viewer** mode (`F11`, Transport Bar button, and `View → Fullscreen Scene Viewer [F11]`) that enters OS fullscreen while temporarily hiding the top bar and all dock panels/rails without closing or altering any panel layout, keeps playback/scrubbing/camera controls accessible in the bottom transport bar, supports pressing `H` to toggle pure edge-to-edge 3D preview (with a compact floating top-right **Controls (H) / Exit Fullscreen (F11)** HUD pill), and restores the exact prior window mode and dock layout on `F11` or `Esc`.
 - **Step 5.4 — Built-In CC0 Character & Animation Polish + Full-Feature Studio Demo (`generate_starter_pack.py`, `generate_library_packs.py`, `generate_starter_demo.py`, `starter-humanoid`, `studio-expressive`, `starter_demo.mrender`, `ProjectPackagingTests`)**:

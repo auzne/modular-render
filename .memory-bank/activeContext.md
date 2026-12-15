@@ -1,7 +1,7 @@
 # Active Context
 
 ## Current Stage
-**Phase 5 Completed (`v0.21.0` + `[Unreleased]` Step 5.4, Fullscreen Viewer & Workspace Polish)**:
+**Phase 5 Completed (`v1.0.0`)**:
 - **Fullscreen Scene Viewer & Narrow-Window / Dock Polish (`MainWorkspace`, `WorkspaceDockHost`, `WindowChromeController`, `WorkspaceIcons`, `en.json`, `pt-BR.json`)**:
   - Added non-destructive **Fullscreen Scene Viewer** (`F11`, Transport Bar button, `View → Fullscreen Scene Viewer`) hiding the top bar and docks/rails without mutating layout, keeping transport/scrubbing/camera controls accessible, supporting `H` pure edge-to-edge HUD toggle with a compact floating top-right pill, and cleanly restoring prior window/dock state on `F11`/`Esc` (fixing dock-drop overlay sticking visible on exit).
   - Fixed narrow-window horizontal overflow on `TopBar`/`TransportBar` (collapsing Lookbook presets into a compact dropdown below `1340px`, compacting button labels, pinning window controls far right) and `MenuButton` press clipping / snug non-Cycles `ExportRenderDialog` sizing.
