@@ -243,7 +243,12 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _addRagdollButton.Pressed += AddRagdollSpanAtPlayhead;
         toolbar.AddChild(_addRagdollButton);
 
-        toolbar.AddChild(new Label { Text = Loc.T("timeline.zoom") });
+        toolbar.AddChild(new Label
+        {
+            Text = Loc.T("timeline.zoom"),
+            VerticalAlignment = VerticalAlignment.Center,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter
+        });
         _zoomSlider = new HSlider
         {
             MinValue = 30.0,
@@ -251,6 +256,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             Step = 5.0,
             Value = _pixelsPerSecond,
             CustomMinimumSize = new Vector2(95, 0),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
             TooltipText = Loc.T("timeline.zoom_tooltip")
         };
         toolbar.AddChild(_zoomSlider);

@@ -563,6 +563,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
                         MaxValue = def.EffectiveMax,
                         Step = def.EffectiveStep,
                         SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                        SizeFlagsVertical = SizeFlags.ShrinkCenter,
                         CustomMinimumSize = new Vector2(65, 0),
                         TooltipText = def.Description ?? string.Empty
                     };
