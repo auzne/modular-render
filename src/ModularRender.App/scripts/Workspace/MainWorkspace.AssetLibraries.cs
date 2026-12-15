@@ -112,7 +112,7 @@ public partial class MainWorkspace
             NodeId = "n_stand",
             AnimationId = "builtin_starter/idle:stand_relaxed",
             Label = "Relaxed Stand",
-            Position = new GraphPosition(40f, 110f),
+            Position = new GraphPosition(AnimationGraphController.DefaultOriginX, AnimationGraphController.DefaultOriginY),
             Parameters = new NodeParameters { DurationSeconds = 2.0f }
         });
         newGraph.SetEntryNode("n_stand");
@@ -525,7 +525,7 @@ public partial class MainWorkspace
             NodeId = "n_stand",
             AnimationId = "builtin_starter/idle:stand_relaxed",
             Label = "Relaxed Stand",
-            Position = new GraphPosition(40f, 110f),
+            Position = new GraphPosition(AnimationGraphController.DefaultOriginX, AnimationGraphController.DefaultOriginY),
             Parameters = new NodeParameters { DurationSeconds = 1.4f }
         });
         newGraph.AddNode(new SceneFlowNode
@@ -533,7 +533,9 @@ public partial class MainWorkspace
             NodeId = "n_wave",
             AnimationId = "builtin_starter/emote:wave_hello",
             Label = "Wave Hello",
-            Position = new GraphPosition(310f, 110f)
+            Position = new GraphPosition(
+                AnimationGraphController.DefaultOriginX,
+                AnimationGraphController.DefaultOriginY + AnimationGraphController.VerticalNodeStepY)
         });
         newGraph.AddLink(new SceneFlowLink { LinkId = "l_init", FromNodeId = "n_stand", ToNodeId = "n_wave" });
         newGraph.SetEntryNode("n_stand");

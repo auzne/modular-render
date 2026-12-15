@@ -418,7 +418,7 @@
       "expand_groups": "Expand",
       "expand_groups_tooltip": "Expand groups to inspect and arrange animation sub-nodes inside each group box",
       "fit": "Fit",
-      "fit_tooltip": "Reset visual map pan & zoom",
+      "fit_tooltip": "Fit all groups into view (stays active when resizing until manually panned or zoomed)",
       "context_default": "Select a node to highlight outgoing compatibility & smart bridges.",
       "context_selected": "From {0} [{1}] — click a group to filter, double-click to spawn/chain.",
       "filter_placeholder": "Filter animations, groups, or tags...",
@@ -937,6 +937,7 @@
       "rename_shot_title": "Rename Camera Shot",
       "rename_audio_clip_title": "Rename Audio Clip",
       "remove_audio_track": "Remove Audio Track  [Del]",
+      "arrange_vertical": "Arrange Vertically",
       "select_all": "Select All  [Ctrl+A]",
       "set_entry": "Set as Entry Node",
       "disconnect_links": "Disconnect Links",
@@ -1239,7 +1240,9 @@
       "inspect_failed": "[color=#f26b6b]Failed to inspect character rig:[/color]\n{0}"
     },
     "graph": {
-      "bridge_label": "Bridge ({0}): {1}"
+      "bridge_label": "Bridge ({0}): {1}",
+      "arrange_vertical": "Arrange",
+      "arrange_vertical_tooltip": "Arrange Scene Flow Graph nodes vertically (top-to-bottom)"
     },
     "workspace": {
       "scene_name_prompt": "Scene Name:",

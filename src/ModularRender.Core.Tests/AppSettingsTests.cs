@@ -242,4 +242,58 @@ public sealed class AppSettingsTests
                 Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void CompatibilityMapSettingsStore_RoundTripsViewModeExpandFitSplitAndNormalizesBounds()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"mrender_cmap_settings_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var settingsPath = Path.Combine(tempDir, "compatibility_map_settings.json");
+            var store = new CompatibilityMapSettingsStore(settingsPath);
+            Assert.Equal(CompatibilityMapSettings.Defaults, store.Load());
+
+            var saved = store.Save(new CompatibilityMapSettings
+            {
+                ViewMode = CompatibilityMapViewMode.Split,
+                GroupsExpanded = true,
+                FitToView = false,
+                SplitOffset = 340,
+                GraphPanX = -125.5f,
+                GraphPanY = 48.25f,
+                GraphZoom = 1.15f
+            });
+
+            Assert.True(File.Exists(settingsPath));
+
+            var reloaded = new CompatibilityMapSettingsStore(settingsPath).Load();
+            Assert.Equal(CompatibilityMapViewMode.Split, reloaded.ViewMode);
+            Assert.True(reloaded.GroupsExpanded);
+            Assert.False(reloaded.FitToView);
+            Assert.Equal(340, reloaded.SplitOffset);
+            Assert.Equal(-125.5f, reloaded.GraphPanX);
+            Assert.Equal(48.25f, reloaded.GraphPanY);
+            Assert.Equal(1.15f, reloaded.GraphZoom);
+
+            // Clamps out-of-range zoom/split and invalid enums safely.
+            var clamped = new CompatibilityMapSettings
+            {
+                ViewMode = (CompatibilityMapViewMode)99,
+                SplitOffset = 99999,
+                GraphPanX = float.NaN,
+                GraphZoom = 0.01f
+            }.Normalize();
+
+            Assert.Equal(CompatibilityMapViewMode.Split, clamped.ViewMode);
+            Assert.Equal(2000, clamped.SplitOffset);
+            Assert.Equal(CompatibilityMapSettings.DefaultPanX, clamped.GraphPanX);
+            Assert.Equal(0.35f, clamped.GraphZoom);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

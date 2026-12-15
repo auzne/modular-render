@@ -55,6 +55,11 @@ public sealed class AnimationGraphController
     private int _nextLinkCounter = 1;
     private bool _isSyncing;
 
+    public const float DefaultOriginX = 40f;
+    public const float DefaultOriginY = 36f;
+    public const float VerticalNodeStepY = 156f;
+    public const float SideBranchStepX = 270f;
+
     private const int MenuCut = 1;
     private const int MenuCopy = 2;
     private const int MenuPaste = 3;
@@ -66,6 +71,7 @@ public sealed class AnimationGraphController
     private const int MenuSelectAll = 9;
     private const int MenuUndo = 10;
     private const int MenuRedo = 11;
+    private const int MenuArrangeVertical = 12;
 
     public AnimationGraphController(
         GraphEdit graphEdit,
@@ -89,6 +95,20 @@ public sealed class AnimationGraphController
         _addAnimSubmenu.IdPressed += OnAddAnimationSubmenuPressed;
         _contextMenu.AddChild(_addAnimSubmenu);
         _graphEdit.AddChild(_contextMenu);
+
+        // Replace Godot's horizontal-only arrange button with our vertical top-to-bottom auto-arrange button.
+        _graphEdit.ShowArrangeButton = false;
+        var menuHBox = _graphEdit.GetMenuHBox();
+        if (menuHBox is not null)
+        {
+            var arrangeBtn = new Button
+            {
+                Text = Loc.T("graph.arrange_vertical"),
+                TooltipText = Loc.T("graph.arrange_vertical_tooltip")
+            };
+            arrangeBtn.Pressed += ArrangeNodesVertically;
+            menuHBox.AddChild(arrangeBtn);
+        }
 
         WireGraphEditSignals();
         History.HistoryChanged += (_, _) => OnModelChanged();
@@ -272,15 +292,120 @@ public sealed class AnimationGraphController
         _nextNodeCounter += bridge.IntermediateAnimationIds.Count;
         _nextLinkCounter += bridge.IntermediateAnimationIds.Count + 1;
 
-        var cmd = new ExpandBridgeCommand(
+        var expandCmd = new ExpandBridgeCommand(
             Graph,
             linkId,
             bridge.IntermediateAnimationIds,
             nodeIdFactory: i => $"bridge_n{startNodeIdx + i}",
             linkIdFactory: i => $"bridge_l{startLinkIdx + i}");
 
-        History.Execute(cmd);
+        // If expanding inside a vertical chain where the gap is tighter than the inserted nodes need,
+        // shift the target node and its downstream chain downward cleanly in the same atomic Undo step.
+        if (Graph.Links.TryGetValue(linkId, out var existingLink) &&
+            Graph.Nodes.TryGetValue(existingLink.FromNodeId, out var fromNode) &&
+            Graph.Nodes.TryGetValue(existingLink.ToNodeId, out var toNode) &&
+            MathF.Abs(toNode.Position.X - fromNode.Position.X) <= 120f &&
+            toNode.Position.Y >= fromNode.Position.Y)
+        {
+            var requiredGap = (bridge.IntermediateAnimationIds.Count + 1) * VerticalNodeStepY;
+            var currentGap = toNode.Position.Y - fromNode.Position.Y;
+            if (currentGap < requiredGap - 8f)
+            {
+                var shiftY = requiredGap - currentGap;
+                var commands = new List<IEditCommand>();
+                var visited = new HashSet<string>(StringComparer.Ordinal);
+                string? cursor = existingLink.ToNodeId;
+                while (cursor is not null && visited.Add(cursor) && Graph.Nodes.TryGetValue(cursor, out var curNode))
+                {
+                    commands.Add(new MoveNodeCommand(
+                        Graph,
+                        cursor,
+                        new GraphPosition(curNode.Position.X, curNode.Position.Y + shiftY)));
+                    var outgoing = Graph.GetOutgoingLinks(cursor);
+                    cursor = outgoing.Count > 0 ? outgoing[0].ToNodeId : null;
+                }
+
+                commands.Add(expandCmd);
+                History.Execute(new CompositeCommand(expandCmd.Description, commands));
+                return true;
+            }
+        }
+
+        History.Execute(expandCmd);
         return true;
+    }
+
+    /// <summary>
+    /// Arranges all nodes in the active <see cref="SceneFlowGraph"/> into a clean top-to-bottom vertical flow
+    /// (main chain starting from Entry on the left column, disconnected chains/nodes in parallel vertical columns)
+    /// as a single undoable command.
+    /// </summary>
+    public void ArrangeNodesVertically()
+    {
+        if (CheckBlockedDuringPlayback() || Graph.Nodes.Count == 0)
+            return;
+
+        var targetPositions = new Dictionary<string, GraphPosition>(StringComparer.Ordinal);
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+
+        void PlaceChain(string startId, int columnIndex)
+        {
+            var x = DefaultOriginX + (columnIndex * SideBranchStepX);
+            var row = 0;
+            string? current = startId;
+            while (current is not null && visited.Add(current) && Graph.Nodes.ContainsKey(current))
+            {
+                targetPositions[current] = new GraphPosition(x, DefaultOriginY + (row * VerticalNodeStepY));
+                row++;
+                var outgoing = Graph.GetOutgoingLinks(current);
+                current = outgoing.Count > 0 ? outgoing[0].ToNodeId : null;
+            }
+        }
+
+        var col = 0;
+        if (!string.IsNullOrWhiteSpace(Graph.EntryNodeId) && Graph.Nodes.ContainsKey(Graph.EntryNodeId))
+            PlaceChain(Graph.EntryNodeId, col++);
+
+        var roots = Graph.Nodes.Values
+            .Where(n => !visited.Contains(n.NodeId) && Graph.GetIncomingLinks(n.NodeId).Count == 0)
+            .OrderBy(n => n.Position.Y)
+            .ThenBy(n => n.Position.X)
+            .ThenBy(n => n.NodeId, StringComparer.Ordinal)
+            .ToArray();
+
+        foreach (var root in roots)
+        {
+            if (!visited.Contains(root.NodeId))
+                PlaceChain(root.NodeId, col++);
+        }
+
+        var remaining = Graph.Nodes.Values
+            .Where(n => !visited.Contains(n.NodeId))
+            .OrderBy(n => n.Position.Y)
+            .ThenBy(n => n.Position.X)
+            .ThenBy(n => n.NodeId, StringComparer.Ordinal)
+            .ToArray();
+
+        foreach (var node in remaining)
+        {
+            if (!visited.Contains(node.NodeId))
+                PlaceChain(node.NodeId, col++);
+        }
+
+        var moveCommands = new List<IEditCommand>();
+        foreach (var (nodeId, desiredPos) in targetPositions)
+        {
+            var cur = Graph.Nodes[nodeId].Position;
+            if (MathF.Abs(cur.X - desiredPos.X) > 0.5f || MathF.Abs(cur.Y - desiredPos.Y) > 0.5f)
+                moveCommands.Add(new MoveNodeCommand(Graph, nodeId, desiredPos));
+        }
+
+        if (moveCommands.Count == 1)
+            History.Execute(moveCommands[0]);
+        else if (moveCommands.Count > 1)
+            History.Execute(new CompositeCommand("Arrange graph vertically", moveCommands));
+
+        _graphEdit.ScrollOffset = Vector2.Zero;
     }
 
     public void SelectNode(string? nodeId)
@@ -290,7 +415,10 @@ public sealed class AnimationGraphController
 
         SelectedNodeId = nodeId;
         foreach (var (id, visual) in _nodeVisuals)
+        {
             visual.Control.Selected = string.Equals(id, SelectedNodeId, StringComparison.Ordinal);
+            visual.Control.QueueRedraw();
+        }
 
         SelectionChanged?.Invoke(SelectedNodeId);
     }
@@ -346,8 +474,8 @@ public sealed class AnimationGraphController
 
         var minX = _clipboardNodes.Min(n => n.Position.X);
         var minY = _clipboardNodes.Min(n => n.Position.Y);
-        var originX = targetPosition?.X ?? (minX + 42f);
-        var originY = targetPosition?.Y ?? (minY + 42f);
+        var originX = targetPosition?.X ?? (minX + 28f);
+        var originY = targetPosition?.Y ?? (minY + 48f);
 
         var commands = new List<IEditCommand>(_clipboardNodes.Count + _clipboardLinks.Count);
         var idRemap = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -616,6 +744,8 @@ public sealed class AnimationGraphController
             }
 
             _contextMenu.AddSeparator();
+            _contextMenu.AddItem(Loc.T("context_menu.arrange_vertical"), MenuArrangeVertical);
+            _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuArrangeVertical), Graph.Nodes.Count == 0);
             _contextMenu.AddItem(Loc.T("context_menu.select_all"), MenuSelectAll);
             _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuSelectAll), Graph.Nodes.Count == 0);
 
@@ -668,6 +798,9 @@ public sealed class AnimationGraphController
                 break;
             case MenuDelete:
                 DeleteSelectedNodes();
+                break;
+            case MenuArrangeVertical:
+                ArrangeNodesVertically();
                 break;
             case MenuSelectAll:
                 SelectAllNodes();
@@ -829,6 +962,8 @@ public sealed class AnimationGraphController
             return;
 
         var id = node.Name.ToString();
+        if (node is GraphElement el)
+            el.QueueRedraw();
         if (Graph.Nodes.ContainsKey(id) && !string.Equals(SelectedNodeId, id, StringComparison.Ordinal))
         {
             SelectedNodeId = id;
@@ -841,6 +976,8 @@ public sealed class AnimationGraphController
         if (_isSyncing)
             return;
 
+        if (node is GraphElement el)
+            el.QueueRedraw();
         var id = node.Name.ToString();
         if (string.Equals(SelectedNodeId, id, StringComparison.Ordinal))
         {
@@ -990,6 +1127,7 @@ public sealed class AnimationGraphController
         visual.Control.Title = title;
         visual.Control.PositionOffset = new Vector2(node.Position.X, node.Position.Y);
         visual.Control.Selected = string.Equals(SelectedNodeId, node.NodeId, StringComparison.Ordinal);
+        visual.Control.QueueRedraw();
 
         var accent = GetGroupAccentColor(anim?.GroupId);
         visual.SlotLabel.Text = anim is null
@@ -1090,14 +1228,14 @@ public sealed class AnimationGraphController
     private GraphPosition ComputeNextSpawnPosition(string? anchorNodeId)
     {
         if (anchorNodeId is not null && Graph.Nodes.TryGetValue(anchorNodeId, out var anchor))
-            return new GraphPosition(anchor.Position.X + 260f, anchor.Position.Y);
+            return new GraphPosition(anchor.Position.X, anchor.Position.Y + VerticalNodeStepY);
 
         if (Graph.Nodes.Count == 0)
-            return new GraphPosition(40f, 100f);
+            return new GraphPosition(DefaultOriginX, DefaultOriginY);
 
-        var maxX = Graph.Nodes.Values.Max(n => n.Position.X);
-        var avgY = Graph.Nodes.Values.Average(n => n.Position.Y);
-        return new GraphPosition(maxX + 260f, avgY);
+        var avgX = Graph.Nodes.Values.Average(n => n.Position.X);
+        var maxY = Graph.Nodes.Values.Max(n => n.Position.Y);
+        return new GraphPosition(avgX, maxY + VerticalNodeStepY);
     }
 
     private void SyncCountersFromGraph()

@@ -247,6 +247,62 @@ public static class WorkspaceThemeManager
         theme.SetStylebox("panel", "TooltipPanel", CreateFlatBox(p.SurfaceElevated, p.BorderStrong, borderWidth: 1, cornerRadius: 4, padH: 8, padV: 5));
         theme.SetColor("font_color", "TooltipLabel", p.TextPrimary);
 
+        // Scene Flow Graph nodes: subtle border when idle, crisp seamless bright accent border when selected.
+        theme.SetStylebox("panel", "GraphNode", CreateGraphNodeBodyBox(p.SurfacePanel, p.BorderSubtle, borderWidth: 1, glowColor: null));
+        theme.SetStylebox("panel_selected", "GraphNode", CreateGraphNodeBodyBox(
+            p.SurfaceElevated,
+            p.AccentHover,
+            borderWidth: 2,
+            glowColor: new Color(p.AccentPrimary.R, p.AccentPrimary.G, p.AccentPrimary.B, 0.35f)));
+        theme.SetStylebox("titlebar", "GraphNode", CreateGraphNodeTitleBox(p.SurfaceHeader, p.BorderSubtle, p.BorderSubtle, borderWidth: 1, glowColor: null));
+        theme.SetStylebox("titlebar_selected", "GraphNode", CreateGraphNodeTitleBox(
+            p.ButtonPressed,
+            p.AccentHover,
+            p.BorderAccent,
+            borderWidth: 2,
+            glowColor: new Color(p.AccentPrimary.R, p.AccentPrimary.G, p.AccentPrimary.B, 0.35f)));
+        theme.SetColor("font_color", "GraphNodeTitleLabel", p.TextPrimary);
+
         return theme;
     }
+
+    private static StyleBoxFlat CreateGraphNodeBodyBox(Color bg, Color border, int borderWidth, Color? glowColor) => new()
+    {
+        BgColor = bg,
+        BorderColor = border,
+        BorderWidthLeft = borderWidth,
+        BorderWidthRight = borderWidth,
+        BorderWidthTop = 0,
+        BorderWidthBottom = borderWidth,
+        CornerRadiusTopLeft = 0,
+        CornerRadiusTopRight = 0,
+        CornerRadiusBottomLeft = 5,
+        CornerRadiusBottomRight = 5,
+        ContentMarginLeft = 10,
+        ContentMarginRight = 10,
+        ContentMarginTop = 6,
+        ContentMarginBottom = 7,
+        ShadowColor = glowColor ?? Colors.Transparent,
+        ShadowSize = glowColor.HasValue ? 4 : 0
+    };
+
+    private static StyleBoxFlat CreateGraphNodeTitleBox(Color bg, Color border, Color bottomSep, int borderWidth, Color? glowColor) => new()
+    {
+        BgColor = bg,
+        BorderColor = border,
+        BorderWidthLeft = borderWidth,
+        BorderWidthRight = borderWidth,
+        BorderWidthTop = borderWidth,
+        BorderWidthBottom = 1,
+        CornerRadiusTopLeft = 5,
+        CornerRadiusTopRight = 5,
+        CornerRadiusBottomLeft = 0,
+        CornerRadiusBottomRight = 0,
+        ContentMarginLeft = 10,
+        ContentMarginRight = 10,
+        ContentMarginTop = 5,
+        ContentMarginBottom = 5,
+        ShadowColor = glowColor ?? Colors.Transparent,
+        ShadowSize = glowColor.HasValue ? 4 : 0
+    };
 }

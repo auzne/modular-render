@@ -32,7 +32,8 @@ public partial class MainWorkspace
         var camera = GetNode<Camera3D>("RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport/Camera3D");
         var keyLight = GetNode<DirectionalLight3D>("RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport/DirectionalLight3D");
         var referenceFloor = GetNode<MeshInstance3D>("RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport/ReferenceFloor");
-        var nodeGraph = GetNode<GraphEdit>("RootVBox/MainVSplit/TopHSplit/NodeGraph");
+        var sceneNodeGraph = GetNode<GraphEdit>("RootVBox/MainVSplit/TopHSplit/NodeGraph");
+        var nodeGraph = new SceneFlowGraphEdit { Name = "NodeGraph" };
 
         // 1. Setup 3D Orbit + Director Camera Rig & Lookbook Studio Controller
         _orbitCamera = new OrbitCameraRig(camera);
@@ -343,6 +344,7 @@ public partial class MainWorkspace
         _graphController.EditBlockedDuringPlayback += msg => SetStatus(msg, isError: false);
 
         _compatibilityPanel = new CompatibilityMapPanel(_animationLibrary, _compatibilityGraph, _graphController, _poseContinuityProvider);
+        _compatibilityPanel.EnableSettingsPersistence(ResolveConfigFilePath("compatibility_map_settings.json"));
         _assetBrowserPanel = new AssetBrowserPanel(
             _animationLibrary,
             _rigAdapter,
@@ -539,7 +541,8 @@ public partial class MainWorkspace
 
         // 6. Mount Visual Studio–style Retractable & Movable Dock Host around the 3D Viewport
         topHSplit.RemoveChild(viewportPanel);
-        topHSplit.RemoveChild(nodeGraph);
+        topHSplit.RemoveChild(sceneNodeGraph);
+        sceneNodeGraph.QueueFree();
         rootVBox.RemoveChild(mainVSplit);
         mainVSplit.QueueFree();
 

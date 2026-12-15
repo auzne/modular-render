@@ -418,7 +418,7 @@
       "expand_groups": "Expandir",
       "expand_groups_tooltip": "Expandir grupos para inspecionar e organizar subnós de animação dentro de cada caixa de grupo",
       "fit": "Ajustar",
-      "fit_tooltip": "Redefinir deslocamento e zoom do mapa visual",
+      "fit_tooltip": "Ajustar todos os grupos à visualização (permanece ativo ao redimensionar até mover ou dar zoom manualmente)",
       "context_default": "Selecione um nó para destacar compatibilidades de saída e pontes inteligentes.",
       "context_selected": "De {0} [{1}] — clique em um grupo para filtrar, clique duplo para inserir/encadear.",
       "filter_placeholder": "Filtrar animações, grupos ou tags...",
@@ -937,6 +937,7 @@
       "rename_shot_title": "Renomear Tomada de Câmera",
       "rename_audio_clip_title": "Renomear Clipe de Áudio",
       "remove_audio_track": "Remover Faixa de Áudio  [Del]",
+      "arrange_vertical": "Organizar Verticalmente",
       "select_all": "Selecionar Tudo  [Ctrl+A]",
       "set_entry": "Definir como Nó de Entrada",
       "disconnect_links": "Desconectar Ligações",
@@ -1239,7 +1240,9 @@
       "inspect_failed": "[color=#f26b6b]Falha ao inspecionar o rig do personagem:[/color]\n{0}"
     },
     "graph": {
-      "bridge_label": "Ponte ({0}): {1}"
+      "bridge_label": "Ponte ({0}): {1}",
+      "arrange_vertical": "Organizar",
+      "arrange_vertical_tooltip": "Organizar nós do Grafo de Fluxo de Cena verticalmente (de cima para baixo)"
     },
     "workspace": {
       "scene_name_prompt": "Nome da Cena:",

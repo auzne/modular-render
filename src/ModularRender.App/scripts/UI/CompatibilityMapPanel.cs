@@ -5,6 +5,7 @@ using Godot;
 using ModularRender.Core.Animations;
 using ModularRender.Core.Graph;
 using ModularRender.Core.SceneGraph;
+using ModularRender.Core.Settings;
 using CoreAnimationLibrary = ModularRender.Core.Packs.AnimationLibrary;
 
 namespace ModularRender.App.UI;
@@ -25,6 +26,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
     private readonly Button _modeMapBtn;
     private readonly Button _modeListBtn;
     private readonly Button _expandGroupsBtn;
+    private readonly Button _fitBtn;
     private readonly Label _contextLabel;
     private readonly VSplitContainer _vSplit;
     private readonly PanelContainer _mapContainer;
@@ -36,6 +38,10 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
     private readonly PopupMenu _contextMenu;
     private readonly Dictionary<int, Action> _contextActions = [];
 
+    private CompatibilityMapSettingsStore? _settingsStore;
+    private CompatibilityMapViewMode _viewMode = CompatibilityMapViewMode.Split;
+    private int _savedSplitOffset = CompatibilityMapSettings.DefaultSplitOffset;
+    private bool _suppressPersistence;
     private string? _selectedMapGroupId;
 
     public CompatibilityMapPanel(
@@ -77,20 +83,22 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
             ToggleMode = true,
             TooltipText = Loc.T("map.expand_groups_tooltip")
         };
-        var fitBtn = new Button
+        _fitBtn = new Button
         {
             Text = Loc.T("map.fit"),
+            ToggleMode = true,
+            ButtonPressed = true,
             TooltipText = Loc.T("map.fit_tooltip")
         };
 
-        _modeSplitBtn.Pressed += () => SetViewMode(0);
-        _modeMapBtn.Pressed += () => SetViewMode(1);
-        _modeListBtn.Pressed += () => SetViewMode(2);
+        _modeSplitBtn.Pressed += () => SetViewMode(CompatibilityMapViewMode.Split, persist: true);
+        _modeMapBtn.Pressed += () => SetViewMode(CompatibilityMapViewMode.Graph, persist: true);
+        _modeListBtn.Pressed += () => SetViewMode(CompatibilityMapViewMode.List, persist: true);
         headerRow.AddChild(_modeSplitBtn);
         headerRow.AddChild(_modeMapBtn);
         headerRow.AddChild(_modeListBtn);
         headerRow.AddChild(_expandGroupsBtn);
-        headerRow.AddChild(fitBtn);
+        headerRow.AddChild(_fitBtn);
 
         _contextLabel = new Label
         {
@@ -104,7 +112,22 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         {
             SizeFlagsVertical = SizeFlags.ExpandFill,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SplitOffsets = [215]
+            SplitOffsets = [_savedSplitOffset]
+        };
+        _vSplit.Dragged += offset =>
+        {
+            if (!_suppressPersistence && _viewMode == CompatibilityMapViewMode.Split)
+                _savedSplitOffset = (int)offset;
+        };
+        _vSplit.DragEnded += () =>
+        {
+            if (!_suppressPersistence && _viewMode == CompatibilityMapViewMode.Split)
+            {
+                var offsets = _vSplit.SplitOffsets;
+                if (offsets.Length > 0)
+                    _savedSplitOffset = offsets[0];
+                SavePersistedSettings();
+            }
         };
         rootVBox.AddChild(_vSplit);
 
@@ -138,8 +161,35 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
             _controller.AddAnimationNode(animId, connectFromSelected: connect);
         };
         _graphCanvas.ContextMenuRequested += ShowMapContextMenu;
-        _expandGroupsBtn.Toggled += expanded => _graphCanvas.SetGroupsExpanded(expanded);
-        fitBtn.Pressed += () => _graphCanvas.ResetView();
+        _graphCanvas.ViewTransformChanged += OnCanvasViewTransformChanged;
+        _expandGroupsBtn.Toggled += expanded =>
+        {
+            _graphCanvas.SetGroupsExpanded(expanded);
+            if (!_suppressPersistence)
+                SavePersistedSettings();
+        };
+        _fitBtn.Toggled += fitEnabled =>
+        {
+            if (_suppressPersistence)
+                return;
+
+            if (fitEnabled)
+                _graphCanvas.FitContentToCanvas();
+            else
+                _graphCanvas.SetFitToView(false);
+
+            SavePersistedSettings();
+        };
+        VisibilityChanged += () =>
+        {
+            if (IsVisibleInTree())
+            {
+                if (_viewMode == CompatibilityMapViewMode.Split)
+                    CallDeferred(MethodName.ApplySavedSplitOffsetDeferred);
+                if (_graphCanvas.FitToView)
+                    Callable.From(() => _graphCanvas.FitContentToCanvas()).CallDeferred();
+            }
+        };
         _mapContainer.AddChild(_graphCanvas);
         _vSplit.AddChild(_mapContainer);
 
@@ -203,14 +253,111 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         Refresh();
     }
 
-    private void SetViewMode(int mode)
+    /// <summary>
+    /// Enables automatic JSON persistence of Compatibility Map preferences (Split/Graph/List view mode,
+    /// Expand/Fit state, Split pane offset, and custom pan/zoom) and immediately restores saved settings.
+    /// </summary>
+    public void EnableSettingsPersistence(string settingsFilePath)
     {
-        _modeSplitBtn.ButtonPressed = mode == 0;
-        _modeMapBtn.ButtonPressed = mode == 1;
-        _modeListBtn.ButtonPressed = mode == 2;
+        ArgumentException.ThrowIfNullOrWhiteSpace(settingsFilePath);
+        _settingsStore = new CompatibilityMapSettingsStore(settingsFilePath);
+        var loaded = _settingsStore.Load();
+        ApplySettings(loaded);
+    }
 
-        _mapContainer.Visible = mode is 0 or 1;
-        _spawnerContainer.Visible = mode is 0 or 2;
+    private void ApplySettings(CompatibilityMapSettings settings)
+    {
+        _suppressPersistence = true;
+        try
+        {
+            _savedSplitOffset = settings.SplitOffset;
+            SetViewMode(settings.ViewMode, persist: false);
+
+            _expandGroupsBtn.SetPressedNoSignal(settings.GroupsExpanded);
+            _graphCanvas.SetGroupsExpanded(settings.GroupsExpanded);
+
+            _fitBtn.SetPressedNoSignal(settings.FitToView);
+            _graphCanvas.ApplyViewState(
+                settings.FitToView,
+                new Vector2(settings.GraphPanX, settings.GraphPanY),
+                settings.GraphZoom);
+
+            if (settings.ViewMode == CompatibilityMapViewMode.Split)
+            {
+                _vSplit.SplitOffsets = [_savedSplitOffset];
+                CallDeferred(MethodName.ApplySavedSplitOffsetDeferred);
+            }
+        }
+        finally
+        {
+            _suppressPersistence = false;
+        }
+    }
+
+    private void ApplySavedSplitOffsetDeferred()
+    {
+        if (_viewMode != CompatibilityMapViewMode.Split)
+            return;
+
+        _suppressPersistence = true;
+        try
+        {
+            _vSplit.SplitOffsets = [_savedSplitOffset];
+        }
+        finally
+        {
+            _suppressPersistence = false;
+        }
+    }
+
+    private void OnCanvasViewTransformChanged(bool fitToView)
+    {
+        if (_suppressPersistence)
+            return;
+
+        _fitBtn.SetPressedNoSignal(fitToView);
+        SavePersistedSettings();
+    }
+
+    private void SavePersistedSettings()
+    {
+        if (_suppressPersistence || _settingsStore is null)
+            return;
+
+        var current = new CompatibilityMapSettings
+        {
+            ViewMode = _viewMode,
+            GroupsExpanded = _expandGroupsBtn.ButtonPressed,
+            FitToView = _graphCanvas.FitToView,
+            SplitOffset = _savedSplitOffset,
+            GraphPanX = _graphCanvas.PanOffset.X,
+            GraphPanY = _graphCanvas.PanOffset.Y,
+            GraphZoom = _graphCanvas.Zoom
+        };
+        _settingsStore.Save(current);
+    }
+
+    private void SetViewMode(CompatibilityMapViewMode mode, bool persist)
+    {
+        _viewMode = mode;
+        _modeSplitBtn.SetPressedNoSignal(mode == CompatibilityMapViewMode.Split);
+        _modeMapBtn.SetPressedNoSignal(mode == CompatibilityMapViewMode.Graph);
+        _modeListBtn.SetPressedNoSignal(mode == CompatibilityMapViewMode.List);
+
+        _mapContainer.Visible = mode is CompatibilityMapViewMode.Split or CompatibilityMapViewMode.Graph;
+        _spawnerContainer.Visible = mode is CompatibilityMapViewMode.Split or CompatibilityMapViewMode.List;
+
+        if (mode == CompatibilityMapViewMode.Split)
+        {
+            _vSplit.SplitOffsets = [_savedSplitOffset];
+            CallDeferred(MethodName.ApplySavedSplitOffsetDeferred);
+        }
+
+        if (_mapContainer.Visible && _graphCanvas.FitToView)
+            Callable.From(() => _graphCanvas.FitContentToCanvas()).CallDeferred();
+
+        if (persist && !_suppressPersistence)
+            SavePersistedSettings();
     }
 
     public void UpdateCompatibilityGraph(CompatibilityGraph compatibilityGraph)
@@ -519,7 +666,12 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         {
             _expandGroupsBtn.ButtonPressed = !_expandGroupsBtn.ButtonPressed;
         });
-        AddItem(Loc.T("context_menu.fit_map_view"), () => _graphCanvas.ResetView());
+        AddItem(Loc.T("context_menu.fit_map_view"), () =>
+        {
+            _fitBtn.SetPressedNoSignal(true);
+            _graphCanvas.FitContentToCanvas();
+            SavePersistedSettings();
+        });
 
         WorkspaceContextMenuHelper.ShowAtCursor(_contextMenu, this);
     }
@@ -630,9 +782,11 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         private string? _pendingGroupDragId;
         private Vector2 _leftPressPos;
 
-        private Vector2 _panOffset = new(14f, 18f);
-        private float _zoom = 0.88f;
+        private Vector2 _panOffset = new(CompatibilityMapSettings.DefaultPanX, CompatibilityMapSettings.DefaultPanY);
+        private float _zoom = CompatibilityMapSettings.DefaultZoomCompact;
+        private bool _fitToView = true;
         private bool _panning;
+        private bool _didPan;
         private bool _rightButtonDown;
         private Vector2 _rightPressPos;
         private bool _rightDragged;
@@ -647,13 +801,23 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
             _continuityProvider = continuityProvider;
             ClipContents = true;
             MouseFilter = MouseFilterEnum.Stop;
+            Resized += () =>
+            {
+                if (_fitToView)
+                    FitContentToCanvas();
+            };
             ComputeLayout();
         }
+
+        public bool FitToView => _fitToView;
+        public Vector2 PanOffset => _panOffset;
+        public float Zoom => _zoom;
 
         public event Action<string>? GroupClicked;
         public event Action<string>? GroupDoubleClicked;
         public event Action<string>? AnimationDoubleClicked;
         public event Action<string?, string?>? ContextMenuRequested;
+        public event Action<bool>? ViewTransformChanged;
 
         public void SetGroupsExpanded(bool expanded)
         {
@@ -664,21 +828,83 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
             _draggingAnimId = null;
             _draggingAnimGroupId = null;
             ComputeLayout();
+            if (_fitToView)
+                FitContentToCanvas();
+            else
+                QueueRedraw();
+        }
+
+        public void SetFitToView(bool fit)
+        {
+            _fitToView = fit;
+            if (fit)
+                FitContentToCanvas();
+        }
+
+        public void ApplyViewState(bool fitToView, Vector2 panOffset, float zoom)
+        {
+            _fitToView = fitToView;
+            _panOffset = panOffset;
+            _zoom = Mathf.Clamp(zoom, 0.35f, 1.8f);
+            if (_fitToView)
+                FitContentToCanvas();
+            else
+                QueueRedraw();
+        }
+
+        public void FitContentToCanvas()
+        {
+            _fitToView = true;
+            if (_groupPositions.Count == 0 || Size.X < 40f || Size.Y < 40f)
+            {
+                _panOffset = new Vector2(CompatibilityMapSettings.DefaultPanX, CompatibilityMapSettings.DefaultPanY);
+                _zoom = _groupsExpanded ? CompatibilityMapSettings.DefaultZoomExpanded : CompatibilityMapSettings.DefaultZoomCompact;
+                QueueRedraw();
+                return;
+            }
+
+            var minX = float.MaxValue;
+            var minY = float.MaxValue;
+            var maxX = float.MinValue;
+            var maxY = float.MinValue;
+            foreach (var (gId, pos) in _groupPositions)
+            {
+                var size = _groupSizes.TryGetValue(gId, out var s)
+                    ? s
+                    : new Vector2(CompactNodeWidth, CompactNodeHeight);
+                if (pos.X < minX) minX = pos.X;
+                if (pos.Y < minY) minY = pos.Y;
+                if (pos.X + size.X > maxX) maxX = pos.X + size.X;
+                if (pos.Y + size.Y > maxY) maxY = pos.Y + size.Y;
+            }
+
+            var contentW = MathF.Max(1f, maxX - minX);
+            var contentH = MathF.Max(1f, maxY - minY);
+            const float padX = 16f;
+            const float padTop = 14f;
+            const float padBottom = 28f; // leave space for bottom legend line
+            var availW = MathF.Max(24f, Size.X - (padX * 2f));
+            var availH = MathF.Max(24f, Size.Y - padTop - padBottom);
+
+            _zoom = Mathf.Clamp(MathF.Min(availW / contentW, availH / contentH), 0.35f, 1.35f);
+            var scaledW = contentW * _zoom;
+            var scaledH = contentH * _zoom;
+            var offsetX = padX + MathF.Max(0f, (availW - scaledW) * 0.5f) - (minX * _zoom);
+            var offsetY = padTop + MathF.Max(0f, (availH - scaledH) * 0.5f) - (minY * _zoom);
+            _panOffset = new Vector2(offsetX, offsetY);
             QueueRedraw();
         }
 
-        public void ResetView()
-        {
-            _panOffset = new Vector2(14f, 18f);
-            _zoom = _groupsExpanded ? 0.72f : 0.88f;
-            QueueRedraw();
-        }
+        public void ResetView() => FitContentToCanvas();
 
         public void UpdateGraph(CompatibilityGraph graph)
         {
             _graph = graph ?? throw new ArgumentNullException(nameof(graph));
             ComputeLayout();
-            QueueRedraw();
+            if (_fitToView)
+                FitContentToCanvas();
+            else
+                QueueRedraw();
         }
 
         public void UpdateState(
@@ -849,15 +1075,24 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                         if (mb.Pressed)
                         {
                             _panning = true;
+                            _didPan = false;
                             _rightButtonDown = true;
                             _rightPressPos = mb.Position;
                             _rightDragged = false;
                         }
                         else
                         {
+                            var finishedPan = _panning && _didPan;
                             _panning = false;
+                            _didPan = false;
                             var wasQuickClick = _rightButtonDown && !_rightDragged;
                             _rightButtonDown = false;
+                            if (finishedPan)
+                            {
+                                _fitToView = false;
+                                ViewTransformChanged?.Invoke(false);
+                            }
+
                             if (wasQuickClick)
                             {
                                 string? hitAnimId = null;
@@ -880,19 +1115,39 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                     }
                     else if (mb.ButtonIndex == MouseButton.Middle)
                     {
-                        _panning = mb.Pressed;
+                        if (mb.Pressed)
+                        {
+                            _panning = true;
+                            _didPan = false;
+                        }
+                        else
+                        {
+                            var finishedPan = _panning && _didPan;
+                            _panning = false;
+                            _didPan = false;
+                            if (finishedPan)
+                            {
+                                _fitToView = false;
+                                ViewTransformChanged?.Invoke(false);
+                            }
+                        }
+
                         AcceptEvent();
                     }
                     else if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelUp)
                     {
-                        _zoom = Mathf.Clamp(_zoom * 1.1f, 0.40f, 1.8f);
+                        _zoom = Mathf.Clamp(_zoom * 1.1f, 0.35f, 1.8f);
+                        _fitToView = false;
                         QueueRedraw();
+                        ViewTransformChanged?.Invoke(false);
                         AcceptEvent();
                     }
                     else if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelDown)
                     {
-                        _zoom = Mathf.Clamp(_zoom * 0.9f, 0.40f, 1.8f);
+                        _zoom = Mathf.Clamp(_zoom * 0.9f, 0.35f, 1.8f);
+                        _fitToView = false;
                         QueueRedraw();
+                        ViewTransformChanged?.Invoke(false);
                         AcceptEvent();
                     }
                     else if (mb.ButtonIndex == MouseButton.Left)
@@ -971,6 +1226,8 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                     {
                         if (_rightButtonDown && mm.Position.DistanceTo(_rightPressPos) > 5f)
                             _rightDragged = true;
+                        if (mm.Relative.LengthSquared() > 0.01f)
+                            _didPan = true;
                         _panOffset += mm.Relative;
                         QueueRedraw();
                         AcceptEvent();

@@ -274,7 +274,7 @@ public sealed partial class TimelineSequencerPanel
                 NodeId = nodeId,
                 AnimationId = anim.Id,
                 Label = anim.EffectiveDisplayName,
-                Position = new GraphPosition(60f, 110f)
+                Position = new GraphPosition(AnimationGraphController.DefaultOriginX, AnimationGraphController.DefaultOriginY)
             });
             newGraph.SetEntryNode(nodeId);
 
@@ -310,7 +310,7 @@ public sealed partial class TimelineSequencerPanel
                 NodeId = newNodeId,
                 AnimationId = anim.Id,
                 Label = anim.EffectiveDisplayName,
-                Position = new GraphPosition(60f, 110f)
+                Position = new GraphPosition(AnimationGraphController.DefaultOriginX, AnimationGraphController.DefaultOriginY)
             };
             commands.Add(new AddNodeCommand(graph, newNode));
             commands.Add(new SetEntryNodeCommand(graph, newNodeId));
@@ -326,8 +326,10 @@ public sealed partial class TimelineSequencerPanel
         {
             var tailNode = FindTailNode(graph);
             var pos = tailNode is not null
-                ? new GraphPosition(tailNode.Position.X + 290f, tailNode.Position.Y)
-                : new GraphPosition(60f + (graph.Nodes.Count * 290f), 110f);
+                ? new GraphPosition(tailNode.Position.X, tailNode.Position.Y + AnimationGraphController.VerticalNodeStepY)
+                : new GraphPosition(
+                    AnimationGraphController.DefaultOriginX,
+                    AnimationGraphController.DefaultOriginY + (graph.Nodes.Count * AnimationGraphController.VerticalNodeStepY));
 
             var newNode = new SceneFlowNode
             {
@@ -611,7 +613,7 @@ public sealed partial class TimelineSequencerPanel
                 NodeId = "n_layer_0",
                 AnimationId = waveAnim.Id,
                 Label = waveAnim.EffectiveDisplayName,
-                Position = new GraphPosition(60f, 110f)
+                Position = new GraphPosition(AnimationGraphController.DefaultOriginX, AnimationGraphController.DefaultOriginY)
             });
             newGraph.SetEntryNode("n_layer_0");
         }

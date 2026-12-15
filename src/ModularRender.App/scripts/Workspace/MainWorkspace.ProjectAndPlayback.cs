@@ -938,7 +938,7 @@ public partial class MainWorkspace
             NodeId = "n_idle",
             AnimationId = "builtin_starter/idle:stand_relaxed",
             Label = "Relaxed Stand",
-            Position = new GraphPosition(60, 120),
+            Position = new GraphPosition(AnimationGraphController.DefaultOriginX, AnimationGraphController.DefaultOriginY),
             Parameters = new NodeParameters { DurationSeconds = 2.0f }
         });
         actorGraph.SetEntryNode("n_idle");
