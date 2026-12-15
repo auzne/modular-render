@@ -103,7 +103,7 @@ public sealed partial class PackCreatorDialog : Window
         MinSize = new Vector2I(860, 620);
         Visible = false;
         Transient = true;
-        Exclusive = false;
+        Exclusive = true;
         CloseRequested += Hide;
 
         var bg = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
@@ -872,6 +872,8 @@ public sealed partial class PackCreatorDialog : Window
             Access = FileDialog.AccessEnum.Filesystem,
             Filters = filters,
             UseNativeDialog = !_isHeadless,
+            Exclusive = true,
+            Transient = true,
             Size = new Vector2I(740, 460)
         };
         if (!string.IsNullOrWhiteSpace(suggestedFileName))

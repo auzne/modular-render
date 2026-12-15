@@ -122,7 +122,8 @@ public sealed partial class ExportRenderDialog : Window
         Title = Loc.T("export.title");
         Size = new Vector2I(640, 560);
         MinSize = new Vector2I(560, 480);
-        Exclusive = false;
+        Exclusive = true;
+        Transient = true;
         Visible = false;
         CloseRequested += OnCloseRequested;
 
@@ -1011,6 +1012,8 @@ public sealed partial class ExportRenderDialog : Window
             Access = FileDialog.AccessEnum.Filesystem,
             Filters = filters,
             UseNativeDialog = !_isHeadless && _useNativeFileDialogs,
+            Exclusive = true,
+            Transient = true,
             Size = new Vector2I(720, 440)
         };
 
@@ -1054,6 +1057,8 @@ public sealed partial class ExportRenderDialog : Window
             Access = FileDialog.AccessEnum.Filesystem,
             Filters = ["*.blend ; Blender Scene File"],
             UseNativeDialog = !_isHeadless && _useNativeFileDialogs,
+            Exclusive = true,
+            Transient = true,
             Size = new Vector2I(720, 440)
         };
 

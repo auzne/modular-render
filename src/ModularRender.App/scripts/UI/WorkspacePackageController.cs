@@ -310,6 +310,8 @@ public sealed class WorkspacePackageController
             Access = FileDialog.AccessEnum.Filesystem,
             Filters = filters,
             UseNativeDialog = !_isHeadless && UseNativeFileDialogs,
+            Exclusive = true,
+            Transient = true,
             Size = new Vector2I(760, 480)
         };
 

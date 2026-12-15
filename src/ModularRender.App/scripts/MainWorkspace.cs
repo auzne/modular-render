@@ -243,6 +243,9 @@ public partial class MainWorkspace : Control
             return;
         }
 
+        if (IsModalUiActive())
+            return;
+
         if (_viewportTransform is { IsActive: true } && _viewportTransform.HandleKeyInput(keyEvent))
         {
             GetViewport().SetInputAsHandled();
@@ -380,5 +383,27 @@ public partial class MainWorkspace : Control
         {
             GetViewport().SetInputAsHandled();
         }
+    }
+
+    private bool IsModalUiActive()
+    {
+        if (_launcherOverlay is { Visible: true } || _settingsOverlay is { Visible: true })
+            return true;
+
+        return HasVisibleModalWindow(this);
+    }
+
+    private static bool HasVisibleModalWindow(Node root)
+    {
+        foreach (var child in root.GetChildren())
+        {
+            if (child is Window win && win.Visible && win.Exclusive)
+                return true;
+
+            if (child.GetChildCount() > 0 && HasVisibleModalWindow(child))
+                return true;
+        }
+
+        return false;
     }
 }

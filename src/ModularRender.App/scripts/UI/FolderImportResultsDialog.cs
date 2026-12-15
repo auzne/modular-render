@@ -131,7 +131,8 @@ public sealed partial class FolderImportResultsDialog : Window
         Title = Loc.T("folder_import.title");
         Size = new Vector2I(960, 640);
         MinSize = new Vector2I(680, 460);
-        Exclusive = false;
+        Exclusive = true;
+        Transient = true;
         Visible = false;
         CloseRequested += HandleCancel;
 

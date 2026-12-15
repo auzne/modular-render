@@ -486,6 +486,8 @@ public sealed partial class CustomShaderInspectorSection : VBoxContainer
                 FileMode = FileDialog.FileModeEnum.OpenFile,
                 Access = FileDialog.AccessEnum.Filesystem,
                 UseNativeDialog = true,
+                Exclusive = true,
+                Transient = true,
                 Filters = ["*.gdshader ; Godot Shader Files"]
             };
             _shaderFileDialog.FileSelected += OnShaderFileSelected;
@@ -531,6 +533,8 @@ public sealed partial class CustomShaderInspectorSection : VBoxContainer
                 FileMode = FileDialog.FileModeEnum.OpenFile,
                 Access = FileDialog.AccessEnum.Filesystem,
                 UseNativeDialog = true,
+                Exclusive = true,
+                Transient = true,
                 Filters = ["*.png, *.jpg, *.jpeg, *.webp, *.bmp, *.tga ; Texture Images"]
             };
             _textureFileDialog.FileSelected += path =>
@@ -559,7 +563,9 @@ public sealed partial class CustomShaderInspectorSection : VBoxContainer
             _codeEditorDialog = new AcceptDialog
             {
                 OkButtonText = Loc.T("custom_shader.code_dialog_apply"),
-                MinSize = new Vector2I(680, 480)
+                MinSize = new Vector2I(680, 480),
+                Exclusive = true,
+                Transient = true
             };
 
             var vbox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };

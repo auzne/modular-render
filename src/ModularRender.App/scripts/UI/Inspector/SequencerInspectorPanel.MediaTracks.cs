@@ -401,6 +401,8 @@ public sealed partial class SequencerInspectorPanel
             FileMode = FileDialog.FileModeEnum.OpenFile,
             Access = FileDialog.AccessEnum.Filesystem,
             UseNativeDialog = useNativeDialog,
+            Exclusive = true,
+            Transient = true,
             Title = Loc.T("sequencer_inspector.browse_audio_title"),
             Filters = ["*.wav ; WAV Audio", "*.ogg ; OGG Audio", "*.mp3 ; MP3 Audio"]
         };
@@ -416,6 +418,8 @@ public sealed partial class SequencerInspectorPanel
             FileMode = FileDialog.FileModeEnum.OpenFile,
             Access = FileDialog.AccessEnum.Filesystem,
             UseNativeDialog = useNativeDialog,
+            Exclusive = true,
+            Transient = true,
             Title = Loc.T("sequencer_inspector.browse_rhubarb_title"),
             Filters = ["*.json ; Rhubarb Lip Sync JSON"]
         };

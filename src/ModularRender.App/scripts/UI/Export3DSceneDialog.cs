@@ -90,7 +90,8 @@ public sealed partial class Export3DSceneDialog : Window
         Title = Loc.T("export3d.title");
         Size = new Vector2I(660, 660);
         MinSize = new Vector2I(580, 580);
-        Exclusive = false;
+        Exclusive = true;
+        Transient = true;
         Visible = false;
         CloseRequested += OnCloseRequested;
 
@@ -400,6 +401,8 @@ public sealed partial class Export3DSceneDialog : Window
             FileMode = FileDialog.FileModeEnum.SaveFile,
             Access = FileDialog.AccessEnum.Filesystem,
             UseNativeDialog = !_isHeadless && _useNativeFileDialogs,
+            Exclusive = true,
+            Transient = true,
             Size = new Vector2I(720, 460)
         };
         _browseDialog.AddFilter($"*{ext}", $"{format.ToString().ToUpperInvariant()} Scene (*{ext})");

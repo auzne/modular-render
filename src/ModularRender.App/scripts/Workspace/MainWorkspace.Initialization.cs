@@ -50,6 +50,9 @@ public partial class MainWorkspace
         viewportContainer.FocusMode = FocusModeEnum.Click;
         viewportContainer.GuiInput += @event =>
         {
+            if (IsModalUiActive())
+                return;
+
             if (_viewportTransform?.HandleViewportGuiInput(@event) == true)
             {
                 viewportContainer.AcceptEvent();
@@ -301,7 +304,9 @@ public partial class MainWorkspace
         {
             Title = Loc.T("unsaved.title"),
             OkButtonText = Loc.T("unsaved.save"),
-            CancelButtonText = Loc.T("unsaved.cancel")
+            CancelButtonText = Loc.T("unsaved.cancel"),
+            Exclusive = true,
+            Transient = true
         };
         _unsavedDialog.AddButton(Loc.T("unsaved.discard"), right: false, action: "discard");
         _unsavedDialog.Confirmed += () =>

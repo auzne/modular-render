@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Eliminated inter-frame GPU idle / 100%-CPU stalls during Cycles animation rendering by enabling `use_persistent_data = True`, GPU-accelerated OpenImageDenoise (`denoising_use_gpu = True` on Blender 4.1+ when rendering on GPU), `denoising_prefilter = 'FAST'` for <= 128 spp, `use_auto_tile = False` on <= 4K GPU renders, strict single-backend GPU device selection (`refresh_devices()` + exact backend type match), and zero-compression (`compression = 0`) temporary PNG staging writes for video renders.
   - Locked all remaining editable controls (`SpinBox`es, `LineEdit`s, `Browse`/`Clear` buttons, checkboxes) while rendering/exporting in `ExportRenderDialog` and `Export3DSceneDialog`, wrapped/clamped export failure messages to 3 lines with full-error tooltips so errors never overflow dialog bounds, dynamically sized `ExportRenderDialog` for Godot vs. Cycles (and enlarged `Export3DSceneDialog`, `CharacterImportDialog`, and `FolderImportResultsDialog`), and moved the Asset Browser **Pack** filter dropdown onto its own full-width row so pack names remain readable at any dock width.
 
+  - Enforced modal input blocking (`Exclusive = true`, `Transient = true`) across all workspace dialogs (`ExportRenderDialog`, `Export3DSceneDialog`, `CharacterImportDialog`, `FolderImportResultsDialog`, `PackCreatorDialog`, `AppSettingsOverlay` pickers/prompts, `CustomShaderInspectorSection` code/file dialogs, `WorkspacePackageController`, and all `FileDialog`/`ConfirmationDialog` popups) plus `IsModalUiActive()` guards in `MainWorkspace` so neither mouse nor keyboard input reaches the workspace behind an open dialog.
+
 ## [0.18.1] - 2026-12-14
 
 ### Changed

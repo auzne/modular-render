@@ -164,6 +164,8 @@ public partial class MainWorkspace
                 FileMode = FileDialog.FileModeEnum.OpenFile,
                 Access = FileDialog.AccessEnum.Filesystem,
                 UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
+                Exclusive = true,
+                Transient = true,
                 Filters = ["*.glb, *.gltf, *.fbx ; 3D Props (glTF 2.0 / FBX)"],
                 Size = new Vector2I(760, 500)
             };
@@ -260,6 +262,8 @@ public partial class MainWorkspace
                 FileMode = FileDialog.FileModeEnum.OpenFile,
                 Access = FileDialog.AccessEnum.Filesystem,
                 UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
+                Exclusive = true,
+                Transient = true,
                 Filters = ["*.glb, *.gltf, *.abc ; Baked Liquid Caches (glTF Sequence / Alembic .abc)"],
                 Size = new Vector2I(760, 500)
             };
@@ -443,6 +447,8 @@ public partial class MainWorkspace
                 FileMode = FileDialog.FileModeEnum.OpenFile,
                 Access = FileDialog.AccessEnum.Filesystem,
                 UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
+                Exclusive = true,
+                Transient = true,
                 Filters = ["*.glb, *.gltf, *.fbx ; 3D Scenery (glTF 2.0 / FBX)"],
                 Size = new Vector2I(760, 500)
             };
@@ -628,6 +634,8 @@ public partial class MainWorkspace
                 FileMode = FileDialog.FileModeEnum.OpenFile,
                 Access = FileDialog.AccessEnum.Filesystem,
                 UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
+                Exclusive = true,
+                Transient = true,
                 Filters = ["*.vpd, *.vmd ; MMD Pose / Motion (.vpd, .vmd)"],
                 Size = new Vector2I(760, 500)
             };
@@ -784,6 +792,8 @@ public partial class MainWorkspace
             {
                 FileMode = FileDialog.FileModeEnum.OpenFile,
                 Access = FileDialog.AccessEnum.Filesystem,
+                Exclusive = true,
+                Transient = true,
                 Size = new Vector2I(760, 500)
             };
             _locateFileDialog.FileSelected += path =>

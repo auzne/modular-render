@@ -20,6 +20,8 @@ public partial class MainWorkspace
             {
                 FileMode = FileDialog.FileModeEnum.OpenDir,
                 Access = FileDialog.AccessEnum.Filesystem,
+                Exclusive = true,
+                Transient = true,
                 Size = new Vector2I(760, 500)
             };
             _folderImportDialog.DirSelected += dirPath => ImportCompatibleFilesFromDirectory(dirPath, _pendingFolderImportScope);

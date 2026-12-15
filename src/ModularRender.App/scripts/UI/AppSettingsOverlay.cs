@@ -792,7 +792,11 @@ public sealed partial class AppSettingsOverlay : Control
     {
         if (_languageRestartDialog is null)
         {
-            _languageRestartDialog = new ConfirmationDialog();
+            _languageRestartDialog = new ConfirmationDialog
+            {
+                Exclusive = true,
+                Transient = true
+            };
             _languageRestartDialog.Confirmed += () => RestartRequested?.Invoke();
             AddChild(_languageRestartDialog);
         }
@@ -997,6 +1001,8 @@ public sealed partial class AppSettingsOverlay : Control
             FileMode = mode,
             Access = FileDialog.AccessEnum.Filesystem,
             UseNativeDialog = !_isHeadless && _store.Current.UseNativeFileDialogs,
+            Exclusive = true,
+            Transient = true,
             Size = new Vector2I(720, 440)
         };
 

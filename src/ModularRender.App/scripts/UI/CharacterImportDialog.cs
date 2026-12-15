@@ -53,7 +53,8 @@ public sealed partial class CharacterImportDialog : Window
         Title = Loc.T("char_import.title");
         Size = new Vector2I(700, 540);
         MinSize = new Vector2I(560, 440);
-        Exclusive = false;
+        Exclusive = true;
+        Transient = true;
         Visible = false;
         CloseRequested += Hide;
 
@@ -202,6 +203,8 @@ public sealed partial class CharacterImportDialog : Window
                 FileMode = FileDialog.FileModeEnum.OpenFile,
                 Access = FileDialog.AccessEnum.Filesystem,
                 UseNativeDialog = !string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase),
+                Exclusive = true,
+                Transient = true,
                 Filters =
                 [
                     "*.glb, *.gltf, *.vrm, *.fbx, *.pmx, *.pmd ; All Rigged Characters (glTF / VRM / FBX / MMD)",

@@ -204,7 +204,9 @@ public partial class MainWorkspace
             {
                 Size = new Vector2I(420, 130),
                 OkButtonText = Loc.T("workspace.apply"),
-                CancelButtonText = Loc.T("common.cancel")
+                CancelButtonText = Loc.T("common.cancel"),
+                Exclusive = true,
+                Transient = true
             };
 
             var vbox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
