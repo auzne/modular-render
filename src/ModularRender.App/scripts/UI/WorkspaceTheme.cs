@@ -720,10 +720,11 @@ public static class WorkspaceThemeManager
         theme.SetConstant("arrow_margin", "OptionButton", 6);
         theme.SetConstant("modulate_arrow", "OptionButton", 1);
 
-        theme.SetStylebox("normal", "MenuButton", CreatePillBox(Colors.Transparent, cornerRadius: 5, padH: 8, padV: 4));
-        theme.SetStylebox("hover", "MenuButton", CreatePillBox(p.HoverPill, cornerRadius: 5, padH: 8, padV: 4));
-        theme.SetStylebox("pressed", "MenuButton", CreatePillBox(p.PressedPill, cornerRadius: 5, padH: 8, padV: 4));
-        theme.SetStylebox("disabled", "MenuButton", CreatePillBox(Colors.Transparent, cornerRadius: 5, padH: 8, padV: 4));
+        theme.SetStylebox("normal", "MenuButton", CreatePillBox(Colors.Transparent, cornerRadius: 5, padH: 10, padV: 4));
+        theme.SetStylebox("hover", "MenuButton", CreatePillBox(p.HoverPill, cornerRadius: 5, padH: 10, padV: 4));
+        theme.SetStylebox("pressed", "MenuButton", CreatePillBox(p.PressedPill, cornerRadius: 5, padH: 10, padV: 4));
+        theme.SetStylebox("hover_pressed", "MenuButton", CreatePillBox(p.PressedPill, cornerRadius: 5, padH: 10, padV: 4));
+        theme.SetStylebox("disabled", "MenuButton", CreatePillBox(Colors.Transparent, cornerRadius: 5, padH: 10, padV: 4));
         theme.SetStylebox("focus", "MenuButton", emptyFocus);
         theme.SetColor("font_color", "MenuButton", p.TextPrimary);
         theme.SetColor("font_hover_color", "MenuButton", p.TextPrimary);

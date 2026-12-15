@@ -1414,7 +1414,7 @@ public sealed partial class WorkspaceDockHost : Control
             _dockMenuButton = new MenuButton
             {
                 Text = Loc.T("dock.dock_menu"),
-                Flat = true,
+                Flat = false,
                 TooltipText = Loc.T("dock.dock_menu_tooltip")
             };
             var popup = _dockMenuButton.GetPopup();

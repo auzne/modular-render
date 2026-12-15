@@ -26,6 +26,8 @@ public sealed partial class ExportRenderDialog : Window
     private readonly Action<RenderJobResult>? _onRenderFinished;
     private readonly bool _isHeadless;
 
+    private readonly VBoxContainer _contentRoot;
+    private readonly VBoxContainer _footerBox;
     private readonly OptionButton _engineOption;
     private readonly OptionButton _formatOption;
     private readonly OptionButton _encoderOption;
@@ -120,8 +122,8 @@ public sealed partial class ExportRenderDialog : Window
         _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
 
         Title = Loc.T("export.title");
-        Size = new Vector2I(640, 560);
-        MinSize = new Vector2I(560, 480);
+        Size = new Vector2I(640, 460);
+        MinSize = new Vector2I(560, 360);
         Exclusive = true;
         Transient = true;
         Visible = false;
@@ -151,12 +153,13 @@ public sealed partial class ExportRenderDialog : Window
         };
         outerVBox.AddChild(scroll);
 
-        var root = new VBoxContainer
+        _contentRoot = new VBoxContainer
         {
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
         };
-        root.AddThemeConstantOverride("separation", 6);
-        scroll.AddChild(root);
+        _contentRoot.AddThemeConstantOverride("separation", 6);
+        scroll.AddChild(_contentRoot);
+        var root = _contentRoot;
 
         _engineOption = new OptionButton();
         _engineOption.AddItem(Loc.T("export.engine_godot"), (int)RenderEngineKind.GodotRealTime);
@@ -489,10 +492,17 @@ public sealed partial class ExportRenderDialog : Window
         _cyclesPanel.AddChild(MakeRow(Loc.T("export.cycles_save_blend_label"), blendRow));
 
         // --- Footer: Progress & Actions ---
-        outerVBox.AddChild(new HSeparator());
+        _footerBox = new VBoxContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+        };
+        _footerBox.AddThemeConstantOverride("separation", 6);
+        outerVBox.AddChild(_footerBox);
+
+        _footerBox.AddChild(new HSeparator());
 
         _progressBar = new ProgressBar { MinValue = 0, MaxValue = 100, Value = 0 };
-        outerVBox.AddChild(_progressBar);
+        _footerBox.AddChild(_progressBar);
 
         _progressLabel = new Label
         {
@@ -503,7 +513,7 @@ public sealed partial class ExportRenderDialog : Window
             MaxLinesVisible = 3,
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
         };
-        outerVBox.AddChild(_progressLabel);
+        _footerBox.AddChild(_progressLabel);
 
         var buttonsRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End };
         _renderButton = new Button { Text = Loc.T("export.start_render") };
@@ -515,7 +525,7 @@ public sealed partial class ExportRenderDialog : Window
         buttonsRow.AddChild(_renderButton);
         buttonsRow.AddChild(_cancelButton);
         buttonsRow.AddChild(_closeButton);
-        outerVBox.AddChild(buttonsRow);
+        _footerBox.AddChild(buttonsRow);
     }
 
     /// <summary>
@@ -626,11 +636,20 @@ public sealed partial class ExportRenderDialog : Window
 
         _progressBar.Value = 0;
         SetProgressMessage(Loc.T("export.ready"));
-        UpdateEngineUiVisibility(recenterIfVisible: false);
         UpdateExtensionAndFfmpegBanner();
+        UpdateEngineUiVisibility(recenterIfVisible: false);
         TriggerAsyncHardwareProbe();
         TriggerAsyncBlenderProbe();
         PopupCentered();
+        CallDeferred(nameof(FitDialogSizeToContentDeferred));
+    }
+
+    private void FitDialogSizeToContentDeferred()
+    {
+        if (!Visible)
+            return;
+
+        AdjustDialogSizeForEngine(GetSelectedEngine() == RenderEngineKind.BlenderCycles, recenterIfVisible: true);
     }
 
     private RenderEngineKind GetSelectedEngine()
@@ -647,11 +666,21 @@ public sealed partial class ExportRenderDialog : Window
         _cyclesPanel.Visible = isCycles;
         UpdateBlenderStatusLabel();
         AdjustDialogSizeForEngine(isCycles, recenterIfVisible);
+        if (Visible)
+            CallDeferred(nameof(FitDialogSizeToContentDeferred));
     }
 
     private void AdjustDialogSizeForEngine(bool isCycles, bool recenterIfVisible)
     {
-        var target = isCycles ? new Vector2I(680, 840) : new Vector2I(640, 560);
+        // Measure actual visible content + footer height so non-Cycles mode fits snugly with no dead gap.
+        var contentH = _contentRoot.GetCombinedMinimumSize().Y;
+        var footerH = _footerBox.GetCombinedMinimumSize().Y;
+        var measuredH = (int)MathF.Ceiling(contentH + footerH + 38f);
+
+        var target = isCycles
+            ? new Vector2I(680, Math.Clamp(measuredH, 640, 840))
+            : new Vector2I(640, Math.Clamp(measuredH, 360, 520));
+
         if (!_isHeadless)
         {
             try
@@ -666,7 +695,7 @@ public sealed partial class ExportRenderDialog : Window
             }
             catch (Exception)
             {
-                // Keep default target size if screen rect is unavailable.
+                // Keep measured target size if screen rect is unavailable.
             }
         }
 

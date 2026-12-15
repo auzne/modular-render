@@ -754,7 +754,12 @@ public partial class MainWorkspace
 
         row.AddChild(new VSeparator { MouseFilter = MouseFilterEnum.Ignore });
 
-        var fileMenu = new MenuButton { Text = Loc.T("menu.file.title"), Flat = true };
+        var fileMenu = new MenuButton
+        {
+            Text = Loc.T("menu.file.title"),
+            Flat = false,
+            CustomMinimumSize = new Vector2(46f, 0f)
+        };
         var filePopup = fileMenu.GetPopup();
         filePopup.AddItem(Loc.T("menu.file.project_launcher"), 7);
         filePopup.AddItem(Loc.T("menu.file.new_empty"), 8);
@@ -848,7 +853,12 @@ public partial class MainWorkspace
         };
         row.AddChild(fileMenu);
 
-        var packsMenu = new MenuButton { Text = Loc.T("menu.packs.title"), Flat = true };
+        var packsMenu = new MenuButton
+        {
+            Text = Loc.T("menu.packs.title"),
+            Flat = false,
+            CustomMinimumSize = new Vector2(54f, 0f)
+        };
         var packsPopup = packsMenu.GetPopup();
         packsPopup.AddItem(Loc.T("menu.packs.creator"), 4);
         packsPopup.AddSeparator();
@@ -900,7 +910,8 @@ public partial class MainWorkspace
         _viewMenuButton = new MenuButton
         {
             Text = Loc.T("menu.view.title"),
-            Flat = true,
+            Flat = false,
+            CustomMinimumSize = new Vector2(48f, 0f),
             TooltipText = Loc.T("menu.view.tooltip")
         };
         var viewPopup = _viewMenuButton.GetPopup();
