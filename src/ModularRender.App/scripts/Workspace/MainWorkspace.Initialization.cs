@@ -21,6 +21,7 @@ public partial class MainWorkspace
     private void InitializeWorkspace(string appVersion, bool showStartupLauncher)
     {
         var rootVBox = GetNode<VBoxContainer>("RootVBox");
+        rootVBox.AddThemeConstantOverride("separation", 0);
         var topBar = GetNode<PanelContainer>("RootVBox/TopBar");
         var mainVSplit = GetNode<VSplitContainer>("RootVBox/MainVSplit");
         var topHSplit = GetNode<HSplitContainer>("RootVBox/MainVSplit/TopHSplit");
@@ -77,6 +78,7 @@ public partial class MainWorkspace
             SizeFlagsVertical = SizeFlags.ExpandFill,
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
+        viewportVBox.AddThemeConstantOverride("separation", 0);
         viewportPanel.AddChild(viewportVBox);
         viewportContainer.SizeFlagsVertical = SizeFlags.ExpandFill;
         viewportContainer.SizeFlagsHorizontal = SizeFlags.ExpandFill;

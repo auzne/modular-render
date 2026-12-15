@@ -565,6 +565,7 @@ public static class WorkspaceThemeManager
             return false;
 
         _activeThemeId = themeId.Trim();
+        RenderingServer.SetDefaultClearColor(CurrentPalette.BackgroundBase);
         if (rootControl is not null)
             rootControl.Theme = CurrentTheme;
 
@@ -576,6 +577,7 @@ public static class WorkspaceThemeManager
     {
         ArgumentNullException.ThrowIfNull(rootControl);
         EnsureInitialized();
+        RenderingServer.SetDefaultClearColor(CurrentPalette.BackgroundBase);
         rootControl.Theme = CurrentTheme;
     }
 
