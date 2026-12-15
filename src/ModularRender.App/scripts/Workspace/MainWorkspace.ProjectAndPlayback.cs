@@ -659,7 +659,13 @@ public partial class MainWorkspace
     private void UpdateTransportUi()
     {
         if (_playPauseButton is not null)
+        {
             _playPauseButton.Text = _isPlaying ? Loc.T("transport.pause") : Loc.T("transport.play");
+            _playPauseButton.Icon = WorkspaceIcons.Get(
+                _isPlaying ? WorkspaceIconKind.Pause : WorkspaceIconKind.Play,
+                WorkspaceThemeManager.CurrentPalette.TextOnAccent,
+                13);
+        }
 
         SyncPlaybackLockState();
     }
@@ -713,10 +719,10 @@ public partial class MainWorkspace
         if (_statusLabel is null)
             return;
 
+        _lastStatusWasError = isError;
+        var palette = WorkspaceThemeManager.CurrentPalette;
         _statusLabel.Text = text;
-        _statusLabel.Modulate = isError
-            ? new Color(0.98f, 0.45f, 0.45f)
-            : new Color(0.58f, 0.92f, 0.72f);
+        WorkspaceThemeManager.SetLabelColor(_statusLabel, isError ? palette.SeverityError : palette.SeveritySuccess);
     }
 
     private async void RunCliRenderAndQuit(CliRenderParseResult parsed)

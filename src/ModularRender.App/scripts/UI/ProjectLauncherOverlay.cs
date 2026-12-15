@@ -14,6 +14,11 @@ public sealed partial class ProjectLauncherOverlay : Control
     public const string RepositoryUrl = "https://github.com/auzne/modular-render";
 
     private readonly RecentProjectsStore _recentStore;
+    private readonly ColorRect _backdrop;
+    private readonly PanelContainer _card;
+    private readonly PanelContainer _newEmptyCard;
+    private readonly PanelContainer _starterDemoCard;
+    private readonly PanelContainer _openExistingCard;
     private readonly VBoxContainer _recentListBox;
     private readonly Button _returnWorkspaceButton;
 
@@ -27,33 +32,23 @@ public sealed partial class ProjectLauncherOverlay : Control
         var palette = WorkspaceThemeManager.CurrentPalette;
 
         // Dimmed backdrop covering the editor workspace cleanly
-        var backdrop = new ColorRect
+        _backdrop = new ColorRect
         {
             Color = new Color(palette.BackgroundBase.R, palette.BackgroundBase.G, palette.BackgroundBase.B, 0.96f),
             MouseFilter = MouseFilterEnum.Stop
         };
-        backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        AddChild(backdrop);
+        _backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddChild(_backdrop);
 
         var centerContainer = new CenterContainer();
         centerContainer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(centerContainer);
 
-        var card = new PanelContainer
+        _card = new PanelContainer
         {
             CustomMinimumSize = new Vector2(860f, 520f)
         };
-        var cardStyle = WorkspaceThemeManager.CreateFlatBox(
-            palette.SurfacePanel,
-            palette.BorderStrong,
-            borderWidth: 1,
-            cornerRadius: 8,
-            padH: 22,
-            padV: 18);
-        cardStyle.ShadowSize = 18;
-        cardStyle.ShadowColor = new Color(0f, 0f, 0f, 0.55f);
-        card.AddThemeStyleboxOverride("panel", cardStyle);
-        centerContainer.AddChild(card);
+        centerContainer.AddChild(_card);
 
         var rootVBox = new VBoxContainer
         {
@@ -61,7 +56,7 @@ public sealed partial class ProjectLauncherOverlay : Control
             SizeFlagsVertical = SizeFlags.ExpandFill
         };
         rootVBox.AddThemeConstantOverride("separation", 14);
-        card.AddChild(rootVBox);
+        _card.AddChild(rootVBox);
 
         // 1. Header Row (Branding, Version Badge, Repository Link)
         var headerRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -72,8 +67,7 @@ public sealed partial class ProjectLauncherOverlay : Control
 
         var titleLabel = new Label
         {
-            Text = Loc.T("app.title"),
-            Modulate = palette.TextPrimary
+            Text = Loc.T("app.title")
         };
         titleLabel.AddThemeFontSizeOverride("font_size", 24);
         titleCol.AddChild(titleLabel);
@@ -81,7 +75,7 @@ public sealed partial class ProjectLauncherOverlay : Control
         titleCol.AddChild(new Label
         {
             Text = Loc.T("launcher.subtitle"),
-            Modulate = palette.TextSecondary
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         });
 
         var metaCol = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
@@ -92,7 +86,7 @@ public sealed partial class ProjectLauncherOverlay : Control
         {
             Text = Loc.Format("launcher.version_badge", appVersion),
             HorizontalAlignment = HorizontalAlignment.Right,
-            Modulate = palette.AccentHover
+            ThemeTypeVariation = WorkspaceThemeVariations.AccentLabel
         };
         metaCol.AddChild(versionLabel);
 
@@ -136,28 +130,31 @@ public sealed partial class ProjectLauncherOverlay : Control
         var startHeader = new Label
         {
             Text = Loc.T("launcher.start_section"),
-            Modulate = palette.TextSecondary
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         startHeader.AddThemeFontSizeOverride("font_size", 15);
         startCol.AddChild(startHeader);
 
-        startCol.AddChild(BuildActionCard(
+        _newEmptyCard = BuildActionCard(
             Loc.T("launcher.new_empty_title"),
             Loc.T("launcher.new_empty_desc"),
             palette.AccentPrimary,
-            () => NewEmptyProjectRequested?.Invoke()));
+            () => NewEmptyProjectRequested?.Invoke());
+        startCol.AddChild(_newEmptyCard);
 
-        startCol.AddChild(BuildActionCard(
+        _starterDemoCard = BuildActionCard(
             Loc.T("launcher.starter_demo_title"),
             Loc.T("launcher.starter_demo_desc"),
             palette.SeveritySuccess,
-            () => StarterDemoRequested?.Invoke()));
+            () => StarterDemoRequested?.Invoke());
+        startCol.AddChild(_starterDemoCard);
 
-        startCol.AddChild(BuildActionCard(
+        _openExistingCard = BuildActionCard(
             Loc.T("launcher.open_existing_title"),
             Loc.T("launcher.open_existing_desc"),
             palette.BorderStrong,
-            () => OpenProjectDialogRequested?.Invoke()));
+            () => OpenProjectDialogRequested?.Invoke());
+        startCol.AddChild(_openExistingCard);
 
         bodyColumns.AddChild(new VSeparator());
 
@@ -176,7 +173,7 @@ public sealed partial class ProjectLauncherOverlay : Control
         {
             Text = Loc.T("launcher.recent_section"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            Modulate = palette.TextSecondary
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         recentHeader.AddThemeFontSizeOverride("font_size", 15);
         recentHeaderRow.AddChild(recentHeader);
@@ -230,6 +227,44 @@ public sealed partial class ProjectLauncherOverlay : Control
         _returnWorkspaceButton.Pressed += () => DismissRequested?.Invoke();
         footerRow.AddChild(_returnWorkspaceButton);
 
+        RefreshTheme(palette);
+        RefreshRecentProjects();
+    }
+
+    public override void _Ready()
+    {
+        WorkspaceThemeManager.ThemeChanged += RefreshTheme;
+    }
+
+    public override void _ExitTree()
+    {
+        WorkspaceThemeManager.ThemeChanged -= RefreshTheme;
+    }
+
+    private void RefreshTheme(WorkspaceThemePalette palette)
+    {
+        _backdrop.Color = new Color(palette.BackgroundBase.R, palette.BackgroundBase.G, palette.BackgroundBase.B, 0.96f);
+        var cardStyle = WorkspaceThemeManager.CreateFlatBox(
+            palette.SurfacePanel,
+            palette.BorderStrong,
+            borderWidth: 1,
+            cornerRadius: 8,
+            padH: 22,
+            padV: 18);
+        cardStyle.ShadowSize = 18;
+        cardStyle.ShadowColor = palette.ShadowColor;
+        _card.AddThemeStyleboxOverride("panel", cardStyle);
+
+        _newEmptyCard.AddThemeStyleboxOverride(
+            "panel",
+            WorkspaceThemeManager.CreateFlatBox(palette.SurfaceElevated, palette.AccentPrimary, borderWidth: 1, cornerRadius: 6, padH: 12, padV: 10));
+        _starterDemoCard.AddThemeStyleboxOverride(
+            "panel",
+            WorkspaceThemeManager.CreateFlatBox(palette.SurfaceElevated, palette.SeveritySuccess, borderWidth: 1, cornerRadius: 6, padH: 12, padV: 10));
+        _openExistingCard.AddThemeStyleboxOverride(
+            "panel",
+            WorkspaceThemeManager.CreateFlatBox(palette.SurfaceElevated, palette.BorderStrong, borderWidth: 1, cornerRadius: 6, padH: 12, padV: 10));
+
         RefreshRecentProjects();
     }
 
@@ -267,7 +302,7 @@ public sealed partial class ProjectLauncherOverlay : Control
             {
                 Text = Loc.T("launcher.recent_empty"),
                 AutowrapMode = TextServer.AutowrapMode.WordSmart,
-                Modulate = palette.TextMuted
+                ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel
             });
             return;
         }
@@ -295,17 +330,19 @@ public sealed partial class ProjectLauncherOverlay : Control
             var nameText = exists
                 ? entry.ProjectName
                 : $"{entry.ProjectName}  {Loc.T("launcher.recent_missing")}";
-            infoCol.AddChild(new Label
+            var nameLbl = new Label
             {
                 Text = nameText,
-                Modulate = exists ? palette.TextPrimary : palette.SeverityWarning,
                 ClipText = true
-            });
+            };
+            if (!exists)
+                nameLbl.ThemeTypeVariation = WorkspaceThemeVariations.WarningLabel;
+            infoCol.AddChild(nameLbl);
 
             infoCol.AddChild(new Label
             {
                 Text = $"{entry.FilePath}  ·  {Loc.Format("launcher.recent_opened_at", entry.LastOpenedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"))}",
-                Modulate = palette.TextMuted,
+                ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel,
                 ClipText = true
             });
 
@@ -362,7 +399,7 @@ public sealed partial class ProjectLauncherOverlay : Control
         {
             Text = description,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = palette.TextMuted
+            ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel
         });
 
         return panel;

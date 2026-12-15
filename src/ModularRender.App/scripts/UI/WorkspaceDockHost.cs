@@ -265,6 +265,8 @@ public sealed partial class WorkspaceDockHost : Control
     {
         if (GetViewport() is Godot.Viewport vp)
             vp.GuiFocusChanged += OnViewportFocusChanged;
+
+        WorkspaceThemeManager.ThemeChanged += OnWorkspaceThemeChanged;
     }
 
     public override void _Input(InputEvent @event)
@@ -294,6 +296,8 @@ public sealed partial class WorkspaceDockHost : Control
 
     public override void _ExitTree()
     {
+        WorkspaceThemeManager.ThemeChanged -= OnWorkspaceThemeChanged;
+
         if (GetViewport() is Godot.Viewport vp)
             vp.GuiFocusChanged -= OnViewportFocusChanged;
 
@@ -1146,16 +1150,48 @@ public sealed partial class WorkspaceDockHost : Control
             : null;
     }
 
+    private void OnWorkspaceThemeChanged(WorkspaceThemePalette palette)
+    {
+        ApplyRailStyle(_leftRailPanel, palette);
+        ApplyRailStyle(_rightRailPanel, palette);
+        ApplyRailStyle(_bottomRailPanel, palette);
+        _leftFlyout.RefreshTheme(palette);
+        _rightFlyout.RefreshTheme(palette);
+        _bottomFlyout.RefreshTheme(palette);
+
+        foreach (var entry in _entries)
+            entry.Frame?.RefreshTheme(palette);
+
+        RebuildRail(DockZone.Left, _leftRailPanel, _leftRailBox);
+        RebuildRail(DockZone.Right, _rightRailPanel, _rightRailBox);
+        RebuildRail(DockZone.Bottom, _bottomRailPanel, _bottomRailBox);
+        QueueRedrawRecursive(this);
+    }
+
+    private static void QueueRedrawRecursive(Node node)
+    {
+        if (node is CanvasItem ci)
+            ci.QueueRedraw();
+
+        foreach (var child in node.GetChildren())
+            QueueRedrawRecursive(child);
+    }
+
+    private static void ApplyRailStyle(PanelContainer panel, WorkspaceThemePalette palette)
+    {
+        panel.AddThemeStyleboxOverride("panel", CreateFlatStyle(palette.SurfaceRail, borderWidth: 1, palette.BorderSubtle));
+    }
+
     private static (PanelContainer Panel, VBoxContainer Box) CreateVerticalRail()
     {
         var palette = WorkspaceThemeManager.CurrentPalette;
         var panel = new PanelContainer
         {
-            CustomMinimumSize = new Vector2(28f, 0f),
+            CustomMinimumSize = new Vector2(30f, 0f),
             SizeFlagsVertical = SizeFlags.ExpandFill,
             Visible = false
         };
-        panel.AddThemeStyleboxOverride("panel", CreateFlatStyle(palette.SurfaceRail, borderWidth: 1, palette.BorderSubtle));
+        ApplyRailStyle(panel, palette);
 
         var box = new VBoxContainer
         {
@@ -1172,11 +1208,11 @@ public sealed partial class WorkspaceDockHost : Control
         var palette = WorkspaceThemeManager.CurrentPalette;
         var panel = new PanelContainer
         {
-            CustomMinimumSize = new Vector2(0f, 28f),
+            CustomMinimumSize = new Vector2(0f, 30f),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             Visible = false
         };
-        panel.AddThemeStyleboxOverride("panel", CreateFlatStyle(palette.SurfaceRail, borderWidth: 1, palette.BorderSubtle));
+        ApplyRailStyle(panel, palette);
 
         var box = new HBoxContainer
         {
@@ -1332,7 +1368,9 @@ public sealed partial class WorkspaceDockHost : Control
     private sealed partial class DockPanelFrame : PanelContainer
     {
         private readonly DockEntry _entry;
+        private readonly PanelContainer _headerPanel;
         private readonly Button _pinButton;
+        private readonly Button _retractButton;
         private readonly MenuButton _dockMenuButton;
 
         public DockPanelFrame(
@@ -1357,18 +1395,18 @@ public sealed partial class WorkspaceDockHost : Control
             AddChild(outerVBox);
 
             var palette = WorkspaceThemeManager.CurrentPalette;
-            var headerPanel = new PanelContainer
+            _headerPanel = new PanelContainer
             {
-                CustomMinimumSize = new Vector2(0f, 26f),
+                CustomMinimumSize = new Vector2(0f, 28f),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                ClipContents = true
+                ClipContents = true,
+                ThemeTypeVariation = WorkspaceThemeVariations.HeaderPanel
             };
-            headerPanel.AddThemeStyleboxOverride("panel", CreateFlatStyle(palette.SurfaceHeader, borderWidth: 1, palette.BorderStrong));
-            outerVBox.AddChild(headerPanel);
+            outerVBox.AddChild(_headerPanel);
 
             var headerRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-            headerRow.AddThemeConstantOverride("separation", 4);
-            headerPanel.AddChild(headerRow);
+            headerRow.AddThemeConstantOverride("separation", 3);
+            _headerPanel.AddChild(headerRow);
 
             var dragHandle = new DockDragTitleHandle(entry, onDragStarted);
             headerRow.AddChild(dragHandle);
@@ -1388,20 +1426,21 @@ public sealed partial class WorkspaceDockHost : Control
 
             _pinButton = new Button
             {
-                Flat = true,
+                ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton,
                 Text = Loc.T("dock.float")
             };
             _pinButton.Pressed += onPinToggled;
             headerRow.AddChild(_pinButton);
 
-            var retractButton = new Button
+            _retractButton = new Button
             {
-                Flat = true,
-                Text = Loc.T("dock.retract"),
-                TooltipText = Loc.T("dock.retract_tooltip")
+                ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton,
+                Text = string.Empty,
+                TooltipText = Loc.T("dock.retract_tooltip"),
+                CustomMinimumSize = new Vector2(24f, 0f)
             };
-            retractButton.Pressed += onRetractRequested;
-            headerRow.AddChild(retractButton);
+            _retractButton.Pressed += onRetractRequested;
+            headerRow.AddChild(_retractButton);
 
             // Wrap panel content in a horizontal-only fallback ScrollContainer so the docked frame
             // never overflows its slot/flyout bounds (keeping header buttons accessible) and exposes
@@ -1420,13 +1459,25 @@ public sealed partial class WorkspaceDockHost : Control
             contentScroll.AddChild(entry.Content);
             outerVBox.AddChild(contentScroll);
 
+            RefreshTheme(palette);
             RefreshHeader();
+        }
+
+        public void RefreshTheme(WorkspaceThemePalette palette)
+        {
+            _dockMenuButton.Icon = WorkspaceIcons.Get(WorkspaceIconKind.DockLayout, palette.TextSecondary, 13);
+            _retractButton.Icon = WorkspaceIcons.Get(WorkspaceIconKind.Minimize, palette.TextSecondary, 13);
+            var isPinned = _entry.State == DockPanelState.Pinned;
+            _pinButton.Icon = WorkspaceIcons.Get(isPinned ? WorkspaceIconKind.Float : WorkspaceIconKind.Pin, palette.TextSecondary, 13);
+            _headerPanel.QueueRedraw();
         }
 
         public void RefreshHeader()
         {
+            var palette = WorkspaceThemeManager.CurrentPalette;
             var isPinned = _entry.State == DockPanelState.Pinned;
             _pinButton.Text = isPinned ? Loc.T("dock.float") : Loc.T("dock.pin");
+            _pinButton.Icon = WorkspaceIcons.Get(isPinned ? WorkspaceIconKind.Float : WorkspaceIconKind.Pin, palette.TextSecondary, 13);
             _pinButton.TooltipText = isPinned
                 ? Loc.T("dock.float_tooltip")
                 : Loc.T("dock.pin_tooltip");
@@ -1477,8 +1528,7 @@ public sealed partial class WorkspaceDockHost : Control
                 CreateFlatStyle(palette.ButtonPressed, borderWidth: 1, palette.AccentHover, cornerRadius: 4));
             preview.AddChild(new Label
             {
-                Text = Loc.Format("dock.drag_preview", _entry.Title),
-                Modulate = palette.TextPrimary
+                Text = Loc.Format("dock.drag_preview", _entry.Title)
             });
             SetDragPreview(preview);
 
@@ -1493,7 +1543,17 @@ public sealed partial class WorkspaceDockHost : Control
             var h = Size.Y;
 
             if (_hovered)
-                DrawRect(new Rect2(Vector2.Zero, Size), palette.AccentSoft, filled: true);
+            {
+                var pillStyle = new StyleBoxFlat
+                {
+                    BgColor = palette.HoverPill,
+                    CornerRadiusTopLeft = 4,
+                    CornerRadiusTopRight = 4,
+                    CornerRadiusBottomLeft = 4,
+                    CornerRadiusBottomRight = 4
+                };
+                DrawStyleBox(pillStyle, new Rect2(new Vector2(1f, 2f), new Vector2(MathF.Max(0f, Size.X - 2f), MathF.Max(0f, Size.Y - 4f))));
+            }
 
             var gripColor = _hovered ? palette.AccentHover : palette.TextMuted;
             var cy = h * 0.5f;
@@ -1600,8 +1660,7 @@ public sealed partial class WorkspaceDockHost : Control
                 CreateFlatStyle(palette.ButtonPressed, borderWidth: 1, palette.AccentHover, cornerRadius: 4));
             preview.AddChild(new Label
             {
-                Text = Loc.Format("dock.drag_preview", _entry.Title),
-                Modulate = palette.TextPrimary
+                Text = Loc.Format("dock.drag_preview", _entry.Title)
             });
             SetDragPreview(preview);
 
@@ -1616,30 +1675,40 @@ public sealed partial class WorkspaceDockHost : Control
             var hasBadge = _entry.BadgeCount > 0;
 
             var bg = isFlyout
-                ? palette.ButtonPressed
+                ? palette.PressedPill
                 : isOpen
-                    ? palette.SurfaceElevated
+                    ? palette.SelectionFill
                     : _hovered
-                        ? palette.ButtonHover
-                        : palette.SurfacePanel;
+                        ? palette.HoverPill
+                        : Colors.Transparent;
 
-            DrawRect(new Rect2(Vector2.Zero, Size), bg, filled: true);
+            if (bg.A > 0.001f)
+            {
+                var pillRect = new Rect2(new Vector2(2f, 2f), new Vector2(MathF.Max(0f, Size.X - 4f), MathF.Max(0f, Size.Y - 4f)));
+                var pillStyle = new StyleBoxFlat
+                {
+                    BgColor = bg,
+                    CornerRadiusTopLeft = 5,
+                    CornerRadiusTopRight = 5,
+                    CornerRadiusBottomLeft = 5,
+                    CornerRadiusBottomRight = 5
+                };
+                DrawStyleBox(pillStyle, pillRect);
+            }
 
-            if (isOpen || _hovered || hasBadge)
+            if (isOpen || hasBadge)
             {
                 var accent = hasBadge && _entry.BadgeColor is Color badgeCol
                     ? badgeCol
                     : isFlyout
                         ? palette.AccentHover
-                        : isOpen
-                            ? palette.AccentPrimary
-                            : palette.BorderStrong;
+                        : palette.AccentPrimary;
 
                 var barRect = _zone switch
                 {
-                    DockZone.Left => new Rect2(0f, 0f, 3f, Size.Y),
-                    DockZone.Right => new Rect2(Size.X - 3f, 0f, 3f, Size.Y),
-                    _ => new Rect2(0f, Size.Y - 3f, Size.X, 3f)
+                    DockZone.Left => new Rect2(1f, 5f, 2.5f, MathF.Max(4f, Size.Y - 10f)),
+                    DockZone.Right => new Rect2(Size.X - 3.5f, 5f, 2.5f, MathF.Max(4f, Size.Y - 10f)),
+                    _ => new Rect2(6f, Size.Y - 3.5f, MathF.Max(4f, Size.X - 12f), 2.5f)
                 };
                 DrawRect(barRect, accent, filled: true);
             }
@@ -1704,14 +1773,7 @@ public sealed partial class WorkspaceDockHost : Control
             ClipContents = true;
             MouseFilter = MouseFilterEnum.Stop;
 
-            var palette = WorkspaceThemeManager.CurrentPalette;
-            var style = CreateFlatStyle(
-                new Color(palette.SurfacePanel.R, palette.SurfacePanel.G, palette.SurfacePanel.B, 0.98f),
-                borderWidth: 2,
-                palette.BorderAccent);
-            style.ShadowSize = 10;
-            style.ShadowColor = new Color(0f, 0f, 0f, 0.45f);
-            AddThemeStyleboxOverride("panel", style);
+            RefreshTheme(WorkspaceThemeManager.CurrentPalette);
 
             _contentSlot = new Control
             {
@@ -1746,6 +1808,18 @@ public sealed partial class WorkspaceDockHost : Control
                 vbox.AddChild(_contentSlot);
                 AddChild(vbox);
             }
+        }
+
+        public void RefreshTheme(WorkspaceThemePalette palette)
+        {
+            var style = CreateFlatStyle(
+                new Color(palette.SurfacePanel.R, palette.SurfacePanel.G, palette.SurfacePanel.B, 0.99f),
+                borderWidth: 1,
+                palette.BorderAccent,
+                cornerRadius: 4);
+            style.ShadowSize = 12;
+            style.ShadowColor = palette.ShadowColor;
+            AddThemeStyleboxOverride("panel", style);
         }
 
         public void ShowFlyout(string panelId, Control frame, float extent)
@@ -2116,11 +2190,24 @@ public sealed partial class WorkspaceDockHost : Control
                 ? palette.AccentHover
                 : _hovered
                     ? palette.BorderAccent
-                    : palette.BorderSubtle;
+                    : palette.SurfaceRail;
             DrawRect(new Rect2(Vector2.Zero, Size), col, filled: true);
 
+            // Crisp 1px divider hairline along the handle center
+            var lineCol = _dragging || _hovered ? palette.AccentHover : palette.BorderSubtle;
+            if (_zone == DockZone.Bottom)
+            {
+                var cy = Size.Y * 0.5f;
+                DrawLine(new Vector2(0f, cy), new Vector2(Size.X, cy), lineCol, 1f);
+            }
+            else
+            {
+                var cx = Size.X * 0.5f;
+                DrawLine(new Vector2(cx, 0f), new Vector2(cx, Size.Y), lineCol, 1f);
+            }
+
             // Subtle centered grip dots
-            var dotCol = _dragging || _hovered ? palette.TextPrimary : palette.TextMuted;
+            var dotCol = _dragging || _hovered ? palette.TextOnAccent : palette.TextMuted;
             if (_zone == DockZone.Bottom)
             {
                 var cx = Size.X * 0.5f;

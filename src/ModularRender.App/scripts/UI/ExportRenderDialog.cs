@@ -332,7 +332,7 @@ public sealed partial class ExportRenderDialog : Window
         _ffmpegStatusLabel = new Label
         {
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = WorkspaceThemeManager.CurrentPalette.SeveritySuccess
+            ThemeTypeVariation = WorkspaceThemeVariations.SuccessLabel
         };
         _ffmpegStatusLabel.AddThemeFontSizeOverride("font_size", 12);
         root.AddChild(_ffmpegStatusLabel);
@@ -350,14 +350,14 @@ public sealed partial class ExportRenderDialog : Window
         var cyclesHeader = new Label
         {
             Text = Loc.T("export.cycles_section_title"),
-            Modulate = WorkspaceThemeManager.CurrentPalette.TextPrimary
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
         };
         _cyclesPanel.AddChild(cyclesHeader);
 
         _cyclesStatusLabel = new Label
         {
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = WorkspaceThemeManager.CurrentPalette.SeverityWarning
+            ThemeTypeVariation = WorkspaceThemeVariations.WarningLabel
         };
         _cyclesStatusLabel.AddThemeFontSizeOverride("font_size", 12);
         _cyclesPanel.AddChild(_cyclesStatusLabel);
@@ -497,7 +497,7 @@ public sealed partial class ExportRenderDialog : Window
         _progressLabel = new Label
         {
             Text = Loc.T("export.ready"),
-            Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary,
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             MaxLinesVisible = 3,
@@ -686,7 +686,7 @@ public sealed partial class ExportRenderDialog : Window
         if (string.IsNullOrWhiteSpace(blenderPath))
         {
             _cyclesStatusLabel.Text = Loc.T("export.cycles_blender_missing");
-            _cyclesStatusLabel.Modulate = palette.SeverityWarning;
+            WorkspaceThemeManager.SetLabelColor(_cyclesStatusLabel, palette.SeverityWarning);
             return;
         }
 
@@ -701,7 +701,7 @@ public sealed partial class ExportRenderDialog : Window
             ? activeCaps.FormatSummary()
             : "GPU: probing...";
         _cyclesStatusLabel.Text = Loc.Format("export.cycles_blender_ready_detail", versionTag, gpuInfo, blenderPath);
-        _cyclesStatusLabel.Modulate = palette.SeveritySuccess;
+        WorkspaceThemeManager.SetLabelColor(_cyclesStatusLabel, palette.SeveritySuccess);
     }
 
     private async void TriggerAsyncBlenderProbe()
@@ -858,7 +858,7 @@ public sealed partial class ExportRenderDialog : Window
         _progressLabel.Text = collapsed;
         _progressLabel.TooltipText = fullMessage;
         var palette = WorkspaceThemeManager.CurrentPalette;
-        _progressLabel.Modulate = isError ? palette.SeverityError : palette.TextSecondary;
+        WorkspaceThemeManager.SetLabelColor(_progressLabel, isError ? palette.SeverityError : palette.TextSecondary);
     }
 
     private void ApplyFpsToUi(int fps)
@@ -953,13 +953,13 @@ public sealed partial class ExportRenderDialog : Window
             if (isCycles)
             {
                 _ffmpegStatusLabel.Text = Loc.T("export.cycles_banner_image_seq");
-                _ffmpegStatusLabel.Modulate = palette.SeveritySuccess;
+                WorkspaceThemeManager.SetLabelColor(_ffmpegStatusLabel, palette.SeveritySuccess);
             }
             else
             {
                 var modeTag = _useAsyncPipeline ? "async multi-threaded save" : "synchronous save";
                 _ffmpegStatusLabel.Text = Loc.Format("export.banner_image_seq_async", modeTag);
-                _ffmpegStatusLabel.Modulate = palette.SeveritySuccess;
+                WorkspaceThemeManager.SetLabelColor(_ffmpegStatusLabel, palette.SeveritySuccess);
             }
         }
         else if (ffmpeg is not null)
@@ -978,12 +978,12 @@ public sealed partial class ExportRenderDialog : Window
                 : "GPU: probing...";
             var pipeInfo = isCycles ? "Cycles PNG -> FFmpeg" : (_useAsyncPipeline ? "async queue" : "sync");
             _ffmpegStatusLabel.Text = Loc.Format("export.ffmpeg_ready_detail", resolvedCodec, pipeInfo, gpuInfo, ffmpeg);
-            _ffmpegStatusLabel.Modulate = palette.SeveritySuccess;
+            WorkspaceThemeManager.SetLabelColor(_ffmpegStatusLabel, palette.SeveritySuccess);
         }
         else
         {
             _ffmpegStatusLabel.Text = Loc.T("export.banner_ffmpeg_missing");
-            _ffmpegStatusLabel.Modulate = palette.SeverityWarning;
+            WorkspaceThemeManager.SetLabelColor(_ffmpegStatusLabel, palette.SeverityWarning);
         }
     }
 

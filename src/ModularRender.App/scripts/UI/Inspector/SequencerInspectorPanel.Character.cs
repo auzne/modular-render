@@ -263,14 +263,14 @@ public sealed partial class SequencerInspectorPanel
         _charBox.AddChild(new Label
         {
             Text = Loc.T("sequencer_inspector.spring_section"),
-            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
         });
 
         _charPhysicsStatusLabel = new Label
         {
             Text = Loc.T("sequencer_inspector.spring_none"),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = new Color(0.68f, 0.76f, 0.84f)
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         _charBox.AddChild(_charPhysicsStatusLabel);
 
@@ -455,14 +455,14 @@ public sealed partial class SequencerInspectorPanel
         _charBox.AddChild(new Label
         {
             Text = Loc.T("sequencer_inspector.contact_section_header"),
-            Modulate = new Color(0.95f, 0.78f, 0.52f)
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
         });
 
         _charContactStatusLabel = new Label
         {
             Text = Loc.T("sequencer_inspector.contact_status_disabled"),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = new Color(0.72f, 0.78f, 0.86f)
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         _charBox.AddChild(_charContactStatusLabel);
 
@@ -579,14 +579,14 @@ public sealed partial class SequencerInspectorPanel
         _charBox.AddChild(new Label
         {
             Text = Loc.T("sequencer_inspector.soft_tissue_section_header"),
-            Modulate = new Color(0.96f, 0.68f, 0.78f)
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
         });
 
         _charSoftTissueStatusLabel = new Label
         {
             Text = Loc.T("sequencer_inspector.soft_tissue_status_disabled_boneless"),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = new Color(0.72f, 0.78f, 0.86f)
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         _charBox.AddChild(_charSoftTissueStatusLabel);
 
@@ -835,7 +835,7 @@ public sealed partial class SequencerInspectorPanel
         _layerPriorityLabel = new Label
         {
             Text = Loc.T("sequencer_inspector.layer_priority_highest"),
-            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+            ThemeTypeVariation = WorkspaceThemeVariations.AccentLabel
         };
         _layerBox.AddChild(MakeRow(Loc.T("sequencer_inspector.layer_priority"), _layerPriorityLabel));
 
@@ -958,14 +958,14 @@ public sealed partial class SequencerInspectorPanel
                 ? $"Baked {activeStatus.BakedFrameCount}f @ {activeStatus.BakedFps:0}Hz"
                 : sm.Enabled ? (enabledChainsCount > 0 ? "Auto-bake pending" : "All parts off") : "Disabled";
             _charPhysicsStatusLabel.Text = Loc.Format("sequencer_inspector.spring_status_detail", activeStatus.SourceFormat, enabledChainsCount, activeStatus.ChainCount, activeStatus.JointCount, activeStatus.ColliderCount, bakeText);
-            _charPhysicsStatusLabel.Modulate = new Color(0.55f, 0.90f, 0.72f);
+            WorkspaceThemeManager.SetLabelColor(_charPhysicsStatusLabel, WorkspaceThemeManager.CurrentPalette.SeveritySuccess);
             _charRebakePhysicsBtn.Disabled = !sm.Enabled || enabledChainsCount == 0;
             RebuildPhysicsChainsTree(activeStatus.Chains, sm);
         }
         else
         {
             _charPhysicsStatusLabel.Text = Loc.T("sequencer_inspector.spring_none_detail");
-            _charPhysicsStatusLabel.Modulate = new Color(0.68f, 0.76f, 0.84f);
+            WorkspaceThemeManager.SetLabelColor(_charPhysicsStatusLabel, WorkspaceThemeManager.CurrentPalette.TextSecondary);
             _charRebakePhysicsBtn.Disabled = true;
             _currentPhysicsChains = [];
             _charPhysicsChainsSection.Visible = false;
@@ -998,15 +998,16 @@ public sealed partial class SequencerInspectorPanel
         _charContactKnockdownDurSpin.Editable = !contact.HoldKnockdownUntilEnd;
         _charContactIgnoreSyncCheck.ButtonPressed = contact.IgnoreSyncedPartners;
 
+        var palette = WorkspaceThemeManager.CurrentPalette;
         if (!contact.Enabled)
         {
             _charContactStatusLabel.Text = Loc.T("sequencer_inspector.contact_status_disabled");
-            _charContactStatusLabel.Modulate = new Color(0.68f, 0.76f, 0.84f);
+            WorkspaceThemeManager.SetLabelColor(_charContactStatusLabel, palette.TextSecondary);
         }
         else if (_project.CharacterTracks.Count < 2)
         {
             _charContactStatusLabel.Text = Loc.T("sequencer_inspector.contact_status_single");
-            _charContactStatusLabel.Modulate = new Color(0.95f, 0.80f, 0.42f);
+            WorkspaceThemeManager.SetLabelColor(_charContactStatusLabel, palette.SeverityWarning);
         }
         else if (physStatus is SecondaryMotionActorStatus csParent && csParent.ContactPhysicsStatus.IsBaked)
         {
@@ -1020,18 +1021,18 @@ public sealed partial class SequencerInspectorPanel
                     cs.RecoilCount,
                     cs.KnockdownCount,
                     cs.SceneImpactCount);
-                _charContactStatusLabel.Modulate = new Color(0.98f, 0.72f, 0.42f);
+                WorkspaceThemeManager.SetLabelColor(_charContactStatusLabel, palette.SeverityWarning);
             }
             else
             {
                 _charContactStatusLabel.Text = Loc.Format("sequencer_inspector.contact_status_baked_none", cs.SceneImpactCount);
-                _charContactStatusLabel.Modulate = new Color(0.55f, 0.90f, 0.72f);
+                WorkspaceThemeManager.SetLabelColor(_charContactStatusLabel, palette.SeveritySuccess);
             }
         }
         else
         {
             _charContactStatusLabel.Text = Loc.T("sequencer_inspector.contact_status_pending");
-            _charContactStatusLabel.Modulate = new Color(0.86f, 0.84f, 0.62f);
+            WorkspaceThemeManager.SetLabelColor(_charContactStatusLabel, palette.TextSecondary);
         }
 
         var st = track.SoftTissue ?? new CharacterSoftTissueSettings();
@@ -1059,7 +1060,7 @@ public sealed partial class SequencerInspectorPanel
             _charSoftTissueStatusLabel.Text = stStatus.DiscoveredBoneCount > 0
                 ? Loc.Format("sequencer_inspector.soft_tissue_status_disabled_bones", stStatus.DiscoveredBoneCount)
                 : Loc.T("sequencer_inspector.soft_tissue_status_disabled_boneless");
-            _charSoftTissueStatusLabel.Modulate = new Color(0.68f, 0.76f, 0.84f);
+            WorkspaceThemeManager.SetLabelColor(_charSoftTissueStatusLabel, palette.TextSecondary);
         }
         else if (stStatus.IsBaked)
         {
@@ -1101,12 +1102,12 @@ public sealed partial class SequencerInspectorPanel
                     stStatus.ColliderContactCount);
             }
 
-            _charSoftTissueStatusLabel.Modulate = new Color(0.96f, 0.72f, 0.82f);
+            WorkspaceThemeManager.SetLabelColor(_charSoftTissueStatusLabel, palette.SeveritySuccess);
         }
         else
         {
             _charSoftTissueStatusLabel.Text = Loc.T("sequencer_inspector.soft_tissue_status_pending");
-            _charSoftTissueStatusLabel.Modulate = new Color(0.86f, 0.84f, 0.62f);
+            WorkspaceThemeManager.SetLabelColor(_charSoftTissueStatusLabel, palette.SeverityWarning);
         }
 
         RebuildSoftTissueBonesTree(stStatus.Bones ?? [], st);
@@ -1468,7 +1469,7 @@ public sealed partial class SequencerInspectorPanel
         _charPhysicsChainsTree.Visible = _physicsChainsExpanded;
         _charPhysicsChainsSection.Modulate = settings.Enabled
             ? Colors.White
-            : new Color(0.70f, 0.72f, 0.76f, 0.85f);
+            : new Color(1f, 1f, 1f, 0.68f);
 
         var prevSuppress = _suppressEvents;
         _suppressEvents = true;

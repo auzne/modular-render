@@ -22,7 +22,7 @@ public sealed class PlaybackLockUiHelper
             Text = text,
             Visible = false,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = WorkspaceThemeManager.CurrentPalette.SeverityWarning
+            ThemeTypeVariation = WorkspaceThemeVariations.WarningLabel
         };
     }
 

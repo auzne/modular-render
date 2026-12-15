@@ -295,13 +295,14 @@ public sealed partial class TimelineSequencerPanel
                 var cueRowBox = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
                 cueCell.AddChild(cueRowBox);
 
-                cueRowBox.AddChild(new Label
+                var cueLbl = new Label
                 {
                     Text = Loc.Format("timeline.parts_physics_row", ct.StateCues.Count),
                     SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                    ClipText = true,
-                    Modulate = new Color(0.56f, 0.88f, 0.84f)
-                });
+                    ClipText = true
+                };
+                WorkspaceThemeManager.SetLabelColor(cueLbl, palette.TimelineHeaderTextParts);
+                cueRowBox.AddChild(cueLbl);
 
                 var addCueMiniBtn = new Button
                 {
@@ -324,17 +325,18 @@ public sealed partial class TimelineSequencerPanel
             {
                 var ragRowSelected = _selection.Kind == SequencerSelectionKind.CharacterRagdollSpan &&
                                      string.Equals(_selection.TrackId, ct.TrackId, StringComparison.Ordinal);
-                var ragCell = CreateHeaderCell(TrackRowHeight, ragRowSelected ? palette.ButtonPressed : new Color(0.22f, 0.16f, 0.14f));
+                var ragCell = CreateHeaderCell(TrackRowHeight, ragRowSelected ? palette.ButtonPressed : palette.TimelineHeaderBgRagdoll);
                 var ragRowBox = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
                 ragCell.AddChild(ragRowBox);
 
-                ragRowBox.AddChild(new Label
+                var ragLbl = new Label
                 {
                     Text = Loc.Format("timeline.ragdoll_row", ct.RagdollSpans.Count),
                     SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                    ClipText = true,
-                    Modulate = new Color(0.98f, 0.72f, 0.46f)
-                });
+                    ClipText = true
+                };
+                WorkspaceThemeManager.SetLabelColor(ragLbl, palette.TimelineHeaderTextRagdoll);
+                ragRowBox.AddChild(ragLbl);
 
                 var addRagMiniBtn = new Button
                 {
@@ -370,13 +372,14 @@ public sealed partial class TimelineSequencerPanel
             var syncCell = CreateHeaderCell(TrackRowHeight, palette.SurfaceElevated);
             var syncRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
             syncCell.AddChild(syncRow);
-            syncRow.AddChild(new Label
+            var syncLbl = new Label
             {
                 Text = Loc.T("timeline.sync_row_label"),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                Modulate = palette.SeverityInfo,
                 ClipText = true
-            });
+            };
+            WorkspaceThemeManager.SetLabelColor(syncLbl, palette.SeverityInfo);
+            syncRow.AddChild(syncLbl);
             _headersColumn.AddChild(syncCell);
             rows.Add(new SequencerRowDescriptor(SequencerRowKind.SyncGroup, "sync_locks"));
         }
@@ -452,7 +455,7 @@ public sealed partial class TimelineSequencerPanel
             var capturedSceneryId = scenery.SceneryId;
             var isSelectedScenery = _selection.Kind == SequencerSelectionKind.SceneScenery &&
                                     string.Equals(_selection.ItemId, scenery.SceneryId, StringComparison.Ordinal);
-            var scCell = CreateHeaderCell(TrackRowHeight, isSelectedScenery ? palette.ButtonPressed : new Color(0.14f, 0.20f, 0.17f));
+            var scCell = CreateHeaderCell(TrackRowHeight, isSelectedScenery ? palette.ButtonPressed : palette.TimelineHeaderBgScenery);
             var scRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
             scCell.AddChild(scRow);
 
@@ -463,9 +466,10 @@ public sealed partial class TimelineSequencerPanel
                 Alignment = HorizontalAlignment.Left,
                 ClipText = true,
                 Flat = !isSelectedScenery,
-                Modulate = new Color(0.56f, 0.94f, 0.74f),
                 TooltipText = Loc.Format("timeline.scenery_row_tooltip", scenery.DisplayName, scenery.AssetPath)
             };
+            scBtn.AddThemeColorOverride("font_color", palette.TimelineHeaderTextScenery);
+            scBtn.AddThemeColorOverride("font_hover_color", palette.TimelineHeaderTextScenery);
             scBtn.Pressed += () =>
             {
                 ApplySelection(new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: capturedSceneryId));
@@ -514,7 +518,7 @@ public sealed partial class TimelineSequencerPanel
 
         // Camera Track Row
         {
-            var camCell = CreateHeaderCell(TrackRowHeight, new Color(0.17f, 0.16f, 0.22f));
+            var camCell = CreateHeaderCell(TrackRowHeight, palette.TimelineHeaderBgCamera);
             var rowBox = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
             camCell.AddChild(rowBox);
 
@@ -522,9 +526,9 @@ public sealed partial class TimelineSequencerPanel
             {
                 Text = _project.CameraTrack.Enabled ? "Camera (Director)" : "Camera [Bypassed]",
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                Modulate = new Color(0.92f, 0.80f, 0.98f),
                 ClipText = true
             };
+            WorkspaceThemeManager.SetLabelColor(label, palette.TimelineHeaderTextCamera);
             rowBox.AddChild(label);
             _headersColumn.AddChild(camCell);
             rows.Add(new SequencerRowDescriptor(SequencerRowKind.Camera, _project.CameraTrack.TrackId));
@@ -532,7 +536,7 @@ public sealed partial class TimelineSequencerPanel
 
         // Environment / Lookbook Row
         {
-            var envCell = CreateHeaderCell(TrackRowHeight, new Color(0.18f, 0.18f, 0.15f));
+            var envCell = CreateHeaderCell(TrackRowHeight, palette.TimelineHeaderBgEnvironment);
             var rowBox = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
             envCell.AddChild(rowBox);
 
@@ -544,9 +548,10 @@ public sealed partial class TimelineSequencerPanel
                 Alignment = HorizontalAlignment.Left,
                 ClipText = true,
                 Flat = true,
-                Modulate = new Color(0.98f, 0.88f, 0.56f),
                 TooltipText = Loc.T("timeline.lookbook_row_tooltip")
             };
+            envBtn.AddThemeColorOverride("font_color", palette.TimelineHeaderTextEnvironment);
+            envBtn.AddThemeColorOverride("font_hover_color", palette.TimelineHeaderTextEnvironment);
             envBtn.Pressed += () =>
             {
                 ApplySelection(new SequencerSelection(SequencerSelectionKind.EnvironmentDefault));
@@ -562,7 +567,7 @@ public sealed partial class TimelineSequencerPanel
             var capturedTrackId = audioTrack.TrackId;
             var isSelectedAudio = _selection.Kind == SequencerSelectionKind.AudioTrack &&
                                   string.Equals(_selection.TrackId, audioTrack.TrackId, StringComparison.Ordinal);
-            var audCell = CreateHeaderCell(TrackRowHeight, isSelectedAudio ? palette.ButtonPressed : new Color(0.14f, 0.19f, 0.18f));
+            var audCell = CreateHeaderCell(TrackRowHeight, isSelectedAudio ? palette.ButtonPressed : palette.TimelineHeaderBgAudio);
             var rowBox = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
             audCell.AddChild(rowBox);
 
@@ -573,9 +578,10 @@ public sealed partial class TimelineSequencerPanel
                 Alignment = HorizontalAlignment.Left,
                 ClipText = true,
                 Flat = !isSelectedAudio,
-                Modulate = new Color(0.64f, 0.94f, 0.86f),
                 TooltipText = Loc.Format("timeline.audio_row_tooltip", audioTrack.Name)
             };
+            audBtn.AddThemeColorOverride("font_color", palette.TimelineHeaderTextAudio);
+            audBtn.AddThemeColorOverride("font_hover_color", palette.TimelineHeaderTextAudio);
             audBtn.Pressed += () =>
             {
                 ApplySelection(new SequencerSelection(SequencerSelectionKind.AudioTrack, TrackId: capturedTrackId));
@@ -638,12 +644,13 @@ public sealed partial class TimelineSequencerPanel
 
     private static PanelContainer CreateHeaderCell(float height, Color bgColor)
     {
+        var palette = WorkspaceThemeManager.CurrentPalette;
         var style = new StyleBoxFlat
         {
             BgColor = bgColor,
             BorderWidthBottom = 1,
             BorderWidthRight = 1,
-            BorderColor = new Color(0.24f, 0.27f, 0.32f),
+            BorderColor = palette.BorderSubtle,
             ContentMarginLeft = 6,
             ContentMarginRight = 4,
             ContentMarginTop = 2,
@@ -669,17 +676,18 @@ public sealed partial class TimelineSequencerPanel
         var isSelected = _selection.Kind == SequencerSelectionKind.TransformCue &&
                          _selection.TargetKind == targetKind &&
                          string.Equals(_selection.TrackId, ownerId, StringComparison.Ordinal);
-        var cell = CreateHeaderCell(TrackRowHeight, isSelected ? palette.ButtonPressed : new Color(0.14f, 0.20f, 0.26f));
+        var cell = CreateHeaderCell(TrackRowHeight, isSelected ? palette.ButtonPressed : palette.TimelineHeaderBgTransform);
         var box = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         cell.AddChild(box);
 
-        box.AddChild(new Label
+        var tfLbl = new Label
         {
             Text = Loc.Format("timeline.transform_row", cueCount),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            ClipText = true,
-            Modulate = new Color(0.56f, 0.88f, 0.98f)
-        });
+            ClipText = true
+        };
+        WorkspaceThemeManager.SetLabelColor(tfLbl, palette.TimelineHeaderTextTransform);
+        box.AddChild(tfLbl);
 
         var addBtn = new Button
         {

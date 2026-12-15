@@ -54,7 +54,7 @@ public sealed partial class NotificationsDockPanel : PanelContainer
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             ClipText = true,
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
-            Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         });
 
         var markReadBtn = new Button { Text = Loc.T("notifications.mark_read") };
@@ -79,6 +79,18 @@ public sealed partial class NotificationsDockPanel : PanelContainer
 
         RebuildList();
     }
+
+    public override void _Ready()
+    {
+        WorkspaceThemeManager.ThemeChanged += OnWorkspaceThemeChanged;
+    }
+
+    public override void _ExitTree()
+    {
+        WorkspaceThemeManager.ThemeChanged -= OnWorkspaceThemeChanged;
+    }
+
+    private void OnWorkspaceThemeChanged(WorkspaceThemePalette _) => RebuildList();
 
     public event Action<int>? UnreadCountChanged;
 
@@ -157,19 +169,19 @@ public sealed partial class NotificationsDockPanel : PanelContainer
             {
                 Text = Loc.T("notifications.empty"),
                 AutowrapMode = TextServer.AutowrapMode.WordSmart,
-                Modulate = palette.TextMuted
+                ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel
             });
             return;
         }
 
         foreach (var item in _items)
         {
-            var accent = item.Level switch
+            var (accent, iconKind) = item.Level switch
             {
-                NotificationLevel.Success => palette.SeveritySuccess,
-                NotificationLevel.Warning => palette.SeverityWarning,
-                NotificationLevel.Error => palette.SeverityError,
-                _ => palette.SeverityInfo
+                NotificationLevel.Success => (palette.SeveritySuccess, WorkspaceIconKind.SeveritySuccess),
+                NotificationLevel.Warning => (palette.SeverityWarning, WorkspaceIconKind.SeverityWarning),
+                NotificationLevel.Error => (palette.SeverityError, WorkspaceIconKind.SeverityError),
+                _ => (palette.SeverityInfo, WorkspaceIconKind.SeverityInfo)
             };
 
             var card = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -179,27 +191,36 @@ public sealed partial class NotificationsDockPanel : PanelContainer
                     item.IsUnread ? palette.SurfaceElevated : palette.SurfacePanel,
                     item.IsUnread ? accent : palette.BorderSubtle,
                     borderWidth: 1,
-                    cornerRadius: 3,
-                    padH: 8,
-                    padV: 5));
+                    cornerRadius: 6,
+                    padH: 10,
+                    padV: 6));
 
             var row = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            row.AddThemeConstantOverride("separation", 8);
             card.AddChild(row);
+
+            row.AddChild(new TextureRect
+            {
+                Texture = WorkspaceIcons.Get(iconKind, accent, 15),
+                StretchMode = TextureRect.StretchModeEnum.KeepCentered,
+                SizeFlagsVertical = SizeFlags.ShrinkCenter
+            });
 
             var textCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
             row.AddChild(textCol);
 
-            textCol.AddChild(new Label
+            var titleLbl = new Label
             {
-                Text = $"{item.Title}  [{item.Timestamp:HH:mm:ss}]",
-                Modulate = accent
-            });
+                Text = $"{item.Title}  [{item.Timestamp:HH:mm:ss}]"
+            };
+            WorkspaceThemeManager.SetLabelColor(titleLbl, accent);
+            textCol.AddChild(titleLbl);
 
             textCol.AddChild(new Label
             {
                 Text = item.Detail,
                 AutowrapMode = TextServer.AutowrapMode.WordSmart,
-                Modulate = palette.TextSecondary
+                ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
             });
 
             if (!string.IsNullOrWhiteSpace(item.RevealPath))

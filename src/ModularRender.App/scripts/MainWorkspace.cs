@@ -118,12 +118,16 @@ public partial class MainWorkspace : Control
 
     private Button? _undoButton;
     private Button? _redoButton;
+    private Button? _settingsButton;
     private Button? _tierFlipButton;
     private Label? _statusLabel;
+    private bool _lastStatusWasError;
     private Button? _playPauseButton;
+    private Button? _restartButton;
     private CheckBox? _loopCheck;
     private CheckBox? _ghostsCheck;
     private Button? _cameraModeButton;
+    private Button? _resetOrbitButton;
     private HSlider? _scrubSlider;
     private Label? _timeLabel;
     private Label? _activeReadoutLabel;
@@ -161,6 +165,7 @@ public partial class MainWorkspace : Control
 
         Loc.Initialize(appSettings.LocaleCode);
         WorkspaceThemeManager.ApplyTo(this);
+        WorkspaceThemeManager.ThemeChanged += OnWorkspaceThemeChanged;
 
         _appVersion = ProjectSettings.GetSetting("application/config/version", "0.20.0").AsString();
         GD.Print($"Modular Render v{_appVersion} initialized (ModularAnimation schema v{ModularAnimation.CurrentSchemaVersion}).");
@@ -187,6 +192,11 @@ public partial class MainWorkspace : Control
             _isPlaying = false;
             RunCliRenderAndQuit(parsedCli);
         }
+    }
+
+    public override void _ExitTree()
+    {
+        WorkspaceThemeManager.ThemeChanged -= OnWorkspaceThemeChanged;
     }
 
     public override void _Notification(int what)

@@ -173,7 +173,7 @@ public sealed partial class PackCreatorDialog : Window
         var leftCol = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         mainSplit.AddChild(leftCol);
 
-        leftCol.AddChild(new Label { Text = Loc.T("pack_creator.pack_metadata"), Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover });
+        leftCol.AddChild(new Label { Text = Loc.T("pack_creator.pack_metadata"), ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel });
         var metaGrid = new GridContainer { Columns = 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         leftCol.AddChild(metaGrid);
 
@@ -191,7 +191,7 @@ public sealed partial class PackCreatorDialog : Window
         {
             Text = Loc.T("pack_creator.animations"),
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
         });
 
         var addAnimBtn = new Button { Text = "+" };
@@ -226,7 +226,7 @@ public sealed partial class PackCreatorDialog : Window
         var rightCol = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         rightScroll.AddChild(rightCol);
 
-        rightCol.AddChild(new Label { Text = Loc.T("pack_creator.selected_anim"), Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover });
+        rightCol.AddChild(new Label { Text = Loc.T("pack_creator.selected_anim"), ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel });
         var animGrid = new GridContainer { Columns = 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         rightCol.AddChild(animGrid);
 
@@ -262,7 +262,7 @@ public sealed partial class PackCreatorDialog : Window
             Visible = false,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         animGrid.AddChild(_inheritsStatusLabel);
 
@@ -333,7 +333,7 @@ public sealed partial class PackCreatorDialog : Window
         {
             Text = Loc.T("pack_creator.clip_overrides_header"),
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
         });
         var addOverrideBtn = new Button { Text = Loc.T("pack_creator.add_clip_override") };
         addOverrideBtn.Pressed += AddClipOverrideToSelectedDraft;
@@ -350,7 +350,7 @@ public sealed partial class PackCreatorDialog : Window
         {
             Text = Loc.T("pack_creator.validation_report"),
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
         });
         _importAfterExportCheck = new CheckBox
         {
@@ -796,16 +796,17 @@ public sealed partial class PackCreatorDialog : Window
         var currentAnim = _selectedAnimIndex < normalized.Count ? normalized[_selectedAnimIndex] : null;
         var resolvedBase = ResolveBasePreviewAnimation(d, manifest.PackId, resolution.ResolvedAnimations);
 
+        var palette = WorkspaceThemeManager.CurrentPalette;
         _inheritsStatusLabel.Visible = true;
         if (currentAnim is not null && resolution.IssuesByAnimationId.TryGetValue(currentAnim.Id, out var issue))
         {
             _inheritsStatusLabel.Text = Loc.Format("pack_creator.inherits_status_error", issue.Message);
-            _inheritsStatusLabel.Modulate = new Color(0.96f, 0.42f, 0.42f);
+            WorkspaceThemeManager.SetLabelColor(_inheritsStatusLabel, palette.SeverityError);
         }
         else if (resolvedBase is not null)
         {
             _inheritsStatusLabel.Text = Loc.Format("pack_creator.inherits_status_resolved", resolvedBase.EffectiveDisplayName);
-            _inheritsStatusLabel.Modulate = new Color(0.42f, 0.89f, 0.60f);
+            WorkspaceThemeManager.SetLabelColor(_inheritsStatusLabel, palette.SeveritySuccess);
 
             _mainFileEdit.PlaceholderText = resolvedBase.Main is not null
                 ? Loc.Format("pack_creator.inherited_placeholder", resolvedBase.Main.File)
@@ -851,7 +852,7 @@ public sealed partial class PackCreatorDialog : Window
         else
         {
             _inheritsStatusLabel.Text = Loc.Format("pack_creator.inherits_status_missing", d.InheritsFrom.Trim());
-            _inheritsStatusLabel.Modulate = new Color(0.96f, 0.72f, 0.25f);
+            WorkspaceThemeManager.SetLabelColor(_inheritsStatusLabel, palette.SeverityWarning);
         }
     }
 
@@ -913,7 +914,7 @@ public sealed partial class PackCreatorDialog : Window
             {
                 Text = Loc.T("pack_creator.clip_overrides_empty"),
                 AutowrapMode = TextServer.AutowrapMode.WordSmart,
-                Modulate = WorkspaceThemeManager.CurrentPalette.TextMuted
+                ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel
             });
             return;
         }

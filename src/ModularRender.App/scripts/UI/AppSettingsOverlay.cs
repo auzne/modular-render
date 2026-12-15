@@ -23,6 +23,9 @@ public sealed partial class AppSettingsOverlay : Control
     private readonly string _runningMethodRaw;
     private readonly string _startupLocaleCode;
 
+    private readonly ColorRect _backdrop;
+    private readonly PanelContainer _card;
+    private readonly PanelContainer _sidebarPanel;
     private readonly Button _graphicsTabBtn;
     private readonly Button _workspaceTabBtn;
     private readonly Button _exportTabBtn;
@@ -88,34 +91,25 @@ public sealed partial class AppSettingsOverlay : Control
         var palette = WorkspaceThemeManager.CurrentPalette;
 
         // Dimmed backdrop covering the workspace or launcher underneath
-        var backdrop = new ColorRect
+        _backdrop = new ColorRect
         {
-            Color = new Color(0.03f, 0.04f, 0.06f, 0.80f),
+            Color = palette.SurfaceOverlayBackdrop,
             MouseFilter = MouseFilterEnum.Stop
         };
-        backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        AddChild(backdrop);
+        _backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddChild(_backdrop);
 
         var center = new CenterContainer { MouseFilter = MouseFilterEnum.Stop };
         center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(center);
 
-        var card = new PanelContainer
+        _card = new PanelContainer
         {
             CustomMinimumSize = new Vector2(880, 580),
             SizeFlagsHorizontal = SizeFlags.ShrinkCenter,
             SizeFlagsVertical = SizeFlags.ShrinkCenter
         };
-        card.AddThemeStyleboxOverride(
-            "panel",
-            WorkspaceThemeManager.CreateFlatBox(
-                palette.SurfacePanel,
-                palette.BorderStrong,
-                borderWidth: 1,
-                cornerRadius: 8,
-                padH: 24,
-                padV: 20));
-        center.AddChild(card);
+        center.AddChild(_card);
 
         var rootVBox = new VBoxContainer
         {
@@ -123,7 +117,7 @@ public sealed partial class AppSettingsOverlay : Control
             SizeFlagsVertical = SizeFlags.ExpandFill
         };
         rootVBox.AddThemeConstantOverride("separation", 14);
-        card.AddChild(rootVBox);
+        _card.AddChild(rootVBox);
 
         // 1. Header
         var headerRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -136,8 +130,7 @@ public sealed partial class AppSettingsOverlay : Control
 
         var titleLabel = new Label
         {
-            Text = Loc.T("settings.title"),
-            Modulate = palette.TextPrimary
+            Text = Loc.T("settings.title")
         };
         titleLabel.AddThemeFontSizeOverride("font_size", 24);
         titleCol.AddChild(titleLabel);
@@ -145,7 +138,7 @@ public sealed partial class AppSettingsOverlay : Control
         var subtitleLabel = new Label
         {
             Text = Loc.T("settings.subtitle"),
-            Modulate = palette.TextSecondary
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         titleCol.AddChild(subtitleLabel);
 
@@ -161,14 +154,14 @@ public sealed partial class AppSettingsOverlay : Control
         {
             Text = Loc.Format("launcher.version_badge", _appVersion),
             HorizontalAlignment = HorizontalAlignment.Right,
-            Modulate = palette.TextMuted
+            ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel
         });
 
         _activeRendererLabel = new Label
         {
             Text = FormatActiveRendererBadge(),
             HorizontalAlignment = HorizontalAlignment.Right,
-            Modulate = palette.AccentHover
+            ThemeTypeVariation = WorkspaceThemeVariations.AccentLabel
         };
         metaCol.AddChild(_activeRendererLabel);
 
@@ -183,21 +176,13 @@ public sealed partial class AppSettingsOverlay : Control
         bodyRow.AddThemeConstantOverride("separation", 18);
         rootVBox.AddChild(bodyRow);
 
-        var sidebarPanel = new PanelContainer
+        _sidebarPanel = new PanelContainer
         {
             CustomMinimumSize = new Vector2(205, 0),
-            SizeFlagsVertical = SizeFlags.ExpandFill
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            ThemeTypeVariation = WorkspaceThemeVariations.CardPanel
         };
-        sidebarPanel.AddThemeStyleboxOverride(
-            "panel",
-            WorkspaceThemeManager.CreateFlatBox(
-                palette.SurfaceElevated,
-                palette.BorderSubtle,
-                borderWidth: 1,
-                cornerRadius: 6,
-                padH: 8,
-                padV: 10));
-        bodyRow.AddChild(sidebarPanel);
+        bodyRow.AddChild(_sidebarPanel);
 
         var sidebarVBox = new VBoxContainer
         {
@@ -205,7 +190,7 @@ public sealed partial class AppSettingsOverlay : Control
             SizeFlagsVertical = SizeFlags.ExpandFill
         };
         sidebarVBox.AddThemeConstantOverride("separation", 6);
-        sidebarPanel.AddChild(sidebarVBox);
+        _sidebarPanel.AddChild(sidebarVBox);
 
         _graphicsTabBtn = CreateCategoryButton(Loc.T("settings.cat_graphics"));
         _workspaceTabBtn = CreateCategoryButton(Loc.T("settings.cat_workspace"));
@@ -223,7 +208,7 @@ public sealed partial class AppSettingsOverlay : Control
         {
             Text = Loc.T("settings.saved_automatically"),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = palette.TextMuted
+            ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel
         };
         settingsPathHint.AddThemeFontSizeOverride("font_size", 11);
         sidebarVBox.AddChild(settingsPathHint);
@@ -264,21 +249,13 @@ public sealed partial class AppSettingsOverlay : Control
         _restartBanner = new PanelContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            ThemeTypeVariation = WorkspaceThemeVariations.WarningBannerPanel,
             Visible = false
         };
-        _restartBanner.AddThemeStyleboxOverride(
-            "panel",
-            WorkspaceThemeManager.CreateFlatBox(
-                new Color(0.24f, 0.19f, 0.08f, 1.0f),
-                palette.SeverityWarning,
-                borderWidth: 1,
-                cornerRadius: 5,
-                padH: 12,
-                padV: 8));
         _restartBannerLabel = new Label
         {
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = palette.SeverityWarning
+            ThemeTypeVariation = WorkspaceThemeVariations.WarningLabel
         };
         _restartBanner.AddChild(_restartBannerLabel);
         graphicsBox.AddChild(_restartBanner);
@@ -383,21 +360,13 @@ public sealed partial class AppSettingsOverlay : Control
         _localeRestartBanner = new PanelContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            ThemeTypeVariation = WorkspaceThemeVariations.WarningBannerPanel,
             Visible = false
         };
-        _localeRestartBanner.AddThemeStyleboxOverride(
-            "panel",
-            WorkspaceThemeManager.CreateFlatBox(
-                new Color(0.24f, 0.19f, 0.08f, 1.0f),
-                palette.SeverityWarning,
-                borderWidth: 1,
-                cornerRadius: 5,
-                padH: 12,
-                padV: 8));
         _localeRestartBannerLabel = new Label
         {
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = palette.SeverityWarning
+            ThemeTypeVariation = WorkspaceThemeVariations.WarningLabel
         };
         _localeRestartBanner.AddChild(_localeRestartBannerLabel);
         workspaceBox.AddChild(_localeRestartBanner);
@@ -469,7 +438,7 @@ public sealed partial class AppSettingsOverlay : Control
         _ffmpegDetectLabel = new Label
         {
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = palette.TextMuted
+            ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel
         };
         _ffmpegDetectLabel.AddThemeFontSizeOverride("font_size", 12);
         ffmpegBox.AddChild(_ffmpegDetectLabel);
@@ -506,7 +475,7 @@ public sealed partial class AppSettingsOverlay : Control
         _blenderDetectLabel = new Label
         {
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = palette.TextMuted
+            ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel
         };
         _blenderDetectLabel.AddThemeFontSizeOverride("font_size", 12);
         blenderBox.AddChild(_blenderDetectLabel);
@@ -572,17 +541,9 @@ public sealed partial class AppSettingsOverlay : Control
         {
             Text = Loc.T("settings.restart_now"),
             TooltipText = Loc.T("settings.restart_now_tooltip"),
+            ThemeTypeVariation = WorkspaceThemeVariations.AccentButton,
             Visible = false
         };
-        _restartNowButton.AddThemeStyleboxOverride(
-            "normal",
-            WorkspaceThemeManager.CreateFlatBox(
-                palette.AccentSoft,
-                palette.BorderAccent,
-                borderWidth: 1,
-                cornerRadius: 4,
-                padH: 12,
-                padV: 5));
         _restartNowButton.Pressed += () => RestartRequested?.Invoke();
         footerRow.AddChild(_restartNowButton);
 
@@ -590,8 +551,42 @@ public sealed partial class AppSettingsOverlay : Control
         closeBtn.Pressed += HideSettings;
         footerRow.AddChild(closeBtn);
 
+        RefreshTheme(palette);
         SelectCategory(0);
         SyncUiFromSettings(_store.Current);
+    }
+
+    public override void _Ready()
+    {
+        WorkspaceThemeManager.ThemeChanged += RefreshTheme;
+    }
+
+    public override void _ExitTree()
+    {
+        WorkspaceThemeManager.ThemeChanged -= RefreshTheme;
+    }
+
+    private void RefreshTheme(WorkspaceThemePalette palette)
+    {
+        _backdrop.Color = palette.SurfaceOverlayBackdrop;
+        var cardStyle = WorkspaceThemeManager.CreateFlatBox(
+            palette.SurfacePanel,
+            palette.BorderStrong,
+            borderWidth: 1,
+            cornerRadius: 8,
+            padH: 24,
+            padV: 20);
+        cardStyle.ShadowSize = 18;
+        cardStyle.ShadowColor = palette.ShadowColor;
+        _card.AddThemeStyleboxOverride("panel", cardStyle);
+
+        UpdateToolStatusLabels();
+    }
+
+    private void UpdateToolStatusLabels()
+    {
+        UpdateFfmpegStatusLabel(_ffmpegPathEdit.Text);
+        UpdateBlenderStatusLabel(_blenderPathEdit.Text);
     }
 
     public event Action<AppSettings>? SettingsChanged;
@@ -828,17 +823,17 @@ public sealed partial class AppSettingsOverlay : Control
                 ? $"  |  GPU encoders: {caps.FormatSummary()}"
                 : "  |  GPU encoders: probing...";
             _ffmpegDetectLabel.Text = $"{Loc.Format("settings.ffmpeg_detected", resolved)}{gpuSuffix}";
-            _ffmpegDetectLabel.Modulate = palette.SeveritySuccess;
+            WorkspaceThemeManager.SetLabelColor(_ffmpegDetectLabel, palette.SeveritySuccess);
         }
         else if (!string.IsNullOrWhiteSpace(configuredPath))
         {
             _ffmpegDetectLabel.Text = Loc.T("settings.ffmpeg_invalid");
-            _ffmpegDetectLabel.Modulate = palette.SeverityWarning;
+            WorkspaceThemeManager.SetLabelColor(_ffmpegDetectLabel, palette.SeverityWarning);
         }
         else
         {
             _ffmpegDetectLabel.Text = Loc.T("settings.ffmpeg_not_found");
-            _ffmpegDetectLabel.Modulate = palette.SeverityWarning;
+            WorkspaceThemeManager.SetLabelColor(_ffmpegDetectLabel, palette.SeverityWarning);
         }
     }
 
@@ -849,17 +844,17 @@ public sealed partial class AppSettingsOverlay : Control
         if (resolved is not null)
         {
             _blenderDetectLabel.Text = Loc.Format("settings.blender_detected", resolved);
-            _blenderDetectLabel.Modulate = palette.SeveritySuccess;
+            WorkspaceThemeManager.SetLabelColor(_blenderDetectLabel, palette.SeveritySuccess);
         }
         else if (!string.IsNullOrWhiteSpace(configuredPath))
         {
             _blenderDetectLabel.Text = Loc.T("settings.blender_invalid");
-            _blenderDetectLabel.Modulate = palette.SeverityWarning;
+            WorkspaceThemeManager.SetLabelColor(_blenderDetectLabel, palette.SeverityWarning);
         }
         else
         {
             _blenderDetectLabel.Text = Loc.T("settings.blender_not_found");
-            _blenderDetectLabel.Modulate = palette.TextMuted;
+            WorkspaceThemeManager.SetLabelColor(_blenderDetectLabel, palette.TextMuted);
         }
     }
 
@@ -1066,51 +1061,22 @@ public sealed partial class AppSettingsOverlay : Control
 
     private static Button CreateCategoryButton(string text)
     {
-        var palette = WorkspaceThemeManager.CurrentPalette;
-        var btn = new Button
+        return new Button
         {
             Text = text,
             ToggleMode = true,
+            ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton,
             Alignment = HorizontalAlignment.Left,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             CustomMinimumSize = new Vector2(0, 34)
         };
-        btn.AddThemeStyleboxOverride(
-            "normal",
-            WorkspaceThemeManager.CreateFlatBox(
-                Colors.Transparent,
-                Colors.Transparent,
-                borderWidth: 0,
-                cornerRadius: 4,
-                padH: 10,
-                padV: 6));
-        btn.AddThemeStyleboxOverride(
-            "hover",
-            WorkspaceThemeManager.CreateFlatBox(
-                palette.ButtonHover,
-                palette.BorderSubtle,
-                borderWidth: 1,
-                cornerRadius: 4,
-                padH: 10,
-                padV: 6));
-        btn.AddThemeStyleboxOverride(
-            "pressed",
-            WorkspaceThemeManager.CreateFlatBox(
-                palette.AccentSoft,
-                palette.BorderAccent,
-                borderWidth: 1,
-                cornerRadius: 4,
-                padH: 10,
-                padV: 6));
-        return btn;
     }
 
     private static Label MakeSectionHeader(string text)
     {
         var label = new Label
         {
-            Text = text,
-            Modulate = WorkspaceThemeManager.CurrentPalette.TextPrimary
+            Text = text
         };
         label.AddThemeFontSizeOverride("font_size", 16);
         return label;
@@ -1118,17 +1084,11 @@ public sealed partial class AppSettingsOverlay : Control
 
     private static Control MakeSettingRow(string labelText, string description, Control control)
     {
-        var palette = WorkspaceThemeManager.CurrentPalette;
-        var panel = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        panel.AddThemeStyleboxOverride(
-            "panel",
-            WorkspaceThemeManager.CreateFlatBox(
-                palette.SurfaceElevated,
-                palette.BorderSubtle,
-                borderWidth: 1,
-                cornerRadius: 5,
-                padH: 12,
-                padV: 10));
+        var panel = new PanelContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            ThemeTypeVariation = WorkspaceThemeVariations.CardPanel
+        };
 
         var vbox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         vbox.AddThemeConstantOverride("separation", 6);
@@ -1136,8 +1096,7 @@ public sealed partial class AppSettingsOverlay : Control
 
         var title = new Label
         {
-            Text = labelText,
-            Modulate = palette.TextPrimary
+            Text = labelText
         };
         title.AddThemeFontSizeOverride("font_size", 13);
         vbox.AddChild(title);
@@ -1148,7 +1107,7 @@ public sealed partial class AppSettingsOverlay : Control
         {
             Text = description,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = palette.TextMuted
+            ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel
         };
         desc.AddThemeFontSizeOverride("font_size", 11);
         vbox.AddChild(desc);

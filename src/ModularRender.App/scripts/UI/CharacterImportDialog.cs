@@ -78,7 +78,7 @@ public sealed partial class CharacterImportDialog : Window
         {
             Text = Loc.T("char_import.description"),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         });
 
         var fileRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -135,7 +135,7 @@ public sealed partial class CharacterImportDialog : Window
         root.AddChild(new Label
         {
             Text = Loc.T("char_import.rig_inspection"),
-            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
         });
 
         _rigReportLabel = new RichTextLabel

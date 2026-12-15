@@ -220,7 +220,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         {
             Text = Loc.T("browser.preview_hint"),
             ClipText = true,
-            Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         previewVBox.AddChild(_previewCaption);
 
@@ -243,6 +243,18 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
         Refresh();
     }
+
+    public override void _Ready()
+    {
+        WorkspaceThemeManager.ThemeChanged += OnWorkspaceThemeChanged;
+    }
+
+    public override void _ExitTree()
+    {
+        WorkspaceThemeManager.ThemeChanged -= OnWorkspaceThemeChanged;
+    }
+
+    private void OnWorkspaceThemeChanged(WorkspaceThemePalette _) => Refresh();
 
     public event Action<PackCharacterAsset>? ApplyCharacterToActiveRequested;
     public event Action<PackCharacterAsset>? SpawnCharacterTrackRequested;
@@ -470,7 +482,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             _listBox.AddChild(new Label
             {
                 Text = Loc.Format("browser.missing_motions_header", missingMotions.Count),
-                Modulate = WorkspaceThemeManager.CurrentPalette.SeverityWarning
+                ThemeTypeVariation = WorkspaceThemeVariations.WarningLabel
             });
 
             foreach (var missing in missingMotions)
@@ -488,7 +500,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                     Text = Loc.Format("browser.missing_label", missing.DisplayName),
                     SizeFlagsHorizontal = SizeFlags.ExpandFill,
                     ClipText = true,
-                    Modulate = WorkspaceThemeManager.CurrentPalette.SeverityWarning
+                    ThemeTypeVariation = WorkspaceThemeVariations.WarningLabel
                 });
 
                 var locateBtn = new Button
@@ -512,7 +524,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                     Text = $"{missing.FormatLabel} • {missing.FilePath}",
                     ClipText = true,
                     TooltipText = missing.FilePath,
-                    Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+                    ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
                 });
 
                 _listBox.AddChild(card);
@@ -538,7 +550,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             _listBox.AddChild(new Label
             {
                 Text = Loc.T("browser.no_matches"),
-                Modulate = WorkspaceThemeManager.CurrentPalette.TextMuted
+                ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel
             });
             return;
         }
@@ -563,11 +575,10 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 Text = $"{anim.EffectiveDisplayName}",
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 ClipText = true,
-                MouseFilter = MouseFilterEnum.Ignore,
-                Modulate = string.Equals(_selectedItemId, anim.Id, StringComparison.Ordinal)
-                    ? WorkspaceThemeManager.CurrentPalette.AccentHover
-                    : WorkspaceThemeManager.CurrentPalette.TextPrimary
+                MouseFilter = MouseFilterEnum.Ignore
             };
+            if (string.Equals(_selectedItemId, anim.Id, StringComparison.Ordinal))
+                title.ThemeTypeVariation = WorkspaceThemeVariations.AccentLabel;
             topRow.AddChild(title);
 
             var addBtn = new Button { Text = "+", TooltipText = Loc.Format("browser.add_anim_graph_tooltip", anim.EffectiveDisplayName) };
@@ -619,10 +630,11 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 inheritsSuffix = " | " + Loc.Format("browser.inherits_badge", baseLabel);
             }
 
+            var palette = WorkspaceThemeManager.CurrentPalette;
             var metaText = $"[{anim.GroupId}] {anim.EntryStance ?? "any"}->{anim.EffectiveExitStance ?? "any"}{partsSuffix}{inheritsSuffix}{bodyTypesSuffix}{bodyHint}";
             var metaColor = bodyMatch == BodyTypeMatchStatus.SuggestionMismatch
-                ? new Color(0.95f, 0.78f, 0.36f)
-                : WorkspaceThemeManager.CurrentPalette.TextSecondary;
+                ? palette.SeverityWarning
+                : palette.TextSecondary;
 
             if (selectedGraphAnim is not null && !string.Equals(selectedGraphAnim.Id, anim.Id, StringComparison.Ordinal))
             {
@@ -632,21 +644,22 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                     metaText += $" | {score.ShortBadge}";
                     metaColor = score.Rating switch
                     {
-                        PoseContinuityRating.Smooth => new Color(0.45f, 0.88f, 0.62f),
-                        PoseContinuityRating.MinorPop => new Color(0.95f, 0.78f, 0.34f),
-                        PoseContinuityRating.HardCut => new Color(0.95f, 0.45f, 0.42f),
+                        PoseContinuityRating.Smooth => palette.SeveritySuccess,
+                        PoseContinuityRating.MinorPop => palette.SeverityWarning,
+                        PoseContinuityRating.HardCut => palette.SeverityError,
                         _ => metaColor
                     };
                 }
             }
 
-            cardVBox.AddChild(new Label
+            var metaLbl = new Label
             {
                 Text = metaText,
-                Modulate = metaColor,
                 ClipText = true,
                 MouseFilter = MouseFilterEnum.Ignore
-            });
+            };
+            WorkspaceThemeManager.SetLabelColor(metaLbl, metaColor);
+            cardVBox.AddChild(metaLbl);
 
             card.TooltipText = Loc.Format("browser.anim_card_tooltip", anim.Id);
             _listBox.AddChild(card);
@@ -699,7 +712,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             _listBox.AddChild(new Label
             {
                 Text = Loc.T("browser.no_characters"),
-                Modulate = WorkspaceThemeManager.CurrentPalette.TextMuted
+                ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel
             });
             return;
         }
@@ -709,7 +722,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             _listBox.AddChild(new Label
             {
                 Text = Loc.Format("browser.imported_chars_header", importedChars.Length),
-                Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+                ThemeTypeVariation = WorkspaceThemeVariations.AccentLabel
             });
 
             foreach (var record in importedChars)
@@ -741,18 +754,18 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 vbox.AddChild(top);
 
                 var titleText = fileExists ? record.DisplayName : $"{record.DisplayName} (Missing)";
-                top.AddChild(new Label
+            var charTitleLbl = new Label
                 {
                     Text = titleText,
                     SizeFlagsHorizontal = SizeFlags.ExpandFill,
                     ClipText = true,
-                    MouseFilter = MouseFilterEnum.Ignore,
-                    Modulate = !fileExists
-                        ? WorkspaceThemeManager.CurrentPalette.SeverityWarning
-                        : string.Equals(_selectedItemId, record.Id, StringComparison.Ordinal)
-                            ? WorkspaceThemeManager.CurrentPalette.AccentHover
-                            : WorkspaceThemeManager.CurrentPalette.TextPrimary
-                });
+                    MouseFilter = MouseFilterEnum.Ignore
+                };
+                if (!fileExists)
+                    charTitleLbl.ThemeTypeVariation = WorkspaceThemeVariations.WarningLabel;
+                else if (string.Equals(_selectedItemId, record.Id, StringComparison.Ordinal))
+                    charTitleLbl.ThemeTypeVariation = WorkspaceThemeVariations.AccentLabel;
+                top.AddChild(charTitleLbl);
 
                 if (fileExists)
                 {
@@ -800,7 +813,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                     Text = $"{formatPart}{scalePart}  •  {Path.GetFileName(record.FilePath)}",
                     ClipText = true,
                     TooltipText = record.FilePath,
-                    Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary,
+                    ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel,
                     MouseFilter = MouseFilterEnum.Ignore
                 };
                 vbox.AddChild(detailLabel);
@@ -813,7 +826,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 _listBox.AddChild(new Label
                 {
                     Text = Loc.T("browser.pack_chars_header"),
-                    Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+                    ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
                 });
             }
         }
@@ -837,16 +850,16 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             var top = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Pass };
             vbox.AddChild(top);
 
-            top.AddChild(new Label
+            var charNameLbl = new Label
             {
                 Text = asset.Entry.DisplayName,
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 ClipText = true,
-                MouseFilter = MouseFilterEnum.Ignore,
-                Modulate = string.Equals(_selectedItemId, asset.Id, StringComparison.Ordinal)
-                    ? WorkspaceThemeManager.CurrentPalette.AccentHover
-                    : WorkspaceThemeManager.CurrentPalette.TextPrimary
-            });
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+            if (string.Equals(_selectedItemId, asset.Id, StringComparison.Ordinal))
+                charNameLbl.ThemeTypeVariation = WorkspaceThemeVariations.AccentLabel;
+            top.AddChild(charNameLbl);
 
             var applyBtn = new Button
             {
@@ -870,7 +883,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 {
                     Text = asset.Entry.Description,
                     AutowrapMode = TextServer.AutowrapMode.WordSmart,
-                    Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary,
+                    ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel,
                     MouseFilter = MouseFilterEnum.Ignore
                 });
             }
@@ -924,7 +937,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             _listBox.AddChild(new Label
             {
                 Text = Loc.Format("browser.imported_props_header", importedProps.Length),
-                Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+                ThemeTypeVariation = WorkspaceThemeVariations.AccentLabel
             });
 
             foreach (var record in importedProps)
@@ -956,18 +969,18 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 vbox.AddChild(top);
 
                 var titleText = fileExists ? record.DisplayName : $"{record.DisplayName} (Missing)";
-                top.AddChild(new Label
+            var charTitleLbl = new Label
                 {
                     Text = titleText,
                     SizeFlagsHorizontal = SizeFlags.ExpandFill,
                     ClipText = true,
-                    MouseFilter = MouseFilterEnum.Ignore,
-                    Modulate = !fileExists
-                        ? WorkspaceThemeManager.CurrentPalette.SeverityWarning
-                        : string.Equals(_selectedItemId, record.Id, StringComparison.Ordinal)
-                            ? WorkspaceThemeManager.CurrentPalette.AccentHover
-                            : WorkspaceThemeManager.CurrentPalette.TextPrimary
-                });
+                    MouseFilter = MouseFilterEnum.Ignore
+                };
+                if (!fileExists)
+                    charTitleLbl.ThemeTypeVariation = WorkspaceThemeVariations.WarningLabel;
+                else if (string.Equals(_selectedItemId, record.Id, StringComparison.Ordinal))
+                    charTitleLbl.ThemeTypeVariation = WorkspaceThemeVariations.AccentLabel;
+                top.AddChild(charTitleLbl);
 
                 if (fileExists)
                 {
@@ -1015,7 +1028,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                     Text = $"{rolePart} • {formatPart} • {Path.GetFileName(record.FilePath)}",
                     ClipText = true,
                     TooltipText = record.FilePath,
-                    Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary,
+                    ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel,
                     MouseFilter = MouseFilterEnum.Ignore
                 });
 
@@ -1025,7 +1038,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             _listBox.AddChild(new Label
             {
                 Text = Loc.T("browser.builtin_props_header"),
-                Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+                ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
             });
         }
 
@@ -1076,7 +1089,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             {
                 Text = desc,
                 AutowrapMode = TextServer.AutowrapMode.WordSmart,
-                Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary,
+                ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel,
                 MouseFilter = MouseFilterEnum.Ignore
             });
 
@@ -1143,8 +1156,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             {
                 Text = $"{pack.Name}  v{pack.Version}",
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                ClipText = true,
-                Modulate = WorkspaceThemeManager.CurrentPalette.TextPrimary
+                ClipText = true
             });
 
             if (!isBuiltin && remembered is not null)
@@ -1174,7 +1186,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             vbox.AddChild(new Label
             {
                 Text = Loc.Format("browser.pack_meta_line", pack.PackId, pack.Animations.Count, pack.Characters.Count, pack.License ?? Loc.T("common.custom")),
-                Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover,
+                ThemeTypeVariation = WorkspaceThemeVariations.AccentLabel,
                 ClipText = true
             });
             if (remembered is not null)
@@ -1184,7 +1196,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                     Text = Loc.Format("browser.remembered_file", Path.GetFileName(remembered.FilePath)),
                     TooltipText = remembered.FilePath,
                     ClipText = true,
-                    Modulate = WorkspaceThemeManager.CurrentPalette.TextMuted
+                    ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel
                 });
             }
             if (!string.IsNullOrWhiteSpace(pack.Description))
@@ -1193,7 +1205,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 {
                     Text = pack.Description,
                     AutowrapMode = TextServer.AutowrapMode.WordSmart,
-                    Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+                    ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
                 });
             }
 
@@ -1238,7 +1250,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                     Text = Loc.Format("browser.missing_label", record.DisplayName),
                     SizeFlagsHorizontal = SizeFlags.ExpandFill,
                     ClipText = true,
-                    Modulate = WorkspaceThemeManager.CurrentPalette.SeverityWarning
+                    ThemeTypeVariation = WorkspaceThemeVariations.WarningLabel
                 });
 
                 var locateBtn = new Button
@@ -1262,7 +1274,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                     Text = $"{record.PackId} • {record.FilePath}",
                     ClipText = true,
                     TooltipText = record.FilePath,
-                    Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+                    ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
                 });
 
                 _listBox.AddChild(card);
@@ -1701,7 +1713,6 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             preview.AddChild(new Label
             {
                 Text = $"[{_animation.GroupId}] {_animation.EffectiveDisplayName}",
-                Modulate = palette.TextPrimary,
                 MouseFilter = MouseFilterEnum.Ignore
             });
             SetDragPreview(preview);

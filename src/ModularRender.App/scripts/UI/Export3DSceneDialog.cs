@@ -146,7 +146,7 @@ public sealed partial class Export3DSceneDialog : Window
         _backendStatusLabel = new Label
         {
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = new Color(0.66f, 0.78f, 0.88f)
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         _backendStatusLabel.AddThemeFontSizeOverride("font_size", 12);
         root.AddChild(_backendStatusLabel);
@@ -253,7 +253,7 @@ public sealed partial class Export3DSceneDialog : Window
         _progressLabel = new Label
         {
             Text = Loc.T("export3d.ready"),
-            Modulate = new Color(0.8f, 0.85f, 0.92f),
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             MaxLinesVisible = 3,
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
@@ -363,11 +363,12 @@ public sealed partial class Export3DSceneDialog : Window
 
     private void UpdateBackendStatus()
     {
+        var palette = WorkspaceThemeManager.CurrentPalette;
         var backend = GetSelectedBackend();
         if (backend == Scene3DExportBackend.Native)
         {
             _backendStatusLabel.Text = Loc.T("export3d.status_native");
-            _backendStatusLabel.Modulate = new Color(0.56f, 0.90f, 0.70f);
+            WorkspaceThemeManager.SetLabelColor(_backendStatusLabel, palette.SeveritySuccess);
             return;
         }
 
@@ -375,12 +376,12 @@ public sealed partial class Export3DSceneDialog : Window
         if (string.IsNullOrWhiteSpace(blenderPath))
         {
             _backendStatusLabel.Text = Loc.T("export3d.status_blender_missing");
-            _backendStatusLabel.Modulate = new Color(0.98f, 0.56f, 0.48f);
+            WorkspaceThemeManager.SetLabelColor(_backendStatusLabel, palette.SeverityError);
         }
         else
         {
             _backendStatusLabel.Text = Loc.Format("export3d.status_blender_found", blenderPath);
-            _backendStatusLabel.Modulate = new Color(0.56f, 0.90f, 0.70f);
+            WorkspaceThemeManager.SetLabelColor(_backendStatusLabel, palette.SeveritySuccess);
         }
     }
 

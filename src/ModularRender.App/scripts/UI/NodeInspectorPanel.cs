@@ -96,8 +96,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
 
         rootVBox.AddChild(new Label
         {
-            Text = Loc.T("inspector.title"),
-            Modulate = WorkspaceThemeManager.CurrentPalette.TextPrimary
+            Text = Loc.T("inspector.title")
         });
 
         _playbackLockBanner = PlaybackLockUiHelper.CreateLockBanner("Playback running — pause to edit nodes");
@@ -107,20 +106,20 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         {
             Text = Loc.T("inspector.empty"),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = WorkspaceThemeManager.CurrentPalette.TextMuted
+            ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel
         };
         rootVBox.AddChild(_emptyLabel);
 
         _contentBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         rootVBox.AddChild(_contentBox);
 
-        _nodeTitleLabel = new Label { Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover };
+        _nodeTitleLabel = new Label { ThemeTypeVariation = WorkspaceThemeVariations.AccentLabel };
         _contentBox.AddChild(_nodeTitleLabel);
 
         _nodeMetaLabel = new Label
         {
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         _contentBox.AddChild(_nodeMetaLabel);
 
@@ -201,7 +200,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         _contentBox.AddChild(new Label
         {
             Text = Loc.T("inspector.prop_anchor_section"),
-            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
         });
 
         _propAnchorOption = new OptionButton();
@@ -237,7 +236,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         {
             Text = Loc.T("inspector.custom_params_title"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            Modulate = WorkspaceThemeManager.CurrentPalette.SeveritySuccess
+            ThemeTypeVariation = WorkspaceThemeVariations.SuccessLabel
         });
         _resetCustomParamsButton = new Button
         {
@@ -258,13 +257,13 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         _linkSection.AddChild(new Label
         {
             Text = Loc.T("inspector.outgoing_link_title"),
-            Modulate = WorkspaceThemeManager.CurrentPalette.SeverityWarning
+            ThemeTypeVariation = WorkspaceThemeVariations.WarningLabel
         });
 
         _linkStatusLabel = new Label
         {
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         _linkSection.AddChild(_linkStatusLabel);
 

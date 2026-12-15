@@ -53,7 +53,7 @@ public sealed partial class CustomShaderInspectorSection : VBoxContainer
             Text = targetKind == CustomShaderTargetKind.Environment
                 ? Loc.T("custom_shader.post_section_header")
                 : Loc.T("custom_shader.section_header"),
-            Modulate = new Color(0.68f, 0.88f, 0.98f)
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
         };
         AddChild(_headerLabel);
 
@@ -87,7 +87,7 @@ public sealed partial class CustomShaderInspectorSection : VBoxContainer
         {
             Text = Loc.T("custom_shader.empty_hint"),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = new Color(0.66f, 0.74f, 0.82f)
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         AddChild(_emptyLabel);
 
@@ -238,16 +238,17 @@ public sealed partial class CustomShaderInspectorSection : VBoxContainer
         {
             AutowrapMode = TextServer.AutowrapMode.WordSmart
         };
+        var palette = WorkspaceThemeManager.CurrentPalette;
         if (status.IsCompiled)
         {
             var editableCount = status.ParsedUniforms.Count(u => !u.IsEngineScreenTexture);
             statusLabel.Text = Loc.Format("custom_shader.status_ok", status.ShaderType ?? "?", editableCount);
-            statusLabel.Modulate = new Color(0.55f, 0.90f, 0.72f);
+            WorkspaceThemeManager.SetLabelColor(statusLabel, palette.SeveritySuccess);
         }
         else
         {
             statusLabel.Text = Loc.Format("custom_shader.status_error", status.ErrorMessage ?? "Invalid shader");
-            statusLabel.Modulate = new Color(0.96f, 0.48f, 0.48f);
+            WorkspaceThemeManager.SetLabelColor(statusLabel, palette.SeverityError);
         }
         box.AddChild(statusLabel);
 
@@ -276,7 +277,7 @@ public sealed partial class CustomShaderInspectorSection : VBoxContainer
             var timeLabel = new Label
             {
                 Text = Loc.T("custom_shader.uniform_time_auto"),
-                Modulate = new Color(0.65f, 0.80f, 0.92f)
+                ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
             };
             return MakeRow(uniform.Name, timeLabel);
         }
@@ -573,7 +574,7 @@ public sealed partial class CustomShaderInspectorSection : VBoxContainer
             {
                 Text = Loc.T("custom_shader.code_dialog_hint"),
                 AutowrapMode = TextServer.AutowrapMode.WordSmart,
-                Modulate = new Color(0.75f, 0.84f, 0.92f)
+                ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
             });
 
             _codeEdit = new CodeEdit

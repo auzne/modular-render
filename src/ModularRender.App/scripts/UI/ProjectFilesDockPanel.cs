@@ -78,6 +78,7 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
         toolbar.AddThemeConstantOverride("separation", 4);
         root.AddChild(toolbar);
 
+        var palette = WorkspaceThemeManager.CurrentPalette;
         _searchEdit = new LineEdit
         {
             PlaceholderText = Loc.T("files_dock.filter_placeholder"),
@@ -99,7 +100,9 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
 
         var expandBtn = new Button
         {
-            Text = "+",
+            Text = string.Empty,
+            ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton,
+            Icon = WorkspaceIcons.Get(WorkspaceIconKind.Plus, palette.TextSecondary, 13),
             TooltipText = Loc.T("files_dock.expand_all")
         };
         expandBtn.Pressed += () => SetAllGroupsCollapsed(false);
@@ -107,7 +110,9 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
 
         var collapseBtn = new Button
         {
-            Text = "-",
+            Text = string.Empty,
+            ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton,
+            Icon = WorkspaceIcons.Get(WorkspaceIconKind.Minus, palette.TextSecondary, 13),
             TooltipText = Loc.T("files_dock.collapse_all")
         };
         collapseBtn.Pressed += () => SetAllGroupsCollapsed(true);
@@ -116,6 +121,8 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
         var refreshBtn = new Button
         {
             Text = Loc.T("files_dock.refresh"),
+            ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton,
+            Icon = WorkspaceIcons.Get(WorkspaceIconKind.Refresh, palette.TextSecondary, 13),
             TooltipText = Loc.T("files_dock.refresh_tooltip")
         };
         refreshBtn.Pressed += RefreshFromLastContext;
@@ -126,7 +133,7 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
             Text = Loc.T("files_dock.zero_files"),
             ClipText = true,
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
-            Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         root.AddChild(_summaryLabel);
 
@@ -152,6 +159,18 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
         _contextMenu.IdPressed += OnContextMenuIdPressed;
         AddChild(_contextMenu);
     }
+
+    public override void _Ready()
+    {
+        WorkspaceThemeManager.ThemeChanged += OnWorkspaceThemeChanged;
+    }
+
+    public override void _ExitTree()
+    {
+        WorkspaceThemeManager.ThemeChanged -= OnWorkspaceThemeChanged;
+    }
+
+    private void OnWorkspaceThemeChanged(WorkspaceThemePalette _) => RebuildTree();
 
     public event Action<int, int>? FileCountsChanged;
 
@@ -224,7 +243,7 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
         var palette = WorkspaceThemeManager.CurrentPalette;
         var groupColor = palette.AccentHover;
         var pathColor = palette.TextSecondary;
-        var missingColor = new Color(0.95f, 0.45f, 0.45f);
+        var missingColor = palette.SeverityError;
 
         foreach (var category in CategoryOrder)
         {
@@ -303,14 +322,14 @@ public sealed partial class ProjectFilesDockPanel : PanelContainer
             _summaryLabel.Text = hasFilter
                 ? $"Showing {visibleCount} of {_snapshot.TotalCount} file(s) · {_snapshot.MissingCount} missing"
                 : $"{_snapshot.TotalCount} project file(s) · {_snapshot.MissingCount} missing";
-            _summaryLabel.Modulate = missingColor;
+            WorkspaceThemeManager.SetLabelColor(_summaryLabel, missingColor);
         }
         else
         {
             _summaryLabel.Text = hasFilter
                 ? $"Showing {visibleCount} of {_snapshot.TotalCount} file(s)"
                 : $"{_snapshot.TotalCount} project file(s)";
-            _summaryLabel.Modulate = palette.TextSecondary;
+            WorkspaceThemeManager.SetLabelColor(_summaryLabel, palette.TextSecondary);
         }
     }
 

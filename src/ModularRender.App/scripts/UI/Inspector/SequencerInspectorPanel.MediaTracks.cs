@@ -196,7 +196,7 @@ public sealed partial class SequencerInspectorPanel
         _camKeyframesInfoLabel = new Label
         {
             Text = Loc.T("sequencer_inspector.cam_keyframes_zero"),
-            Modulate = new Color(0.75f, 0.88f, 0.96f)
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         _camKeyframesBox.AddChild(_camKeyframesInfoLabel);
 
@@ -360,7 +360,7 @@ public sealed partial class SequencerInspectorPanel
         _audioBox.AddChild(new Label
         {
             Text = Loc.T("sequencer_inspector.lipsync_section"),
-            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
         });
 
         _audioLipSyncModeOption = new OptionButton();

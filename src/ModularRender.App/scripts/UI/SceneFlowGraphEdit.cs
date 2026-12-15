@@ -53,8 +53,13 @@ public sealed partial class SceneFlowGraphEdit : Control
     private readonly List<SceneFlowEdgeVisual> _edges = [];
     private readonly HashSet<string> _selectedNodeIds = new(StringComparer.Ordinal);
 
+    private readonly PanelContainer _toolbarPanel;
+    private readonly Button _zoomOutBtn;
     private readonly Button _zoomResetBtn;
+    private readonly Button _zoomInBtn;
+    private readonly Button _fitBtn;
     private readonly Button _snapBtn;
+    private readonly Button _arrangeBtn;
 
     private Vector2 _panOffset = new(24f, 52f);
     private float _zoom = 1.0f;
@@ -94,50 +99,42 @@ public sealed partial class SceneFlowGraphEdit : Control
         SizeFlagsVertical = SizeFlags.ExpandFill;
 
         // Floating compact toolbar at top-left
-        var toolbarPanel = new PanelContainer
+        _toolbarPanel = new PanelContainer
         {
             Position = new Vector2(8f, 8f),
             MouseFilter = MouseFilterEnum.Stop
         };
-        var p = WorkspaceThemeManager.CurrentPalette;
-        toolbarPanel.AddThemeStyleboxOverride(
-            "panel",
-            WorkspaceThemeManager.CreateFlatBox(
-                new Color(p.SurfacePanel.R, p.SurfacePanel.G, p.SurfacePanel.B, 0.92f),
-                p.BorderSubtle,
-                borderWidth: 1,
-                cornerRadius: 4,
-                padH: 4,
-                padV: 3));
-        AddChild(toolbarPanel);
+        AddChild(_toolbarPanel);
 
         var hbox = new HBoxContainer();
-        hbox.AddThemeConstantOverride("separation", 4);
-        toolbarPanel.AddChild(hbox);
+        hbox.AddThemeConstantOverride("separation", 3);
+        _toolbarPanel.AddChild(hbox);
 
-        var zoomOutBtn = new Button { Text = "-", CustomMinimumSize = new Vector2(26, 0), FocusMode = FocusModeEnum.None };
-        zoomOutBtn.Pressed += () => ApplyZoomAroundCenter(0.85f);
-        hbox.AddChild(zoomOutBtn);
+        _zoomOutBtn = new Button { Text = string.Empty, ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton, CustomMinimumSize = new Vector2(26, 0), FocusMode = FocusModeEnum.None };
+        _zoomOutBtn.Pressed += () => ApplyZoomAroundCenter(0.85f);
+        hbox.AddChild(_zoomOutBtn);
 
-        _zoomResetBtn = new Button { Text = "100%", CustomMinimumSize = new Vector2(52, 0), FocusMode = FocusModeEnum.None };
+        _zoomResetBtn = new Button { Text = "100%", ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton, CustomMinimumSize = new Vector2(48, 0), FocusMode = FocusModeEnum.None };
         _zoomResetBtn.Pressed += ResetZoom;
         hbox.AddChild(_zoomResetBtn);
 
-        var zoomInBtn = new Button { Text = "+", CustomMinimumSize = new Vector2(26, 0), FocusMode = FocusModeEnum.None };
-        zoomInBtn.Pressed += () => ApplyZoomAroundCenter(1.18f);
-        hbox.AddChild(zoomInBtn);
+        _zoomInBtn = new Button { Text = string.Empty, ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton, CustomMinimumSize = new Vector2(26, 0), FocusMode = FocusModeEnum.None };
+        _zoomInBtn.Pressed += () => ApplyZoomAroundCenter(1.18f);
+        hbox.AddChild(_zoomInBtn);
 
-        var fitBtn = new Button
+        _fitBtn = new Button
         {
             Text = Loc.T("map.fit"),
+            ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton,
             FocusMode = FocusModeEnum.None
         };
-        fitBtn.Pressed += FitToNodes;
-        hbox.AddChild(fitBtn);
+        _fitBtn.Pressed += FitToNodes;
+        hbox.AddChild(_fitBtn);
 
         _snapBtn = new Button
         {
             Text = Loc.T("graph.snap_grid"),
+            ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton,
             ToggleMode = true,
             ButtonPressed = _snapEnabled,
             FocusMode = FocusModeEnum.None
@@ -149,14 +146,47 @@ public sealed partial class SceneFlowGraphEdit : Control
         };
         hbox.AddChild(_snapBtn);
 
-        var arrangeBtn = new Button
+        _arrangeBtn = new Button
         {
             Text = Loc.T("graph.arrange_vertical"),
+            ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton,
             TooltipText = Loc.T("graph.arrange_vertical_tooltip"),
             FocusMode = FocusModeEnum.None
         };
-        arrangeBtn.Pressed += () => ArrangeVerticalRequested?.Invoke();
-        hbox.AddChild(arrangeBtn);
+        _arrangeBtn.Pressed += () => ArrangeVerticalRequested?.Invoke();
+        hbox.AddChild(_arrangeBtn);
+
+        RefreshTheme(WorkspaceThemeManager.CurrentPalette);
+    }
+
+    public override void _Ready()
+    {
+        WorkspaceThemeManager.ThemeChanged += RefreshTheme;
+    }
+
+    public override void _ExitTree()
+    {
+        WorkspaceThemeManager.ThemeChanged -= RefreshTheme;
+    }
+
+    private void RefreshTheme(WorkspaceThemePalette p)
+    {
+        var style = WorkspaceThemeManager.CreateFlatBox(
+            new Color(p.SurfaceElevated.R, p.SurfaceElevated.G, p.SurfaceElevated.B, 0.94f),
+            p.BorderSubtle,
+            borderWidth: 1,
+            cornerRadius: 6,
+            padH: 4,
+            padV: 3);
+        style.ShadowSize = 6;
+        style.ShadowColor = p.ShadowColor;
+        _toolbarPanel.AddThemeStyleboxOverride("panel", style);
+        _zoomOutBtn.Icon = WorkspaceIcons.Get(WorkspaceIconKind.Minus, p.TextSecondary, 13);
+        _zoomInBtn.Icon = WorkspaceIcons.Get(WorkspaceIconKind.Plus, p.TextSecondary, 13);
+        _fitBtn.Icon = WorkspaceIcons.Get(WorkspaceIconKind.FitView, p.TextSecondary, 13);
+        _snapBtn.Icon = WorkspaceIcons.Get(WorkspaceIconKind.SnapGrid, p.TextSecondary, 13);
+        _arrangeBtn.Icon = WorkspaceIcons.Get(WorkspaceIconKind.ArrangeVertical, p.TextSecondary, 13);
+        QueueRedraw();
     }
 
     public Func<Variant, bool>? CanDropAnimationCallback { get; set; }
@@ -783,7 +813,7 @@ public sealed partial class SceneFlowGraphEdit : Control
         var canvasRect = new Rect2(Vector2.Zero, Size);
 
         // 1. Background & Grid
-        DrawRect(canvasRect, p.BackgroundBase);
+        DrawRect(canvasRect, p.CanvasBackground);
         DrawBackgroundGrid(p);
 
         // 2. Connections (bottom-center output -> top-center input)
@@ -805,7 +835,7 @@ public sealed partial class SceneFlowGraphEdit : Control
             var fromScreen = GetOutputPortScreenPos(fromNode);
             var toScreen = GetInputPortScreenPos(toNode);
             var wireColor = edge.IsAutoBridged
-                ? new Color(0.96f, 0.78f, 0.34f, 0.95f)
+                ? p.SeverityWarning
                 : fromNode.AccentColor.Lerp(toNode.AccentColor, 0.5f);
             var isHighlighted = _selectedNodeIds.Contains(edge.FromNodeId) || _selectedNodeIds.Contains(edge.ToNodeId);
             DrawVerticalConnection(fromScreen, toScreen, wireColor, isHighlighted ? 3.0f : 2.3f);
@@ -853,8 +883,8 @@ public sealed partial class SceneFlowGraphEdit : Control
         if (_boxSelecting)
         {
             var box = MakeNormalizedRect(_boxStartScreen, _boxCurrentScreen);
-            DrawRect(box, new Color(p.AccentPrimary.R, p.AccentPrimary.G, p.AccentPrimary.B, 0.18f));
-            DrawRect(box, p.AccentHover, filled: false, width: 1.5f);
+            DrawRect(box, p.SelectionFill);
+            DrawRect(box, p.SelectionBorder, filled: false, width: 1.5f);
         }
     }
 
@@ -862,8 +892,8 @@ public sealed partial class SceneFlowGraphEdit : Control
     {
         var minorStep = GridStep * _zoom;
         var majorStep = GridStep * 5f * _zoom;
-        var minorColor = new Color(p.BorderSubtle.R, p.BorderSubtle.G, p.BorderSubtle.B, 0.22f);
-        var majorColor = new Color(p.BorderSubtle.R, p.BorderSubtle.G, p.BorderSubtle.B, 0.45f);
+        var minorColor = p.CanvasGridMinor;
+        var majorColor = p.CanvasGridMajor;
 
         if (minorStep >= 10f)
         {
@@ -965,7 +995,7 @@ public sealed partial class SceneFlowGraphEdit : Control
                 HorizontalAlignment.Left,
                 maxW,
                 bodyFontSize,
-                new Color(0.82f, 0.88f, 0.94f));
+                p.TextSecondary);
 
             if (!string.IsNullOrWhiteSpace(node.ParamSummary))
             {
@@ -977,7 +1007,7 @@ public sealed partial class SceneFlowGraphEdit : Control
                     HorizontalAlignment.Left,
                     maxW,
                     bodyFontSize,
-                    new Color(0.64f, 0.88f, 0.78f));
+                    p.GraphParamText);
             }
 
             if (!string.IsNullOrWhiteSpace(node.BridgeSummary))
@@ -990,7 +1020,7 @@ public sealed partial class SceneFlowGraphEdit : Control
                     HorizontalAlignment.Left,
                     maxW,
                     bodyFontSize,
-                    new Color(0.96f, 0.78f, 0.36f));
+                    p.SeverityWarning);
             }
         }
 
@@ -1012,9 +1042,9 @@ public sealed partial class SceneFlowGraphEdit : Control
     private void DrawPortSocket(Vector2 center, Color accent, bool isHot, WorkspaceThemePalette p)
     {
         var r = MathF.Max(4f, (isHot ? PortRadius + 2f : PortRadius) * _zoom);
-        DrawCircle(center, r + 1.8f, p.BackgroundBase);
+        DrawCircle(center, r + 1.8f, p.CanvasBackground);
         DrawCircle(center, r, isHot ? p.AccentHover : accent);
-        DrawArc(center, r, 0f, Mathf.Tau, 20, isHot ? Colors.White : p.TextPrimary.Darkened(0.15f), 1.2f, antialiased: true);
+        DrawArc(center, r, 0f, Mathf.Tau, 20, isHot ? p.TextOnAccent : p.BorderStrong, 1.2f, antialiased: true);
     }
 
     private void DrawVerticalConnection(Vector2 from, Vector2 to, Color color, float width)

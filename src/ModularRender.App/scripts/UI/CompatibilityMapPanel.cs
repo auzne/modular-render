@@ -70,8 +70,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
 
         headerRow.AddChild(new Label
         {
-            Text = Loc.T("map.title"),
-            Modulate = WorkspaceThemeManager.CurrentPalette.TextPrimary
+            Text = Loc.T("map.title")
         });
 
         _modeSplitBtn = new Button { Text = Loc.T("map.mode_split"), ToggleMode = true, ButtonPressed = true };
@@ -104,7 +103,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         {
             Text = Loc.T("map.context_default"),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         rootVBox.AddChild(_contextLabel);
 
@@ -443,7 +442,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
             var groupHeader = new Label
             {
                 Text = $"[{groupId}]",
-                Modulate = new Color(0.58f, 0.82f, 0.96f)
+                ThemeTypeVariation = WorkspaceThemeVariations.AccentLabel
             };
             _listContainer.AddChild(groupHeader);
 
@@ -515,10 +514,10 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         var statusLabel = new Label
         {
             Text = statusText,
-            Modulate = statusColor,
             MouseFilter = MouseFilterEnum.Ignore,
             AutowrapMode = TextServer.AutowrapMode.WordSmart
         };
+        WorkspaceThemeManager.SetLabelColor(statusLabel, statusColor);
         box.AddChild(statusLabel);
 
         return box;
@@ -552,7 +551,6 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         panel.AddChild(new Label
         {
             Text = $"[{anim.GroupId}] {anim.EffectiveDisplayName}",
-            Modulate = palette.TextPrimary,
             MouseFilter = MouseFilterEnum.Ignore
         });
         return panel;
@@ -681,11 +679,12 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         ModularAnimation targetAnim,
         AutoConnectOptions bridgeOptions)
     {
+        var palette = WorkspaceThemeManager.CurrentPalette;
         if (fromAnim is null)
         {
             var bridgeTag = CompatibilityGraph.IsBridgeAnimation(targetAnim) ? " | bridge" : string.Empty;
             return ($"  stance: {targetAnim.EntryStance ?? "any"} -> {targetAnim.EffectiveExitStance ?? "any"}{bridgeTag}",
-                new Color(0.68f, 0.74f, 0.80f));
+                palette.TextSecondary);
         }
 
         if (_compatibilityGraph.TryGetDirectEdge(fromAnim.Id, targetAnim.Id, out var direct) && direct is not null)
@@ -693,15 +692,15 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
             var (baseText, baseColor) = direct.Reason switch
             {
                 CompatibilityReason.SameGroup when direct.HasStanceMismatchWarning =>
-                    ("  Same group (stance mismatch warning)", new Color(0.95f, 0.72f, 0.30f)),
+                    ("  Same group (stance mismatch warning)", palette.SeverityWarning),
                 CompatibilityReason.SameGroup =>
-                    ("  Direct: Intra-group neutral-point switch", new Color(0.42f, 0.90f, 0.62f)),
+                    ("  Direct: Intra-group neutral-point switch", palette.SeveritySuccess),
                 CompatibilityReason.ParentGroupAndStanceMatch =>
-                    ("  Direct: Parent group + stance match", new Color(0.45f, 0.86f, 0.98f)),
+                    ("  Direct: Parent group + stance match", palette.SeverityInfo),
                 CompatibilityReason.ParentGroup =>
-                    ("  Direct: Parent group match", new Color(0.45f, 0.86f, 0.98f)),
+                    ("  Direct: Parent group match", palette.SeverityInfo),
                 _ =>
-                    ("  Direct: Stance match", new Color(0.56f, 0.82f, 0.94f))
+                    ("  Direct: Stance match", palette.AccentHover)
             };
 
             var score = _continuityProvider?.ScoreTransition(fromAnim, targetAnim);
@@ -710,8 +709,8 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                 var badgeColor = score.Rating switch
                 {
                     PoseContinuityRating.Smooth => baseColor,
-                    PoseContinuityRating.MinorPop => new Color(0.96f, 0.78f, 0.34f),
-                    PoseContinuityRating.HardCut => new Color(0.96f, 0.45f, 0.42f),
+                    PoseContinuityRating.MinorPop => palette.SeverityWarning,
+                    PoseContinuityRating.HardCut => palette.SeverityError,
                     _ => baseColor
                 };
                 return ($"{baseText} | [{score.ShortBadge}]", badgeColor);
@@ -725,10 +724,26 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         {
             var hops = path.IntermediateAnimationIds
                 .Select(id => _library.TryGetAnimation(id, out var a) && a is not null ? a.EffectiveDisplayName : id);
-            return ($"  Auto-Bridge: via {string.Join(" -> ", hops)}", new Color(0.96f, 0.80f, 0.38f));
+            return ($"  Auto-Bridge: via {string.Join(" -> ", hops)}", palette.SeverityWarning);
         }
 
-        return ($"  Incompatible (no bridge within {bridgeOptions.MaxHops} hop(s))", new Color(0.65f, 0.50f, 0.50f));
+        return ($"  Incompatible (no bridge within {bridgeOptions.MaxHops} hop(s))", palette.TextMuted);
+    }
+
+    public override void _Ready()
+    {
+        WorkspaceThemeManager.ThemeChanged += OnWorkspaceThemeChanged;
+    }
+
+    public override void _ExitTree()
+    {
+        WorkspaceThemeManager.ThemeChanged -= OnWorkspaceThemeChanged;
+    }
+
+    private void OnWorkspaceThemeChanged(WorkspaceThemePalette _)
+    {
+        Refresh();
+        _graphCanvas.QueueRedraw();
     }
 
     private static bool MatchesFilter(ModularAnimation anim, string query)
@@ -1388,13 +1403,14 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         public override void _Draw()
         {
             var size = Size;
-            DrawRect(new Rect2(0, 0, size.X, size.Y), new Color(0.10f, 0.11f, 0.14f));
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            DrawRect(new Rect2(0, 0, size.X, size.Y), palette.CanvasBackground);
 
             // Subtle background grid
             var gridStep = 32f * _zoom;
             if (gridStep >= 14f)
             {
-                var gridCol = new Color(0.15f, 0.17f, 0.21f);
+                var gridCol = palette.CanvasGridMinor;
                 for (var x = ((_panOffset.X % gridStep) + gridStep) % gridStep; x < size.X; x += gridStep)
                     DrawLine(new Vector2(x, 0), new Vector2(x, size.Y), gridCol, 1f);
                 for (var y = ((_panOffset.Y % gridStep) + gridStep) % gridStep; y < size.Y; y += gridStep)
@@ -1430,14 +1446,14 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                                            string.Equals(edge.SourceGroupId, sourceGroup, StringComparison.Ordinal);
 
                 var color = isRouteEdge
-                    ? new Color(1.0f, 0.84f, 0.28f, 0.98f)
+                    ? palette.MapEdgeRoute
                     : edge.HasStanceMismatchWarning
-                        ? new Color(0.95f, 0.65f, 0.25f, 0.78f)
+                        ? palette.MapEdgeWarning
                         : isDirectFromSelected
-                            ? new Color(0.38f, 0.92f, 0.76f, 0.90f)
+                            ? palette.MapEdgeDirect
                             : edge.HasParentGroupRule
-                                ? new Color(0.36f, 0.62f, 0.82f, 0.45f)
-                                : new Color(0.45f, 0.52f, 0.62f, 0.35f);
+                                ? palette.MapEdgeParent
+                                : palette.MapEdgeDefault;
 
                 var thickness = isRouteEdge ? 2.6f : (isDirectFromSelected ? 1.9f : 1.2f);
                 DrawDirectedGroupArrow(srcPos, srcSize, dstPos, dstSize, color, thickness);
@@ -1458,30 +1474,33 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
 
                 var isBridgeGroup = groupId.StartsWith("bridge", StringComparison.OrdinalIgnoreCase);
                 var fill = isBridgeGroup
-                    ? new Color(0.28f, 0.20f, 0.40f, 0.95f)
-                    : new Color(0.17f, 0.22f, 0.29f, 0.95f);
+                    ? palette.MapGroupBridgeBg
+                    : palette.MapGroupBg;
 
                 if (isSource)
-                    fill = new Color(0.18f, 0.38f, 0.52f, 0.98f);
+                    fill = palette.MapGroupSourceBg;
                 else if (isBridgeHop)
-                    fill = new Color(0.50f, 0.38f, 0.14f, 0.96f);
+                    fill = palette.MapGroupHopBg;
                 else if (isActiveTarget)
-                    fill = new Color(0.18f, 0.44f, 0.34f, 0.96f);
+                    fill = palette.MapGroupTargetBg;
 
                 var border = isSource
-                    ? new Color(0.45f, 0.90f, 1.0f)
+                    ? palette.AccentHover
                     : isBridgeHop
-                        ? new Color(1.0f, 0.84f, 0.28f)
+                        ? palette.MapEdgeRoute
                         : isDirectTarget
-                            ? new Color(0.40f, 0.94f, 0.68f)
+                            ? palette.MapEdgeDirect
                             : isFiltered || isHovered
-                                ? new Color(0.92f, 0.95f, 1.0f)
-                                : new Color(0.36f, 0.44f, 0.54f);
+                                ? palette.TextPrimary
+                                : palette.BorderStrong;
 
                 var shortGroup = groupId.StartsWith("bridge.", StringComparison.OrdinalIgnoreCase)
                     ? groupId["bridge.".Length..]
                     : groupId;
                 var anims = _graph.Groups[groupId];
+                var headerTextColor = (isSource || isBridgeHop || isActiveTarget || !palette.IsLight)
+                    ? palette.TextOnAccent
+                    : palette.TextPrimary;
 
                 if (!_groupsExpanded)
                 {
@@ -1498,14 +1517,13 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                             HorizontalAlignment.Left,
                             screenRect.Size.X - (8f * _zoom),
                             fontSize,
-                            new Color(0.95f, 0.97f, 1.0f));
+                            headerTextColor);
                     }
                 }
                 else
                 {
                     // Expanded container box: shaded body + distinct header strip at the top with group name & count
-                    var bodyFill = new Color(fill.R * 0.58f, fill.G * 0.58f, fill.B * 0.58f, 0.90f);
-                    DrawRect(screenRect, bodyFill);
+                    DrawRect(screenRect, palette.MapGroupBodyBg);
 
                     var headerScreenRect = new Rect2(
                         screenRect.Position,
@@ -1528,7 +1546,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                             HorizontalAlignment.Left,
                             headerScreenRect.Size.X - (10f * _zoom),
                             headerFontSize,
-                            new Color(0.96f, 0.98f, 1.0f));
+                            headerTextColor);
                     }
 
                     // Draw individual draggable animation sub-nodes inside the group container
@@ -1546,19 +1564,21 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                         var isAnimHovered = string.Equals(_hoveredAnimId, anim.Id, StringComparison.Ordinal);
                         var isAnimDragging = string.Equals(_draggingAnimId, anim.Id, StringComparison.Ordinal);
 
-                        var subFill = isAnimDragging
-                            ? new Color(0.24f, 0.48f, 0.72f, 0.98f)
-                            : isAnimSelectedSource
-                                ? new Color(0.20f, 0.44f, 0.62f, 0.98f)
-                                : isAnimHovered
-                                    ? new Color(0.24f, 0.30f, 0.39f, 0.98f)
-                                    : new Color(0.15f, 0.19f, 0.25f, 0.96f);
+                        var subFill = isAnimDragging || isAnimSelectedSource
+                            ? palette.MapSubNodeSelectedBg
+                            : isAnimHovered
+                                ? palette.MapSubNodeHoverBg
+                                : palette.MapSubNodeBg;
 
                         var subBorder = isAnimDragging || isAnimSelectedSource
-                            ? new Color(0.54f, 0.90f, 1.0f)
+                            ? palette.AccentHover
                             : isAnimHovered
-                                ? new Color(0.84f, 0.90f, 0.98f)
-                                : new Color(0.36f, 0.45f, 0.56f);
+                                ? palette.BorderStrong
+                                : palette.BorderSubtle;
+
+                        var subTextCol = (isAnimDragging || isAnimSelectedSource)
+                            ? palette.TextOnAccent
+                            : palette.TextPrimary;
 
                         DrawRect(animScreenRect, subFill);
                         DrawRect(animScreenRect, subBorder, filled: false, width: (isAnimDragging || isAnimSelectedSource) ? 1.8f : 1.0f);
@@ -1573,7 +1593,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                                 HorizontalAlignment.Left,
                                 animScreenRect.Size.X - (10f * _zoom),
                                 subFontSize,
-                                new Color(0.93f, 0.96f, 1.0f));
+                                subTextCol);
                         }
                     }
                 }

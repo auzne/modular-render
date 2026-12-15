@@ -1021,21 +1021,24 @@ public sealed class AnimationGraphController
         return badges;
     }
 
+    public void RefreshTheme() => SyncGraphEditVisuals();
+
     private static Color GetGroupAccentColor(string? groupId)
     {
+        var palette = WorkspaceThemeManager.CurrentPalette;
         if (string.IsNullOrWhiteSpace(groupId))
-            return new Color(0.7f, 0.7f, 0.7f);
+            return palette.TextMuted;
 
         if (groupId.StartsWith("bridge", StringComparison.OrdinalIgnoreCase))
-            return new Color(0.75f, 0.52f, 0.98f);
+            return palette.GraphCategoryBridge;
 
         return groupId.ToLowerInvariant() switch
         {
-            "idle" => new Color(0.45f, 0.78f, 0.96f),
-            "locomotion" => new Color(0.32f, 0.85f, 0.65f),
-            "chair_sit" => new Color(0.96f, 0.72f, 0.32f),
-            "emote" => new Color(0.96f, 0.48f, 0.56f),
-            _ => new Color(0.62f, 0.76f, 0.88f)
+            "idle" => palette.GraphCategoryIdle,
+            "locomotion" => palette.GraphCategoryLocomotion,
+            "chair_sit" => palette.GraphCategorySit,
+            "emote" => palette.GraphCategoryEmote,
+            _ => palette.GraphCategoryDefault
         };
     }
 

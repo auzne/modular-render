@@ -95,7 +95,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         toolbar.AddChild(new Label
         {
             Text = Loc.T("timeline.active_graph"),
-            Modulate = new Color(0.84f, 0.92f, 1.0f)
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         });
 
         _activeCharSelector = new OptionButton
@@ -451,6 +451,22 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     {
         get => _canvas.ContactImpactProvider;
         set => _canvas.ContactImpactProvider = value;
+    }
+
+    public override void _Ready()
+    {
+        WorkspaceThemeManager.ThemeChanged += OnWorkspaceThemeChanged;
+    }
+
+    public override void _ExitTree()
+    {
+        WorkspaceThemeManager.ThemeChanged -= OnWorkspaceThemeChanged;
+    }
+
+    private void OnWorkspaceThemeChanged(WorkspaceThemePalette _)
+    {
+        RebuildHeadersAndRows();
+        _canvas.QueueRedraw();
     }
 
     public void QueueCanvasRedraw() => _canvas.QueueRedraw();

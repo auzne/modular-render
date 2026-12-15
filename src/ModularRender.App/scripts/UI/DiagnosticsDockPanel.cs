@@ -303,6 +303,18 @@ public sealed partial class DiagnosticsDockPanel : PanelContainer
         RefreshCountsAndList();
     }
 
+    public override void _Ready()
+    {
+        WorkspaceThemeManager.ThemeChanged += OnWorkspaceThemeChanged;
+    }
+
+    public override void _ExitTree()
+    {
+        WorkspaceThemeManager.ThemeChanged -= OnWorkspaceThemeChanged;
+    }
+
+    private void OnWorkspaceThemeChanged(WorkspaceThemePalette _) => RefreshCountsAndList();
+
     private void RefreshCountsAndList()
     {
         var all = EnumerateAll().ToList();
@@ -312,13 +324,16 @@ public sealed partial class DiagnosticsDockPanel : PanelContainer
 
         var palette = WorkspaceThemeManager.CurrentPalette;
         _errorsToggle.Text = Loc.Format("diagnostics.errors_filter", errorCount);
-        _errorsToggle.Modulate = errorCount > 0 ? palette.SeverityError : palette.TextSecondary;
+        _errorsToggle.Icon = WorkspaceIcons.Get(WorkspaceIconKind.SeverityError, errorCount > 0 ? palette.SeverityError : palette.TextMuted, 13);
+        _errorsToggle.AddThemeColorOverride("font_color", errorCount > 0 ? palette.SeverityError : palette.TextSecondary);
 
         _warningsToggle.Text = Loc.Format("diagnostics.warnings_filter", warnCount);
-        _warningsToggle.Modulate = warnCount > 0 ? palette.SeverityWarning : palette.TextSecondary;
+        _warningsToggle.Icon = WorkspaceIcons.Get(WorkspaceIconKind.SeverityWarning, warnCount > 0 ? palette.SeverityWarning : palette.TextMuted, 13);
+        _warningsToggle.AddThemeColorOverride("font_color", warnCount > 0 ? palette.SeverityWarning : palette.TextSecondary);
 
         _infoToggle.Text = Loc.Format("diagnostics.info_filter", infoCount);
-        _infoToggle.Modulate = infoCount > 0 ? palette.SeverityInfo : palette.TextSecondary;
+        _infoToggle.Icon = WorkspaceIcons.Get(WorkspaceIconKind.SeverityInfo, infoCount > 0 ? palette.SeverityInfo : palette.TextMuted, 13);
+        _infoToggle.AddThemeColorOverride("font_color", infoCount > 0 ? palette.SeverityInfo : palette.TextSecondary);
 
         CountsChanged?.Invoke(errorCount, warnCount, infoCount);
         RebuildList();
@@ -362,18 +377,18 @@ public sealed partial class DiagnosticsDockPanel : PanelContainer
                 Text = isClean
                     ? Loc.T("diagnostics.healthy")
                     : Loc.T("diagnostics.empty"),
-                Modulate = isClean ? palette.SeveritySuccess : palette.TextMuted
+                ThemeTypeVariation = isClean ? WorkspaceThemeVariations.SuccessLabel : WorkspaceThemeVariations.MutedLabel
             });
             return;
         }
 
         foreach (var entry in filtered)
         {
-            var (badge, color) = entry.Severity switch
+            var (badge, color, iconKind) = entry.Severity switch
             {
-                DiagnosticSeverity.Error => ("[ERR]", palette.SeverityError),
-                DiagnosticSeverity.Warning => ("[WARN]", palette.SeverityWarning),
-                _ => ("[INFO]", palette.SeverityInfo)
+                DiagnosticSeverity.Error => ("[ERR]", palette.SeverityError, WorkspaceIconKind.SeverityError),
+                DiagnosticSeverity.Warning => ("[WARN]", palette.SeverityWarning, WorkspaceIconKind.SeverityWarning),
+                _ => ("[INFO]", palette.SeverityInfo, WorkspaceIconKind.SeverityInfo)
             };
 
             var rowText = $"{badge} [{entry.Source} · {entry.Code}] {entry.Message}";
@@ -382,16 +397,18 @@ public sealed partial class DiagnosticsDockPanel : PanelContainer
             var rowBtn = new Button
             {
                 Text = rowText,
+                Icon = WorkspaceIcons.Get(iconKind, color, 13),
                 Alignment = HorizontalAlignment.Left,
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 TooltipText = canJump
                     ? Loc.T("diagnostics.jump_tooltip")
                     : entry.Message
             };
+            var hoverColor = palette.IsLight ? color.Darkened(0.15f) : color.Lightened(0.12f);
             rowBtn.AddThemeColorOverride("font_color", color);
-            rowBtn.AddThemeColorOverride("font_hover_color", color.Lightened(0.12f));
-            rowBtn.AddThemeColorOverride("font_pressed_color", color.Lightened(0.18f));
-            rowBtn.AddThemeColorOverride("font_focus_color", color.Lightened(0.12f));
+            rowBtn.AddThemeColorOverride("font_hover_color", hoverColor);
+            rowBtn.AddThemeColorOverride("font_pressed_color", hoverColor);
+            rowBtn.AddThemeColorOverride("font_focus_color", hoverColor);
 
             var isSelected = _selectedEntry is not null && _selectedEntry == entry;
             ApplyRowVisualState(rowBtn, color, isSelected);
@@ -434,12 +451,12 @@ public sealed partial class DiagnosticsDockPanel : PanelContainer
     {
         var palette = WorkspaceThemeManager.CurrentPalette;
         var normalBg = isSelected
-            ? new Color(palette.AccentPrimary.R, palette.AccentPrimary.G, palette.AccentPrimary.B, 0.26f)
+            ? palette.SelectionFill
             : Colors.Transparent;
         var hoverBg = isSelected
-            ? new Color(palette.AccentPrimary.R, palette.AccentPrimary.G, palette.AccentPrimary.B, 0.34f)
-            : new Color(palette.SurfaceElevated.R, palette.SurfaceElevated.G, palette.SurfaceElevated.B, 0.65f);
-        var pressedBg = new Color(palette.AccentPrimary.R, palette.AccentPrimary.G, palette.AccentPrimary.B, 0.40f);
+            ? palette.PressedPill
+            : palette.HoverPill;
+        var pressedBg = palette.PressedPill;
         var leftBorder = isSelected ? severityColor : Colors.Transparent;
 
         rowBtn.AddThemeStyleboxOverride("normal", CreateRowStyle(normalBg, leftBorder));

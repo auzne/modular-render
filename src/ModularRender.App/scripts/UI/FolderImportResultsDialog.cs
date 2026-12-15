@@ -176,7 +176,7 @@ public sealed partial class FolderImportResultsDialog : Window
             ClipText = true,
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            Modulate = palette.TextSecondary
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         headerBox.AddChild(_folderLabel);
 
@@ -184,8 +184,7 @@ public sealed partial class FolderImportResultsDialog : Window
         {
             Text = string.Empty,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            Modulate = palette.TextPrimary
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
         };
         headerBox.AddChild(_summaryLabel);
 
@@ -280,7 +279,7 @@ public sealed partial class FolderImportResultsDialog : Window
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill,
-            Modulate = palette.TextMuted
+            ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel
         };
         root.AddChild(_emptyStateLabel);
 

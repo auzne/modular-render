@@ -711,6 +711,8 @@ public partial class MainWorkspace
 
     private void BuildTopToolbar(PanelContainer topBar, string appVersion)
     {
+        topBar.ThemeTypeVariation = WorkspaceThemeVariations.TopBarPanel;
+
         foreach (var child in topBar.GetChildren())
         {
             topBar.RemoveChild(child);
@@ -718,15 +720,18 @@ public partial class MainWorkspace
         }
 
         var row = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        row.AddThemeConstantOverride("separation", 5);
         topBar.AddChild(row);
 
-        row.AddChild(new Label
+        var titleLbl = new Label
         {
-            Text = Loc.Format("app.header_version", appVersion),
-            Modulate = WorkspaceThemeManager.CurrentPalette.TextPrimary
-        });
+            Text = Loc.Format("app.header_version", appVersion)
+        };
+        row.AddChild(titleLbl);
 
-        var fileMenu = new MenuButton { Text = Loc.T("menu.file.title"), Flat = false };
+        row.AddChild(new VSeparator());
+
+        var fileMenu = new MenuButton { Text = Loc.T("menu.file.title"), Flat = true };
         var filePopup = fileMenu.GetPopup();
         filePopup.AddItem(Loc.T("menu.file.project_launcher"), 7);
         filePopup.AddItem(Loc.T("menu.file.new_empty"), 8);
@@ -820,7 +825,7 @@ public partial class MainWorkspace
         };
         row.AddChild(fileMenu);
 
-        var packsMenu = new MenuButton { Text = Loc.T("menu.packs.title"), Flat = false };
+        var packsMenu = new MenuButton { Text = Loc.T("menu.packs.title"), Flat = true };
         var packsPopup = packsMenu.GetPopup();
         packsPopup.AddItem(Loc.T("menu.packs.creator"), 4);
         packsPopup.AddSeparator();
@@ -848,18 +853,31 @@ public partial class MainWorkspace
         };
         row.AddChild(packsMenu);
 
-        _undoButton = new Button { Text = Loc.T("menu.edit.undo"), Disabled = true };
+        var palette = WorkspaceThemeManager.CurrentPalette;
+        _undoButton = new Button
+        {
+            Text = Loc.T("menu.edit.undo"),
+            ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton,
+            Icon = WorkspaceIcons.Get(WorkspaceIconKind.Undo, palette.TextPrimary, 14),
+            Disabled = true
+        };
         _undoButton.Pressed += () => _graphController?.Undo();
         row.AddChild(_undoButton);
 
-        _redoButton = new Button { Text = Loc.T("menu.edit.redo"), Disabled = true };
+        _redoButton = new Button
+        {
+            Text = Loc.T("menu.edit.redo"),
+            ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton,
+            Icon = WorkspaceIcons.Get(WorkspaceIconKind.Redo, palette.TextPrimary, 14),
+            Disabled = true
+        };
         _redoButton.Pressed += () => _graphController?.Redo();
         row.AddChild(_redoButton);
 
         _viewMenuButton = new MenuButton
         {
             Text = Loc.T("menu.view.title"),
-            Flat = false,
+            Flat = true,
             TooltipText = Loc.T("menu.view.tooltip")
         };
         var viewPopup = _viewMenuButton.GetPopup();
@@ -867,13 +885,15 @@ public partial class MainWorkspace
         row.AddChild(_viewMenuButton);
         RefreshViewMenuItems();
 
-        var settingsBtn = new Button
+        _settingsButton = new Button
         {
             Text = Loc.T("menu.settings.title"),
+            ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton,
+            Icon = WorkspaceIcons.Get(WorkspaceIconKind.Settings, palette.TextPrimary, 14),
             TooltipText = Loc.T("menu.settings.tooltip")
         };
-        settingsBtn.Pressed += () => _settingsOverlay?.ShowSettings();
-        row.AddChild(settingsBtn);
+        _settingsButton.Pressed += () => _settingsOverlay?.ShowSettings();
+        row.AddChild(_settingsButton);
 
         row.AddChild(new VSeparator());
 
@@ -988,21 +1008,37 @@ public partial class MainWorkspace
 
     private Control BuildTransportBar()
     {
-        var panel = new PanelContainer();
+        var palette = WorkspaceThemeManager.CurrentPalette;
+        var panel = new PanelContainer
+        {
+            ThemeTypeVariation = WorkspaceThemeVariations.TransportPanel
+        };
         var vbox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        vbox.AddThemeConstantOverride("separation", 4);
         panel.AddChild(vbox);
 
         var controlsRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        controlsRow.AddThemeConstantOverride("separation", 6);
         vbox.AddChild(controlsRow);
 
-        _playPauseButton = new Button { Text = Loc.T("transport.play") };
+        _playPauseButton = new Button
+        {
+            Text = Loc.T("transport.play"),
+            ThemeTypeVariation = WorkspaceThemeVariations.AccentButton,
+            Icon = WorkspaceIcons.Get(WorkspaceIconKind.Play, palette.TextOnAccent, 13)
+        };
         _playPauseButton.Pressed += TogglePlayPause;
         controlsRow.AddChild(_playPauseButton);
 
-        var restartBtn = new Button { Text = "|<" };
-        restartBtn.TooltipText = Loc.T("transport.restart_tooltip");
-        restartBtn.Pressed += () => ScrubToTime(0f);
-        controlsRow.AddChild(restartBtn);
+        _restartButton = new Button
+        {
+            Text = string.Empty,
+            Icon = WorkspaceIcons.Get(WorkspaceIconKind.Restart, palette.TextPrimary, 14),
+            CustomMinimumSize = new Vector2(28, 0),
+            TooltipText = Loc.T("transport.restart_tooltip")
+        };
+        _restartButton.Pressed += () => ScrubToTime(0f);
+        controlsRow.AddChild(_restartButton);
 
         _loopCheck = new CheckBox { Text = Loc.T("transport.loop"), ButtonPressed = _loopPlayback };
         _loopCheck.Toggled += enabled => _loopPlayback = enabled;
@@ -1024,34 +1060,40 @@ public partial class MainWorkspace
         };
         controlsRow.AddChild(_ghostsCheck);
 
+        controlsRow.AddChild(new VSeparator());
+
         _cameraModeButton = new Button
         {
             Text = Loc.T("transport.cam_director"),
+            Icon = WorkspaceIcons.Get(WorkspaceIconKind.Camera, palette.TextPrimary, 14),
             TooltipText = Loc.T("transport.cam_tooltip")
         };
         _cameraModeButton.Pressed += ToggleViewportCameraPilot;
         controlsRow.AddChild(_cameraModeButton);
 
-        var resetOrbitBtn = new Button
+        _resetOrbitButton = new Button
         {
             Text = Loc.T("transport.reset_orbit"),
+            ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton,
+            Icon = WorkspaceIcons.Get(WorkspaceIconKind.OrbitReset, palette.TextSecondary, 14),
             TooltipText = Loc.T("transport.reset_orbit_tooltip")
         };
-        resetOrbitBtn.Pressed += () =>
+        _resetOrbitButton.Pressed += () =>
         {
             _pilotFreeOrbit = true;
             _orbitCamera?.ResetView();
             UpdateCameraModeButton();
             _sequencerPanel?.SetCameraFollowToggleVisual(false);
         };
-        controlsRow.AddChild(resetOrbitBtn);
+        controlsRow.AddChild(_resetOrbitButton);
 
         _scrubSlider = new HSlider
         {
             MinValue = 0.0,
             MaxValue = 1.0,
             Step = 0.01,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter
         };
         _scrubSlider.ValueChanged += value =>
         {
@@ -1062,18 +1104,49 @@ public partial class MainWorkspace
         };
         controlsRow.AddChild(_scrubSlider);
 
-        _timeLabel = new Label { Text = "0.00s / 0.00s", CustomMinimumSize = new Vector2(108, 0) };
+        _timeLabel = new Label
+        {
+            Text = "0.00s / 0.00s",
+            CustomMinimumSize = new Vector2(108, 0),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
+        };
         controlsRow.AddChild(_timeLabel);
 
         _activeReadoutLabel = new Label
         {
             Text = "Ready",
-            Modulate = new Color(0.75f, 0.86f, 0.94f),
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel,
             ClipText = true
         };
         vbox.AddChild(_activeReadoutLabel);
 
         return panel;
+    }
+
+    private void OnWorkspaceThemeChanged(WorkspaceThemePalette palette)
+    {
+        Theme = WorkspaceThemeManager.CurrentTheme;
+        if (_undoButton is not null)
+            _undoButton.Icon = WorkspaceIcons.Get(WorkspaceIconKind.Undo, palette.TextPrimary, 14);
+        if (_redoButton is not null)
+            _redoButton.Icon = WorkspaceIcons.Get(WorkspaceIconKind.Redo, palette.TextPrimary, 14);
+        if (_settingsButton is not null)
+            _settingsButton.Icon = WorkspaceIcons.Get(WorkspaceIconKind.Settings, palette.TextPrimary, 14);
+        if (_restartButton is not null)
+            _restartButton.Icon = WorkspaceIcons.Get(WorkspaceIconKind.Restart, palette.TextPrimary, 14);
+        if (_cameraModeButton is not null)
+            _cameraModeButton.Icon = WorkspaceIcons.Get(WorkspaceIconKind.Camera, palette.TextPrimary, 14);
+        if (_resetOrbitButton is not null)
+            _resetOrbitButton.Icon = WorkspaceIcons.Get(WorkspaceIconKind.OrbitReset, palette.TextSecondary, 14);
+        if (_playPauseButton is not null)
+            _playPauseButton.Icon = WorkspaceIcons.Get(_isPlaying ? WorkspaceIconKind.Pause : WorkspaceIconKind.Play, palette.TextOnAccent, 13);
+        if (_statusLabel is not null)
+            WorkspaceThemeManager.SetLabelColor(_statusLabel, _lastStatusWasError ? palette.SeverityError : palette.SeveritySuccess);
+
+        _viewportTransform?.RefreshTheme(palette);
+        _graphController?.RefreshTheme();
+        RefreshViewMenuItems();
     }
 
     private static string ResolveConfigFilePath(string fileName) => AppPaths.GetConfigFilePath(fileName);

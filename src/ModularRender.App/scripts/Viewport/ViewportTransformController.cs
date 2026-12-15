@@ -159,32 +159,29 @@ public sealed class ViewportTransformController
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Position = new Vector2(12, 12)
         };
-        var hudStyle = new StyleBoxFlat
-        {
-            BgColor = new Color(0.08f, 0.11f, 0.16f, 0.88f),
-            BorderColor = new Color(0.28f, 0.78f, 0.98f, 0.92f),
-            BorderWidthTop = 1,
-            BorderWidthBottom = 1,
-            BorderWidthLeft = 1,
-            BorderWidthRight = 1,
-            CornerRadiusTopLeft = 4,
-            CornerRadiusTopRight = 4,
-            CornerRadiusBottomLeft = 4,
-            CornerRadiusBottomRight = 4,
-            ContentMarginLeft = 10,
-            ContentMarginRight = 10,
-            ContentMarginTop = 5,
-            ContentMarginBottom = 5
-        };
-        _hudPanel.AddThemeStyleboxOverride("panel", hudStyle);
 
         _hudLabel = new Label
         {
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Modulate = new Color(0.95f, 0.98f, 1.0f)
+            MouseFilter = Control.MouseFilterEnum.Ignore
         };
         _hudPanel.AddChild(_hudLabel);
         _viewportContainer.AddChild(_hudPanel);
+        RefreshTheme(WorkspaceThemeManager.CurrentPalette);
+    }
+
+    public void RefreshTheme(WorkspaceThemePalette palette)
+    {
+        var hudStyle = WorkspaceThemeManager.CreateFlatBox(
+            palette.HudOverlayBg,
+            palette.HudOverlayBorder,
+            borderWidth: 1,
+            cornerRadius: 6,
+            padH: 10,
+            padV: 5);
+        hudStyle.ShadowSize = 6;
+        hudStyle.ShadowColor = palette.ShadowColor;
+        _hudPanel.AddThemeStyleboxOverride("panel", hudStyle);
+        WorkspaceThemeManager.SetLabelColor(_hudLabel, palette.TextPrimary);
     }
 
     public bool IsActive => _mode != TransformMode.None;

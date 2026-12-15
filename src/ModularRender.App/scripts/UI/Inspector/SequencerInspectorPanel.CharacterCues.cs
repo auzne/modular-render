@@ -98,7 +98,7 @@ public sealed partial class SequencerInspectorPanel
             Flat = true,
             Alignment = HorizontalAlignment.Left,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
         };
         _charCueMeshToggleBtn.Pressed += () =>
         {
@@ -158,7 +158,7 @@ public sealed partial class SequencerInspectorPanel
             Flat = true,
             Alignment = HorizontalAlignment.Left,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
         };
         _charCuePhysicsToggleBtn.Pressed += () =>
         {
@@ -215,7 +215,7 @@ public sealed partial class SequencerInspectorPanel
         {
             Text = Loc.T("sequencer_inspector.ragdoll_cache_pending"),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = new Color(0.95f, 0.78f, 0.52f)
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         _ragdollBox.AddChild(_ragdollStatusLabel);
 
@@ -252,7 +252,7 @@ public sealed partial class SequencerInspectorPanel
         _ragdollBox.AddChild(new Label
         {
             Text = Loc.T("sequencer_inspector.ragdoll_physics_section"),
-            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
         });
 
         _ragdollGravitySpin = new SpinBox { MinValue = 0.0, MaxValue = 4.0, Step = 0.05, Value = 1.0, Format = "%s x" };
@@ -284,7 +284,7 @@ public sealed partial class SequencerInspectorPanel
         _ragdollBox.AddChild(new Label
         {
             Text = Loc.T("sequencer_inspector.ragdoll_impulse_section"),
-            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
         });
 
         var impulsePresetRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -324,7 +324,7 @@ public sealed partial class SequencerInspectorPanel
         _ragdollBox.AddChild(new Label
         {
             Text = Loc.T("sequencer_inspector.ragdoll_collisions_section"),
-            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
         });
 
         _ragdollCollideFloorCheck = new CheckBox { Text = Loc.T("sequencer_inspector.ragdoll_collide_floor"), ButtonPressed = true };
@@ -468,8 +468,8 @@ public sealed partial class SequencerInspectorPanel
                 item.SetRange(1, stateIdx);
                 item.SetCustomColor(1, stateIdx switch
                 {
-                    1 => new Color(0.55f, 0.92f, 0.68f),
-                    2 => new Color(0.95f, 0.55f, 0.48f),
+                    1 => palette.SeveritySuccess,
+                    2 => palette.SeverityError,
                     _ => palette.TextMuted
                 });
             }
@@ -512,8 +512,8 @@ public sealed partial class SequencerInspectorPanel
                 catItem.SetRange(1, catIdx);
                 catItem.SetCustomColor(1, catIdx switch
                 {
-                    1 => new Color(0.55f, 0.92f, 0.68f),
-                    2 => new Color(0.95f, 0.55f, 0.48f),
+                    1 => palette.SeveritySuccess,
+                    2 => palette.SeverityError,
                     _ => palette.TextMuted
                 });
 
@@ -529,8 +529,8 @@ public sealed partial class SequencerInspectorPanel
                     childItem.SetRange(1, chainIdx);
                     childItem.SetCustomColor(1, chainIdx switch
                     {
-                        1 => new Color(0.55f, 0.92f, 0.68f),
-                        2 => new Color(0.95f, 0.55f, 0.48f),
+                        1 => palette.SeveritySuccess,
+                        2 => palette.SeverityError,
                         _ => palette.TextMuted
                     });
                 }
@@ -735,6 +735,7 @@ public sealed partial class SequencerInspectorPanel
         _headerLabel.Text = Loc.Format("sequencer_inspector.header_ragdoll", track.DisplayName, span.EffectiveLabel);
         _ragdollBox.Visible = true;
 
+        var palette = WorkspaceThemeManager.CurrentPalette;
         var status = SecondaryMotionStatusProvider?.Invoke(tid);
         if (status is SecondaryMotionActorStatus actorStatus)
         {
@@ -742,24 +743,24 @@ public sealed partial class SequencerInspectorPanel
             if (!span.Enabled)
             {
                 _ragdollStatusLabel.Text = Loc.T("sequencer_inspector.ragdoll_disabled");
-                _ragdollStatusLabel.Modulate = new Color(0.68f, 0.74f, 0.80f);
+                WorkspaceThemeManager.SetLabelColor(_ragdollStatusLabel, palette.TextSecondary);
             }
             else if (rs.IsBaked)
             {
                 _ragdollStatusLabel.Text =
                     $"Baked {rs.TotalBakedFrames}f · {rs.SimulatedBoneCount} bones · {rs.PropColliderCount} prop box(es) · {rs.SceneryTriangleCount} scenery tri(s)";
-                _ragdollStatusLabel.Modulate = new Color(0.55f, 0.90f, 0.72f);
+                WorkspaceThemeManager.SetLabelColor(_ragdollStatusLabel, palette.SeveritySuccess);
             }
             else
             {
                 _ragdollStatusLabel.Text = Loc.T("sequencer_inspector.ragdoll_pending");
-                _ragdollStatusLabel.Modulate = new Color(0.95f, 0.78f, 0.52f);
+                WorkspaceThemeManager.SetLabelColor(_ragdollStatusLabel, palette.SeverityWarning);
             }
         }
         else
         {
             _ragdollStatusLabel.Text = Loc.T("sequencer_inspector.ragdoll_ready");
-            _ragdollStatusLabel.Modulate = new Color(0.95f, 0.78f, 0.52f);
+            WorkspaceThemeManager.SetLabelColor(_ragdollStatusLabel, palette.SeverityWarning);
         }
 
         _ragdollLabelEdit.Text = span.Label;

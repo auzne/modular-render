@@ -211,7 +211,7 @@ public sealed partial class SequencerInspectorPanel
         _propLiquidSurfaceBox.AddChild(new Label
         {
             Text = Loc.T("sequencer_inspector.liquid_surface_section"),
-            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
         });
 
         _liquidPresetOption = new OptionButton();
@@ -317,13 +317,13 @@ public sealed partial class SequencerInspectorPanel
         _propLiquidCacheBox.AddChild(new Label
         {
             Text = Loc.T("sequencer_inspector.liquid_cache_section"),
-            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
         });
 
         _liquidCacheStatusLabel = new Label
         {
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         _liquidCacheStatusLabel.AddThemeFontSizeOverride("font_size", 12);
         _propLiquidCacheBox.AddChild(_liquidCacheStatusLabel);
@@ -331,7 +331,7 @@ public sealed partial class SequencerInspectorPanel
         _liquidCachePathLabel = new Label
         {
             ClipText = true,
-            Modulate = new Color(0.70f, 0.78f, 0.85f)
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         _propLiquidCacheBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_file"), _liquidCachePathLabel));
 
@@ -408,13 +408,13 @@ public sealed partial class SequencerInspectorPanel
         _propDeformationBox.AddChild(new Label
         {
             Text = Loc.T("sequencer_inspector.deform_section"),
-            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
         });
 
         _deformStatusLabel = new Label
         {
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         _deformStatusLabel.AddThemeFontSizeOverride("font_size", 12);
         _propDeformationBox.AddChild(_deformStatusLabel);
@@ -519,7 +519,7 @@ public sealed partial class SequencerInspectorPanel
         _sceneryPathLabel = new Label
         {
             ClipText = true,
-            Modulate = new Color(0.70f, 0.78f, 0.85f)
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         _sceneryBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_file"), _sceneryPathLabel));
 
@@ -671,7 +671,7 @@ public sealed partial class SequencerInspectorPanel
 
         _transformCueOwnerLabel = new Label
         {
-            Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary,
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel,
             ClipText = true
         };
         _transformCueBox.AddChild(_transformCueOwnerLabel);
@@ -842,9 +842,11 @@ public sealed partial class SequencerInspectorPanel
                 ? $"{srcInfo.DisplaySummary}  •  Preview: {prevInfo.DisplaySummary}"
                 : srcInfo.DisplaySummary;
             _liquidCacheStatusLabel.Text = statusSummary;
-            _liquidCacheStatusLabel.Modulate = srcInfo.Exists
-                ? WorkspaceThemeManager.CurrentPalette.SeveritySuccess
-                : WorkspaceThemeManager.CurrentPalette.SeverityWarning;
+            WorkspaceThemeManager.SetLabelColor(
+                _liquidCacheStatusLabel,
+                srcInfo.Exists
+                    ? WorkspaceThemeManager.CurrentPalette.SeveritySuccess
+                    : WorkspaceThemeManager.CurrentPalette.SeverityWarning);
             _liquidCachePathLabel.Text = string.IsNullOrWhiteSpace(lc.SourcePath)
                 ? Loc.T("sequencer_inspector.liquid_cache_none")
                 : System.IO.Path.GetFileName(lc.SourcePath);
@@ -888,7 +890,7 @@ public sealed partial class SequencerInspectorPanel
                 _deformStatusLabel.Text = status is { AvailableBlendShapeCount: > 0 } sOff
                     ? Loc.Format("sequencer_inspector.deform_status_off_morphs", sOff.AvailableBlendShapeCount)
                     : Loc.T("sequencer_inspector.deform_status_off");
-                _deformStatusLabel.Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary;
+                WorkspaceThemeManager.SetLabelColor(_deformStatusLabel, WorkspaceThemeManager.CurrentPalette.TextSecondary);
             }
             else if (status is PropDeformationRuntimeStatus st)
             {
@@ -902,14 +904,16 @@ public sealed partial class SequencerInspectorPanel
                 _deformStatusLabel.Text = st.ActiveContactCount > 0
                     ? Loc.Format("sequencer_inspector.deform_status_active", backendName, st.ActiveContactCount, st.MaxIndentMeters * 100f)
                     : Loc.Format("sequencer_inspector.deform_status_idle", backendName);
-                _deformStatusLabel.Modulate = st.ActiveContactCount > 0
-                    ? WorkspaceThemeManager.CurrentPalette.SeveritySuccess
-                    : WorkspaceThemeManager.CurrentPalette.AccentHover;
+                WorkspaceThemeManager.SetLabelColor(
+                    _deformStatusLabel,
+                    st.ActiveContactCount > 0
+                        ? WorkspaceThemeManager.CurrentPalette.SeveritySuccess
+                        : WorkspaceThemeManager.CurrentPalette.AccentHover);
             }
             else
             {
                 _deformStatusLabel.Text = Loc.T("sequencer_inspector.deform_status_ready");
-                _deformStatusLabel.Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover;
+                WorkspaceThemeManager.SetLabelColor(_deformStatusLabel, WorkspaceThemeManager.CurrentPalette.AccentHover);
             }
         }
 

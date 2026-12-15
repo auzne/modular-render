@@ -19,20 +19,21 @@ public sealed partial class TimelineSequencerPanel
         {
             var font = ThemeDB.FallbackFont;
             var size = Size;
+            var palette = WorkspaceThemeManager.CurrentPalette;
 
             // Background
-            DrawRect(new Rect2(0, 0, size.X, size.Y), new Color(0.11f, 0.12f, 0.14f));
+            DrawRect(new Rect2(0, 0, size.X, size.Y), palette.CanvasBackground);
 
             // Time Ruler strip
-            DrawRect(new Rect2(0, 0, size.X, RulerHeight), new Color(0.15f, 0.17f, 0.21f));
-            DrawLine(new Vector2(0, RulerHeight), new Vector2(size.X, RulerHeight), new Color(0.28f, 0.32f, 0.38f), 1f);
+            DrawRect(new Rect2(0, 0, size.X, RulerHeight), palette.TimelineRulerBg);
+            DrawLine(new Vector2(0, RulerHeight), new Vector2(size.X, RulerHeight), palette.TimelineRulerBorder, 1f);
 
             var maxSeconds = (int)MathF.Ceiling(size.X / _pixelsPerSecond);
             for (var s = 0; s <= maxSeconds; s++)
             {
                 var x = s * _pixelsPerSecond;
-                DrawLine(new Vector2(x, RulerHeight - 10f), new Vector2(x, RulerHeight), new Color(0.55f, 0.62f, 0.70f), 1f);
-                DrawLine(new Vector2(x, RulerHeight), new Vector2(x, size.Y), new Color(0.18f, 0.20f, 0.24f), 1f);
+                DrawLine(new Vector2(x, RulerHeight - 10f), new Vector2(x, RulerHeight), palette.TimelineRulerTickMajor, 1f);
+                DrawLine(new Vector2(x, RulerHeight), new Vector2(x, size.Y), palette.CanvasGridMinor, 1f);
 
                 if (font is not null)
                 {
@@ -43,23 +44,26 @@ public sealed partial class TimelineSequencerPanel
                         HorizontalAlignment.Left,
                         -1f,
                         12,
-                        new Color(0.76f, 0.82f, 0.90f));
+                        palette.TimelineRulerText);
                 }
 
                 var halfX = (s + 0.5f) * _pixelsPerSecond;
                 if (halfX < size.X)
-                    DrawLine(new Vector2(halfX, RulerHeight - 5f), new Vector2(halfX, RulerHeight), new Color(0.36f, 0.40f, 0.46f), 1f);
+                    DrawLine(new Vector2(halfX, RulerHeight - 5f), new Vector2(halfX, RulerHeight), palette.TimelineRulerTickMinor, 1f);
             }
 
             if (_project is null || _compiled is null)
                 return;
 
-            // Draw each track row
-            var palette = WorkspaceThemeManager.CurrentPalette;
+            // Draw each track row (subtle alternating row tinting)
             for (var r = 0; r < _rows.Count; r++)
             {
                 var yTop = RulerHeight + (r * TrackRowHeight);
                 var row = _rows[r];
+
+                var rowTint = (r % 2 == 1) ? palette.TimelineRowOdd : palette.TimelineRowEven;
+                if (rowTint.A > 0.001f)
+                    DrawRect(new Rect2(0, yTop, size.X, TrackRowHeight), rowTint);
 
                 var isHighlighted =
                     (row.Kind == SequencerRowKind.Character &&
@@ -135,7 +139,7 @@ public sealed partial class TimelineSequencerPanel
             if (_compiled.TotalDuration > 0f)
             {
                 var endX = _compiled.TotalDuration * _pixelsPerSecond;
-                DrawLine(new Vector2(endX, 0f), new Vector2(endX, size.Y), new Color(0.92f, 0.62f, 0.28f, 0.65f), 1.5f);
+                DrawLine(new Vector2(endX, 0f), new Vector2(endX, size.Y), palette.TimelineEndMarker, 1.5f);
             }
 
             // Live animation drag-and-drop highlight on target row
@@ -145,16 +149,16 @@ public sealed partial class TimelineSequencerPanel
                 if (_dropPreviewRowIdx >= 0 && _dropPreviewRowIdx < _rows.Count)
                 {
                     var yTop = RulerHeight + (_dropPreviewRowIdx * TrackRowHeight);
-                    DrawRect(new Rect2(0f, yTop, size.X, TrackRowHeight), new Color(0.22f, 0.82f, 1.0f, 0.16f));
-                    DrawRect(new Rect2(1f, yTop + 1f, size.X - 2f, TrackRowHeight - 2f), new Color(0.32f, 0.88f, 1.0f, 0.85f), filled: false, width: 2f);
-                    DrawLine(new Vector2(dropX, yTop), new Vector2(dropX, yTop + TrackRowHeight), new Color(0.38f, 0.94f, 1.0f, 0.95f), 2.5f);
+                    DrawRect(new Rect2(0f, yTop, size.X, TrackRowHeight), palette.TimelineDropFill);
+                    DrawRect(new Rect2(1f, yTop + 1f, size.X - 2f, TrackRowHeight - 2f), palette.TimelineDropBorder, filled: false, width: 2f);
+                    DrawLine(new Vector2(dropX, yTop), new Vector2(dropX, yTop + TrackRowHeight), palette.TimelineDropBorder, 2.5f);
 
                     if (font is not null && !string.IsNullOrEmpty(_dropPreviewLabel))
                     {
                         var badgeW = MathF.Min(size.X - 12f, MathF.Max(140f, (_dropPreviewLabel.Length * 6.8f) + 16f));
                         var badgeX = Math.Clamp(dropX + 6f, 4f, MathF.Max(4f, size.X - badgeW - 4f));
-                        DrawRect(new Rect2(badgeX, yTop + 6f, badgeW, TrackRowHeight - 12f), new Color(0.08f, 0.16f, 0.24f, 0.92f));
-                        DrawRect(new Rect2(badgeX, yTop + 6f, badgeW, TrackRowHeight - 12f), new Color(0.38f, 0.94f, 1.0f, 0.92f), filled: false, width: 1f);
+                        DrawRect(new Rect2(badgeX, yTop + 6f, badgeW, TrackRowHeight - 12f), palette.HudOverlayBg);
+                        DrawRect(new Rect2(badgeX, yTop + 6f, badgeW, TrackRowHeight - 12f), palette.TimelineDropBorder, filled: false, width: 1f);
                         DrawString(
                             font,
                             new Vector2(badgeX + 6f, yTop + 23f),
@@ -162,21 +166,21 @@ public sealed partial class TimelineSequencerPanel
                             HorizontalAlignment.Left,
                             badgeW - 10f,
                             11,
-                            new Color(0.92f, 0.98f, 1.0f));
+                            palette.TextPrimary);
                     }
                 }
             }
 
             // Playhead vertical line + triangle cap
             var playX = _playheadTime * _pixelsPerSecond;
-            DrawLine(new Vector2(playX, 0f), new Vector2(playX, size.Y), new Color(1.0f, 0.36f, 0.36f), 2f);
+            DrawLine(new Vector2(playX, 0f), new Vector2(playX, size.Y), palette.TimelinePlayhead, 2f);
             DrawColoredPolygon(
                 [
                     new Vector2(playX - 6f, 0f),
                     new Vector2(playX + 6f, 0f),
                     new Vector2(playX, 10f)
                 ],
-                new Color(1.0f, 0.36f, 0.36f));
+                palette.TimelinePlayhead);
         }
 
         private void DrawCharacterGroupSummaryLane(Font? font, CompiledCharacterTrack cct, float yTop)
@@ -238,9 +242,9 @@ public sealed partial class TimelineSequencerPanel
                 var w = MathF.Max(4f, seg.Duration * _pixelsPerSecond);
                 var rect = new Rect2(x0, yTop + 4f, w, TrackRowHeight - 8f);
 
-                var fill = GetSegmentFillColor(seg, dimmed);
+                var fill = GetSegmentFillColor(seg, dimmed, palette);
                 DrawRect(rect, fill);
-                DrawRect(rect, fill.Lightened(0.32f), filled: false, width: 1f);
+                DrawRect(rect, palette.IsLight ? fill.Darkened(0.22f) : fill.Lightened(0.32f), filled: false, width: 1f);
 
                 if (font is not null && w > 28f)
                 {
@@ -264,7 +268,7 @@ public sealed partial class TimelineSequencerPanel
                         HorizontalAlignment.Left,
                         w - 8f,
                         12,
-                        palette.TextPrimary);
+                        palette.TextOnAccent);
                 }
             }
 
@@ -273,7 +277,7 @@ public sealed partial class TimelineSequencerPanel
             {
                 var fx0 = (offset + fade.StartTime) * _pixelsPerSecond;
                 var fw = MathF.Max(2f, fade.Duration * _pixelsPerSecond);
-                DrawRect(new Rect2(fx0, yTop + 4f, fw, 5f), new Color(1.0f, 0.94f, 0.45f, 0.85f));
+                DrawRect(new Rect2(fx0, yTop + 4f, fw, 5f), palette.TimelineCrossfadeBar);
             }
 
             // Warning bottom stripe on lower-priority overridden conflict intervals
@@ -317,7 +321,7 @@ public sealed partial class TimelineSequencerPanel
                         HorizontalAlignment.Left,
                         w - 10f,
                         12,
-                        palette.TextPrimary);
+                        palette.TextOnAccent);
                 }
             }
         }
@@ -353,7 +357,7 @@ public sealed partial class TimelineSequencerPanel
             var palette = WorkspaceThemeManager.CurrentPalette;
             var rect = new Rect2(0, yTop + 8f, totalWidth, TrackRowHeight - 16f);
             var fill = scenery.Visible
-                ? new Color(0.18f, 0.56f, 0.42f, 0.34f)
+                ? palette.TimelineLaneTintScenery
                 : new Color(palette.SurfaceElevated.R, palette.SurfaceElevated.G, palette.SurfaceElevated.B, 0.25f);
             DrawRect(rect, fill);
 
@@ -375,6 +379,7 @@ public sealed partial class TimelineSequencerPanel
 
         private void DrawCameraLane(Font? font, CameraTrack camTrack, float yTop)
         {
+            var palette = WorkspaceThemeManager.CurrentPalette;
             foreach (var shot in camTrack.Shots)
             {
                 var x0 = shot.StartTime * _pixelsPerSecond;
@@ -384,12 +389,12 @@ public sealed partial class TimelineSequencerPanel
                                  string.Equals(_selection.ItemId, shot.ShotId, StringComparison.Ordinal);
 
                 var baseCol = camTrack.Enabled
-                    ? new Color(0.42f, 0.26f, 0.58f, 0.90f)
-                    : new Color(0.26f, 0.24f, 0.30f, 0.70f);
+                    ? palette.TimelineClipCamera
+                    : palette.TimelineClipCameraDisabled;
                 DrawRect(rect, baseCol);
                 DrawRect(
                     rect,
-                    isSelected ? new Color(1.0f, 0.88f, 0.36f) : new Color(0.72f, 0.56f, 0.90f),
+                    isSelected ? palette.TimelineSelectionBorder : (palette.IsLight ? baseCol.Darkened(0.24f) : baseCol.Lightened(0.30f)),
                     filled: false,
                     width: isSelected ? 2f : 1f);
 
@@ -405,7 +410,7 @@ public sealed partial class TimelineSequencerPanel
                         HorizontalAlignment.Left,
                         w - 10f,
                         12,
-                        new Color(0.96f, 0.92f, 1.0f));
+                        palette.TextOnAccent);
                 }
 
                 // Draw diamond markers for manual keyframes
@@ -422,7 +427,7 @@ public sealed partial class TimelineSequencerPanel
                                 new Vector2(kx, ky + 5f),
                                 new Vector2(kx - 5f, ky)
                             ],
-                            new Color(1.0f, 0.86f, 0.38f));
+                            palette.TimelineSelectionBorder);
                     }
                 }
             }
@@ -434,6 +439,7 @@ public sealed partial class TimelineSequencerPanel
             if (impacts is null || impacts.Count == 0)
                 return;
 
+            var palette = WorkspaceThemeManager.CurrentPalette;
             var lastLabelEndX = float.NegativeInfinity;
             for (var i = 0; i < impacts.Count; i++)
             {
@@ -444,9 +450,9 @@ public sealed partial class TimelineSequencerPanel
                 var x = evt.TimeSeconds * _pixelsPerSecond;
                 var color = evt.ReactionKind switch
                 {
-                    ContactReactionKind.Knockdown => new Color(0.96f, 0.28f, 0.30f, 0.96f),
-                    ContactReactionKind.ActiveRecoil => new Color(0.98f, 0.58f, 0.20f, 0.95f),
-                    _ => new Color(0.96f, 0.84f, 0.32f, 0.90f)
+                    ContactReactionKind.Knockdown => palette.SeverityError,
+                    ContactReactionKind.ActiveRecoil => palette.TimelineClipRagdoll,
+                    _ => palette.SeverityWarning
                 };
 
                 // Vertical impact tick + top diamond badge on the character lane.
@@ -471,7 +477,7 @@ public sealed partial class TimelineSequencerPanel
                         _ => "Bump"
                     };
                     var badgeW = MathF.Max(34f, (badge.Length * 5.6f) + 6f);
-                    DrawRect(new Rect2(x + 6f, yTop + 2f, badgeW, 13f), new Color(0.08f, 0.09f, 0.12f, 0.86f));
+                    DrawRect(new Rect2(x + 6f, yTop + 2f, badgeW, 13f), palette.HudOverlayBg);
                     DrawRect(new Rect2(x + 6f, yTop + 2f, badgeW, 13f), color, filled: false, width: 1f);
                     DrawString(
                         font,
@@ -491,7 +497,9 @@ public sealed partial class TimelineSequencerPanel
             if (cues is null || cues.Count == 0)
                 return;
 
-            var tickColor = new Color(0.45f, 0.86f, 0.98f, 0.42f);
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            var tickColor = new Color(palette.SeverityInfo.R, palette.SeverityInfo.G, palette.SeverityInfo.B, 0.45f);
+            var capColor = new Color(palette.SeverityInfo.R, palette.SeverityInfo.G, palette.SeverityInfo.B, 0.80f);
             for (var i = 0; i < cues.Count; i++)
             {
                 var x = cues[i].StartTime * _pixelsPerSecond;
@@ -502,7 +510,7 @@ public sealed partial class TimelineSequencerPanel
                         new Vector2(x + 3.5f, yTop + TrackRowHeight - 1f),
                         new Vector2(x - 3.5f, yTop + TrackRowHeight - 1f)
                     ],
-                    new Color(0.56f, 0.90f, 1.0f, 0.72f));
+                    capColor);
             }
         }
 
@@ -511,7 +519,8 @@ public sealed partial class TimelineSequencerPanel
             if (_project is null)
                 return;
 
-            DrawRect(new Rect2(0, yTop + 6f, totalWidth, TrackRowHeight - 12f), new Color(0.13f, 0.21f, 0.28f, 0.42f));
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            DrawRect(new Rect2(0, yTop + 6f, totalWidth, TrackRowHeight - 12f), palette.TimelineLaneTintTransform);
 
             var midY = yTop + (TrackRowHeight * 0.5f);
             var cues = _project.GetTransformCues(targetKind, ownerId);
@@ -526,18 +535,18 @@ public sealed partial class TimelineSequencerPanel
 
                 var channelCount = (cue.HasMove ? 1 : 0) + (cue.HasRotate ? 1 : 0) + (cue.HasScale ? 1 : 0);
                 var fill = channelCount > 1
-                    ? new Color(0.22f, 0.48f, 0.66f, 0.92f)
+                    ? palette.TimelineClipTransformMulti
                     : cue.HasMove
-                        ? new Color(0.20f, 0.44f, 0.68f, 0.92f)
+                        ? palette.TimelineClipTransformMove
                         : cue.HasRotate
-                            ? new Color(0.24f, 0.52f, 0.36f, 0.92f)
-                            : new Color(0.62f, 0.42f, 0.20f, 0.92f);
+                            ? palette.TimelineClipTransformRotate
+                            : palette.TimelineClipTransformScale;
 
                 var rect = new Rect2(cx, yTop + 5f, pillW, TrackRowHeight - 10f);
                 DrawRect(rect, fill);
                 DrawRect(
                     rect,
-                    isSelected ? new Color(1.0f, 0.92f, 0.42f) : fill.Lightened(0.38f),
+                    isSelected ? palette.TimelineSelectionBorder : (palette.IsLight ? fill.Darkened(0.24f) : fill.Lightened(0.36f)),
                     filled: false,
                     width: isSelected ? 2f : 1f);
 
@@ -548,7 +557,7 @@ public sealed partial class TimelineSequencerPanel
                         new Vector2(cx, midY + 5f),
                         new Vector2(cx - 5f, midY)
                     ],
-                    isSelected ? new Color(1.0f, 0.92f, 0.42f) : new Color(0.64f, 0.94f, 1.0f));
+                    isSelected ? palette.TimelineSelectionBorder : palette.SeverityInfo);
 
                 if (font is not null)
                 {
@@ -559,14 +568,15 @@ public sealed partial class TimelineSequencerPanel
                         HorizontalAlignment.Left,
                         pillW - 12f,
                         11,
-                        new Color(0.95f, 0.98f, 1.0f));
+                        palette.TextOnAccent);
                 }
             }
         }
 
         private void DrawCharacterCuesLane(Font? font, CompiledCharacterTrack cct, float yTop, float totalWidth)
         {
-            DrawRect(new Rect2(0, yTop + 6f, totalWidth, TrackRowHeight - 12f), new Color(0.14f, 0.22f, 0.24f, 0.40f));
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            DrawRect(new Rect2(0, yTop + 6f, totalWidth, TrackRowHeight - 12f), palette.TimelineLaneTintCues);
 
             var midY = yTop + (TrackRowHeight * 0.5f);
             foreach (var cue in cct.Track.StateCues)
@@ -578,16 +588,16 @@ public sealed partial class TimelineSequencerPanel
                                  string.Equals(_selection.ItemId, cue.CueId, StringComparison.Ordinal);
 
                 var fill = cue.HasMeshOverrides && cue.HasPhysicsOverrides
-                    ? new Color(0.24f, 0.48f, 0.54f, 0.90f)
+                    ? palette.TimelineClipCueBoth
                     : cue.HasPhysicsOverrides
-                        ? new Color(0.26f, 0.52f, 0.40f, 0.90f)
-                        : new Color(0.32f, 0.42f, 0.62f, 0.90f);
+                        ? palette.TimelineClipCuePhysics
+                        : palette.TimelineClipCueMesh;
 
                 var rect = new Rect2(cx, yTop + 5f, pillW, TrackRowHeight - 10f);
                 DrawRect(rect, fill);
                 DrawRect(
                     rect,
-                    isSelected ? new Color(1.0f, 0.92f, 0.42f) : fill.Lightened(0.38f),
+                    isSelected ? palette.TimelineSelectionBorder : (palette.IsLight ? fill.Darkened(0.24f) : fill.Lightened(0.36f)),
                     filled: false,
                     width: isSelected ? 2f : 1f);
 
@@ -599,7 +609,7 @@ public sealed partial class TimelineSequencerPanel
                         new Vector2(cx, midY + 5f),
                         new Vector2(cx - 5f, midY)
                     ],
-                    isSelected ? new Color(1.0f, 0.92f, 0.42f) : new Color(0.68f, 0.96f, 0.92f));
+                    isSelected ? palette.TimelineSelectionBorder : palette.TimelineHeaderTextParts);
 
                 if (font is not null)
                 {
@@ -610,14 +620,15 @@ public sealed partial class TimelineSequencerPanel
                         HorizontalAlignment.Left,
                         pillW - 12f,
                         11,
-                        new Color(0.95f, 0.98f, 1.0f));
+                        palette.TextOnAccent);
                 }
             }
         }
 
         private void DrawCharacterRagdollLane(Font? font, CompiledCharacterTrack cct, float yTop, float totalWidth)
         {
-            DrawRect(new Rect2(0, yTop + 6f, totalWidth, TrackRowHeight - 12f), new Color(0.24f, 0.14f, 0.12f, 0.36f));
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            DrawRect(new Rect2(0, yTop + 6f, totalWidth, TrackRowHeight - 12f), palette.TimelineLaneTintRagdoll);
 
             var totalDur = _compiled?.TotalDuration ?? 0f;
             foreach (var span in cct.Track.RagdollSpans)
@@ -632,8 +643,8 @@ public sealed partial class TimelineSequencerPanel
                                  string.Equals(_selection.ItemId, span.SpanId, StringComparison.Ordinal);
 
                 var fill = span.Enabled
-                    ? new Color(0.74f, 0.34f, 0.20f, 0.88f)
-                    : new Color(0.32f, 0.28f, 0.28f, 0.65f);
+                    ? palette.TimelineClipRagdoll
+                    : palette.TimelineClipRagdollDisabled;
                 DrawRect(rect, fill);
 
                 // Visual recovery blend-out tail on bounded spans
@@ -644,18 +655,18 @@ public sealed partial class TimelineSequencerPanel
                     if (bw > 3f)
                     {
                         var blendRect = new Rect2(rect.End.X - bw, rect.Position.Y, bw, rect.Size.Y);
-                        DrawRect(blendRect, new Color(0.95f, 0.68f, 0.34f, 0.38f));
+                        DrawRect(blendRect, new Color(palette.SeverityWarning.R, palette.SeverityWarning.G, palette.SeverityWarning.B, 0.38f));
                         DrawLine(
                             new Vector2(blendRect.Position.X, blendRect.Position.Y),
                             new Vector2(blendRect.End.X, blendRect.End.Y),
-                            new Color(1.0f, 0.88f, 0.62f, 0.80f),
+                            palette.TimelineSelectionBorder,
                             1.5f);
                     }
                 }
 
                 DrawRect(
                     rect,
-                    isSelected ? new Color(1.0f, 0.92f, 0.42f) : fill.Lightened(0.36f),
+                    isSelected ? palette.TimelineSelectionBorder : (palette.IsLight ? fill.Darkened(0.24f) : fill.Lightened(0.36f)),
                     filled: false,
                     width: isSelected ? 2f : 1f);
 
@@ -678,17 +689,18 @@ public sealed partial class TimelineSequencerPanel
                         HorizontalAlignment.Left,
                         w - 10f,
                         12,
-                        new Color(1.0f, 0.95f, 0.90f));
+                        palette.TextOnAccent);
                 }
             }
         }
 
         private void DrawEnvironmentLane(Font? font, EnvironmentTrack envTrack, float yTop, float totalWidth)
         {
+            var palette = WorkspaceThemeManager.CurrentPalette;
             var defInfo = LookbookPresetCatalog.Get(envTrack.DefaultPreset);
             var stripCol = defInfo.Tier == RenderTier.Stylized
-                ? new Color(0.20f, 0.34f, 0.44f, 0.45f)
-                : new Color(0.36f, 0.28f, 0.16f, 0.45f);
+                ? palette.TimelineLaneTintEnvStylized
+                : palette.TimelineLaneTintEnvPbr;
             DrawRect(new Rect2(0, yTop + 6f, totalWidth, TrackRowHeight - 12f), stripCol);
 
             foreach (var cue in envTrack.Cues)
@@ -699,10 +711,11 @@ public sealed partial class TimelineSequencerPanel
                                  string.Equals(_selection.ItemId, cue.CueId, StringComparison.Ordinal);
 
                 var rect = new Rect2(cx, yTop + 5f, blendW, TrackRowHeight - 10f);
-                DrawRect(rect, new Color(0.62f, 0.48f, 0.18f, 0.85f));
+                var envFill = palette.TimelineClipEnvironment;
+                DrawRect(rect, envFill);
                 DrawRect(
                     rect,
-                    isSelected ? new Color(1.0f, 0.92f, 0.42f) : new Color(0.90f, 0.76f, 0.38f),
+                    isSelected ? palette.TimelineSelectionBorder : (palette.IsLight ? envFill.Darkened(0.24f) : envFill.Lightened(0.28f)),
                     filled: false,
                     width: isSelected ? 2f : 1f);
 
@@ -715,13 +728,14 @@ public sealed partial class TimelineSequencerPanel
                         HorizontalAlignment.Left,
                         -1f,
                         12,
-                        new Color(1.0f, 0.96f, 0.84f));
+                        palette.TextOnAccent);
                 }
             }
         }
 
         private void DrawAudioLane(Font? font, AudioTrack audTrack, float yTop)
         {
+            var palette = WorkspaceThemeManager.CurrentPalette;
             foreach (var clip in audTrack.Clips)
             {
                 var x0 = clip.StartTime * _pixelsPerSecond;
@@ -732,23 +746,24 @@ public sealed partial class TimelineSequencerPanel
                                  string.Equals(_selection.ItemId, clip.ClipId, StringComparison.Ordinal);
 
                 var fill = audTrack.Muted
-                    ? new Color(0.22f, 0.26f, 0.26f, 0.70f)
-                    : new Color(0.16f, 0.46f, 0.42f, 0.88f);
+                    ? palette.TimelineClipAudioMuted
+                    : palette.TimelineClipAudio;
                 DrawRect(rect, fill);
                 DrawRect(
                     rect,
-                    isSelected ? new Color(1.0f, 0.90f, 0.40f) : new Color(0.42f, 0.86f, 0.78f),
+                    isSelected ? palette.TimelineSelectionBorder : (palette.IsLight ? fill.Darkened(0.24f) : fill.Lightened(0.32f)),
                     filled: false,
                     width: isSelected ? 2f : 1f);
 
                 // Fade-in & fade-out envelope lines
+                var fadeLineCol = new Color(palette.TextOnAccent.R, palette.TextOnAccent.G, palette.TextOnAccent.B, 0.80f);
                 var fadeInPx = MathF.Min(w, clip.FadeInSeconds * _pixelsPerSecond);
                 if (fadeInPx > 2f)
-                    DrawLine(new Vector2(x0, rect.End.Y), new Vector2(x0 + fadeInPx, rect.Position.Y), new Color(0.75f, 1.0f, 0.92f), 1.5f);
+                    DrawLine(new Vector2(x0, rect.End.Y), new Vector2(x0 + fadeInPx, rect.Position.Y), fadeLineCol, 1.5f);
 
                 var fadeOutPx = MathF.Min(w, clip.FadeOutSeconds * _pixelsPerSecond);
                 if (fadeOutPx > 2f)
-                    DrawLine(new Vector2(rect.End.X - fadeOutPx, rect.Position.Y), new Vector2(rect.End.X, rect.End.Y), new Color(0.75f, 1.0f, 0.92f), 1.5f);
+                    DrawLine(new Vector2(rect.End.X - fadeOutPx, rect.Position.Y), new Vector2(rect.End.X, rect.End.Y), fadeLineCol, 1.5f);
 
                 if (font is not null && w > 24f)
                 {
@@ -759,23 +774,23 @@ public sealed partial class TimelineSequencerPanel
                         HorizontalAlignment.Left,
                         w - 10f,
                         12,
-                        new Color(0.92f, 1.0f, 0.98f));
+                        palette.TextOnAccent);
                 }
             }
         }
 
-        private static Color GetSegmentFillColor(CompiledSegment seg, bool dimmed)
+        private static Color GetSegmentFillColor(CompiledSegment seg, bool dimmed, WorkspaceThemePalette palette)
         {
             var color = seg.IsBridgeSegment
-                ? new Color(0.48f, 0.32f, 0.68f, 0.92f)
+                ? palette.TimelineClipBridge
                 : seg.Role switch
                 {
-                    ClipRole.Enter => new Color(0.22f, 0.46f, 0.64f, 0.92f),
-                    ClipRole.Exit or ClipRole.ReversedEnterExit => new Color(0.64f, 0.42f, 0.22f, 0.92f),
-                    _ => new Color(0.20f, 0.54f, 0.38f, 0.92f)
+                    ClipRole.Enter => palette.TimelineClipEnter,
+                    ClipRole.Exit or ClipRole.ReversedEnterExit => palette.TimelineClipExit,
+                    _ => palette.TimelineClipMain
                 };
 
-            return dimmed ? color.Darkened(0.45f) : color;
+            return dimmed ? color.Darkened(0.42f) : color;
         }
     }
 }

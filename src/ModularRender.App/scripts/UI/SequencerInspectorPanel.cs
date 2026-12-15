@@ -86,8 +86,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         {
             Text = Loc.T("sequencer_inspector.header"),
             ClipText = true,
-            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
-            Modulate = new Color(0.92f, 0.96f, 1.0f)
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
         };
         root.AddChild(_headerLabel);
 
@@ -98,7 +97,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         {
             Text = Loc.T("sequencer_inspector.empty_prompt"),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Modulate = new Color(0.68f, 0.75f, 0.82f)
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         root.AddChild(_emptyLabel);
 
@@ -116,6 +115,21 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         BuildTransformCueSection(root);
 
         WorkspaceDockHost.ApplyResponsiveSizing(root);
+    }
+
+    public override void _Ready()
+    {
+        WorkspaceThemeManager.ThemeChanged += OnWorkspaceThemeChanged;
+    }
+
+    public override void _ExitTree()
+    {
+        WorkspaceThemeManager.ThemeChanged -= OnWorkspaceThemeChanged;
+    }
+
+    private void OnWorkspaceThemeChanged(WorkspaceThemePalette _)
+    {
+        Refresh();
     }
 
     public event Action? SelectionDeleted;
@@ -289,7 +303,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             Text = Loc.T("sequencer_inspector.keying_transform_cue"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             ClipText = true,
-            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+            ThemeTypeVariation = WorkspaceThemeVariations.AccentLabel
         };
         var jumpZeroBtn = new Button
         {
