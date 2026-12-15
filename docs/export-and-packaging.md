@@ -10,7 +10,7 @@ Open **File → Export Video / Image Sequence...** (or press `Ctrl+E` / `Cmd+E`)
 
 ### Render Engines
 - **Godot 4 Real-Time (Stylized / PBR)**: Instant deterministic frame capture from Godot's Forward+ / OpenGL renderer with zero temp files for video export.
-- **Blender Cycles (Offline Path-Tracing — Step 4.5)**: Deterministically bakes the scene (including multi-layer animation, Contact IK, multi-character sync, MMD D-bones, Ragdoll, Contact Physics, SpringBone Hair/Cloth, Soft-Tissue squash-and-stretch, BlendShapes, hidden mesh parts, props, sceneries, camera FOV/DOF, and Lookbook studio lighting/sky) into `.glb` + `*.mrscene.json`, renders path-traced frames via headless Blender Cycles (auto GPU via OptiX/CUDA/HIP/oneAPI/Metal with CPU fallback, OIDN/OptiX denoising, AgX/Filmic/Standard color management, optional transparent background, motion blur, and optional packed `.blend` copy), and assembles `MP4`/`WebM`/`MKV` via FFmpeg or outputs lossless `PNG`/`EXR` sequences directly.
+- **Blender Cycles (Offline Path-Tracing)**: Deterministically bakes the scene (including multi-layer animation, Animation Inheritance overrides, Contact IK, multi-character sync, MMD D-bones, Ragdoll, Contact Physics, SpringBone Hair/Cloth, Soft-Tissue squash-and-stretch, Deformable Props, Liquid Surfaces/Caches, BlendShapes, hidden mesh parts, props, sceneries, camera FOV/DOF, and Lookbook studio lighting/sky) into `.glb` + `*.mrscene.json`, renders path-traced frames via headless Blender Cycles (auto GPU via OptiX/CUDA/HIP/oneAPI/Metal with CPU fallback, GPU OIDN/OptiX denoising, AgX/Filmic/Standard color management, optional transparent background, motion blur, and optional packed `.blend` copy), and assembles `MP4`/`WebM`/`MKV` via FFmpeg or outputs lossless `PNG`/`EXR` sequences directly.
 
 | Output Format | Backend | Notes |
 | --- | --- | --- |
@@ -26,9 +26,10 @@ Video exports never write intermediate PNGs to disk. `DeterministicSceneRenderer
 ### FFmpeg Discovery
 `FfmpegCliVideoEncoder` resolves the `ffmpeg` executable in this order:
 1. Explicit `--ffmpeg <path>` CLI override (file path or directory containing `ffmpeg`).
-2. `MODULAR_RENDER_FFMPEG` environment variable (file path or directory containing `ffmpeg`).
-3. System `PATH` (`ffmpeg` / `ffmpeg.exe`).
-4. Common macOS Homebrew & MacPorts locations (`/opt/homebrew/bin/ffmpeg`, `/usr/local/bin/ffmpeg`, `/opt/local/bin/ffmpeg`).
+2. Configured custom FFmpeg path in **Settings → Export & Tools** (`AppSettings.FfmpegExecutablePath`).
+3. `MODULAR_RENDER_FFMPEG` environment variable (file path or directory containing `ffmpeg`).
+4. System `PATH` (`ffmpeg` / `ffmpeg.exe`).
+5. Common macOS Homebrew & MacPorts locations (`/opt/homebrew/bin/ffmpeg`, `/usr/local/bin/ffmpeg`, `/opt/local/bin/ffmpeg`).
 
 ---
 
@@ -63,13 +64,11 @@ godot-mono --headless --path src/ModularRender.App -- \
   --fps 24 --width 1920 --height 1080 --save-blend renders/cinematic_cycles.blend
 ```
 
-> **Tip:** Pass `--render demo` to render the built-in starter multi-character studio scene directly without creating a `.mrender` file first.
-
 ### CLI Flag Reference
 
 | Flag | Required | Default | Description |
 | --- | --- | --- | --- |
-| `--render <path\|demo>` | Yes | — | Path to a `.mrender` project archive (or `demo` for the built-in starter scene). |
+| `--render <path>` | Yes | — | Path to a `.mrender` project archive. |
 | `--out <path>` | Yes | — | Output video file (`.mp4`, `.webm`, `.mkv`) or image sequence prefix (e.g. `out/shot.png` → `out/shot_000001.png`). |
 | `--engine <name>` | No | `godot` | Render engine: `godot` (real-time stylized/PBR) or `cycles` (headless Blender Cycles path-tracing). |
 | `--fps <int>` | No | `30` | Deterministic output frame rate (`1`–`240`). |
@@ -78,6 +77,7 @@ godot-mono --headless --path src/ModularRender.App -- \
 | `--format <fmt>` | No | Inferred from `--out` | Explicit format override: `mp4`, `webm`, `mkv`, `png`, or `exr`. |
 | `--codec <name>` | No | Format default | FFmpeg video codec override (e.g. `libx264`, `libx265`, `libvpx-vp9`, `libsvtav1`). |
 | `--encoder <name>` | No | `auto` | Video encoder backend: `auto`, `cpu`, `nvenc`, `vaapi`, `amf`, `qsv`, or `videotoolbox`. |
+| `--sync-export` | No | Off | Disables the async export queue and encodes/writes each frame synchronously on the render thread. |
 | `--crf <int>` | No | `18` | Constant Rate Factor (`0`–`51`) for video exports. |
 | `--start <sec>` | No | `0.0` | Start timestamp in seconds. |
 | `--end <sec>` | No | Timeline end | End timestamp in seconds. |
@@ -102,17 +102,53 @@ godot-mono --headless --path src/ModularRender.App -- \
 
 ---
 
-## 3. Portable Archives & Drag-and-Drop
+## 3. 3D Scene & Animation Export (`glTF`, `OpenUSD`, `FBX` & `--export-3d`)
 
-| Extension | Contents | How to Use |
+Open **File → Export 3D Scene...** (or run headless CLI `--export-3d`) to export the entire deterministically baked scene — characters (including multi-layer skeletal animation, Contact IK, multi-character sync, MMD D-bones, Ragdoll, Contact Physics, SpringBone, Soft-Tissue squash-and-stretch, BlendShapes, and hidden mesh part exclusion), deformable props, liquid props, sceneries, camera, and 3-point lights — for Blender, Unreal Engine, Unity, or external pipelines.
+
+| Format | Backend | Notes |
 | --- | --- | --- |
-| `.mrender` | Scene project (`project.json`), package manifest (`package.json`), and embedded custom packs (`packs/*.mrpack`). | **File → Save Project (`Ctrl+S`)** references built-in packs and embeds custom packs. **File → Save Self-Contained (`Ctrl+Shift+S`)** bundles all packs (including built-ins) for offline archival. |
-| `.mrpack` | Portable animation pack ZIP (`pack.json`, `animations/*.json`, `assets/*.glb`). | **Packs → Import** or drag-and-drop onto the studio window. |
-| `.mranim` | Single shareable modular animation ZIP bundle. | **Packs → Export Selected Animation** or drag-and-drop onto the studio window. |
+| **glTF 2.0 (`.glb` / `.gltf`)** | Native Godot `GltfDocument` | Baked skeletal `AnimationPlayer`, BlendShapes, and spatial morph-target clusters for deformable props. |
+| **OpenUSD (`.usda` / `.usdz`)** | Pure-C# `UsdSceneWriter` | Zero-dependency OpenUSD 1.0 (`UsdSkel`, `BlendShape`, `point3f[] points.timeSamples`, `UsdPreviewSurface`, uncompressed 64-byte-aligned `.usdz`). |
+| **Binary FBX 7.4 (`.fbx`)** | Pure-C# `FbxBinarySceneWriter` | Zero-dependency FBX 7400 (`Geometry`, `Skin`/`Cluster`, `BlendShape`, `AnimationStack`, embedded PNG textures) or optional headless **Blender CLI** backend. |
+| **Scene Sidecar (`*.mrscene.json`)** | Optional (`--sidecar`) | Preserves Lookbook sky/tonemapping, camera FOV/DOF curves, lights, audio tracks, deformable props, liquid props, and custom shader metadata. |
+
+```bash
+# Headless CLI 3D scene export example
+godot-mono --headless --path src/ModularRender.App -- \
+  --export-3d assets/examples/starter_demo.mrender \
+  --out exports/starter_demo.glb --preset blender --fps 30 --sidecar
+```
+
+### `--export-3d` CLI Flag Reference
+
+| Flag | Required | Default | Description |
+| --- | --- | --- | --- |
+| `--export-3d <path>` | Yes | — | Path to a `.mrender` project archive. |
+| `--out <path>` | Yes | — | Output 3D scene path (`.glb`, `.gltf`, `.usda`, `.usdz`, or `.fbx`). |
+| `--format <fmt>` | No | Inferred from `--out` | Explicit format override: `glb`, `gltf`, `usda`, `usdz`, or `fbx`. |
+| `--preset <target>` | No | `blender` | Target DCC/engine preset: `generic`, `blender`, `unreal`, or `unity`. |
+| `--backend <name>` | No | `native` | Export backend: `native` (zero external tools) or `blender` (headless Blender CLI conversion). |
+| `--fps <int>` | No | `30` | Deterministic animation baking sample rate. |
+| `--start <sec>` / `--end <sec>` | No | `0.0` / Timeline end | Export time range in seconds. |
+| `--sidecar` | No | Off | Writes an accompanying `*.mrscene.json` scene metadata sidecar. |
+| `--include-floor` | No | Off | Includes the studio reference floor mesh in the exported 3D scene. |
+| `--no-characters`, `--no-props`, `--no-scenery`, `--no-camera`, `--no-lights`, `--no-blendshapes`, `--external-textures` | No | Off | Granular scene content & texture embedding filters. |
+| `--blender <path>` | No | Auto-discovered | Explicit Blender executable path when using `--backend blender`. |
 
 ---
 
-## 4. Release Build Packaging (Linux, Windows & macOS)
+## 4. Portable Archives & Drag-and-Drop
+
+| Extension | Contents | How to Use |
+| --- | --- | --- |
+| `.mrender` | Scene project (`project.json`), package manifest (`package.json`), embedded custom packs (`packs/*.mrpack`), custom characters/props/sceneries, MMD sibling textures, custom `.gdshader` files & textures, liquid sequences, and audio/lip-sync files. | **File → Save Project (`Ctrl+S`)** references built-in packs and embeds custom assets. **File → Save Self-Contained (`Ctrl+Shift+S`)** bundles all packs (including built-ins) for offline archival. |
+| `.mrpack` | Portable animation pack ZIP (`manifest.json`, `.glb`/`.gltf`/`.fbx`/`.vpd`/`.vmd` clips, optional characters/thumbnails, supports Animation Inheritance). | **Packs → Import** or drag-and-drop onto the studio window. |
+| `.mranim` | Single shareable modular animation ZIP bundle (same schema as `.mrpack`, flattened on standalone export). | **Packs → Export Selected Animation** or drag-and-drop onto the studio window. |
+
+---
+
+## 5. Release Build Packaging (Linux, Windows & macOS)
 
 Standalone release packages for Linux (`x86_64` `.tar.gz`), Windows (`x86_64` `.zip`), and macOS Apple Silicon (`arm64` `.zip`) are built automatically by [`.github/workflows/cd.yml`](../.github/workflows/cd.yml) after [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) succeeds on non-PR `push` commits to `main`/`master` carrying a valid SemVer `v*` tag (reusing CI's compiled Release artifacts and skipping duplicate unit tests), as well as on manual `workflow_dispatch` runs (requiring a `ci_run_id` and a valid SemVer `release_tag` or SemVer tag ref, and publishing a GitHub Release when run from a matching tag).
 
