@@ -343,14 +343,15 @@ public sealed class BlenderCyclesBridgeTests
     [Fact]
     public void ResolveSequenceOutputDirectoryAndPrefix_MatchesResolveSequenceFramePath()
     {
+        var expectedDir = Path.Combine(Path.GetTempPath(), "renders");
         var settings = new RenderExportSettings
         {
-            OutputPath = "/tmp/renders/hero_shot.exr",
+            OutputPath = Path.Combine(expectedDir, "hero_shot.exr"),
             OutputKind = RenderOutputKind.ExrSequence
         };
 
         var (dir, prefix) = BlenderCyclesBridge.ResolveSequenceOutputDirectoryAndPrefix(settings);
-        Assert.Equal("/tmp/renders", dir);
+        Assert.Equal(expectedDir, dir);
         Assert.Equal("hero_shot_", prefix);
         Assert.Equal(
             Path.Combine(dir, $"{prefix}000001.exr"),
