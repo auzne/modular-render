@@ -21,7 +21,7 @@ modular-render/
 ├── memory-bank/                    # Persistent project context
 ├── src/
 │   ├── ModularRender.Core/         # Pure C# (.NET 10): animation schema, graph solver, physics (SpringBone/Ragdoll), rigging parsers (VRM/MMD), IK/steering, lip-sync, packaging, export, localization
-│   ├── ModularRender.Core.Tests/   # xUnit tests (176 tests covering transitions, layering, IK, pose continuity, VRM/MMD/.vpd/.vmd, full 3D SceneTransform/TransformCues, SpringBone, Ragdoll, coupled multi-character Contact Physics, Soft-Tissue Physics, Custom Shaders & packaging, 3D Scene Export glTF/USD/FBX/sidecar, Blender Cycles offline render bridge, Liquid Simulation surfaces & Mantaflow/Alembic caches, directory scanning, settings/paths, async export, en/pt-BR localization)
+│   ├── ModularRender.Core.Tests/   # xUnit tests (177 tests covering transitions, layering, IK, pose continuity, VRM/MMD/.vpd/.vmd, full 3D SceneTransform/TransformCues, SpringBone, Ragdoll, coupled multi-character Contact Physics, Soft-Tissue Physics, Custom Shaders & packaging, 3D Scene Export glTF/USD/FBX/sidecar, Blender Cycles offline render bridge, Liquid Simulation surfaces & Mantaflow/Alembic caches, directory scanning, settings/paths, async export, en/pt-BR localization)
 │   ├── ModularRender.App/          # Godot 4 (.NET) project: viewport, retractable dock UI, detached Timeline Properties dock, Settings overlay, launcher, Asset Browser, Files dock, Node Graph, Timeline, JSON locales (`en.json`, `pt-BR.json`)
 │   └── native/                     # C++ GDExtension modules (future native encoders / liquid solvers / offline render bridges)
 ├── assets/

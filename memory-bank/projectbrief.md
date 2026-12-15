@@ -11,8 +11,8 @@ An open-source 3D rendering and scene-creation software featuring built-in modul
   - **Real-Time 3D (PBR)**: Game-engine quality fast viewport preview and quick video/image export in Godot 4.
   - **Offline Photorealistic Path-Tracing**: Engine-agnostic scene architecture supporting optional cinematic path-tracing (e.g., external headless Blender Cycles bridge or C++ path-tracer).
 - **Target outputs**:
-  - *Initial*: Real-time interactive playback/preview; rendered video (`MP4`, `WebM`, `MKV`) and image sequences (`PNG`, `EXR`).
-  - *Future*: Exportable 3D scenes/animations (`glTF`, `USD`, `FBX`) for external 3D software.
+  - Real-time interactive playback/preview; deterministic video (`MP4`, `WebM`, `MKV`) and image sequences (`PNG`, `EXR`) via Godot 4 (Stylized / PBR) or headless **Blender Cycles** (Offline Path-Tracing).
+  - Exportable 3D scenes & baked animations (`glTF 2.0`, `OpenUSD`, `Binary FBX 7.4`, plus `*.mrscene.json` sidecars) for Blender, Unreal Engine, Unity, and external 3D pipelines.
 - **Extensibility**: Local import of custom characters (`.glb`/`.gltf`/`.fbx`/`.vrm`/`.pmx`/`.pmd`), custom props & sceneries, MMD `.vpd`/`.vmd` motions, recursive folder imports, and portable `.mranim`/`.mrpack` animation packs (with an in-app Pack Creator & Validator) is implemented; a community marketplace/repository is in the future backlog.
 - **Target Platforms**:
   - **Primary**: Linux and Windows (`x86_64`).
@@ -22,13 +22,9 @@ An open-source 3D rendering and scene-creation software featuring built-in modul
   - **Built-in Assets**: **CC0 1.0 (Public Domain)** so users face zero attribution or copyleft friction in their renders/projects.
 
 ## Status
-**Phase 3 Complete (`v0.18.1`)** — Full Node Graph + Timeline Hybrid studio with:
-- Multi-layer `BodyPartMask` compositing & Audio-Driven Auto Lip-Sync (`v0.7.0`),
-- Prop Interaction Anchors, analytical Contact IK & Multi-Character Sync Locks (`v0.8.0`–`v0.8.2`),
-- Expanded CC0 Built-in Library, Asset Browser with live 3D previews, Automated Pose Continuity Scoring & Pack Creator/Validator (`v0.9.0`–`v0.9.2`),
-- 30-bone finger/toe retargeting, user-defined `body_types`, Blender-style viewport `G`/`R` transforms, and `.glb`/`.gltf` Scenery Import (`v0.9.3`),
-- Full VRM 0.x/1.0 & native pure-C# MMD (`.pmx`/`.pmd`) support, deterministic SpringBone hair/cloth physics with `BakedBonePoseCache`, macOS CI & universal builds, Project Files dock, persistent imported character library, mesh-part visibility & timed Part/Physics Cues (`v0.10.0`–`v0.11.0`), and
-- Pure-C# deterministic XPBD Articulated Ragdoll physics with floor/prop/scenery collisions & SpringBone layering (`v0.12.0`), and
-- Detached `Timeline Properties` dock, software-wide Settings & standalone config directories, async GPU hardware video export, native `.fbx` & custom props, Blender-style `G`/`R`/`S` full 3D transforms & instantaneous `SceneTransformCue`s, MMD `.vpd`/`.vmd` motions, dry-run folder import preview, and fallback-free `en` + `pt-BR` localization (`v0.12.1`–`v0.15.2`).
+**Phase 4 Complete (`v0.18.1`)** — Full Node Graph + Timeline Hybrid studio with:
+- Multi-layer `BodyPartMask` compositing, Audio-Driven Auto Lip-Sync, Prop Interaction Anchors, analytical Contact IK & Multi-Character Sync Locks (`v0.7.0`–`v0.8.2`),
+- Expanded CC0 Built-in Library, Asset Browser with live 3D previews, Automated Pose Continuity Scoring, Pack Creator/Validator, 30-bone finger/toe retargeting, user-defined `body_types`, Blender-style `G`/`R`/`S` full 3D viewport transforms, instantaneous `SceneTransformCue`s, and `.glb`/`.gltf`/`.fbx` Custom Props & Scenery (`v0.9.0`–`v0.15.2`),
+- Full VRM 0.x/1.0 & native pure-C# MMD (`.pmx`/`.pmd` + `.vpd`/`.vmd`) support, deterministic SpringBone hair/cloth physics, XPBD Articulated Ragdoll, coupled multi-character Contact Physics (Step 4.1), Soft-Tissue / Flesh Physics with boneless shader/blendshape fallback (Step 4.2), Custom Shaders `.gdshader` (Step 4.3), 3D Scene & Animation Export `glTF`/`USD`/`FBX` (Step 4.4), Offline Photorealistic Render Bridge via headless Blender Cycles (Step 4.5), Deterministic Liquid Surfaces & Mantaflow/Alembic Liquid Caches (Step 4.6), and Release Checksums / GPG Signing / Build Provenance (Step 4.7).
 
-**Next up: Phase 4** — Steps 4.0 (Workspace UI Modularization), 4.1 (Character-to-Character Contact Physics), and 4.7 (Release Checksums, GPG Signing & Build Provenance) are complete; remaining milestones: Step 4.2 Soft-Tissue / Flesh Physics (breasts, glutes & body jiggle), Step 4.3 Custom Shaders (`.gdshader`), Step 4.4 3D Scene & Animation Export (`glTF`/`USD`/`FBX`), Step 4.5 Offline Photorealistic Render Bridge (headless Blender Cycles), and Step 4.6 Liquid Simulation Support.
+**Next up: Phase 5 (Authoring Depth, Visual Polish & Content Refinement)** — Step 5.1 Animation Inheritance, Step 5.2 Deterministic Object Deformation, Step 5.3 UI Improvements & Additional Themes, and Step 5.4 Starter Demo Analysis & Animation Polish.
