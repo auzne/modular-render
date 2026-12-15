@@ -85,7 +85,9 @@ public partial class MainWorkspace
         viewportVBox.AddChild(viewportContainer);
         viewportVBox.AddChild(BuildTransportBar());
 
-        // 3. Build Top Toolbar (Undo/Redo + 1-Click Stylized <-> PBR Lookbook Studio Presets)
+        // 3. Build Chrome-style Integrated Window Chrome & Top Toolbar
+        _windowChrome = new WindowChromeController();
+        _windowChrome.CloseRequested += RequestCloseWindow;
         BuildTopToolbar(topBar, appVersion);
 
         // 4. Load Built-in Starter Humanoid Pack
@@ -683,6 +685,8 @@ public partial class MainWorkspace
         };
         _launcherOverlay.SettingsRequested += () => _settingsOverlay?.ShowSettings();
         _launcherOverlay.DismissRequested += () => _launcherOverlay.HideLauncher();
+        if (_windowChrome is not null)
+            _launcherOverlay.AddChild(_windowChrome.CreateOverlayChromeStrip());
         AddChild(_launcherOverlay);
 
         // 9. Software-wide Settings overlay (mounted above launcher & workspace)
@@ -691,12 +695,21 @@ public partial class MainWorkspace
             _settingsOverlay = new AppSettingsOverlay(_appSettingsStore, appVersion);
             _settingsOverlay.SettingsChanged += ApplyAppSettings;
             _settingsOverlay.RestartRequested += OnSettingsRestartRequested;
+            if (_windowChrome is not null)
+                _settingsOverlay.AddChild(_windowChrome.CreateOverlayChromeStrip());
             AddChild(_settingsOverlay);
 
             ApplyAppSettings(_appSettingsStore.Current);
+            _loopPlayback = _appSettingsStore.Current.LoopPlaybackByDefault;
+            if (_loopCheck is not null)
+                _loopCheck.ButtonPressed = _loopPlayback;
             if (_appSettingsStore.Current.ShowTransitionGhostsByDefault && _ghostsCheck is not null)
                 _ghostsCheck.ButtonPressed = true;
         }
+
+        // Mount window chrome resize borders & 1px outer border last so they remain above overlays
+        if (_windowChrome is not null)
+            AddChild(_windowChrome);
 
         if (showStartupLauncher)
         {
@@ -714,6 +727,7 @@ public partial class MainWorkspace
     private void BuildTopToolbar(PanelContainer topBar, string appVersion)
     {
         topBar.ThemeTypeVariation = WorkspaceThemeVariations.TopBarPanel;
+        topBar.MouseFilter = MouseFilterEnum.Stop;
 
         foreach (var child in topBar.GetChildren())
         {
@@ -721,17 +735,24 @@ public partial class MainWorkspace
             child.QueueFree();
         }
 
-        var row = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var row = new HBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            MouseFilter = MouseFilterEnum.Pass
+        };
         row.AddThemeConstantOverride("separation", 5);
         topBar.AddChild(row);
+        _windowChrome?.AttachDragSurface(topBar);
+        _windowChrome?.AttachDragSurface(row);
 
-        var titleLbl = new Label
+        _topBarTitleLabel = new Label
         {
-            Text = Loc.Format("app.header_version", appVersion)
+            Text = Loc.Format("app.header_version", appVersion),
+            MouseFilter = MouseFilterEnum.Ignore
         };
-        row.AddChild(titleLbl);
+        row.AddChild(_topBarTitleLabel);
 
-        row.AddChild(new VSeparator());
+        row.AddChild(new VSeparator { MouseFilter = MouseFilterEnum.Ignore });
 
         var fileMenu = new MenuButton { Text = Loc.T("menu.file.title"), Flat = true };
         var filePopup = fileMenu.GetPopup();
@@ -897,7 +918,7 @@ public partial class MainWorkspace
         _settingsButton.Pressed += () => _settingsOverlay?.ShowSettings();
         row.AddChild(_settingsButton);
 
-        row.AddChild(new VSeparator());
+        row.AddChild(new VSeparator { MouseFilter = MouseFilterEnum.Ignore });
 
         // Instant Stylized <-> Real-Time PBR toggle + 5 1-Click Lookbook Studio Presets
         _tierFlipButton = new Button
@@ -920,9 +941,13 @@ public partial class MainWorkspace
             Text = Loc.T("app.initializing"),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             HorizontalAlignment = HorizontalAlignment.Right,
-            ClipText = true
+            ClipText = true,
+            MouseFilter = MouseFilterEnum.Ignore
         };
         row.AddChild(_statusLabel);
+
+        if (_windowChrome is not null)
+            row.AddChild(_windowChrome.CreateWindowButtonsContainer(includeLeadingSeparator: true));
     }
 
     private void OnDockLayoutChanged()
@@ -1202,6 +1227,19 @@ public partial class MainWorkspace
         if (_propStage is not null)
             _propStage.ShowAnchorGizmos = settings.ShowPropAnchorGizmos;
 
+        if (_orbitCamera is not null)
+        {
+            _orbitCamera.OrbitSensitivity = settings.ViewportOrbitSensitivity;
+            _orbitCamera.InvertOrbitY = settings.InvertViewportOrbitY;
+        }
+
+        if (_selectionHighlight is not null && !_isRenderingExport)
+            _selectionHighlight.Enabled = settings.ShowSelectionHighlight;
+
+        _windowChrome?.SetIntegratedChromeEnabled(settings.UseIntegratedTitleBar);
+        _commandHistory.MaxHistoryDepth = settings.MaxUndoHistoryDepth;
+        _graphController?.ConfigureGrid(settings.SceneFlowSnapToGrid, settings.SceneFlowGridStep);
+
         if (_sceneRenderer is not null)
             _sceneRenderer.UncapFpsDuringExport = settings.UncapFpsDuringExport;
 
@@ -1214,6 +1252,8 @@ public partial class MainWorkspace
 
         if (!string.Equals(WorkspaceThemeManager.CurrentThemeId, settings.ThemeId, StringComparison.OrdinalIgnoreCase))
             WorkspaceThemeManager.SetTheme(settings.ThemeId, this);
+
+        UpdateWindowTitle();
     }
 
     private void OnSettingsRestartRequested()

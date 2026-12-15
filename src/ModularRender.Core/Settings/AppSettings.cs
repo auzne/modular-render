@@ -60,7 +60,28 @@ public sealed record AppSettings
 
     public LookbookPresetId DefaultLookbookPreset { get; init; } = LookbookPresetId.SoftStudioPbr;
 
+    /// <summary>
+    /// Multiplier for interactive 3D viewport orbit and pan speed (<c>0.25..3.0</c>, default <c>1.0</c>).
+    /// </summary>
+    public float ViewportOrbitSensitivity { get; init; } = 1.0f;
+
+    /// <summary>
+    /// When <c>true</c>, reverses vertical pitch drag direction in the 3D orbit camera.
+    /// </summary>
+    public bool InvertViewportOrbitY { get; init; } = false;
+
+    /// <summary>
+    /// Displays the editor-only 3D ground ring &amp; halo around the selected character, prop, or scenery.
+    /// </summary>
+    public bool ShowSelectionHighlight { get; init; } = true;
+
     // --- Workspace & Controls ---
+    /// <summary>
+    /// Integrates minimize/maximize/close window controls into the top studio bar (borderless Chrome-style chrome)
+    /// to reclaim vertical screen space while preserving a unified theme.
+    /// </summary>
+    public bool UseIntegratedTitleBar { get; init; } = true;
+
     public bool ShowLauncherOnStartup { get; init; } = true;
     public bool UseNativeFileDialogs { get; init; } = true;
 
@@ -71,8 +92,25 @@ public sealed record AppSettings
     public bool InvertTimelineScroll { get; init; } = false;
 
     public bool ConfirmUnsavedOnExit { get; init; } = true;
+    public bool LoopPlaybackByDefault { get; init; } = true;
     public bool ShowTransitionGhostsByDefault { get; init; } = false;
     public bool ShowPropAnchorGizmos { get; init; } = true;
+
+    /// <summary>
+    /// Enables snap-to-grid by default in the Scene Flow Graph canvas.
+    /// </summary>
+    public bool SceneFlowSnapToGrid { get; init; } = true;
+
+    /// <summary>
+    /// Grid cell size in graph pixels used by Scene Flow Graph snapping (<c>10..60</c>, default <c>20</c>).
+    /// </summary>
+    public int SceneFlowGridStep { get; init; } = 20;
+
+    /// <summary>
+    /// Maximum number of Undo steps retained in memory (<c>20..1000</c>, default <c>200</c>).
+    /// </summary>
+    public int MaxUndoHistoryDepth { get; init; } = 200;
+
     public string LocaleCode { get; init; } = "en";
     public string ThemeId { get; init; } = DefaultThemeId;
 
@@ -122,6 +160,11 @@ public sealed record AppSettings
         var lookbook = Enum.IsDefined(DefaultLookbookPreset) ? DefaultLookbookPreset : LookbookPresetId.SoftStudioPbr;
         var videoEncoder = Enum.IsDefined(PreferredVideoEncoder) ? PreferredVideoEncoder : VideoEncoderBackend.Auto;
         var queueCapacity = Math.Clamp(AsyncExportQueueCapacity, 2, 16);
+        var orbitSensitivity = float.IsFinite(ViewportOrbitSensitivity)
+            ? Math.Clamp(ViewportOrbitSensitivity, 0.25f, 3.0f)
+            : 1.0f;
+        var gridStep = Math.Clamp(SceneFlowGridStep, 10, 60);
+        var undoDepth = Math.Clamp(MaxUndoHistoryDepth, 20, 1000);
 
         return this with
         {
@@ -130,6 +173,9 @@ public sealed record AppSettings
             ViewportMsaa = msaa,
             ViewportMaxFps = normalizedFpsCap,
             DefaultLookbookPreset = lookbook,
+            ViewportOrbitSensitivity = orbitSensitivity,
+            SceneFlowGridStep = gridStep,
+            MaxUndoHistoryDepth = undoDepth,
             LocaleCode = normalizedLocale,
             ThemeId = normalizedThemeId,
             FfmpegExecutablePath = normalizedFfmpeg,

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Chrome-Style Integrated Window Title Bar & System Buttons (`WindowChromeController`, `WorkspaceIcons`, `WorkspaceTheme`, `AppSettings`, `MainWorkspace`, `en.json`, `pt-BR.json`)**: Integrated Minimize, Maximize/Restore, and Close (red hover) vector buttons directly into the top studio bar (and onto the Startup Launcher and Settings overlays) using Godot 4's native borderless window mode, `WindowStartDrag()`, 8-edge `WindowStartResize()` handles, taskbar-safe Windows maximize/restore, a crisp 1px outer border when windowed, and full unsaved-changes close protection — reclaiming OS title bar vertical space while keeping a unified Dark/Light Studio frame, with a live **Window Title Bar** toggle in Settings (`UseIntegratedTitleBar`).
+- **Settings Search & Expanded Preferences (`AppSettings`, `AppSettingsOverlay`, `OrbitCameraRig`, `CommandHistory`, `MainWorkspace`, `AppSettingsTests`, `en.json`, `pt-BR.json`)**:
+  - Added a live cross-category **Search** bar to Settings (`Ctrl+F` to focus, `Escape` to clear) filtering by title, description, category, and keywords with per-category match counts and an empty-state Clear Search action.
+  - Added and wired new preferences: **Viewport Orbit & Pan Sensitivity**, **Invert Orbit Vertical Axis**, **Viewport Selection Highlight**, **Integrated Window Title Bar**, **Default Playback Loop**, **Scene Flow Graph Grid Snapping & Grid Spacing**, **Undo History Limit** (`CommandHistory.MaxHistoryDepth`), and exposed **Async Export Queue Buffer** (`AsyncExportQueueCapacity`).
+
+### Fixed
+- **Scene Flow Graph Snap Button (`SceneFlowGraphEdit`, `AnimationGraphController`, `en.json`, `pt-BR.json`)**: Fixed the **Snap** toggle button appearing to do nothing by giving it clear active-accent styling and a descriptive tooltip, visually toggling the minor snap grid and intersection dots immediately on the canvas, applying grid snapping consistently across node dragging (with `Alt` to temporarily invert), drag-and-drop spawning, pasting, and vertical arrangement (`DefaultOriginY=40`, `VerticalNodeStepY=160`), and adding an undoable **Snap All Nodes to Grid** action to the graph canvas context menu.
+
 ## [0.21.0] - 2026-12-15
 
 ### Added

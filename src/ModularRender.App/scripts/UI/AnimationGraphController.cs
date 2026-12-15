@@ -21,8 +21,8 @@ public sealed class AnimationGraphController
 {
     public const string AnimationDragPayloadPrefix = "mr_anim_id:";
     public const float DefaultOriginX = 40f;
-    public const float DefaultOriginY = 36f;
-    public const float VerticalNodeStepY = 156f;
+    public const float DefaultOriginY = 40f;
+    public const float VerticalNodeStepY = 160f;
     public const float SideBranchStepX = 280f;
 
     public static string CreateAnimationDragPayload(string animationId) =>
@@ -67,6 +67,7 @@ public sealed class AnimationGraphController
     private const int MenuUndo = 10;
     private const int MenuRedo = 11;
     private const int MenuArrangeVertical = 12;
+    private const int MenuSnapAllToGrid = 13;
 
     public AnimationGraphController(
         SceneFlowGraphEdit graphEdit,
@@ -109,6 +110,17 @@ public sealed class AnimationGraphController
     {
         IsPlaybackLocked = locked;
         _graphEdit.IsPlaybackLocked = locked;
+    }
+
+    public void ConfigureGrid(bool snapEnabled, float gridStep)
+    {
+        _graphEdit.GridStep = gridStep;
+        _graphEdit.SnapEnabled = snapEnabled;
+    }
+
+    public void SetGridStep(float gridStep)
+    {
+        _graphEdit.GridStep = gridStep;
     }
 
     private bool CheckBlockedDuringPlayback()
@@ -164,7 +176,7 @@ public sealed class AnimationGraphController
             throw new KeyNotFoundException($"Animation '{animationId}' was not found in the library.");
 
         var nodeId = AllocateNodeId(anim.AnimationId);
-        var spawnPos = explicitPosition ?? ComputeNextSpawnPosition(connectFromSelected ? SelectedNodeId : null);
+        var spawnPos = _graphEdit.SnapPosition(explicitPosition ?? ComputeNextSpawnPosition(connectFromSelected ? SelectedNodeId : null));
 
         var newNode = new SceneFlowNode
         {
@@ -393,6 +405,32 @@ public sealed class AnimationGraphController
         _graphEdit.ResetViewToTop();
     }
 
+    /// <summary>
+    /// Snaps every node in the active <see cref="SceneFlowGraph"/> to the current grid spacing
+    /// as a single undoable command.
+    /// </summary>
+    public void SnapAllNodesToGrid()
+    {
+        if (CheckBlockedDuringPlayback() || Graph.Nodes.Count == 0)
+            return;
+
+        var moveCommands = new List<IEditCommand>();
+        foreach (var node in Graph.Nodes.Values)
+        {
+            var snapped = _graphEdit.SnapPositionToGridAlways(node.Position);
+            if (MathF.Abs(node.Position.X - snapped.X) > 0.5f ||
+                MathF.Abs(node.Position.Y - snapped.Y) > 0.5f)
+            {
+                moveCommands.Add(new MoveNodeCommand(Graph, node.NodeId, snapped));
+            }
+        }
+
+        if (moveCommands.Count == 1)
+            History.Execute(moveCommands[0]);
+        else if (moveCommands.Count > 1)
+            History.Execute(new CompositeCommand("Snap nodes to grid", moveCommands));
+    }
+
     public void SelectNode(string? nodeId)
     {
         if (nodeId is not null && !Graph.Nodes.ContainsKey(nodeId))
@@ -469,9 +507,9 @@ public sealed class AnimationGraphController
             idRemap[src.NodeId] = newId;
             pastedIds.Add(newId);
 
-            var newPos = new GraphPosition(
+            var newPos = _graphEdit.SnapPosition(new GraphPosition(
                 originX + (src.Position.X - minX),
-                originY + (src.Position.Y - minY));
+                originY + (src.Position.Y - minY)));
 
             var copy = src with
             {
@@ -715,6 +753,8 @@ public sealed class AnimationGraphController
             _contextMenu.AddSeparator();
             _contextMenu.AddItem(Loc.T("context_menu.arrange_vertical"), MenuArrangeVertical);
             _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuArrangeVertical), Graph.Nodes.Count == 0);
+            _contextMenu.AddItem(Loc.T("context_menu.snap_to_grid"), MenuSnapAllToGrid);
+            _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuSnapAllToGrid), Graph.Nodes.Count == 0);
             _contextMenu.AddItem(Loc.T("context_menu.select_all"), MenuSelectAll);
             _contextMenu.SetItemDisabled(_contextMenu.GetItemIndex(MenuSelectAll), Graph.Nodes.Count == 0);
 
@@ -770,6 +810,9 @@ public sealed class AnimationGraphController
                 break;
             case MenuArrangeVertical:
                 ArrangeNodesVertically();
+                break;
+            case MenuSnapAllToGrid:
+                SnapAllNodesToGrid();
                 break;
             case MenuSelectAll:
                 SelectAllNodes();

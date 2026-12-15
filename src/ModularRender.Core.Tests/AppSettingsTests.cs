@@ -20,12 +20,20 @@ public sealed class AppSettingsTests
         Assert.True(defaults.VSyncEnabled);
         Assert.Equal(0, defaults.ViewportMaxFps);
         Assert.Equal(LookbookPresetId.SoftStudioPbr, defaults.DefaultLookbookPreset);
+        Assert.Equal(1.0f, defaults.ViewportOrbitSensitivity);
+        Assert.False(defaults.InvertViewportOrbitY);
+        Assert.True(defaults.ShowSelectionHighlight);
+        Assert.True(defaults.UseIntegratedTitleBar);
         Assert.True(defaults.ShowLauncherOnStartup);
         Assert.True(defaults.UseNativeFileDialogs);
         Assert.False(defaults.InvertTimelineScroll);
         Assert.True(defaults.ConfirmUnsavedOnExit);
+        Assert.True(defaults.LoopPlaybackByDefault);
         Assert.False(defaults.ShowTransitionGhostsByDefault);
         Assert.True(defaults.ShowPropAnchorGizmos);
+        Assert.True(defaults.SceneFlowSnapToGrid);
+        Assert.Equal(20, defaults.SceneFlowGridStep);
+        Assert.Equal(200, defaults.MaxUndoHistoryDepth);
         Assert.Equal("en", defaults.LocaleCode);
         Assert.Equal(AppSettings.DefaultThemeId, defaults.ThemeId);
         Assert.Null(defaults.FfmpegExecutablePath);
@@ -47,6 +55,9 @@ public sealed class AppSettingsTests
             ViewportMsaa = (ViewportMsaaLevel)999,
             ViewportMaxFps = 9999,
             DefaultLookbookPreset = (LookbookPresetId)999,
+            ViewportOrbitSensitivity = float.NaN,
+            SceneFlowGridStep = 999,
+            MaxUndoHistoryDepth = 5,
             LocaleCode = "   ",
             ThemeId = "  unknown-theme  ",
             FfmpegExecutablePath = "   ",
@@ -61,7 +72,15 @@ public sealed class AppSettingsTests
         Assert.Equal(ViewportMsaaLevel.Msaa2x, normalized.ViewportMsaa);
         Assert.Equal(360, normalized.ViewportMaxFps);
         Assert.Equal(LookbookPresetId.SoftStudioPbr, normalized.DefaultLookbookPreset);
+        Assert.Equal(1.0f, normalized.ViewportOrbitSensitivity);
+        Assert.Equal(60, normalized.SceneFlowGridStep);
+        Assert.Equal(20, normalized.MaxUndoHistoryDepth);
         Assert.Equal("en", normalized.LocaleCode);
+
+        Assert.Equal(0.25f, (new AppSettings { ViewportOrbitSensitivity = 0.01f }).Normalize().ViewportOrbitSensitivity);
+        Assert.Equal(3.0f, (new AppSettings { ViewportOrbitSensitivity = 10f }).Normalize().ViewportOrbitSensitivity);
+        Assert.Equal(10, (new AppSettings { SceneFlowGridStep = 1 }).Normalize().SceneFlowGridStep);
+        Assert.Equal(1000, (new AppSettings { MaxUndoHistoryDepth = 99999 }).Normalize().MaxUndoHistoryDepth);
         Assert.Equal(AppSettings.DefaultThemeId, normalized.ThemeId);
         Assert.Null(normalized.FfmpegExecutablePath);
         Assert.Equal(120, normalized.DefaultProjectFps);
@@ -303,5 +322,31 @@ public sealed class AppSettingsTests
             if (Directory.Exists(tempDir))
                 Directory.Delete(tempDir, recursive: true);
         }
+    }
+
+    [Fact]
+    public void CommandHistory_MaxHistoryDepthSetter_TrimsOldestEntriesSafely()
+    {
+        var history = new ModularRender.Core.Commands.CommandHistory(maxHistoryDepth: 10);
+        var counter = 0;
+        for (var i = 0; i < 6; i++)
+        {
+            var step = i;
+            history.Execute(new DelegateCommand($"Step {step}", () => counter++, () => counter--), allowMerge: false);
+        }
+
+        Assert.Equal(6, history.UndoCount);
+        history.MaxHistoryDepth = 3;
+        Assert.Equal(3, history.MaxHistoryDepth);
+        Assert.Equal(3, history.UndoCount);
+        Assert.Equal("Step 5", history.UndoDescription);
+    }
+
+    private sealed class DelegateCommand(string description, Action execute, Action undo)
+        : ModularRender.Core.Commands.IEditCommand
+    {
+        public string Description { get; } = description;
+        public void Execute() => execute();
+        public void Undo() => undo();
     }
 }

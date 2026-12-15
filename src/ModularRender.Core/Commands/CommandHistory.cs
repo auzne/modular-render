@@ -72,7 +72,7 @@ public sealed class CommandHistory
 {
     private readonly LinkedList<IEditCommand> _undoStack = [];
     private readonly Stack<IEditCommand> _redoStack = [];
-    private readonly int _maxHistoryDepth;
+    private int _maxHistoryDepth;
 
     public CommandHistory(int maxHistoryDepth = 200)
     {
@@ -83,6 +83,28 @@ public sealed class CommandHistory
     }
 
     public event EventHandler? HistoryChanged;
+
+    public int MaxHistoryDepth
+    {
+        get => _maxHistoryDepth;
+        set
+        {
+            var clamped = Math.Max(1, value);
+            if (_maxHistoryDepth == clamped)
+                return;
+
+            _maxHistoryDepth = clamped;
+            var trimmed = false;
+            while (_undoStack.Count > _maxHistoryDepth)
+            {
+                _undoStack.RemoveFirst();
+                trimmed = true;
+            }
+
+            if (trimmed)
+                HistoryChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
 
     public int UndoCount => _undoStack.Count;
     public int RedoCount => _redoStack.Count;

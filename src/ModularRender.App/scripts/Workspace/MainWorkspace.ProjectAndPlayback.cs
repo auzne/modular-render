@@ -162,15 +162,24 @@ public partial class MainWorkspace
 
     private void UpdateWindowTitle()
     {
+        var formattedTitle = _isProjectDirty
+            ? Loc.Format("unsaved.window_title_dirty", _appVersion, _project.Name)
+            : Loc.Format("unsaved.window_title", _appVersion, _project.Name);
+
+        if (_topBarTitleLabel is not null)
+        {
+            _topBarTitleLabel.Text = _windowChrome is { IsIntegratedChromeEnabled: true }
+                ? (_isProjectDirty
+                    ? $"{Loc.Format("app.header_version", _appVersion)} · {_project.Name} *"
+                    : $"{Loc.Format("app.header_version", _appVersion)} · {_project.Name}")
+                : Loc.Format("app.header_version", _appVersion);
+        }
+
         if (_isHeadless)
             return;
 
         if (GetWindow() is Window window)
-        {
-            window.Title = _isProjectDirty
-                ? Loc.Format("unsaved.window_title_dirty", _appVersion, _project.Name)
-                : Loc.Format("unsaved.window_title", _appVersion, _project.Name);
-        }
+            window.Title = formattedTitle;
     }
 
     private void OpenRenameSceneDialog()

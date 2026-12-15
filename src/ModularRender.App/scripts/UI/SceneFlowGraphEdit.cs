@@ -43,7 +43,7 @@ public sealed partial class SceneFlowGraphEdit : Control
     private const float PortRadius = 6f;
     private const float PortHitRadiusScreen = 15f;
     private const float CornerRadius = 6f;
-    private const float GridStep = 20f;
+    public const float DefaultGridStep = 20f;
     private const float MinZoom = 0.35f;
     private const float MaxZoom = 2.0f;
     private const float ToolbarClearanceY = 44f;
@@ -63,7 +63,9 @@ public sealed partial class SceneFlowGraphEdit : Control
 
     private Vector2 _panOffset = new(24f, 52f);
     private float _zoom = 1.0f;
+    private float _gridStep = DefaultGridStep;
     private bool _snapEnabled = true;
+    private bool _suppressSnapSignal;
     private string? _primarySelectedNodeId;
 
     // Interactive state
@@ -141,7 +143,12 @@ public sealed partial class SceneFlowGraphEdit : Control
         };
         _snapBtn.Toggled += pressed =>
         {
+            if (_suppressSnapSignal)
+                return;
+
             _snapEnabled = pressed;
+            UpdateSnapButtonVisuals(WorkspaceThemeManager.CurrentPalette);
+            SnapEnabledChanged?.Invoke(pressed);
             QueueRedraw();
         };
         hbox.AddChild(_snapBtn);
@@ -185,13 +192,100 @@ public sealed partial class SceneFlowGraphEdit : Control
         _zoomOutBtn.Icon = WorkspaceIcons.Get(WorkspaceIconKind.Minus, p.TextSecondary, 13);
         _zoomInBtn.Icon = WorkspaceIcons.Get(WorkspaceIconKind.Plus, p.TextSecondary, 13);
         _fitBtn.Icon = WorkspaceIcons.Get(WorkspaceIconKind.FitView, p.TextSecondary, 13);
-        _snapBtn.Icon = WorkspaceIcons.Get(WorkspaceIconKind.SnapGrid, p.TextSecondary, 13);
+        UpdateSnapButtonVisuals(p);
         _arrangeBtn.Icon = WorkspaceIcons.Get(WorkspaceIconKind.ArrangeVertical, p.TextSecondary, 13);
         QueueRedraw();
     }
 
+    private void UpdateSnapButtonVisuals(WorkspaceThemePalette p)
+    {
+        var stepPx = (int)MathF.Round(_gridStep);
+        _snapBtn.TooltipText = Loc.Format("graph.snap_grid_tooltip", stepPx);
+        _snapBtn.Icon = WorkspaceIcons.Get(
+            WorkspaceIconKind.SnapGrid,
+            _snapEnabled ? (p.IsLight ? p.AccentPrimary : p.AccentHover) : p.TextMuted,
+            13);
+
+        if (_snapEnabled)
+        {
+            var activeBox = WorkspaceThemeManager.CreateFlatBox(
+                p.SelectionFill,
+                p.BorderAccent,
+                borderWidth: 1,
+                cornerRadius: 5,
+                padH: 7,
+                padV: 3);
+            var activeHoverBox = WorkspaceThemeManager.CreateFlatBox(
+                p.PressedPill,
+                p.BorderAccent,
+                borderWidth: 1,
+                cornerRadius: 5,
+                padH: 7,
+                padV: 3);
+            _snapBtn.AddThemeStyleboxOverride("pressed", activeBox);
+            _snapBtn.AddThemeStyleboxOverride("hover_pressed", activeHoverBox);
+            _snapBtn.AddThemeColorOverride("font_pressed_color", p.IsLight ? p.AccentPrimary : p.TextOnAccent);
+            _snapBtn.AddThemeColorOverride("font_hover_pressed_color", p.IsLight ? p.AccentPrimary : p.TextOnAccent);
+        }
+        else
+        {
+            _snapBtn.RemoveThemeStyleboxOverride("pressed");
+            _snapBtn.RemoveThemeStyleboxOverride("hover_pressed");
+            _snapBtn.RemoveThemeColorOverride("font_pressed_color");
+            _snapBtn.RemoveThemeColorOverride("font_hover_pressed_color");
+        }
+    }
+
+    public bool SnapEnabled
+    {
+        get => _snapEnabled;
+        set
+        {
+            if (_snapEnabled == value && _snapBtn.ButtonPressed == value)
+                return;
+
+            _snapEnabled = value;
+            _suppressSnapSignal = true;
+            _snapBtn.ButtonPressed = value;
+            _suppressSnapSignal = false;
+            UpdateSnapButtonVisuals(WorkspaceThemeManager.CurrentPalette);
+            QueueRedraw();
+        }
+    }
+
+    public float GridStep
+    {
+        get => _gridStep;
+        set
+        {
+            var clamped = Math.Clamp(value, 10f, 60f);
+            if (MathF.Abs(_gridStep - clamped) < 0.01f)
+                return;
+
+            _gridStep = clamped;
+            UpdateSnapButtonVisuals(WorkspaceThemeManager.CurrentPalette);
+            QueueRedraw();
+        }
+    }
+
+    public GraphPosition SnapPosition(GraphPosition pos)
+    {
+        if (!_snapEnabled)
+            return pos;
+
+        return new GraphPosition(
+            MathF.Round(pos.X / _gridStep) * _gridStep,
+            MathF.Round(pos.Y / _gridStep) * _gridStep);
+    }
+
+    public GraphPosition SnapPositionToGridAlways(GraphPosition pos) => new(
+        MathF.Round(pos.X / _gridStep) * _gridStep,
+        MathF.Round(pos.Y / _gridStep) * _gridStep);
+
     public Func<Variant, bool>? CanDropAnimationCallback { get; set; }
     public bool IsPlaybackLocked { get; set; }
+
+    public event Action<bool>? SnapEnabledChanged;
 
     public event Action<string, string>? ConnectionRequested;
     public event Action<string, string>? DisconnectionRequested;
@@ -330,7 +424,7 @@ public sealed partial class SceneFlowGraphEdit : Control
     public override void _DropData(Vector2 atPosition, Variant data)
     {
         var graphPos = ScreenToGraph(atPosition);
-        var centered = new GraphPosition(graphPos.X - (NodeWidth * 0.5f), graphPos.Y - 28f);
+        var centered = SnapPosition(new GraphPosition(graphPos.X - (NodeWidth * 0.5f), graphPos.Y - 28f));
         AnimationDropped?.Invoke(centered, data);
     }
 
@@ -642,6 +736,7 @@ public sealed partial class SceneFlowGraphEdit : Control
             }
 
             var deltaGraph = (mm.Position - _dragStartMouseScreen) / _zoom;
+            var effectiveSnap = _snapEnabled ^ mm.AltPressed;
             foreach (var (id, startPos) in _dragStartNodePositions)
             {
                 if (!_nodes.TryGetValue(id, out var card))
@@ -649,10 +744,10 @@ public sealed partial class SceneFlowGraphEdit : Control
 
                 var nx = startPos.X + deltaGraph.X;
                 var ny = startPos.Y + deltaGraph.Y;
-                if (_snapEnabled)
+                if (effectiveSnap)
                 {
-                    nx = MathF.Round(nx / GridStep) * GridStep;
-                    ny = MathF.Round(ny / GridStep) * GridStep;
+                    nx = MathF.Round(nx / _gridStep) * _gridStep;
+                    ny = MathF.Round(ny / _gridStep) * _gridStep;
                 }
 
                 _nodes[id] = card with { Position = new GraphPosition(nx, ny) };
@@ -891,8 +986,28 @@ public sealed partial class SceneFlowGraphEdit : Control
 
     private void DrawBackgroundGrid(WorkspaceThemePalette p)
     {
-        var minorStep = GridStep * _zoom;
-        var majorStep = GridStep * 5f * _zoom;
+        var minorStep = _gridStep * _zoom;
+        var majorStep = _gridStep * 5f * _zoom;
+
+        if (!_snapEnabled)
+        {
+            // When Snap is disabled, keep the canvas clean with only subtle major reference guides
+            // so toggling Snap gives immediate visual feedback.
+            if (majorStep >= 18f)
+            {
+                var subtleMajor = new Color(p.CanvasGridMajor.R, p.CanvasGridMajor.G, p.CanvasGridMajor.B, p.CanvasGridMajor.A * 0.35f);
+                var startX = ((_panOffset.X % majorStep) + majorStep) % majorStep;
+                for (var x = startX; x < Size.X; x += majorStep)
+                    DrawLine(new Vector2(x, 0f), new Vector2(x, Size.Y), subtleMajor, 1f);
+
+                var startY = ((_panOffset.Y % majorStep) + majorStep) % majorStep;
+                for (var y = startY; y < Size.Y; y += majorStep)
+                    DrawLine(new Vector2(0f, y), new Vector2(Size.X, y), subtleMajor, 1f);
+            }
+
+            return;
+        }
+
         var minorColor = p.CanvasGridMinor;
         var majorColor = p.CanvasGridMajor;
 
@@ -916,6 +1031,14 @@ public sealed partial class SceneFlowGraphEdit : Control
             var startY = ((_panOffset.Y % majorStep) + majorStep) % majorStep;
             for (var y = startY; y < Size.Y; y += majorStep)
                 DrawLine(new Vector2(0f, y), new Vector2(Size.X, y), majorColor, 1f);
+
+            // Crisp snap dots at major intersections for unmistakable Snap-ON feedback.
+            var dotColor = new Color(p.AccentPrimary.R, p.AccentPrimary.G, p.AccentPrimary.B, p.IsLight ? 0.36f : 0.42f);
+            for (var x = startX; x < Size.X; x += majorStep)
+            {
+                for (var y = startY; y < Size.Y; y += majorStep)
+                    DrawRect(new Rect2(x - 1.5f, y - 1.5f, 3f, 3f), dotColor);
+            }
         }
     }
 

@@ -20,6 +20,8 @@ public static class WorkspaceThemeVariations
     public const string InfoLabel = "InfoLabel";
     public const string ToolbarButton = "ToolbarButton";
     public const string AccentButton = "AccentButton";
+    public const string WindowControlButton = "WindowControlButton";
+    public const string WindowCloseButton = "WindowCloseButton";
     public const string CardPanel = "CardPanel";
     public const string HeaderPanel = "HeaderPanel";
     public const string TopBarPanel = "TopBarPanel";
@@ -1109,6 +1111,29 @@ public static class WorkspaceThemeManager
         theme.SetColor("font_hover_color", WorkspaceThemeVariations.AccentButton, p.TextOnAccent);
         theme.SetColor("font_pressed_color", WorkspaceThemeVariations.AccentButton, p.TextOnAccent);
         theme.SetColor("font_disabled_color", WorkspaceThemeVariations.AccentButton, p.TextMuted);
+
+        // Integrated window chrome buttons (Minimize / Maximize / Restore / Close)
+        theme.SetTypeVariation(WorkspaceThemeVariations.WindowControlButton, "Button");
+        theme.SetStylebox("normal", WorkspaceThemeVariations.WindowControlButton, CreatePillBox(Colors.Transparent, cornerRadius: 4, padH: 9, padV: 4));
+        theme.SetStylebox("hover", WorkspaceThemeVariations.WindowControlButton, CreatePillBox(p.HoverPill, cornerRadius: 4, padH: 9, padV: 4));
+        theme.SetStylebox("pressed", WorkspaceThemeVariations.WindowControlButton, CreatePillBox(p.PressedPill, cornerRadius: 4, padH: 9, padV: 4));
+        theme.SetStylebox("disabled", WorkspaceThemeVariations.WindowControlButton, CreatePillBox(Colors.Transparent, cornerRadius: 4, padH: 9, padV: 4));
+        theme.SetStylebox("focus", WorkspaceThemeVariations.WindowControlButton, new StyleBoxEmpty());
+        theme.SetColor("icon_normal_color", WorkspaceThemeVariations.WindowControlButton, p.TextSecondary);
+        theme.SetColor("icon_hover_color", WorkspaceThemeVariations.WindowControlButton, p.TextPrimary);
+        theme.SetColor("icon_pressed_color", WorkspaceThemeVariations.WindowControlButton, p.TextPrimary);
+        theme.SetColor("icon_disabled_color", WorkspaceThemeVariations.WindowControlButton, p.TextMuted);
+
+        theme.SetTypeVariation(WorkspaceThemeVariations.WindowCloseButton, "Button");
+        theme.SetStylebox("normal", WorkspaceThemeVariations.WindowCloseButton, CreatePillBox(Colors.Transparent, cornerRadius: 4, padH: 9, padV: 4));
+        theme.SetStylebox("hover", WorkspaceThemeVariations.WindowCloseButton, CreatePillBox(p.SeverityError, cornerRadius: 4, padH: 9, padV: 4));
+        theme.SetStylebox("pressed", WorkspaceThemeVariations.WindowCloseButton, CreatePillBox(p.SeverityError.Darkened(0.16f), cornerRadius: 4, padH: 9, padV: 4));
+        theme.SetStylebox("disabled", WorkspaceThemeVariations.WindowCloseButton, CreatePillBox(Colors.Transparent, cornerRadius: 4, padH: 9, padV: 4));
+        theme.SetStylebox("focus", WorkspaceThemeVariations.WindowCloseButton, new StyleBoxEmpty());
+        theme.SetColor("icon_normal_color", WorkspaceThemeVariations.WindowCloseButton, p.TextSecondary);
+        theme.SetColor("icon_hover_color", WorkspaceThemeVariations.WindowCloseButton, Colors.White);
+        theme.SetColor("icon_pressed_color", WorkspaceThemeVariations.WindowCloseButton, Colors.White);
+        theme.SetColor("icon_disabled_color", WorkspaceThemeVariations.WindowCloseButton, p.TextMuted);
 
         // Card / Header / TopBar / Transport / Warning Banner panels
         theme.SetTypeVariation(WorkspaceThemeVariations.CardPanel, "PanelContainer");

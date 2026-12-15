@@ -97,6 +97,8 @@ public partial class MainWorkspace : Control
     private SubViewport? _sceneViewport;
     private ProjectLauncherOverlay? _launcherOverlay;
     private AppSettingsOverlay? _settingsOverlay;
+    private WindowChromeController? _windowChrome;
+    private Label? _topBarTitleLabel;
     private MenuButton? _viewMenuButton;
     private WorkspacePackageController? _packageController;
     private DeterministicSceneRenderer? _sceneRenderer;
@@ -202,16 +204,19 @@ public partial class MainWorkspace : Control
     public override void _Notification(int what)
     {
         if (what == (int)NotificationWMCloseRequest)
-        {
-            var confirmOnExit = _appSettingsStore?.Current.ConfirmUnsavedOnExit ?? true;
-            if (_isHeadless || !_hasActiveUserSession || !_isProjectDirty || !confirmOnExit)
-            {
-                GetTree().Quit(0);
-                return;
-            }
+            RequestCloseWindow();
+    }
 
-            ConfirmDiscardUnsavedChanges(() => GetTree().Quit(0));
+    private void RequestCloseWindow()
+    {
+        var confirmOnExit = _appSettingsStore?.Current.ConfirmUnsavedOnExit ?? true;
+        if (_isHeadless || !_hasActiveUserSession || !_isProjectDirty || !confirmOnExit)
+        {
+            GetTree().Quit(0);
+            return;
         }
+
+        ConfirmDiscardUnsavedChanges(() => GetTree().Quit(0));
     }
 
     public override void _Process(double delta)
@@ -244,9 +249,15 @@ public partial class MainWorkspace : Control
 
         if (_settingsOverlay is { Visible: true })
         {
-            if (keyEvent.Keycode == Key.Escape)
+            if (keyEvent.IsCommandOrControlPressed() && keyEvent.Keycode == Key.F)
             {
-                _settingsOverlay.HideSettings();
+                _settingsOverlay.FocusSearchInput();
+                GetViewport().SetInputAsHandled();
+            }
+            else if (keyEvent.Keycode == Key.Escape)
+            {
+                if (!_settingsOverlay.TryClearSearchOnEscape())
+                    _settingsOverlay.HideSettings();
                 GetViewport().SetInputAsHandled();
             }
 

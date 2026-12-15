@@ -44,7 +44,11 @@ public enum WorkspaceIconKind
     SubmenuArrow,
     SliderGrabber,
     SliderGrabberHover,
-    SliderGrabberDisabled
+    SliderGrabberDisabled,
+    WindowMinimize,
+    WindowMaximize,
+    WindowRestore,
+    WindowClose
 }
 
 /// <summary>
@@ -234,6 +238,20 @@ public static class WorkspaceIcons
 
             WorkspaceIconKind.SliderGrabberDisabled =>
                 $"<circle cx=\"8\" cy=\"8\" r=\"4.8\" fill=\"{color}\" stroke=\"{accent}\" stroke-width=\"1.2\" opacity=\"0.6\"/>",
+
+            WorkspaceIconKind.WindowMinimize =>
+                $"<line x1=\"3\" y1=\"8.5\" x2=\"13\" y2=\"8.5\" stroke=\"{color}\" stroke-width=\"1.45\" stroke-linecap=\"round\"/>",
+
+            WorkspaceIconKind.WindowMaximize =>
+                $"<rect x=\"3.2\" y=\"3.2\" width=\"9.6\" height=\"9.6\" rx=\"1.2\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.4\"/>",
+
+            WorkspaceIconKind.WindowRestore =>
+                $"<path d=\"M5.5 4.8 V3.4 C5.5 2.9 5.9 2.5 6.4 2.5 H12.6 C13.1 2.5 13.5 2.9 13.5 3.4 V9.6 C13.5 10.1 13.1 10.5 12.6 10.5 H11.2\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.35\" stroke-linecap=\"round\"/>" +
+                $"<rect x=\"2.5\" y=\"5.2\" width=\"8.3\" height=\"8.3\" rx=\"1.1\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.35\"/>",
+
+            WorkspaceIconKind.WindowClose =>
+                $"<line x1=\"3.6\" y1=\"3.6\" x2=\"12.4\" y2=\"12.4\" stroke=\"{color}\" stroke-width=\"1.5\" stroke-linecap=\"round\"/>" +
+                $"<line x1=\"12.4\" y1=\"3.6\" x2=\"3.6\" y2=\"12.4\" stroke=\"{color}\" stroke-width=\"1.5\" stroke-linecap=\"round\"/>",
 
             _ => string.Empty
         };

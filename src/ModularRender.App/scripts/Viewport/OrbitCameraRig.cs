@@ -16,6 +16,7 @@ public sealed class OrbitCameraRig
     private float _yawRadians = 0.25f;
     private float _pitchRadians = 0.22f;
     private float _distance = 3.8f;
+    private float _orbitSensitivity = 1.0f;
     private bool _dragging;
     private bool _panning;
 
@@ -33,6 +34,14 @@ public sealed class OrbitCameraRig
     public event Action? ManualInteractionStarted;
 
     public Camera3D Camera => _camera;
+
+    public float OrbitSensitivity
+    {
+        get => _orbitSensitivity;
+        set => _orbitSensitivity = float.IsFinite(value) ? Math.Clamp(value, 0.25f, 3.0f) : 1.0f;
+    }
+
+    public bool InvertOrbitY { get; set; }
 
     public Vector3 Target
     {
@@ -151,17 +160,19 @@ public sealed class OrbitCameraRig
     private void HandleMouseMotion(InputEventMouseMotion mouseMotion)
     {
         var rel = mouseMotion.Relative;
+        var sens = _orbitSensitivity;
         if (_panning || mouseMotion.ShiftPressed)
         {
-            var panScale = _distance * 0.0022f;
+            var panScale = _distance * 0.0022f * sens;
             var right = _camera.GlobalBasis.X;
             var up = _camera.GlobalBasis.Y;
             _target += (-right * rel.X + up * rel.Y) * panScale;
         }
         else
         {
-            _yawRadians -= rel.X * 0.007f;
-            _pitchRadians = Mathf.Clamp(_pitchRadians + rel.Y * 0.007f, -0.45f, 1.35f);
+            var ySign = InvertOrbitY ? -1f : 1f;
+            _yawRadians -= rel.X * 0.007f * sens;
+            _pitchRadians = Mathf.Clamp(_pitchRadians + (rel.Y * 0.007f * sens * ySign), -0.45f, 1.35f);
         }
 
         ApplyTransform();

@@ -16,6 +16,14 @@ namespace ModularRender.App.UI;
 /// </summary>
 public sealed partial class AppSettingsOverlay : Control
 {
+    private sealed record SettingItemEntry(
+        int CategoryIndex,
+        string CategoryName,
+        string Title,
+        string Description,
+        string Keywords,
+        Control RowControl);
+
     private readonly AppSettingsStore _store;
     private readonly string _appVersion;
     private readonly bool _isHeadless;
@@ -25,14 +33,23 @@ public sealed partial class AppSettingsOverlay : Control
 
     private readonly ColorRect _backdrop;
     private readonly PanelContainer _card;
+    private readonly LineEdit _searchEdit;
+    private readonly Label _searchCountLabel;
     private readonly PanelContainer _sidebarPanel;
     private readonly Button _graphicsTabBtn;
     private readonly Button _workspaceTabBtn;
     private readonly Button _exportTabBtn;
+    private readonly Button[] _categoryButtons;
+    private readonly string[] _categoryBaseNames;
     private readonly ScrollContainer _rightScroll;
     private readonly Control _graphicsPage;
     private readonly Control _workspacePage;
     private readonly Control _exportPage;
+    private readonly Control[] _pages;
+    private readonly PanelContainer _noResultsPanel;
+    private readonly Label _noResultsLabel;
+    private readonly List<SettingItemEntry> _settingEntries = [];
+    private int _activeCategory;
 
     // Graphics & Viewport controls
     private readonly OptionButton _backendOption;
@@ -43,16 +60,24 @@ public sealed partial class AppSettingsOverlay : Control
     private readonly CheckBox _vsyncCheck;
     private readonly OptionButton _maxFpsOption;
     private readonly OptionButton _defaultLookbookOption;
+    private readonly OptionButton _orbitSensitivityOption;
+    private readonly CheckBox _invertOrbitYCheck;
+    private readonly CheckBox _showSelectionHighlightCheck;
 
     // Workspace & Controls
     private readonly OptionButton _themeOption;
     private readonly List<string> _themeIds = [];
+    private readonly CheckBox _integratedTitleBarCheck;
     private readonly CheckBox _showLauncherCheck;
     private readonly CheckBox _nativeDialogsCheck;
     private readonly CheckBox _invertTimelineScrollCheck;
     private readonly CheckBox _confirmExitCheck;
+    private readonly CheckBox _loopPlaybackDefaultCheck;
     private readonly CheckBox _defaultGhostsCheck;
     private readonly CheckBox _showPropGizmosCheck;
+    private readonly CheckBox _graphSnapCheck;
+    private readonly OptionButton _graphGridStepOption;
+    private readonly OptionButton _maxUndoOption;
     private readonly OptionButton _localeOption;
     private readonly List<string> _localeCodes = [];
     private readonly PanelContainer _localeRestartBanner;
@@ -61,6 +86,7 @@ public sealed partial class AppSettingsOverlay : Control
     // Export & Tools
     private readonly OptionButton _videoEncoderOption;
     private readonly CheckBox _asyncExportCheck;
+    private readonly SpinBox _asyncQueueCapacitySpin;
     private readonly LineEdit _ffmpegPathEdit;
     private readonly Label _ffmpegDetectLabel;
     private readonly LineEdit _blenderPathEdit;
@@ -169,6 +195,30 @@ public sealed partial class AppSettingsOverlay : Control
 
         rootVBox.AddChild(new HSeparator());
 
+        // 1b. Search bar across all settings categories
+        var searchRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        searchRow.AddThemeConstantOverride("separation", 10);
+        rootVBox.AddChild(searchRow);
+
+        _searchEdit = new LineEdit
+        {
+            PlaceholderText = Loc.T("settings.search_placeholder"),
+            ClearButtonEnabled = true,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            RightIcon = WorkspaceIcons.Get(WorkspaceIconKind.Search, palette.TextMuted, 14)
+        };
+        _searchEdit.TextChanged += _ => ApplySearchFilter();
+        searchRow.AddChild(_searchEdit);
+
+        _searchCountLabel = new Label
+        {
+            Text = string.Empty,
+            ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel,
+            VerticalAlignment = VerticalAlignment.Center,
+            Visible = false
+        };
+        searchRow.AddChild(_searchCountLabel);
+
         // 2. Body: Left Category Sidebar + Right Scrollable Settings Page
         var bodyRow = new HBoxContainer
         {
@@ -180,7 +230,7 @@ public sealed partial class AppSettingsOverlay : Control
 
         _sidebarPanel = new PanelContainer
         {
-            CustomMinimumSize = new Vector2(205, 0),
+            CustomMinimumSize = new Vector2(215, 0),
             SizeFlagsVertical = SizeFlags.ExpandFill,
             ThemeTypeVariation = WorkspaceThemeVariations.CardPanel
         };
@@ -194,12 +244,19 @@ public sealed partial class AppSettingsOverlay : Control
         sidebarVBox.AddThemeConstantOverride("separation", 6);
         _sidebarPanel.AddChild(sidebarVBox);
 
-        _graphicsTabBtn = CreateCategoryButton(Loc.T("settings.cat_graphics"));
-        _workspaceTabBtn = CreateCategoryButton(Loc.T("settings.cat_workspace"));
-        _exportTabBtn = CreateCategoryButton(Loc.T("settings.cat_export"));
-        _graphicsTabBtn.Pressed += () => SelectCategory(0);
-        _workspaceTabBtn.Pressed += () => SelectCategory(1);
-        _exportTabBtn.Pressed += () => SelectCategory(2);
+        _categoryBaseNames =
+        [
+            Loc.T("settings.cat_graphics"),
+            Loc.T("settings.cat_workspace"),
+            Loc.T("settings.cat_export")
+        ];
+        _graphicsTabBtn = CreateCategoryButton(_categoryBaseNames[0]);
+        _workspaceTabBtn = CreateCategoryButton(_categoryBaseNames[1]);
+        _exportTabBtn = CreateCategoryButton(_categoryBaseNames[2]);
+        _categoryButtons = [_graphicsTabBtn, _workspaceTabBtn, _exportTabBtn];
+        _graphicsTabBtn.Pressed += () => OnCategoryTabClicked(0);
+        _workspaceTabBtn.Pressed += () => OnCategoryTabClicked(1);
+        _exportTabBtn.Pressed += () => OnCategoryTabClicked(2);
         sidebarVBox.AddChild(_graphicsTabBtn);
         sidebarVBox.AddChild(_workspaceTabBtn);
         sidebarVBox.AddChild(_exportTabBtn);
@@ -243,10 +300,13 @@ public sealed partial class AppSettingsOverlay : Control
         _backendOption.AddItem(Loc.T("settings.backend_vulkan"), (int)GraphicsBackendMode.Vulkan);
         _backendOption.AddItem(Loc.T("settings.backend_opengl"), (int)GraphicsBackendMode.OpenGL);
         _backendOption.ItemSelected += _ => CommitFromUi();
-        graphicsBox.AddChild(MakeSettingRow(
+        AddSettingRow(
+            graphicsBox,
+            categoryIndex: 0,
             Loc.T("settings.backend_label"),
             Loc.T("settings.backend_desc"),
-            _backendOption));
+            _backendOption,
+            "vulkan opengl renderer forward plus compatibility gpu driver override");
 
         _restartBanner = new PanelContainer
         {
@@ -268,17 +328,23 @@ public sealed partial class AppSettingsOverlay : Control
         _msaaOption.AddItem(Loc.T("settings.msaa_4x"), (int)ViewportMsaaLevel.Msaa4x);
         _msaaOption.AddItem(Loc.T("settings.msaa_8x"), (int)ViewportMsaaLevel.Msaa8x);
         _msaaOption.ItemSelected += _ => CommitFromUi();
-        graphicsBox.AddChild(MakeSettingRow(
+        AddSettingRow(
+            graphicsBox,
+            categoryIndex: 0,
             Loc.T("settings.msaa_label"),
             Loc.T("settings.msaa_desc"),
-            _msaaOption));
+            _msaaOption,
+            "msaa antialiasing anti-aliasing jagged edges quality 2x 4x 8x");
 
         _vsyncCheck = new CheckBox { Text = Loc.T("settings.vsync_check") };
         _vsyncCheck.Toggled += _ => CommitFromUi();
-        graphicsBox.AddChild(MakeSettingRow(
+        AddSettingRow(
+            graphicsBox,
+            categoryIndex: 0,
             Loc.T("settings.vsync_label"),
             Loc.T("settings.vsync_desc"),
-            _vsyncCheck));
+            _vsyncCheck,
+            "vsync vertical sync tearing refresh rate display");
 
         _maxFpsOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _maxFpsOption.AddItem(Loc.T("settings.fps_unlimited"), 0);
@@ -287,19 +353,60 @@ public sealed partial class AppSettingsOverlay : Control
         _maxFpsOption.AddItem(Loc.T("settings.fps_120"), 120);
         _maxFpsOption.AddItem(Loc.T("settings.fps_144"), 144);
         _maxFpsOption.ItemSelected += _ => CommitFromUi();
-        graphicsBox.AddChild(MakeSettingRow(
+        AddSettingRow(
+            graphicsBox,
+            categoryIndex: 0,
             Loc.T("settings.max_fps_label"),
             Loc.T("settings.max_fps_desc"),
-            _maxFpsOption));
+            _maxFpsOption,
+            "fps framerate frame rate cap limit power heat unlimited 30 60 120 144");
 
         _defaultLookbookOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         foreach (var preset in LookbookPresetCatalog.AllPresets)
             _defaultLookbookOption.AddItem($"{preset.DisplayName} [{preset.Tier}]", (int)preset.Id);
         _defaultLookbookOption.ItemSelected += _ => CommitFromUi();
-        graphicsBox.AddChild(MakeSettingRow(
+        AddSettingRow(
+            graphicsBox,
+            categoryIndex: 0,
             Loc.T("settings.default_lookbook_label"),
             Loc.T("settings.default_lookbook_desc"),
-            _defaultLookbookOption));
+            _defaultLookbookOption,
+            "lookbook lighting shading preset pbr anime cel clay noir golden hour");
+
+        _orbitSensitivityOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _orbitSensitivityOption.AddItem(Loc.T("settings.orbit_sens_050"), 50);
+        _orbitSensitivityOption.AddItem(Loc.T("settings.orbit_sens_075"), 75);
+        _orbitSensitivityOption.AddItem(Loc.T("settings.orbit_sens_100"), 100);
+        _orbitSensitivityOption.AddItem(Loc.T("settings.orbit_sens_150"), 150);
+        _orbitSensitivityOption.AddItem(Loc.T("settings.orbit_sens_200"), 200);
+        _orbitSensitivityOption.ItemSelected += _ => CommitFromUi();
+        AddSettingRow(
+            graphicsBox,
+            categoryIndex: 0,
+            Loc.T("settings.orbit_sensitivity_label"),
+            Loc.T("settings.orbit_sensitivity_desc"),
+            _orbitSensitivityOption,
+            "camera orbit pan mouse speed sensitivity 3d viewport navigation");
+
+        _invertOrbitYCheck = new CheckBox { Text = Loc.T("settings.invert_orbit_y_check") };
+        _invertOrbitYCheck.Toggled += _ => CommitFromUi();
+        AddSettingRow(
+            graphicsBox,
+            categoryIndex: 0,
+            Loc.T("settings.invert_orbit_y_label"),
+            Loc.T("settings.invert_orbit_y_desc"),
+            _invertOrbitYCheck,
+            "camera invert orbit pitch vertical y axis reverse");
+
+        _showSelectionHighlightCheck = new CheckBox { Text = Loc.T("settings.selection_highlight_check") };
+        _showSelectionHighlightCheck.Toggled += _ => CommitFromUi();
+        AddSettingRow(
+            graphicsBox,
+            categoryIndex: 0,
+            Loc.T("settings.selection_highlight_label"),
+            Loc.T("settings.selection_highlight_desc"),
+            _showSelectionHighlightCheck,
+            "selection highlight ring halo gizmo outline viewport");
 
         // --- Page 1: Workspace & Controls ---
         var workspaceBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
@@ -312,60 +419,144 @@ public sealed partial class AppSettingsOverlay : Control
         _themeOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         PopulateThemeOptions();
         _themeOption.ItemSelected += _ => CommitFromUi();
-        workspaceBox.AddChild(MakeSettingRow(
+        AddSettingRow(
+            workspaceBox,
+            categoryIndex: 1,
             Loc.T("settings.theme_label"),
             Loc.T("settings.theme_desc"),
-            _themeOption));
+            _themeOption,
+            "theme appearance dark light studio colors ui skin");
+
+        _integratedTitleBarCheck = new CheckBox { Text = Loc.T("settings.integrated_titlebar_check") };
+        _integratedTitleBarCheck.Toggled += _ => CommitFromUi();
+        AddSettingRow(
+            workspaceBox,
+            categoryIndex: 1,
+            Loc.T("settings.integrated_titlebar_label"),
+            Loc.T("settings.integrated_titlebar_desc"),
+            _integratedTitleBarCheck,
+            "window title bar titlebar borderless chrome minimize maximize close header decorations");
 
         _showLauncherCheck = new CheckBox { Text = Loc.T("settings.show_launcher_check") };
         _showLauncherCheck.Toggled += _ => CommitFromUi();
-        workspaceBox.AddChild(MakeSettingRow(
+        AddSettingRow(
+            workspaceBox,
+            categoryIndex: 1,
             Loc.T("settings.show_launcher_label"),
             Loc.T("settings.show_launcher_desc"),
-            _showLauncherCheck));
+            _showLauncherCheck,
+            "startup launcher welcome recent projects");
 
         _confirmExitCheck = new CheckBox { Text = Loc.T("settings.confirm_exit_check") };
         _confirmExitCheck.Toggled += _ => CommitFromUi();
-        workspaceBox.AddChild(MakeSettingRow(
+        AddSettingRow(
+            workspaceBox,
+            categoryIndex: 1,
             Loc.T("settings.confirm_exit_label"),
             Loc.T("settings.confirm_exit_desc"),
-            _confirmExitCheck));
+            _confirmExitCheck,
+            "unsaved changes confirm quit close exit prompt");
+
+        _loopPlaybackDefaultCheck = new CheckBox { Text = Loc.T("settings.loop_playback_check") };
+        _loopPlaybackDefaultCheck.Toggled += _ => CommitFromUi();
+        AddSettingRow(
+            workspaceBox,
+            categoryIndex: 1,
+            Loc.T("settings.loop_playback_label"),
+            Loc.T("settings.loop_playback_desc"),
+            _loopPlaybackDefaultCheck,
+            "playback loop repeat transport play");
 
         _invertTimelineScrollCheck = new CheckBox { Text = Loc.T("settings.invert_scroll_check") };
         _invertTimelineScrollCheck.Toggled += _ => CommitFromUi();
-        workspaceBox.AddChild(MakeSettingRow(
+        AddSettingRow(
+            workspaceBox,
+            categoryIndex: 1,
             Loc.T("settings.invert_scroll_label"),
             Loc.T("settings.invert_scroll_desc"),
-            _invertTimelineScrollCheck));
+            _invertTimelineScrollCheck,
+            "timeline scroll mouse wheel horizontal vertical shift pan");
 
         _nativeDialogsCheck = new CheckBox { Text = Loc.T("settings.native_dialogs_check") };
         _nativeDialogsCheck.Toggled += _ => CommitFromUi();
-        workspaceBox.AddChild(MakeSettingRow(
+        AddSettingRow(
+            workspaceBox,
+            categoryIndex: 1,
             Loc.T("settings.native_dialogs_label"),
             Loc.T("settings.native_dialogs_desc"),
-            _nativeDialogsCheck));
+            _nativeDialogsCheck,
+            "file picker dialog native os portal chooser");
 
         _showPropGizmosCheck = new CheckBox { Text = Loc.T("settings.prop_gizmos_check") };
         _showPropGizmosCheck.Toggled += _ => CommitFromUi();
-        workspaceBox.AddChild(MakeSettingRow(
+        AddSettingRow(
+            workspaceBox,
+            categoryIndex: 1,
             Loc.T("settings.prop_gizmos_label"),
             Loc.T("settings.prop_gizmos_desc"),
-            _showPropGizmosCheck));
+            _showPropGizmosCheck,
+            "prop anchor gizmos seat grip markers viewport");
 
         _defaultGhostsCheck = new CheckBox { Text = Loc.T("settings.default_ghosts_check") };
         _defaultGhostsCheck.Toggled += _ => CommitFromUi();
-        workspaceBox.AddChild(MakeSettingRow(
+        AddSettingRow(
+            workspaceBox,
+            categoryIndex: 1,
             Loc.T("settings.default_ghosts_label"),
             Loc.T("settings.default_ghosts_desc"),
-            _defaultGhostsCheck));
+            _defaultGhostsCheck,
+            "transition ghosts onion skin preview hotkey");
+
+        var graphGridRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        graphGridRow.AddThemeConstantOverride("separation", 10);
+        _graphSnapCheck = new CheckBox
+        {
+            Text = Loc.T("settings.graph_snap_check"),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _graphSnapCheck.Toggled += _ => CommitFromUi();
+        graphGridRow.AddChild(_graphSnapCheck);
+
+        _graphGridStepOption = new OptionButton { CustomMinimumSize = new Vector2(115, 0) };
+        _graphGridStepOption.AddItem("10 px", 10);
+        _graphGridStepOption.AddItem("20 px", 20);
+        _graphGridStepOption.AddItem("25 px", 25);
+        _graphGridStepOption.AddItem("40 px", 40);
+        _graphGridStepOption.ItemSelected += _ => CommitFromUi();
+        graphGridRow.AddChild(_graphGridStepOption);
+
+        AddSettingRow(
+            workspaceBox,
+            categoryIndex: 1,
+            Loc.T("settings.graph_snap_label"),
+            Loc.T("settings.graph_snap_desc"),
+            graphGridRow,
+            "scene flow graph snap grid step size spacing nodes align");
+
+        _maxUndoOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _maxUndoOption.AddItem(Loc.Format("settings.undo_steps_option", 50), 50);
+        _maxUndoOption.AddItem(Loc.Format("settings.undo_steps_option", 100), 100);
+        _maxUndoOption.AddItem(Loc.Format("settings.undo_steps_option", 200), 200);
+        _maxUndoOption.AddItem(Loc.Format("settings.undo_steps_option", 500), 500);
+        _maxUndoOption.ItemSelected += _ => CommitFromUi();
+        AddSettingRow(
+            workspaceBox,
+            categoryIndex: 1,
+            Loc.T("settings.undo_limit_label"),
+            Loc.T("settings.undo_limit_desc"),
+            _maxUndoOption,
+            "undo redo history limit depth memory steps");
 
         _localeOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         PopulateLocaleOptions();
         _localeOption.ItemSelected += _ => CommitFromUi();
-        workspaceBox.AddChild(MakeSettingRow(
+        AddSettingRow(
+            workspaceBox,
+            categoryIndex: 1,
             Loc.T("settings.language_label"),
             Loc.T("settings.language_desc"),
-            _localeOption));
+            _localeOption,
+            "language locale translation english portuguese i18n");
 
         _localeRestartBanner = new PanelContainer
         {
@@ -391,35 +582,65 @@ public sealed partial class AppSettingsOverlay : Control
 
         _uncapExportFpsCheck = new CheckBox { Text = Loc.T("settings.uncap_export_check") };
         _uncapExportFpsCheck.Toggled += _ => CommitFromUi();
-        exportBox.AddChild(MakeSettingRow(
+        AddSettingRow(
+            exportBox,
+            categoryIndex: 2,
             Loc.T("settings.uncap_export_label"),
             Loc.T("settings.uncap_export_desc"),
-            _uncapExportFpsCheck));
+            _uncapExportFpsCheck,
+            "export render speed uncap vsync fps fast");
 
         _asyncExportCheck = new CheckBox { Text = Loc.T("settings.async_export_check") };
         _asyncExportCheck.Toggled += _ => CommitFromUi();
-        exportBox.AddChild(MakeSettingRow(
+        AddSettingRow(
+            exportBox,
+            categoryIndex: 2,
             Loc.T("settings.async_export_label"),
             Loc.T("settings.async_export_desc"),
-            _asyncExportCheck));
+            _asyncExportCheck,
+            "async export queue background threads channel parallel png exr ffmpeg");
+
+        _asyncQueueCapacitySpin = new SpinBox
+        {
+            MinValue = 2,
+            MaxValue = 16,
+            Step = 1,
+            Rounded = true,
+            Format = Loc.T("settings.async_queue_frames_format"),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _asyncQueueCapacitySpin.ValueChanged += _ => CommitFromUi();
+        AddSettingRow(
+            exportBox,
+            categoryIndex: 2,
+            Loc.T("settings.async_queue_capacity_label"),
+            Loc.T("settings.async_queue_capacity_desc"),
+            _asyncQueueCapacitySpin,
+            "async queue buffer capacity ram memory frames export");
 
         _videoEncoderOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         PopulateCompatibleEncoders(_videoEncoderOption, capabilities: null, _store.Current.PreferredVideoEncoder);
         _videoEncoderOption.ItemSelected += _ => CommitFromUi();
-        exportBox.AddChild(MakeSettingRow(
+        AddSettingRow(
+            exportBox,
+            categoryIndex: 2,
             Loc.T("settings.video_encoder_label"),
             Loc.T("settings.video_encoder_desc"),
-            _videoEncoderOption));
+            _videoEncoderOption,
+            "video encoder gpu hardware nvenc vaapi amf qsv videotoolbox cpu h264 h265 mp4 webm");
 
         _defaultProjectFpsOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _defaultProjectFpsOption.AddItem(Loc.T("settings.project_fps_24"), 24);
         _defaultProjectFpsOption.AddItem(Loc.T("settings.project_fps_30"), 30);
         _defaultProjectFpsOption.AddItem(Loc.T("settings.project_fps_60"), 60);
         _defaultProjectFpsOption.ItemSelected += _ => CommitFromUi();
-        exportBox.AddChild(MakeSettingRow(
+        AddSettingRow(
+            exportBox,
+            categoryIndex: 2,
             Loc.T("settings.default_fps_label"),
             Loc.T("settings.default_fps_desc"),
-            _defaultProjectFpsOption));
+            _defaultProjectFpsOption,
+            "project export fps framerate 24 30 60");
 
         var ffmpegBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         ffmpegBox.AddThemeConstantOverride("separation", 4);
@@ -453,10 +674,13 @@ public sealed partial class AppSettingsOverlay : Control
         _ffmpegDetectLabel.AddThemeFontSizeOverride("font_size", 12);
         ffmpegBox.AddChild(_ffmpegDetectLabel);
 
-        exportBox.AddChild(MakeSettingRow(
+        AddSettingRow(
+            exportBox,
+            categoryIndex: 2,
             Loc.T("settings.ffmpeg_label"),
             Loc.T("settings.ffmpeg_desc"),
-            ffmpegBox));
+            ffmpegBox,
+            "ffmpeg executable binary path video encode mp4 webm mkv");
 
         var blenderBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         blenderBox.AddThemeConstantOverride("separation", 4);
@@ -490,10 +714,13 @@ public sealed partial class AppSettingsOverlay : Control
         _blenderDetectLabel.AddThemeFontSizeOverride("font_size", 12);
         blenderBox.AddChild(_blenderDetectLabel);
 
-        exportBox.AddChild(MakeSettingRow(
+        AddSettingRow(
+            exportBox,
+            categoryIndex: 2,
             Loc.T("settings.blender_label"),
             Loc.T("settings.blender_desc"),
-            blenderBox));
+            blenderBox,
+            "blender cycles photorealistic alembic fbx usd executable path");
 
         var exportDirRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         exportDirRow.AddThemeConstantOverride("separation", 6);
@@ -516,10 +743,48 @@ public sealed partial class AppSettingsOverlay : Control
         exportDirRow.AddChild(browseExportDirBtn);
         exportDirRow.AddChild(clearExportDirBtn);
 
-        exportBox.AddChild(MakeSettingRow(
+        AddSettingRow(
+            exportBox,
+            categoryIndex: 2,
             Loc.T("settings.export_dir_label"),
             Loc.T("settings.export_dir_desc"),
-            exportDirRow));
+            exportDirRow,
+            "default export output folder directory path");
+
+        _pages = [_graphicsPage, _workspacePage, _exportPage];
+
+        // Empty-search-result card
+        _noResultsPanel = new PanelContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            ThemeTypeVariation = WorkspaceThemeVariations.CardPanel,
+            Visible = false
+        };
+        var noResultsBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        noResultsBox.AddThemeConstantOverride("separation", 8);
+        _noResultsPanel.AddChild(noResultsBox);
+
+        _noResultsLabel = new Label
+        {
+            Text = Loc.T("settings.search_no_results"),
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
+        };
+        noResultsBox.AddChild(_noResultsLabel);
+
+        var clearSearchBtn = new Button
+        {
+            Text = Loc.T("settings.search_clear"),
+            SizeFlagsHorizontal = SizeFlags.ShrinkBegin
+        };
+        clearSearchBtn.Pressed += () =>
+        {
+            _searchEdit.Text = string.Empty;
+            ApplySearchFilter();
+            _searchEdit.GrabFocus();
+        };
+        noResultsBox.AddChild(clearSearchBtn);
+        pagesHost.AddChild(_noResultsPanel);
 
         rootVBox.AddChild(new HSeparator());
 
@@ -590,6 +855,7 @@ public sealed partial class AppSettingsOverlay : Control
         cardStyle.ShadowSize = 18;
         cardStyle.ShadowColor = palette.ShadowColor;
         _card.AddThemeStyleboxOverride("panel", cardStyle);
+        _searchEdit.RightIcon = WorkspaceIcons.Get(WorkspaceIconKind.Search, palette.TextMuted, 14);
 
         UpdateToolStatusLabels();
     }
@@ -605,6 +871,8 @@ public sealed partial class AppSettingsOverlay : Control
 
     public void ShowSettings()
     {
+        _searchEdit.Text = string.Empty;
+        ApplySearchFilter();
         _rightScroll.ScrollVertical = 0;
         SyncUiFromSettings(_store.Current);
         TriggerHardwareProbe(_store.Current.FfmpegExecutablePath);
@@ -617,17 +885,121 @@ public sealed partial class AppSettingsOverlay : Control
         Visible = false;
     }
 
+    public void FocusSearchInput()
+    {
+        _searchEdit.GrabFocus();
+        _searchEdit.SelectAll();
+    }
+
+    /// <summary>
+    /// Clears an active search filter if non-empty and returns <c>true</c>; otherwise returns <c>false</c>
+    /// so <c>Escape</c> closes the Settings overlay.
+    /// </summary>
+    public bool TryClearSearchOnEscape()
+    {
+        if (string.IsNullOrWhiteSpace(_searchEdit.Text))
+            return false;
+
+        _searchEdit.Text = string.Empty;
+        ApplySearchFilter();
+        return true;
+    }
+
+    private void OnCategoryTabClicked(int index)
+    {
+        if (!string.IsNullOrWhiteSpace(_searchEdit.Text))
+            _searchEdit.Text = string.Empty;
+
+        SelectCategory(index);
+    }
+
     private void SelectCategory(int index)
     {
-        _graphicsPage.Visible = index == 0;
-        _workspacePage.Visible = index == 1;
-        _exportPage.Visible = index == 2;
+        _activeCategory = Math.Clamp(index, 0, _pages.Length - 1);
+        for (var i = 0; i < _pages.Length; i++)
+        {
+            _pages[i].Visible = i == _activeCategory;
+            _categoryButtons[i].ButtonPressed = i == _activeCategory;
+            _categoryButtons[i].Text = _categoryBaseNames[i];
+        }
 
-        _graphicsTabBtn.ButtonPressed = index == 0;
-        _workspaceTabBtn.ButtonPressed = index == 1;
-        _exportTabBtn.ButtonPressed = index == 2;
+        foreach (var entry in _settingEntries)
+            entry.RowControl.Visible = true;
 
+        _noResultsPanel.Visible = false;
+        _searchCountLabel.Visible = false;
         _rightScroll.ScrollVertical = 0;
+    }
+
+    private void ApplySearchFilter()
+    {
+        var query = _searchEdit.Text.Trim();
+        if (string.IsNullOrEmpty(query))
+        {
+            SelectCategory(_activeCategory);
+            return;
+        }
+
+        var tokens = query.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var perCategoryCounts = new int[_pages.Length];
+        var totalMatches = 0;
+
+        foreach (var entry in _settingEntries)
+        {
+            var matched = true;
+            foreach (var token in tokens)
+            {
+                if (!entry.Title.Contains(token, StringComparison.OrdinalIgnoreCase) &&
+                    !entry.Description.Contains(token, StringComparison.OrdinalIgnoreCase) &&
+                    !entry.CategoryName.Contains(token, StringComparison.OrdinalIgnoreCase) &&
+                    !entry.Keywords.Contains(token, StringComparison.OrdinalIgnoreCase))
+                {
+                    matched = false;
+                    break;
+                }
+            }
+
+            entry.RowControl.Visible = matched;
+            if (matched)
+            {
+                perCategoryCounts[entry.CategoryIndex]++;
+                totalMatches++;
+            }
+        }
+
+        for (var i = 0; i < _pages.Length; i++)
+        {
+            _pages[i].Visible = perCategoryCounts[i] > 0;
+            _categoryButtons[i].ButtonPressed = false;
+            _categoryButtons[i].Text = $"{_categoryBaseNames[i]} ({perCategoryCounts[i]})";
+        }
+
+        _noResultsPanel.Visible = totalMatches == 0;
+        if (totalMatches == 0)
+            _noResultsLabel.Text = Loc.Format("settings.search_no_results_query", query);
+
+        _searchCountLabel.Text = Loc.Format("settings.search_matches", totalMatches);
+        _searchCountLabel.Visible = true;
+        _rightScroll.ScrollVertical = 0;
+    }
+
+    private void AddSettingRow(
+        VBoxContainer page,
+        int categoryIndex,
+        string labelText,
+        string description,
+        Control control,
+        string keywords)
+    {
+        var row = MakeSettingRow(labelText, description, control);
+        page.AddChild(row);
+        _settingEntries.Add(new SettingItemEntry(
+            categoryIndex,
+            _categoryBaseNames[categoryIndex],
+            labelText,
+            description,
+            keywords,
+            row));
     }
 
     private void PopulateLocaleOptions()
@@ -680,22 +1052,32 @@ public sealed partial class AppSettingsOverlay : Control
             _vsyncCheck.ButtonPressed = settings.VSyncEnabled;
             SelectOptionById(_maxFpsOption, settings.ViewportMaxFps, fallbackIndex: 0);
             SelectOptionById(_defaultLookbookOption, (int)settings.DefaultLookbookPreset, fallbackIndex: 0);
+            SelectClosestOrbitSensitivity(settings.ViewportOrbitSensitivity);
+            _invertOrbitYCheck.ButtonPressed = settings.InvertViewportOrbitY;
+            _showSelectionHighlightCheck.ButtonPressed = settings.ShowSelectionHighlight;
 
             var themeIdx = _themeIds.FindIndex(id => string.Equals(id, settings.ThemeId, StringComparison.OrdinalIgnoreCase));
             _themeOption.Selected = themeIdx >= 0 ? themeIdx : 0;
 
+            _integratedTitleBarCheck.ButtonPressed = settings.UseIntegratedTitleBar;
             _showLauncherCheck.ButtonPressed = settings.ShowLauncherOnStartup;
             _nativeDialogsCheck.ButtonPressed = settings.UseNativeFileDialogs;
             _invertTimelineScrollCheck.ButtonPressed = settings.InvertTimelineScroll;
             _confirmExitCheck.ButtonPressed = settings.ConfirmUnsavedOnExit;
+            _loopPlaybackDefaultCheck.ButtonPressed = settings.LoopPlaybackByDefault;
             _defaultGhostsCheck.ButtonPressed = settings.ShowTransitionGhostsByDefault;
             _showPropGizmosCheck.ButtonPressed = settings.ShowPropAnchorGizmos;
+            _graphSnapCheck.ButtonPressed = settings.SceneFlowSnapToGrid;
+            SelectOptionById(_graphGridStepOption, settings.SceneFlowGridStep, fallbackIndex: 1);
+            SelectOptionById(_maxUndoOption, settings.MaxUndoHistoryDepth, fallbackIndex: 2);
 
             var localeIdx = _localeCodes.FindIndex(c => string.Equals(c, settings.LocaleCode, StringComparison.OrdinalIgnoreCase));
             _localeOption.Selected = localeIdx >= 0 ? localeIdx : 0;
 
             _uncapExportFpsCheck.ButtonPressed = settings.UncapFpsDuringExport;
             _asyncExportCheck.ButtonPressed = settings.AsyncExportPipeline;
+            _asyncQueueCapacitySpin.Value = settings.AsyncExportQueueCapacity;
+            _asyncQueueCapacitySpin.Editable = settings.AsyncExportPipeline;
             var ffmpegForSync = FfmpegCliVideoEncoder.DiscoverFfmpegPath(settings.FfmpegExecutablePath);
             FfmpegHardwareEncoders.TryGetCachedCapabilities(ffmpegForSync, out var cachedCaps);
             PopulateCompatibleEncoders(_videoEncoderOption, cachedCaps, settings.PreferredVideoEncoder);
@@ -734,12 +1116,20 @@ public sealed partial class AppSettingsOverlay : Control
             VSyncEnabled = _vsyncCheck.ButtonPressed,
             ViewportMaxFps = _maxFpsOption.GetSelectedId(),
             DefaultLookbookPreset = (LookbookPresetId)_defaultLookbookOption.GetSelectedId(),
+            ViewportOrbitSensitivity = _orbitSensitivityOption.GetSelectedId() / 100f,
+            InvertViewportOrbitY = _invertOrbitYCheck.ButtonPressed,
+            ShowSelectionHighlight = _showSelectionHighlightCheck.ButtonPressed,
+            UseIntegratedTitleBar = _integratedTitleBarCheck.ButtonPressed,
             ShowLauncherOnStartup = _showLauncherCheck.ButtonPressed,
             UseNativeFileDialogs = _nativeDialogsCheck.ButtonPressed,
             InvertTimelineScroll = _invertTimelineScrollCheck.ButtonPressed,
             ConfirmUnsavedOnExit = _confirmExitCheck.ButtonPressed,
+            LoopPlaybackByDefault = _loopPlaybackDefaultCheck.ButtonPressed,
             ShowTransitionGhostsByDefault = _defaultGhostsCheck.ButtonPressed,
             ShowPropAnchorGizmos = _showPropGizmosCheck.ButtonPressed,
+            SceneFlowSnapToGrid = _graphSnapCheck.ButtonPressed,
+            SceneFlowGridStep = _graphGridStepOption.GetSelectedId(),
+            MaxUndoHistoryDepth = _maxUndoOption.GetSelectedId(),
             LocaleCode = selectedLocale,
             ThemeId = selectedTheme,
             FfmpegExecutablePath = _ffmpegPathEdit.Text.Trim(),
@@ -749,8 +1139,10 @@ public sealed partial class AppSettingsOverlay : Control
             UncapFpsDuringExport = _uncapExportFpsCheck.ButtonPressed,
             AsyncExportPipeline = _asyncExportCheck.ButtonPressed,
             PreferredVideoEncoder = (VideoEncoderBackend)_videoEncoderOption.GetSelectedId(),
-            AsyncExportQueueCapacity = _store.Current.AsyncExportQueueCapacity
+            AsyncExportQueueCapacity = (int)Math.Round(_asyncQueueCapacitySpin.Value)
         };
+
+        _asyncQueueCapacitySpin.Editable = updated.AsyncExportPipeline;
 
         var saved = _store.Save(updated);
         UpdateFfmpegStatusLabel(saved.FfmpegExecutablePath);
@@ -1085,6 +1477,25 @@ public sealed partial class AppSettingsOverlay : Control
         {
             return "forward_plus";
         }
+    }
+
+    private void SelectClosestOrbitSensitivity(float sensitivity)
+    {
+        var target = (int)MathF.Round(sensitivity * 100f);
+        var bestIdx = 2; // 1.0x default
+        var bestDelta = int.MaxValue;
+        for (var i = 0; i < _orbitSensitivityOption.ItemCount; i++)
+        {
+            var id = _orbitSensitivityOption.GetItemId(i);
+            var delta = Math.Abs(id - target);
+            if (delta < bestDelta)
+            {
+                bestDelta = delta;
+                bestIdx = i;
+            }
+        }
+
+        _orbitSensitivityOption.Selected = bestIdx;
     }
 
     private static void SelectOptionById(OptionButton option, int id, int fallbackIndex = 0)
