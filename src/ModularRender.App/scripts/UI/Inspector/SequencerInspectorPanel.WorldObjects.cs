@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using ModularRender.App.Rigging;
+using ModularRender.App.Viewport;
 using ModularRender.Core.Interactions;
 using ModularRender.Core.Physics;
 using ModularRender.Core.Shaders;
@@ -70,6 +71,21 @@ public sealed partial class SequencerInspectorPanel
     private SpinBox _liquidCacheOpacitySpin = null!;
     private SpinBox _liquidCacheRoughnessSpin = null!;
     private SpinBox _liquidCacheIorSpin = null!;
+
+    // Deterministic Object Deformation sub-section (Step 5.2)
+    private VBoxContainer _propDeformationBox = null!;
+    private Label _deformStatusLabel = null!;
+    private CheckBox _deformEnabledCheck = null!;
+    private VBoxContainer _deformDetailsBox = null!;
+    private OptionButton _deformPresetOption = null!;
+    private OptionButton _deformModeOption = null!;
+    private SpinBox _deformMaxDepthSpin = null!;
+    private SpinBox _deformRadiusSpin = null!;
+    private SpinBox _deformVertRangeSpin = null!;
+    private SpinBox _deformFirmnessSpin = null!;
+    private SpinBox _deformEdgeBulgeSpin = null!;
+    private SpinBox _deformWeightInfluenceSpin = null!;
+    private SpinBox _deformRefWeightSpin = null!;
 
     // Scene Scenery section
     private VBoxContainer _sceneryBox = null!;
@@ -384,6 +400,90 @@ public sealed partial class SequencerInspectorPanel
         _liquidCacheIorSpin = new SpinBox { MinValue = 1.0, MaxValue = 2.5, Step = 0.01, Value = 1.333 };
         _liquidCacheIorSpin.ValueChanged += _ => ApplyLiquidCacheFromUi();
         _propLiquidCacheBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_ior"), _liquidCacheIorSpin));
+
+        // --- Deterministic Object Deformation Controls (Step 5.2) ---
+        _propDeformationBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        _propBox.AddChild(_propDeformationBox);
+        _propDeformationBox.AddChild(new HSeparator());
+        _propDeformationBox.AddChild(new Label
+        {
+            Text = Loc.T("sequencer_inspector.deform_section"),
+            Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover
+        });
+
+        _deformStatusLabel = new Label
+        {
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary
+        };
+        _deformStatusLabel.AddThemeFontSizeOverride("font_size", 12);
+        _propDeformationBox.AddChild(_deformStatusLabel);
+
+        _deformEnabledCheck = new CheckBox
+        {
+            Text = Loc.T("sequencer_inspector.deform_enabled"),
+            TooltipText = Loc.T("sequencer_inspector.deform_enabled_tooltip")
+        };
+        _deformEnabledCheck.Toggled += enabled =>
+        {
+            _deformDetailsBox.Visible = enabled;
+            ApplyPropDeformationFromUi();
+        };
+        _propDeformationBox.AddChild(_deformEnabledCheck);
+
+        _deformDetailsBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        _propDeformationBox.AddChild(_deformDetailsBox);
+
+        _deformPresetOption = new OptionButton();
+        _deformPresetOption.AddItem(Loc.T("sequencer_inspector.deform_preset_couch"), (int)ObjectDeformationPreset.PlushCouch);
+        _deformPresetOption.AddItem(Loc.T("sequencer_inspector.deform_preset_mattress"), (int)ObjectDeformationPreset.SoftMattress);
+        _deformPresetOption.AddItem(Loc.T("sequencer_inspector.deform_preset_cushion"), (int)ObjectDeformationPreset.MemoryFoamCushion);
+        _deformPresetOption.AddItem(Loc.T("sequencer_inspector.deform_preset_firm"), (int)ObjectDeformationPreset.FirmUpholstery);
+        _deformPresetOption.AddItem(Loc.T("common.custom"), (int)ObjectDeformationPreset.Custom);
+        _deformPresetOption.ItemSelected += idx =>
+        {
+            if (_suppressEvents) return;
+            var preset = (ObjectDeformationPreset)_deformPresetOption.GetItemId((int)idx);
+            if (preset == ObjectDeformationPreset.Custom) return;
+            ApplyPropDeformationPreset(preset);
+        };
+        _deformDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.deform_preset"), _deformPresetOption));
+
+        _deformModeOption = new OptionButton();
+        _deformModeOption.AddItem(Loc.T("sequencer_inspector.deform_mode_auto"), (int)ObjectDeformationMode.Auto);
+        _deformModeOption.AddItem(Loc.T("sequencer_inspector.deform_mode_shader"), (int)ObjectDeformationMode.VertexDisplacementShader);
+        _deformModeOption.AddItem(Loc.T("sequencer_inspector.deform_mode_blendshapes"), (int)ObjectDeformationMode.BlendShapesOnly);
+        _deformModeOption.AddItem(Loc.T("sequencer_inspector.deform_mode_both"), (int)ObjectDeformationMode.Both);
+        _deformModeOption.ItemSelected += _ => ApplyPropDeformationFromUi();
+        _deformDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.deform_mode"), _deformModeOption));
+
+        _deformMaxDepthSpin = new SpinBox { MinValue = 0.0, MaxValue = 0.50, Step = 0.005, Value = 0.085, Format = "%s m" };
+        _deformMaxDepthSpin.ValueChanged += _ => ApplyPropDeformationFromUi();
+        _deformDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.deform_max_depth"), _deformMaxDepthSpin));
+
+        _deformRadiusSpin = new SpinBox { MinValue = 0.05, MaxValue = 2.50, Step = 0.02, Value = 0.42, Format = "%s m" };
+        _deformRadiusSpin.ValueChanged += _ => ApplyPropDeformationFromUi();
+        _deformDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.deform_radius"), _deformRadiusSpin));
+
+        _deformVertRangeSpin = new SpinBox { MinValue = 0.05, MaxValue = 2.00, Step = 0.05, Value = 0.55, Format = "%s m" };
+        _deformVertRangeSpin.ValueChanged += _ => ApplyPropDeformationFromUi();
+        _deformDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.deform_vert_range"), _deformVertRangeSpin));
+
+        _deformFirmnessSpin = new SpinBox { MinValue = 0.0, MaxValue = 1.0, Step = 0.05, Value = 0.42 };
+        _deformFirmnessSpin.ValueChanged += _ => ApplyPropDeformationFromUi();
+        _deformDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.deform_firmness"), _deformFirmnessSpin));
+
+        _deformEdgeBulgeSpin = new SpinBox { MinValue = 0.0, MaxValue = 1.0, Step = 0.05, Value = 0.28 };
+        _deformEdgeBulgeSpin.ValueChanged += _ => ApplyPropDeformationFromUi();
+        _deformDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.deform_edge_bulge"), _deformEdgeBulgeSpin));
+
+        _deformWeightInfluenceSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.5, Step = 0.05, Value = 1.0 };
+        _deformWeightInfluenceSpin.ValueChanged += _ => ApplyPropDeformationFromUi();
+        _deformDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.deform_weight_influence"), _deformWeightInfluenceSpin));
+
+        _deformRefWeightSpin = new SpinBox { MinValue = 10.0, MaxValue = 500.0, Step = 5.0, Value = 70.0, Format = "%s kg" };
+        _deformRefWeightSpin.ValueChanged += _ => ApplyPropDeformationFromUi();
+        _deformDetailsBox.AddChild(MakeRow(Loc.T("sequencer_inspector.deform_ref_weight"), _deformRefWeightSpin));
 
         _propBox.AddChild(new HSeparator());
         _propCustomShaders = new CustomShaderInspectorSection(_history, CustomShaderTargetKind.Prop);
@@ -763,6 +863,56 @@ public sealed partial class SequencerInspectorPanel
             _liquidCacheIorSpin.Value = lc.RefractionIor;
         }
 
+        var supportsDeform = prop.Kind is not (ScenePropKind.LiquidSurface or ScenePropKind.LiquidCache);
+        _propDeformationBox.Visible = supportsDeform;
+        if (supportsDeform)
+        {
+            var def = prop.Deformation ?? ObjectDeformationSettings.FromPreset(ObjectDeformationPreset.PlushCouch, enabled: false);
+            _deformEnabledCheck.ButtonPressed = def.Enabled;
+            _deformDetailsBox.Visible = def.Enabled;
+            var presetIdx = _deformPresetOption.GetItemIndex((int)def.Preset);
+            if (presetIdx >= 0) _deformPresetOption.Selected = presetIdx;
+            var modeIdx = _deformModeOption.GetItemIndex((int)def.Mode);
+            if (modeIdx >= 0) _deformModeOption.Selected = modeIdx;
+            _deformMaxDepthSpin.Value = def.MaxIndentDepthMeters;
+            _deformRadiusSpin.Value = def.ContactRadiusMeters;
+            _deformVertRangeSpin.Value = def.VerticalContactRangeMeters;
+            _deformFirmnessSpin.Value = def.Firmness;
+            _deformEdgeBulgeSpin.Value = def.EdgeBulge;
+            _deformWeightInfluenceSpin.Value = def.WeightInfluence;
+            _deformRefWeightSpin.Value = def.ReferenceWeightKg;
+
+            var status = PropDeformationStatusProvider?.Invoke(prop.PropId);
+            if (!def.Enabled)
+            {
+                _deformStatusLabel.Text = status is { AvailableBlendShapeCount: > 0 } sOff
+                    ? Loc.Format("sequencer_inspector.deform_status_off_morphs", sOff.AvailableBlendShapeCount)
+                    : Loc.T("sequencer_inspector.deform_status_off");
+                _deformStatusLabel.Modulate = WorkspaceThemeManager.CurrentPalette.TextSecondary;
+            }
+            else if (status is PropDeformationRuntimeStatus st)
+            {
+                var backendName = (st.UsingBlendShapes, st.UsingVertexShader) switch
+                {
+                    (true, true) => Loc.T("sequencer_inspector.deform_backend_both"),
+                    (true, false) => Loc.Format("sequencer_inspector.deform_backend_blendshapes", st.MatchedBlendShapeCount),
+                    (false, true) => Loc.T("sequencer_inspector.deform_backend_shader"),
+                    _ => Loc.T("sequencer_inspector.deform_backend_none")
+                };
+                _deformStatusLabel.Text = st.ActiveContactCount > 0
+                    ? Loc.Format("sequencer_inspector.deform_status_active", backendName, st.ActiveContactCount, st.MaxIndentMeters * 100f)
+                    : Loc.Format("sequencer_inspector.deform_status_idle", backendName);
+                _deformStatusLabel.Modulate = st.ActiveContactCount > 0
+                    ? WorkspaceThemeManager.CurrentPalette.SeveritySuccess
+                    : WorkspaceThemeManager.CurrentPalette.AccentHover;
+            }
+            else
+            {
+                _deformStatusLabel.Text = Loc.T("sequencer_inspector.deform_status_ready");
+                _deformStatusLabel.Modulate = WorkspaceThemeManager.CurrentPalette.AccentHover;
+            }
+        }
+
         _propCustomShaders.Bind(_project, prop.PropId);
     }
 
@@ -940,6 +1090,59 @@ public sealed partial class SequencerInspectorPanel
         };
 
         var updated = existing with { LiquidCache = updatedCache };
+        if (updated != existing)
+            _history.Execute(new UpdateScenePropCommand(_project, updated));
+    }
+
+    private void ApplyPropDeformationPreset(ObjectDeformationPreset preset)
+    {
+        if (_suppressEvents || _project is null || _selection.ItemId is not string propId)
+            return;
+
+        var existing = _project.TryGetProp(propId);
+        if (existing is null || existing.Kind is ScenePropKind.LiquidSurface or ScenePropKind.LiquidCache)
+            return;
+
+        var cur = existing.Deformation;
+        var next = ObjectDeformationSettings.FromPreset(preset, enabled: _deformEnabledCheck.ButtonPressed) with
+        {
+            Mode = (ObjectDeformationMode)_deformModeOption.GetSelectedId(),
+            SurfaceTopLocalY = cur?.SurfaceTopLocalY,
+            DeformDirectionLocal = cur?.DeformDirectionLocal ?? new SceneVec3(0f, -1f, 0f),
+            ContactZones = cur?.ContactZones ?? []
+        };
+
+        var updated = existing with { Deformation = next };
+        if (updated != existing)
+            _history.Execute(new UpdateScenePropCommand(_project, updated), allowMerge: false);
+    }
+
+    private void ApplyPropDeformationFromUi()
+    {
+        if (_suppressEvents || _project is null || _selection.ItemId is not string propId)
+            return;
+
+        var existing = _project.TryGetProp(propId);
+        if (existing is null || existing.Kind is ScenePropKind.LiquidSurface or ScenePropKind.LiquidCache)
+            return;
+
+        var cur = existing.Deformation ?? ObjectDeformationSettings.FromPreset(ObjectDeformationPreset.PlushCouch, enabled: false);
+        var enabled = _deformEnabledCheck.ButtonPressed;
+        var next = cur with
+        {
+            Enabled = enabled,
+            Preset = ObjectDeformationPreset.Custom,
+            Mode = (ObjectDeformationMode)_deformModeOption.GetSelectedId(),
+            MaxIndentDepthMeters = (float)_deformMaxDepthSpin.Value,
+            ContactRadiusMeters = (float)_deformRadiusSpin.Value,
+            VerticalContactRangeMeters = (float)_deformVertRangeSpin.Value,
+            Firmness = (float)_deformFirmnessSpin.Value,
+            EdgeBulge = (float)_deformEdgeBulgeSpin.Value,
+            WeightInfluence = (float)_deformWeightInfluenceSpin.Value,
+            ReferenceWeightKg = (float)_deformRefWeightSpin.Value
+        };
+
+        var updated = existing with { Deformation = next };
         if (updated != existing)
             _history.Execute(new UpdateScenePropCommand(_project, updated));
     }

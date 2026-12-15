@@ -28,6 +28,8 @@ public sealed class PropStageController
     private bool _showAnchorGizmos = true;
     private float _lastLiquidTimeSeconds;
     private IReadOnlyDictionary<string, CharacterBoneAnchors>? _lastActorAnchors;
+    private TimelineEvaluationSample? _lastDeformSample;
+    private IReadOnlyList<DeformationContactPoint>? _lastDeformContacts;
 
     public PropStageController(Node sceneParent)
     {
@@ -101,6 +103,7 @@ public sealed class PropStageController
         }
 
         ApplyLiquidState(_lastLiquidTimeSeconds, _lastActorAnchors);
+        ApplyDeformationState(_lastDeformSample, _lastDeformContacts);
     }
 
     /// <summary>
@@ -162,6 +165,53 @@ public sealed class PropStageController
                 EvaluateLiquidCacheAtTime(rp, _lastLiquidTimeSeconds);
             }
         }
+    }
+
+    /// <summary>
+    /// Deterministically updates all deformable studio props (Step 5.2: couches, beds, cushions, chairs,
+    /// and custom furniture) via contact-zone BlendShapes and/or vertex-displacement <c>.gdshader</c>
+    /// surfaces driven by posed character contact probes and character weight metadata.
+    /// </summary>
+    public void ApplyDeformationState(
+        TimelineEvaluationSample? sample,
+        IReadOnlyList<DeformationContactPoint>? contacts)
+    {
+        _lastDeformSample = sample;
+        _lastDeformContacts = contacts;
+
+        foreach (var (propId, rp) in _props)
+        {
+            if (rp.DeformationController is null ||
+                rp.Prop.Kind is ScenePropKind.LiquidSurface or ScenePropKind.LiquidCache)
+            {
+                continue;
+            }
+
+            var evalTransform = sample is not null && sample.PropTransformsById.TryGetValue(propId, out var pt)
+                ? pt
+                : rp.Prop.Transform;
+            rp.DeformationController.ApplyDeformation(rp.Prop, evalTransform, contacts);
+        }
+    }
+
+    public bool TryGetDeformationStatus(string propId, out PropDeformationRuntimeStatus status)
+    {
+        status = default;
+        if (!_props.TryGetValue(propId, out var rp) || rp.DeformationController is null)
+            return false;
+
+        status = rp.DeformationController.GetStatus(rp.Prop);
+        return true;
+    }
+
+    public bool TryGetDeformationController(string propId, out ObjectDeformationController? controller)
+    {
+        controller = null;
+        if (!_props.TryGetValue(propId, out var rp) || rp.DeformationController is null)
+            return false;
+
+        controller = rp.DeformationController;
+        return true;
     }
 
     public bool TryGetLiquidCacheStatus(
@@ -270,6 +320,8 @@ public sealed class PropStageController
             rp.Material.DiffuseMode = env.UseToonShading
                 ? BaseMaterial3D.DiffuseModeEnum.Toon
                 : BaseMaterial3D.DiffuseModeEnum.Burley;
+
+            rp.DeformationController?.SyncLookbookStyle(env, rp.Prop.Color);
         }
     }
 
@@ -445,7 +497,10 @@ public sealed class PropStageController
             LiquidPreviewInfo = liquidPreviewInfo,
             LiquidAnimationPlayer = liquidAnimPlayer,
             LiquidAnimationName = liquidAnimName,
-            LiquidAnimationDuration = liquidAnimDuration
+            LiquidAnimationDuration = liquidAnimDuration,
+            DeformationController = prop.Kind is ScenePropKind.LiquidSurface or ScenePropKind.LiquidCache
+                ? null
+                : new ObjectDeformationController(root, meshRoot)
         };
 
         if (prop.Kind == ScenePropKind.LiquidSurface)
@@ -724,6 +779,15 @@ public sealed class PropStageController
             case ScenePropKind.Door:
                 BuildDoorGeometry(meshRoot, mat);
                 break;
+            case ScenePropKind.Couch:
+                BuildCouchGeometry(meshRoot, mat, seatHeight: prop.Anchors.FirstOrDefault()?.SeatHeightMeters ?? 0.44f);
+                break;
+            case ScenePropKind.Bed:
+                BuildBedGeometry(meshRoot, mat, seatHeight: prop.Anchors.FirstOrDefault()?.SeatHeightMeters ?? 0.50f);
+                break;
+            case ScenePropKind.Cushion:
+                BuildCushionGeometry(meshRoot, mat, seatHeight: prop.Anchors.FirstOrDefault()?.SeatHeightMeters ?? 0.24f);
+                break;
             case ScenePropKind.CustomMesh when !string.IsNullOrWhiteSpace(prop.CustomAssetPath):
                 var loaded = TryLoadGltfMesh(prop.CustomAssetPath, onWarning);
                 if (loaded is not null)
@@ -791,10 +855,18 @@ public sealed class PropStageController
             if (activeInfo is { Format: LiquidCacheFormat.GlbFrameSequence or LiquidCacheFormat.GlbAnimated, Exists: true })
                 ApplyLiquidCacheMaterialToSubtree(runtime.MeshRoot, lc);
         }
-        else if (prop.Kind is ScenePropKind.Chair or ScenePropKind.Stool)
+        else if (prop.Kind is ScenePropKind.Chair or ScenePropKind.Stool or ScenePropKind.Couch or ScenePropKind.Bed or ScenePropKind.Cushion)
         {
-            // Rebuild chair/stool geometry if seat height changed.
-            var seatY = prop.Anchors.FirstOrDefault()?.SeatHeightMeters ?? (prop.Kind == ScenePropKind.Chair ? 0.46f : 0.66f);
+            // Rebuild procedural furniture geometry if seat/mattress height changed.
+            var defaultSeat = prop.Kind switch
+            {
+                ScenePropKind.Stool => 0.66f,
+                ScenePropKind.Couch => 0.44f,
+                ScenePropKind.Bed => 0.50f,
+                ScenePropKind.Cushion => 0.24f,
+                _ => 0.46f
+            };
+            var seatY = prop.Anchors.FirstOrDefault()?.SeatHeightMeters ?? defaultSeat;
             if (MathF.Abs(runtime.BuiltSeatHeight - seatY) > 0.005f)
             {
                 foreach (var child in runtime.MeshRoot.GetChildren())
@@ -803,12 +875,27 @@ public sealed class PropStageController
                     child.QueueFree();
                 }
 
-                if (prop.Kind == ScenePropKind.Chair)
-                    BuildChairGeometry(runtime.MeshRoot, runtime.Material, seatY);
-                else
-                    BuildStoolGeometry(runtime.MeshRoot, runtime.Material, seatY);
+                switch (prop.Kind)
+                {
+                    case ScenePropKind.Chair:
+                        BuildChairGeometry(runtime.MeshRoot, runtime.Material, seatY);
+                        break;
+                    case ScenePropKind.Stool:
+                        BuildStoolGeometry(runtime.MeshRoot, runtime.Material, seatY);
+                        break;
+                    case ScenePropKind.Couch:
+                        BuildCouchGeometry(runtime.MeshRoot, runtime.Material, seatY);
+                        break;
+                    case ScenePropKind.Bed:
+                        BuildBedGeometry(runtime.MeshRoot, runtime.Material, seatY);
+                        break;
+                    case ScenePropKind.Cushion:
+                        BuildCushionGeometry(runtime.MeshRoot, runtime.Material, seatY);
+                        break;
+                }
 
                 runtime.BuiltSeatHeight = seatY;
+                runtime.DeformationController?.RebuildMeshBindings();
             }
         }
 
@@ -879,7 +966,8 @@ public sealed class PropStageController
         const float legSize = 0.042f;
         var legH = MathF.Max(0.12f, sh - seatThick);
 
-        AddBox(parent, mat, new Vector3(seatW, seatThick, seatD), new Vector3(0f, sh - (seatThick * 0.5f), 0f));
+        AddBox(parent, mat, new Vector3(seatW, seatThick, seatD), new Vector3(0f, sh - (seatThick * 0.5f), 0f),
+            subdivX: 12, subdivY: 2, subdivZ: 12, deformableTag: "primary", nodeName: "ChairSeat");
 
         var lx = (seatW * 0.5f) - (legSize * 0.6f);
         var lz = (seatD * 0.5f) - (legSize * 0.6f);
@@ -897,10 +985,12 @@ public sealed class PropStageController
         var sh = Math.Clamp(seatHeight, 0.28f, 1.15f);
         var top = new MeshInstance3D
         {
-            Mesh = new CylinderMesh { TopRadius = 0.20f, BottomRadius = 0.20f, Height = 0.055f, RadialSegments = 20 },
+            Name = "StoolSeat",
+            Mesh = new CylinderMesh { TopRadius = 0.20f, BottomRadius = 0.20f, Height = 0.055f, RadialSegments = 24, Rings = 4 },
             Position = new Vector3(0f, sh - 0.0275f, 0f),
             MaterialOverride = mat
         };
+        top.SetMeta(ObjectDeformationController.DeformablePartMetaKey, "primary");
         parent.AddChild(top);
 
         var postH = MathF.Max(0.16f, sh - 0.055f);
@@ -940,14 +1030,154 @@ public sealed class PropStageController
         AddBox(parent, mat, new Vector3(0.90f, 2.08f, 0.05f), new Vector3(0f, 1.04f, 0f));
     }
 
-    private static void AddBox(Node3D parent, Material mat, Vector3 size, Vector3 pos)
+    private static void BuildCouchGeometry(Node3D parent, StandardMaterial3D mat, float seatHeight)
     {
+        var sh = Math.Clamp(seatHeight, 0.24f, 0.90f);
+        var frameMat = new StandardMaterial3D
+        {
+            AlbedoColor = new Color(0.24f, 0.17f, 0.12f, 1.0f),
+            Roughness = 0.64f,
+            Metallic = 0.05f
+        };
+
+        var cushionThick = Math.Clamp(sh * 0.42f, 0.12f, 0.24f);
+        var baseThick = 0.12f;
+        var legH = MathF.Max(0.06f, sh - cushionThick - baseThick);
+        var baseY = legH + (baseThick * 0.5f);
+
+        // Rigid wooden legs + under-frame
+        AddBox(parent, frameMat, new Vector3(0.06f, legH, 0.06f), new Vector3(-0.84f, legH * 0.5f, -0.34f), nodeName: "CouchLegFL");
+        AddBox(parent, frameMat, new Vector3(0.06f, legH, 0.06f), new Vector3(+0.84f, legH * 0.5f, -0.34f), nodeName: "CouchLegFR");
+        AddBox(parent, frameMat, new Vector3(0.06f, legH, 0.06f), new Vector3(-0.84f, legH * 0.5f, +0.34f), nodeName: "CouchLegBL");
+        AddBox(parent, frameMat, new Vector3(0.06f, legH, 0.06f), new Vector3(+0.84f, legH * 0.5f, +0.34f), nodeName: "CouchLegBR");
+        AddBox(parent, frameMat, new Vector3(1.84f, baseThick, 0.84f), new Vector3(0f, baseY, 0f), nodeName: "CouchBase");
+
+        // Upholstered backrest & armrests (rigid structural shell)
+        var backH = 0.48f;
+        AddBox(parent, mat, new Vector3(1.86f, backH, 0.16f), new Vector3(0f, sh + (backH * 0.5f) - 0.04f, -0.35f), nodeName: "CouchBackrest");
+        AddBox(parent, mat, new Vector3(0.16f, 0.28f, 0.86f), new Vector3(-0.85f, sh + 0.08f, 0f), nodeName: "CouchArmLeft");
+        AddBox(parent, mat, new Vector3(0.16f, 0.28f, 0.86f), new Vector3(+0.85f, sh + 0.08f, 0f), nodeName: "CouchArmRight");
+
+        // Subdivided deformable seat cushion (tagged as primary deformable surface)
+        AddBox(
+            parent,
+            mat,
+            new Vector3(1.54f, cushionThick, 0.72f),
+            new Vector3(0f, sh - (cushionThick * 0.5f), 0.05f),
+            subdivX: 28,
+            subdivY: 4,
+            subdivZ: 16,
+            deformableTag: "primary",
+            nodeName: "CouchSeatCushion");
+    }
+
+    private static void BuildBedGeometry(Node3D parent, StandardMaterial3D mat, float seatHeight)
+    {
+        var sh = Math.Clamp(seatHeight, 0.24f, 1.0f);
+        var frameMat = new StandardMaterial3D
+        {
+            AlbedoColor = new Color(0.32f, 0.22f, 0.15f, 1.0f),
+            Roughness = 0.62f,
+            Metallic = 0.05f
+        };
+        var pillowMat = new StandardMaterial3D
+        {
+            AlbedoColor = new Color(0.92f, 0.92f, 0.94f, 1.0f),
+            Roughness = 0.82f,
+            Metallic = 0.0f
+        };
+
+        var mattressThick = Math.Clamp(sh * 0.48f, 0.16f, 0.30f);
+        var frameThick = 0.12f;
+        var legH = MathF.Max(0.06f, sh - mattressThick - frameThick);
+        var frameY = legH + (frameThick * 0.5f);
+
+        // Rigid wooden bed frame + legs + headboard
+        AddBox(parent, frameMat, new Vector3(0.07f, legH, 0.07f), new Vector3(-0.78f, legH * 0.5f, -0.98f), nodeName: "BedLegFL");
+        AddBox(parent, frameMat, new Vector3(0.07f, legH, 0.07f), new Vector3(+0.78f, legH * 0.5f, -0.98f), nodeName: "BedLegFR");
+        AddBox(parent, frameMat, new Vector3(0.07f, legH, 0.07f), new Vector3(-0.78f, legH * 0.5f, +0.98f), nodeName: "BedLegBL");
+        AddBox(parent, frameMat, new Vector3(0.07f, legH, 0.07f), new Vector3(+0.78f, legH * 0.5f, +0.98f), nodeName: "BedLegBR");
+        AddBox(parent, frameMat, new Vector3(1.66f, frameThick, 2.08f), new Vector3(0f, frameY, 0f), nodeName: "BedFrame");
+        AddBox(parent, frameMat, new Vector3(1.70f, 0.62f, 0.09f), new Vector3(0f, sh + 0.24f, -1.01f), nodeName: "BedHeadboard");
+
+        // Subdivided deformable mattress
+        AddBox(
+            parent,
+            mat,
+            new Vector3(1.56f, mattressThick, 1.98f),
+            new Vector3(0f, sh - (mattressThick * 0.5f), 0.02f),
+            subdivX: 28,
+            subdivY: 4,
+            subdivZ: 36,
+            deformableTag: "primary",
+            nodeName: "BedMattress");
+
+        // Subdivided deformable pillows
+        AddBox(
+            parent,
+            pillowMat,
+            new Vector3(0.60f, 0.11f, 0.36f),
+            new Vector3(-0.38f, sh + 0.055f, -0.74f),
+            subdivX: 12,
+            subdivY: 3,
+            subdivZ: 8,
+            deformableTag: "secondary",
+            nodeName: "BedPillowLeft");
+        AddBox(
+            parent,
+            pillowMat,
+            new Vector3(0.60f, 0.11f, 0.36f),
+            new Vector3(+0.38f, sh + 0.055f, -0.74f),
+            subdivX: 12,
+            subdivY: 3,
+            subdivZ: 8,
+            deformableTag: "secondary",
+            nodeName: "BedPillowRight");
+    }
+
+    private static void BuildCushionGeometry(Node3D parent, StandardMaterial3D mat, float seatHeight)
+    {
+        var sh = Math.Clamp(seatHeight, 0.10f, 0.65f);
+        AddBox(
+            parent,
+            mat,
+            new Vector3(0.76f, sh, 0.76f),
+            new Vector3(0f, sh * 0.5f, 0f),
+            subdivX: 24,
+            subdivY: 6,
+            subdivZ: 24,
+            deformableTag: "primary",
+            nodeName: "FloorCushionMesh");
+    }
+
+    private static void AddBox(
+        Node3D parent,
+        Material mat,
+        Vector3 size,
+        Vector3 pos,
+        int subdivX = 0,
+        int subdivY = 0,
+        int subdivZ = 0,
+        string? deformableTag = null,
+        string? nodeName = null)
+    {
+        var box = new BoxMesh
+        {
+            Size = size,
+            SubdivideWidth = Math.Max(0, subdivX),
+            SubdivideHeight = Math.Max(0, subdivY),
+            SubdivideDepth = Math.Max(0, subdivZ)
+        };
         var mi = new MeshInstance3D
         {
-            Mesh = new BoxMesh { Size = size },
+            Mesh = box,
             Position = pos,
             MaterialOverride = mat
         };
+        if (!string.IsNullOrWhiteSpace(nodeName))
+            mi.Name = nodeName;
+        if (!string.IsNullOrWhiteSpace(deformableTag))
+            mi.SetMeta(ObjectDeformationController.DeformablePartMetaKey, deformableTag);
         parent.AddChild(mi);
     }
 
@@ -985,5 +1215,8 @@ public sealed class PropStageController
         public AnimationPlayer? LiquidAnimationPlayer { get; set; }
         public string? LiquidAnimationName { get; set; }
         public float LiquidAnimationDuration { get; set; }
+
+        // Deterministic Object Deformation runtime state (Step 5.2)
+        public ObjectDeformationController? DeformationController { get; set; }
     }
 }

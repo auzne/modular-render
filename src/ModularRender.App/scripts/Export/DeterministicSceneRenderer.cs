@@ -275,6 +275,7 @@ public sealed class DeterministicSceneRenderer
                 _lookbookController.Apply(envState, sample.Camera, _characterStage.EnumerateActorMeshes());
                 _propStage?.ApplyLookbookStyle(envState);
                 _propStage?.ApplyLiquidState(sample.TimeSeconds, liveAnchors);
+                _propStage?.ApplyDeformationState(sample, _characterStage.LatestDeformationContacts);
                 if (_customShaderStage is not null)
                 {
                     _customShaderStage.Apply(

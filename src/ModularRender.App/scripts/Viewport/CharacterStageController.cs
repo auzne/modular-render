@@ -113,6 +113,7 @@ public sealed class CharacterStageController
 
     private readonly Dictionary<string, RuntimeActor> _actors = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CharacterBoneAnchors> _boneAnchorBuffer = new(StringComparer.Ordinal);
+    private readonly List<DeformationContactPoint> _deformationContactBuffer = [];
     private CompiledTimeline? _lastCompiledTimeline;
     private string _expectedCoupledContactKey = string.Empty;
     private CoupledCharacterBakeResult _coupledBakeResult = CoupledCharacterBakeResult.Empty;
@@ -132,6 +133,12 @@ public sealed class CharacterStageController
     }
 
     public IReadOnlyDictionary<string, CharacterBoneAnchors> LatestBoneAnchors => _boneAnchorBuffer;
+
+    /// <summary>
+    /// Deterministic world-space character contact probes (hips, chest, head, feet, hands) with
+    /// character <c>WeightKg</c> metadata for Step 5.2 Deterministic Object Deformation.
+    /// </summary>
+    public IReadOnlyList<DeformationContactPoint> LatestDeformationContacts => _deformationContactBuffer;
 
     /// <summary>
     /// Chronological contact impacts detected during the latest coupled multi-character bake
@@ -199,6 +206,11 @@ public sealed class CharacterStageController
                 var meshes = CollectMeshes(rig.RootNode);
                 var chestBoneIdx = FindCanonicalBoneIndex(rig, HumanoidBone.Chest, HumanoidBone.UpperChest, HumanoidBone.Spine);
                 var headBoneIdx = FindCanonicalBoneIndex(rig, HumanoidBone.Head, HumanoidBone.Neck, HumanoidBone.Chest);
+                var hipsBoneIdx = FindCanonicalBoneIndex(rig, HumanoidBone.Hips);
+                var leftFootBoneIdx = FindCanonicalBoneIndex(rig, HumanoidBone.LeftFoot, HumanoidBone.LeftToes, HumanoidBone.LeftLowerLeg);
+                var rightFootBoneIdx = FindCanonicalBoneIndex(rig, HumanoidBone.RightFoot, HumanoidBone.RightToes, HumanoidBone.RightLowerLeg);
+                var leftHandBoneIdx = FindCanonicalBoneIndex(rig, HumanoidBone.LeftHand, HumanoidBone.LeftLowerArm);
+                var rightHandBoneIdx = FindCanonicalBoneIndex(rig, HumanoidBone.RightHand, HumanoidBone.RightLowerArm);
                 var skeletonLocal = ComputeRelativeTransform(rig.RootNode, rig.Skeleton);
                 var springAdapter = new GodotSpringBoneSkeletonAdapter(rig.Skeleton);
                 var ragdollAdapter = new GodotRagdollSkeletonAdapter(rig);
@@ -219,6 +231,11 @@ public sealed class CharacterStageController
                     meshes,
                     chestBoneIdx,
                     headBoneIdx,
+                    hipsBoneIdx,
+                    leftFootBoneIdx,
+                    rightFootBoneIdx,
+                    leftHandBoneIdx,
+                    rightHandBoneIdx,
                     skeletonLocal);
 
                 _actors[track.TrackId] = actor;
@@ -481,7 +498,8 @@ public sealed class CharacterStageController
                 actor.Player.ApplyBakedBonePoseCache(bakedCache, sample.TimeSeconds);
         }
 
-        // Pass 3: Compute exact world-space Head and Chest bone positions directly from final posed Skeleton3D.
+        // Pass 3: Compute exact world-space Head and Chest bone positions + Step 5.2 deformation contact probes.
+        _deformationContactBuffer.Clear();
         foreach (var (trackId, (actor, charState, skelWorld)) in actorWorldTransforms)
         {
             var wt = charState.WorldTransform;
@@ -499,9 +517,49 @@ public sealed class CharacterStageController
                 WorldChestPosition: chestWorld,
                 WorldHeadPosition: headWorld,
                 Scale: wt.Scale);
+
+            if (charState.IsVisible && !charState.IsMuted)
+                AppendActorDeformationContacts(actor, wt, skelWorld, chestWorld, headWorld);
         }
 
         return _boneAnchorBuffer;
+    }
+
+    private void AppendActorDeformationContacts(
+        RuntimeActor actor,
+        SceneTransform wt,
+        Transform3D skelWorld,
+        SceneVec3 chestWorld,
+        SceneVec3 headWorld)
+    {
+        var scale = float.IsFinite(wt.Scale) && wt.Scale > 0.05f ? wt.Scale : 1.0f;
+        var weightKg = actor.Track.GetEffectiveWeightKg();
+        var skel = actor.Rig.Skeleton;
+
+        void TryAddBone(int boneIndex, float baseRadius, float loadFraction)
+        {
+            if (boneIndex < 0 || boneIndex >= skel.GetBoneCount())
+                return;
+            var worldPos = skelWorld * skel.GetBoneGlobalPose(boneIndex).Origin;
+            _deformationContactBuffer.Add(new DeformationContactPoint(
+                actor.TrackId,
+                ToSceneVec3(worldPos),
+                baseRadius * scale,
+                weightKg,
+                loadFraction));
+        }
+
+        if (actor.HipsBoneIndex >= 0)
+            TryAddBone(actor.HipsBoneIndex, 0.22f, 1.0f);
+        else
+            _deformationContactBuffer.Add(new DeformationContactPoint(actor.TrackId, wt.Position, 0.22f * scale, weightKg, 1.0f));
+
+        _deformationContactBuffer.Add(new DeformationContactPoint(actor.TrackId, chestWorld, 0.20f * scale, weightKg, 0.55f));
+        _deformationContactBuffer.Add(new DeformationContactPoint(actor.TrackId, headWorld, 0.13f * scale, weightKg, 0.25f));
+        TryAddBone(actor.LeftFootBoneIndex, 0.13f, 0.60f);
+        TryAddBone(actor.RightFootBoneIndex, 0.13f, 0.60f);
+        TryAddBone(actor.LeftHandBoneIndex, 0.10f, 0.28f);
+        TryAddBone(actor.RightHandBoneIndex, 0.10f, 0.28f);
     }
 
     public IEnumerable<(CharacterTrack Track, IReadOnlyList<MeshInstance3D> Meshes, bool HasAuthoredTexturedMaterials)> EnumerateActorMeshes()
@@ -1610,6 +1668,11 @@ public sealed class CharacterStageController
             IReadOnlyList<MeshInstance3D> meshes,
             int chestBoneIndex,
             int headBoneIndex,
+            int hipsBoneIndex,
+            int leftFootBoneIndex,
+            int rightFootBoneIndex,
+            int leftHandBoneIndex,
+            int rightHandBoneIndex,
             Transform3D skeletonLocalToRoot)
         {
             TrackId = trackId;
@@ -1624,6 +1687,11 @@ public sealed class CharacterStageController
             Meshes = meshes;
             ChestBoneIndex = chestBoneIndex;
             HeadBoneIndex = headBoneIndex;
+            HipsBoneIndex = hipsBoneIndex;
+            LeftFootBoneIndex = leftFootBoneIndex;
+            RightFootBoneIndex = rightFootBoneIndex;
+            LeftHandBoneIndex = leftHandBoneIndex;
+            RightHandBoneIndex = rightHandBoneIndex;
             SkeletonLocalToRoot = skeletonLocalToRoot;
             Track = new CharacterTrack
             {
@@ -1646,6 +1714,11 @@ public sealed class CharacterStageController
         public IReadOnlyList<MeshInstance3D> Meshes { get; }
         public int ChestBoneIndex { get; }
         public int HeadBoneIndex { get; }
+        public int HipsBoneIndex { get; }
+        public int LeftFootBoneIndex { get; }
+        public int RightFootBoneIndex { get; }
+        public int LeftHandBoneIndex { get; }
+        public int RightHandBoneIndex { get; }
         public Transform3D SkeletonLocalToRoot { get; }
         public CharacterTrack Track { get; set; }
         public int ManualBakeRevision { get; set; }

@@ -439,6 +439,10 @@ public partial class MainWorkspace
             _propStage is not null && _propStage.TryGetLiquidCacheStatus(id, out var src, out var prev)
                 ? (src, prev)
                 : null;
+        _sequencerPanel.InspectorPanel.PropDeformationStatusProvider = id =>
+            _propStage is not null && _propStage.TryGetDeformationStatus(id, out var status)
+                ? status
+                : null;
         _sequencerPanel.ImportLiquidCacheRequested += PromptImportLiquidCache;
         _sequencerPanel.InspectorPanel.ReplaceLiquidCacheFileRequested += PromptReplaceLiquidCacheFile;
         _sequencerPanel.InspectorPanel.BakeAlembicLiquidPreviewRequested += BakeAlembicLiquidPreviewAsync;

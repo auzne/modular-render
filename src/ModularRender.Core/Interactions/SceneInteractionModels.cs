@@ -26,6 +26,15 @@ public enum ScenePropKind
     [JsonStringEnumMemberName("door")]
     Door,
 
+    [JsonStringEnumMemberName("couch")]
+    Couch,
+
+    [JsonStringEnumMemberName("bed")]
+    Bed,
+
+    [JsonStringEnumMemberName("cushion")]
+    Cushion,
+
     [JsonStringEnumMemberName("custom_mesh")]
     CustomMesh,
 
@@ -173,6 +182,13 @@ public sealed record SceneProp
     [JsonPropertyName("liquid_cache")]
     public LiquidCacheSettings? LiquidCache { get; init; }
 
+    /// <summary>
+    /// Optional deterministic contact-zone / vertex-displacement deformation settings (Step 5.2)
+    /// enabling couches, beds, cushions, chairs, or custom props to deform under character contact &amp; weight.
+    /// </summary>
+    [JsonPropertyName("deformation")]
+    public ObjectDeformationSettings? Deformation { get; init; }
+
     [JsonPropertyName("anchors")]
     public IReadOnlyList<PropAnchor> Anchors { get; init; } = [];
 
@@ -272,6 +288,82 @@ public sealed record SceneProp
                     }
                 ]
             },
+            ScenePropKind.Couch => new SceneProp
+            {
+                PropId = propId,
+                DisplayName = displayName ?? "Studio Couch",
+                Kind = ScenePropKind.Couch,
+                Transform = transform,
+                Color = new SceneColor(0.32f, 0.38f, 0.48f, 1.0f),
+                Deformation = ObjectDeformationSettings.FromPreset(ObjectDeformationPreset.PlushCouch, enabled: true),
+                Anchors =
+                [
+                    new PropAnchor
+                    {
+                        AnchorId = "seat_left",
+                        Label = "Left Seat",
+                        LocalPosition = new SceneVec3(-0.42f, 0f, 0.08f),
+                        LocalYawDegrees = 0f,
+                        SeatHeightMeters = 0.44f
+                    },
+                    new PropAnchor
+                    {
+                        AnchorId = "seat_right",
+                        Label = "Right Seat",
+                        LocalPosition = new SceneVec3(0.42f, 0f, 0.08f),
+                        LocalYawDegrees = 0f,
+                        SeatHeightMeters = 0.44f
+                    }
+                ]
+            },
+            ScenePropKind.Bed => new SceneProp
+            {
+                PropId = propId,
+                DisplayName = displayName ?? "Studio Bed",
+                Kind = ScenePropKind.Bed,
+                Transform = transform,
+                Color = new SceneColor(0.76f, 0.74f, 0.70f, 1.0f),
+                Deformation = ObjectDeformationSettings.FromPreset(ObjectDeformationPreset.SoftMattress, enabled: true),
+                Anchors =
+                [
+                    new PropAnchor
+                    {
+                        AnchorId = "bed_edge",
+                        Label = "Bed Edge",
+                        LocalPosition = new SceneVec3(0f, 0f, 0.85f),
+                        LocalYawDegrees = 0f,
+                        SeatHeightMeters = 0.50f
+                    },
+                    new PropAnchor
+                    {
+                        AnchorId = "bed_center",
+                        Label = "Mattress Center",
+                        LocalPosition = new SceneVec3(0f, 0f, 0.0f),
+                        LocalYawDegrees = 0f,
+                        SeatHeightMeters = 0.50f
+                    }
+                ]
+            },
+            ScenePropKind.Cushion => new SceneProp
+            {
+                PropId = propId,
+                DisplayName = displayName ?? "Floor Cushion",
+                Kind = ScenePropKind.Cushion,
+                Transform = transform,
+                Color = new SceneColor(0.66f, 0.42f, 0.34f, 1.0f),
+                Deformation = ObjectDeformationSettings.FromPreset(ObjectDeformationPreset.MemoryFoamCushion, enabled: true),
+                Anchors =
+                [
+                    new PropAnchor
+                    {
+                        AnchorId = "seat",
+                        Label = "Cushion Top",
+                        LocalPosition = new SceneVec3(0f, 0f, 0.0f),
+                        LocalYawDegrees = 0f,
+                        SeatHeightMeters = 0.24f
+                    }
+                ]
+            },
             ScenePropKind.LiquidSurface => CreateLiquidSurface(propId, LiquidSurfacePreset.ClearPool, transform, displayName),
             ScenePropKind.LiquidCache => CreateLiquidCache(propId, string.Empty, transform, displayName),
             _ => new SceneProp
@@ -366,6 +458,8 @@ public sealed record SceneProp
             errors.AddRange(LiquidSurface.Validate());
         if (Kind == ScenePropKind.LiquidCache && LiquidCache is not null)
             errors.AddRange(LiquidCache.Validate());
+        if (Deformation is not null)
+            errors.AddRange(Deformation.Validate(PropId));
 
         var seenAnchors = new HashSet<string>(StringComparer.Ordinal);
         foreach (var anchor in Anchors)

@@ -591,7 +591,7 @@ public static class UsdSceneWriter
             {
                 var mesh = obj.Meshes[m];
                 var meshName = MakeUniqueIdentifier(mesh.Name, $"Mesh_{m}", usedMeshNames);
-                WriteMesh(sb, "            ", mesh, meshName, materialPrimPaths, skeletonPath: null, animationSourcePath: null, includeBlendShapes: false);
+                WriteMesh(sb, "            ", mesh, meshName, materialPrimPaths, skeletonPath: null, animationSourcePath: null, includeBlendShapes: true);
             }
 
             sb.AppendLine("        }");
@@ -658,13 +658,68 @@ public static class UsdSceneWriter
         }
         sb.AppendLine("]");
 
-        sb.Append($"{indent}    point3f[] points = [");
-        for (var v = 0; v < mesh.Positions.Length; v++)
+        var hasAnimatedNonSkinnedPoints = includeBlendShapes &&
+                                          skeletonPath is null &&
+                                          mesh.BlendShapes.Count > 0 &&
+                                          mesh.BlendShapes.Any(bs => bs.FrameWeights.Length > 0 && bs.DeltaPositions.Length == mesh.Positions.Length);
+
+        if (hasAnimatedNonSkinnedPoints)
         {
-            if (v > 0) sb.Append(", ");
-            AppendVec3(sb, mesh.Positions[v]);
+            var sampleFrameCount = mesh.BlendShapes.Max(bs => bs.FrameWeights.Length);
+            if (sampleFrameCount <= 1)
+            {
+                sb.Append($"{indent}    point3f[] points = [");
+                for (var v = 0; v < mesh.Positions.Length; v++)
+                {
+                    if (v > 0) sb.Append(", ");
+                    var p = mesh.Positions[v];
+                    for (var b = 0; b < mesh.BlendShapes.Count; b++)
+                    {
+                        var bs = mesh.BlendShapes[b];
+                        if (bs.FrameWeights.Length > 0 && v < bs.DeltaPositions.Length)
+                            p += bs.DeltaPositions[v] * bs.FrameWeights[0];
+                    }
+                    AppendVec3(sb, p);
+                }
+                sb.AppendLine("]");
+            }
+            else
+            {
+                sb.AppendLine($"{indent}    point3f[] points.timeSamples = {{");
+                for (var f = 0; f < sampleFrameCount; f++)
+                {
+                    sb.Append($"{indent}        {f}: [");
+                    for (var v = 0; v < mesh.Positions.Length; v++)
+                    {
+                        if (v > 0) sb.Append(", ");
+                        var p = mesh.Positions[v];
+                        for (var b = 0; b < mesh.BlendShapes.Count; b++)
+                        {
+                            var bs = mesh.BlendShapes[b];
+                            if (f < bs.FrameWeights.Length && v < bs.DeltaPositions.Length)
+                            {
+                                var w = bs.FrameWeights[f];
+                                if (MathF.Abs(w) > 1e-6f)
+                                    p += bs.DeltaPositions[v] * w;
+                            }
+                        }
+                        AppendVec3(sb, p);
+                    }
+                    sb.AppendLine(f + 1 < sampleFrameCount ? "]," : "]");
+                }
+                sb.AppendLine($"{indent}    }}");
+            }
         }
-        sb.AppendLine("]");
+        else
+        {
+            sb.Append($"{indent}    point3f[] points = [");
+            for (var v = 0; v < mesh.Positions.Length; v++)
+            {
+                if (v > 0) sb.Append(", ");
+                AppendVec3(sb, mesh.Positions[v]);
+            }
+            sb.AppendLine("]");
+        }
 
         if (mesh.Normals.Length == mesh.Positions.Length && mesh.Normals.Length > 0)
         {

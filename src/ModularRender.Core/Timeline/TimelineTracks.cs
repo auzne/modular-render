@@ -313,6 +313,23 @@ public sealed record CharacterTrack
     [JsonPropertyName("body_types")]
     public IReadOnlyList<string> BodyTypes { get; init; } = [];
 
+    /// <summary>
+    /// Optional explicit physical character weight in kilograms (used by Step 5.2 Deterministic Object
+    /// Deformation to scale couch/bed/cushion indentation depth). When omitted, falls back to
+    /// <see cref="ContactPhysics"/> <c>MassKg</c> (default <c>70</c> kg).
+    /// </summary>
+    [JsonPropertyName("weight_kg")]
+    public float? WeightKg { get; init; }
+
+    public float GetEffectiveWeightKg()
+    {
+        if (WeightKg is float w && float.IsFinite(w) && w > 0f)
+            return w;
+        if (ContactPhysics is not null && float.IsFinite(ContactPhysics.MassKg) && ContactPhysics.MassKg > 0f)
+            return ContactPhysics.MassKg;
+        return 70.0f;
+    }
+
     [JsonPropertyName("start_offset_seconds")]
     public float StartOffsetSeconds { get; init; }
 
@@ -423,6 +440,8 @@ public sealed record CharacterTrack
             errors.Add($"CharacterTrack '{TrackId}' start_offset_seconds must be >= 0.");
         if (!float.IsFinite(InitialTransform.Scale) || InitialTransform.Scale <= 0f)
             errors.Add($"CharacterTrack '{TrackId}' initial_transform.scale must be > 0.");
+        if (WeightKg is float weightKg && (!float.IsFinite(weightKg) || weightKg < 5f || weightKg > 2000f))
+            errors.Add($"CharacterTrack '{TrackId}' weight_kg must be in [5, 2000] when specified.");
 
         if (Timelines is { Count: > 0 })
         {

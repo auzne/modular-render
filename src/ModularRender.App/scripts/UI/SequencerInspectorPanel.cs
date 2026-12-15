@@ -136,6 +136,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     public Func<TimelineEvaluationSample?>? EvaluationSampleProvider { get; set; }
     public Func<string, CustomShaderRuntimeStatus?>? CustomShaderStatusProvider { get; set; }
     public Func<string, (LiquidCacheSequenceInfo Source, LiquidCacheSequenceInfo? Preview)?>? LiquidCacheStatusProvider { get; set; }
+    public Func<string, PropDeformationRuntimeStatus?>? PropDeformationStatusProvider { get; set; }
 
     public void RefreshForPlayheadTime()
     {

@@ -17,6 +17,7 @@ public sealed partial class SequencerInspectorPanel
     private VBoxContainer _charBox = null!;
     private LineEdit _charNameEdit = null!;
     private LineEdit _charBodyTypesEdit = null!;
+    private SpinBox _charWeightSpin = null!;
     private SpinBox _charOffsetSpin = null!;
     private SpinBox _charPosXSpin = null!;
     private SpinBox _charPosYSpin = null!;
@@ -170,6 +171,19 @@ public sealed partial class SequencerInspectorPanel
         _charBodyTypesEdit.TextSubmitted += _ => ApplyCharacterFromUi();
         _charBodyTypesEdit.FocusExited += ApplyCharacterFromUi;
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_body_types"), _charBodyTypesEdit));
+
+        _charWeightSpin = new SpinBox
+        {
+            MinValue = 5.0,
+            MaxValue = 500.0,
+            Step = 1.0,
+            Value = 70.0,
+            Format = "%s kg",
+            AllowGreater = true,
+            TooltipText = Loc.T("sequencer_inspector.field_weight_tooltip")
+        };
+        _charWeightSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_weight"), _charWeightSpin));
 
         _charOffsetSpin = new SpinBox { MinValue = 0.0, MaxValue = 120.0, Step = 0.05, Format = "%s s" };
         _charOffsetSpin.ValueChanged += _ => ApplyCharacterFromUi();
@@ -911,6 +925,7 @@ public sealed partial class SequencerInspectorPanel
 
         _charNameEdit.Text = track.DisplayName;
         _charBodyTypesEdit.Text = BodyTypeCompatibility.FormatCsv(track.BodyTypes);
+        _charWeightSpin.Value = track.GetEffectiveWeightKg();
         _charOffsetSpin.Value = track.StartOffsetSeconds;
         _charPosXSpin.Value = liveTransform.Position.X;
         _charPosYSpin.Value = liveTransform.Position.Y;
@@ -1160,10 +1175,16 @@ public sealed partial class SequencerInspectorPanel
         var name = string.IsNullOrWhiteSpace(_charNameEdit.Text) ? existing.DisplayName : _charNameEdit.Text.Trim();
         var bodyTypes = BodyTypeCompatibility.ParseCsv(_charBodyTypesEdit.Text);
         var bodyTypesChanged = !existing.BodyTypes.SequenceEqual(bodyTypes, StringComparer.Ordinal);
+        var weightVal = (float)_charWeightSpin.Value;
+        var effectiveCurrentWeight = existing.GetEffectiveWeightKg();
+        float? updatedWeightKg = MathF.Abs(weightVal - effectiveCurrentWeight) > 0.05f
+            ? weightVal
+            : existing.WeightKg;
         var updated = existing with
         {
             DisplayName = name,
             BodyTypes = bodyTypesChanged ? bodyTypes : existing.BodyTypes,
+            WeightKg = updatedWeightKg,
             StartOffsetSeconds = (float)_charOffsetSpin.Value,
             InitialTransform = TransformCueEvaluator.NormalizeCueTime(_getPlayheadTime()) <= 0f
                 ? new SceneTransform(

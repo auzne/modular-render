@@ -199,6 +199,10 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         propPopup.AddItem(Loc.T("timeline.prop_table"), (int)ScenePropKind.Table);
         propPopup.AddItem(Loc.T("timeline.prop_door"), (int)ScenePropKind.Door);
         propPopup.AddSeparator();
+        propPopup.AddItem(Loc.T("timeline.prop_couch"), (int)ScenePropKind.Couch);
+        propPopup.AddItem(Loc.T("timeline.prop_bed"), (int)ScenePropKind.Bed);
+        propPopup.AddItem(Loc.T("timeline.prop_cushion"), (int)ScenePropKind.Cushion);
+        propPopup.AddSeparator();
         propPopup.AddItem(Loc.T("timeline.prop_liquid_surface"), (int)ScenePropKind.LiquidSurface);
         propPopup.AddItem(Loc.T("timeline.prop_import_liquid_cache"), (int)ScenePropKind.LiquidCache);
         propPopup.AddSeparator();

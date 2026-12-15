@@ -511,38 +511,7 @@ public static class FbxBinarySceneWriter
                     }
 
                     // BlendShapes (Deformer BlendShape -> BlendShapeChannel -> Geometry Shape)
-                    if (settings.IncludeBlendShapes && mesh.BlendShapes.Count > 0)
-                    {
-                        var bsDeformerId = idGen.Next();
-                        CountType("Deformer");
-                        objectsNode.Children.Add(BuildBlendShapeDeformerNode(bsDeformerId, $"{meshName}_BlendShapes"));
-                        ConnectOO(bsDeformerId, geomId);
-
-                        for (var bsIdx = 0; bsIdx < mesh.BlendShapes.Count; bsIdx++)
-                        {
-                            var bs = mesh.BlendShapes[bsIdx];
-                            var bsName = SanitizeName(bs.Name, $"BlendShape_{bsIdx}");
-                            var channelId = idGen.Next();
-                            var shapeGeomId = idGen.Next();
-                            CountType("Deformer");
-                            CountType("Geometry");
-
-                            var initialPct = bs.FrameWeights.Length > 0 ? bs.FrameWeights[0] * 100f : 0f;
-                            objectsNode.Children.Add(BuildBlendShapeChannelNode(channelId, bsName, initialPct));
-                            objectsNode.Children.Add(BuildShapeGeometryNode(shapeGeomId, bsName, bs));
-
-                            ConnectOO(channelId, bsDeformerId);
-                            ConnectOO(shapeGeomId, channelId);
-
-                            if (bs.FrameWeights.Length > 1)
-                            {
-                                var pctCurve = new float[bs.FrameWeights.Length];
-                                for (var f = 0; f < bs.FrameWeights.Length; f++)
-                                    pctCurve[f] = bs.FrameWeights[f] * 100f;
-                                EmitScalarCurve(channelId, "DeformPercent", "DeformPercent", "DeformPercent", pctCurve);
-                            }
-                        }
-                    }
+                    EmitMeshBlendShapes(mesh, meshName, geomId);
                 }
             }
         }
@@ -574,7 +543,44 @@ public static class FbxBinarySceneWriter
             {
                 var mesh = obj.Meshes[mIdx];
                 var meshName = SanitizeName(mesh.Name, $"{objName}_Mesh_{mIdx}");
-                EmitMeshModel(mesh, meshName, objRootId, out _);
+                EmitMeshModel(mesh, meshName, objRootId, out var propGeomId);
+                EmitMeshBlendShapes(mesh, meshName, propGeomId);
+            }
+        }
+
+        void EmitMeshBlendShapes(ExportMeshAsset mesh, string meshName, long geomId)
+        {
+            if (!settings.IncludeBlendShapes || mesh.BlendShapes.Count == 0)
+                return;
+
+            var bsDeformerId = idGen.Next();
+            CountType("Deformer");
+            objectsNode.Children.Add(BuildBlendShapeDeformerNode(bsDeformerId, $"{meshName}_BlendShapes"));
+            ConnectOO(bsDeformerId, geomId);
+
+            for (var bsIdx = 0; bsIdx < mesh.BlendShapes.Count; bsIdx++)
+            {
+                var bs = mesh.BlendShapes[bsIdx];
+                var bsName = SanitizeName(bs.Name, $"BlendShape_{bsIdx}");
+                var channelId = idGen.Next();
+                var shapeGeomId = idGen.Next();
+                CountType("Deformer");
+                CountType("Geometry");
+
+                var initialPct = bs.FrameWeights.Length > 0 ? bs.FrameWeights[0] * 100f : 0f;
+                objectsNode.Children.Add(BuildBlendShapeChannelNode(channelId, bsName, initialPct));
+                objectsNode.Children.Add(BuildShapeGeometryNode(shapeGeomId, bsName, bs));
+
+                ConnectOO(channelId, bsDeformerId);
+                ConnectOO(shapeGeomId, channelId);
+
+                if (bs.FrameWeights.Length > 1)
+                {
+                    var pctCurve = new float[bs.FrameWeights.Length];
+                    for (var f = 0; f < bs.FrameWeights.Length; f++)
+                        pctCurve[f] = bs.FrameWeights[f] * 100f;
+                    EmitScalarCurve(channelId, "DeformPercent", "DeformPercent", "DeformPercent", pctCurve);
+                }
             }
         }
 

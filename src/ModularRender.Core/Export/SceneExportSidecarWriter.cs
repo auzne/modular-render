@@ -68,6 +68,9 @@ public sealed record SceneExportSidecarManifest
 
     [JsonPropertyName("liquid_props")]
     public IReadOnlyList<ExportLiquidPropRef> LiquidProps { get; init; } = [];
+
+    [JsonPropertyName("deformable_props")]
+    public IReadOnlyList<ExportDeformablePropRef> DeformableProps { get; init; } = [];
 }
 
 public sealed record SidecarCharacterEntry(
@@ -181,7 +184,8 @@ public static class SceneExportSidecarWriter
             Lights = lightEntries,
             AudioTracks = document.AudioTracks,
             CustomShaders = document.CustomShaders,
-            LiquidProps = document.LiquidProps
+            LiquidProps = document.LiquidProps,
+            DeformableProps = document.DeformableProps
         };
     }
 

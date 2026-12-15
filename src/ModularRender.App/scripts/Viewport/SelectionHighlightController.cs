@@ -253,6 +253,9 @@ public sealed class SelectionHighlightController
                         ScenePropKind.Stool => (0.40f, 0.78f),
                         ScenePropKind.Table => (0.82f, 0.85f),
                         ScenePropKind.Door => (0.72f, 2.20f),
+                        ScenePropKind.Couch => (1.12f, 0.95f),
+                        ScenePropKind.Bed => (1.35f, 1.05f),
+                        ScenePropKind.Cushion => (0.58f, 0.36f),
                         _ => (0.60f, 0.85f)
                     };
                     radius = baseRadius * scale;

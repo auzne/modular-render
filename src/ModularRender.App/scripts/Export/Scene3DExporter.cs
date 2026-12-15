@@ -9,6 +9,8 @@ using Godot;
 using ModularRender.App.Rigging;
 using ModularRender.App.Viewport;
 using ModularRender.Core.Export;
+using ModularRender.Core.Interactions;
+using ModularRender.Core.Physics;
 using ModularRender.Core.Timeline;
 using NumMatrix4x4 = System.Numerics.Matrix4x4;
 using NumQuaternion = System.Numerics.Quaternion;
@@ -263,7 +265,16 @@ public sealed class Scene3DExporter
         string Name,
         ExportObjectKind Kind,
         Node3D RootNode,
-        Node3D MeshRoot);
+        Node3D MeshRoot,
+        SceneProp? SourceProp = null,
+        ObjectDeformationController? DeformationController = null)
+    {
+        public List<MeshInstance3D> SampledMeshes { get; } = [];
+        public List<float[][]> AuthoredBlendCurves { get; } = [];
+        public IReadOnlyList<DeformationExportCluster> SynthesizedDeformClusters { get; set; } = [];
+        public EvaluatedPropDeformation? ReferenceDeformation { get; set; }
+        public float PeakIndentMeters { get; set; }
+    }
 
     private async Task<(SceneExportDocument Document, LiveExportBindings Bindings)> SampleSceneAsync(
         CompiledTimeline timeline,
@@ -292,7 +303,17 @@ public sealed class Scene3DExporter
             foreach (var (prop, rootNode, meshRoot) in _propStage.EnumerateExportProps())
             {
                 if (prop.Visible)
-                    bindings.Objects.Add(new LiveObjectBinding(prop.PropId, prop.DisplayName, ExportObjectKind.Prop, rootNode, meshRoot));
+                {
+                    _propStage.TryGetDeformationController(prop.PropId, out var deformCtrl);
+                    bindings.Objects.Add(new LiveObjectBinding(
+                        prop.PropId,
+                        prop.DisplayName,
+                        ExportObjectKind.Prop,
+                        rootNode,
+                        meshRoot,
+                        prop,
+                        deformCtrl));
+                }
             }
         }
 
@@ -333,6 +354,24 @@ public sealed class Scene3DExporter
         }
 
         var objectFrames = bindings.Objects.Select(_ => new ExportTransformSample[frameCount]).ToList();
+        var objectDeformFrames = new List<EvaluatedPropDeformation[]?>(bindings.Objects.Count);
+        for (var o = 0; o < bindings.Objects.Count; o++)
+        {
+            var binding = bindings.Objects[o];
+            CollectVisibleMeshes(binding.MeshRoot, binding.SampledMeshes);
+            foreach (var mi in binding.SampledMeshes)
+            {
+                var bsCount = settings.IncludeBlendShapes && GodotObject.IsInstanceValid(mi) ? mi.GetBlendShapeCount() : 0;
+                var curves = new float[bsCount][];
+                for (var b = 0; b < bsCount; b++)
+                    curves[b] = new float[frameCount];
+                binding.AuthoredBlendCurves.Add(curves);
+            }
+
+            objectDeformFrames.Add(binding.SourceProp?.Deformation?.Enabled == true && binding.DeformationController is not null
+                ? new EvaluatedPropDeformation[frameCount]
+                : null);
+        }
         var cameraFrames = settings.IncludeCamera ? new ExportCameraFrameSample[frameCount] : [];
         var keyLightFrames = settings.IncludeLights ? new ExportLightFrameSample[frameCount] : [];
         var fillLightFrames = settings.IncludeLights ? new ExportLightFrameSample[frameCount] : [];
@@ -362,6 +401,7 @@ public sealed class Scene3DExporter
             _lookbookController.Apply(envState, sample.Camera, _characterStage.EnumerateActorMeshes());
             _propStage?.ApplyLookbookStyle(envState);
             _propStage?.ApplyLiquidState(sample.TimeSeconds, liveAnchors);
+            _propStage?.ApplyDeformationState(sample, _characterStage.LatestDeformationContacts);
             capturedEnv ??= envState;
 
             // Sample characters (root transform, all bone local TRS poses, all blendshape weights)
@@ -397,9 +437,33 @@ public sealed class Scene3DExporter
                 }
             }
 
-            // Sample props, sceneries, floor
+            // Sample props, sceneries, floor (transforms + authored BlendShapes + deterministic deformation states)
             for (var o = 0; o < bindings.Objects.Count; o++)
-                objectFrames[o][f] = ToExportTransform(bindings.Objects[o].RootNode.Transform);
+            {
+                var objBinding = bindings.Objects[o];
+                objectFrames[o][f] = ToExportTransform(objBinding.RootNode.Transform);
+
+                if (settings.IncludeBlendShapes)
+                {
+                    for (var m = 0; m < objBinding.SampledMeshes.Count; m++)
+                    {
+                        var mi = objBinding.SampledMeshes[m];
+                        var curves = objBinding.AuthoredBlendCurves[m];
+                        if (!GodotObject.IsInstanceValid(mi))
+                            continue;
+                        for (var bs = 0; bs < curves.Length; bs++)
+                            curves[bs][f] = mi.GetBlendShapeValue(bs);
+                    }
+                }
+
+                if (objectDeformFrames[o] is EvaluatedPropDeformation[] defArr && objBinding.DeformationController is not null)
+                {
+                    var eval = objBinding.DeformationController.LastEvaluation;
+                    defArr[f] = eval;
+                    if (eval.MaxActiveDepthMeters > objBinding.PeakIndentMeters)
+                        objBinding.PeakIndentMeters = eval.MaxActiveDepthMeters;
+                }
+            }
 
             // Sample camera
             if (settings.IncludeCamera)
@@ -444,6 +508,35 @@ public sealed class Scene3DExporter
             _lookbookController.Apply(initEnv, initSample.Camera, _characterStage.EnumerateActorMeshes());
             _propStage?.ApplyLookbookStyle(initEnv);
             _propStage?.ApplyLiquidState(initSample.TimeSeconds, initAnchors);
+            _propStage?.ApplyDeformationState(initSample, _characterStage.LatestDeformationContacts);
+        }
+
+        // Synthesize compact spatial deformation morph-target clusters for shader-deformed props.
+        var deformableRefs = new List<ExportDeformablePropRef>();
+        for (var o = 0; o < bindings.Objects.Count; o++)
+        {
+            var binding = bindings.Objects[o];
+            if (binding.SourceProp?.Deformation is not { Enabled: true } defSettings ||
+                binding.DeformationController is null ||
+                objectDeformFrames[o] is not EvaluatedPropDeformation[] evalFrames)
+            {
+                continue;
+            }
+
+            var refEval = evalFrames.FirstOrDefault(e => e is { IsActive: true });
+            binding.ReferenceDeformation = refEval;
+            if (settings.IncludeBlendShapes && binding.DeformationController.IsShaderActive && binding.PeakIndentMeters > 1e-4f)
+            {
+                binding.SynthesizedDeformClusters = ObjectDeformationSolver.BuildExportClusters(evalFrames);
+            }
+
+            deformableRefs.Add(new ExportDeformablePropRef(
+                binding.SourceProp.PropId,
+                binding.SourceProp.DisplayName,
+                binding.SourceProp.Kind,
+                defSettings,
+                binding.PeakIndentMeters,
+                binding.SynthesizedDeformClusters.Count));
         }
 
         // Extract geometry, materials, and textures into IR (needed for USD, FBX, and Sidecar; lightweight for glTF too).
@@ -581,21 +674,46 @@ public sealed class Scene3DExporter
             var objMeshes = new List<ExportMeshAsset>();
             if (needsGeometryExtraction)
             {
-                var foundMeshes = new List<MeshInstance3D>();
-                CollectVisibleMeshes(binding.MeshRoot, foundMeshes);
-                foreach (var mi in foundMeshes)
+                for (var m = 0; m < binding.SampledMeshes.Count; m++)
                 {
+                    var mi = binding.SampledMeshes[m];
+                    if (!GodotObject.IsInstanceValid(mi) || mi.Mesh is null)
+                        continue;
+
                     var rel = ComputeRelativeTransform(binding.RootNode, mi);
+                    var authoredCurves = m < binding.AuthoredBlendCurves.Count ? binding.AuthoredBlendCurves[m] : null;
                     var extracted = ExtractMeshAsset(
                         mi,
                         rel,
                         materialTable,
-                        blendCurves: null,
+                        blendCurves: authoredCurves,
                         includeSkinning: false,
-                        includeBlendShapes: false,
+                        includeBlendShapes: settings.IncludeBlendShapes,
                         includeTextures: settings.EmbedTextures || settings.Format == Scene3DExportFormat.Usda);
-                    if (extracted is not null)
-                        objMeshes.Add(extracted);
+                    if (extracted is null)
+                        continue;
+
+                    if (settings.IncludeBlendShapes &&
+                        binding.SynthesizedDeformClusters.Count > 0 &&
+                        binding.ReferenceDeformation is EvaluatedPropDeformation refDeform &&
+                        binding.DeformationController is not null &&
+                        binding.DeformationController.IsTargetDeformableMesh(mi))
+                    {
+                        var extraTargets = BuildSynthesizedExportBlendShapes(
+                            extracted.Positions,
+                            rel,
+                            refDeform,
+                            binding.SynthesizedDeformClusters);
+                        if (extraTargets.Count > 0)
+                        {
+                            var mergedBs = new List<ExportBlendShapeTarget>(extracted.BlendShapes.Count + extraTargets.Count);
+                            mergedBs.AddRange(extracted.BlendShapes);
+                            mergedBs.AddRange(extraTargets);
+                            extracted = extracted with { BlendShapes = mergedBs };
+                        }
+                    }
+
+                    objMeshes.Add(extracted);
                 }
             }
 
@@ -685,7 +803,8 @@ public sealed class Scene3DExporter
             Environment = envMeta,
             AudioTracks = audioRefs,
             CustomShaders = shaderRefs,
-            LiquidProps = liquidRefs
+            LiquidProps = liquidRefs,
+            DeformableProps = deformableRefs
         };
 
         return (document, bindings);
@@ -846,16 +965,66 @@ public sealed class Scene3DExporter
                 exportRoot.AddChild(objNode);
                 AddTrsTracks(anim, objName, objData.FrameTransforms, document);
 
-                var childMeshes = new List<MeshInstance3D>();
-                CollectVisibleMeshes(binding.MeshRoot, childMeshes);
+                var childMeshes = binding.SampledMeshes;
                 var usedObjMeshNames = new HashSet<string>(StringComparer.Ordinal);
                 for (var m = 0; m < childMeshes.Count; m++)
                 {
                     var origMi = childMeshes[m];
+                    if (!GodotObject.IsInstanceValid(origMi) || origMi.Mesh is null)
+                        continue;
+
                     var meshNodeName = MakeUniqueNodeName(origMi.Name.ToString(), $"Mesh_{m}", usedObjMeshNames);
-                    var exportMi = CloneMeshInstanceForGltf(origMi, meshNodeName, binding.RootNode, isSkinned: false);
-                    if (exportMi is not null)
-                        objNode.AddChild(exportMi);
+                    var synthClusters = settings.IncludeBlendShapes &&
+                                        binding.SynthesizedDeformClusters.Count > 0 &&
+                                        binding.ReferenceDeformation is not null &&
+                                        binding.DeformationController?.IsTargetDeformableMesh(origMi) == true
+                        ? binding.SynthesizedDeformClusters
+                        : null;
+
+                    var exportMi = synthClusters is not null
+                        ? CloneMeshInstanceForGltfWithDeformation(
+                            origMi,
+                            meshNodeName,
+                            binding.RootNode,
+                            binding.ReferenceDeformation!,
+                            synthClusters)
+                        : CloneMeshInstanceForGltf(origMi, meshNodeName, binding.RootNode, isSkinned: false);
+                    if (exportMi is null)
+                        continue;
+
+                    objNode.AddChild(exportMi);
+
+                    // Emit authored BlendShape curves on prop meshes (e.g. custom deformable furniture).
+                    if (settings.IncludeBlendShapes && m < binding.AuthoredBlendCurves.Count && origMi.Mesh is ArrayMesh origPropArr)
+                    {
+                        var curves = binding.AuthoredBlendCurves[m];
+                        var bsCount = Math.Min(curves.Length, origPropArr.GetBlendShapeCount());
+                        for (var b = 0; b < bsCount; b++)
+                        {
+                            if (!HasNonZeroValues(curves[b]))
+                                continue;
+                            var bsName = origPropArr.GetBlendShapeName(b).ToString();
+                            var bsTrack = anim.AddTrack(Animation.TrackType.BlendShape);
+                            anim.TrackSetPath(bsTrack, $"{objName}/{meshNodeName}:{bsName}");
+                            for (var f = 0; f < document.FrameCount && f < curves[b].Length; f++)
+                                anim.BlendShapeTrackInsertKey(bsTrack, document.FrameTimes[f] - document.StartTimeSeconds, curves[b][f]);
+                        }
+                    }
+
+                    // Emit synthesized deterministic deformation cluster curves for glTF & Blender Cycles parity.
+                    if (synthClusters is not null)
+                    {
+                        for (var c = 0; c < synthClusters.Count; c++)
+                        {
+                            var cluster = synthClusters[c];
+                            if (!HasNonZeroValues(cluster.FrameWeights))
+                                continue;
+                            var bsTrack = anim.AddTrack(Animation.TrackType.BlendShape);
+                            anim.TrackSetPath(bsTrack, $"{objName}/{meshNodeName}:{cluster.Name}");
+                            for (var f = 0; f < document.FrameCount && f < cluster.FrameWeights.Length; f++)
+                                anim.BlendShapeTrackInsertKey(bsTrack, document.FrameTimes[f] - document.StartTimeSeconds, cluster.FrameWeights[f]);
+                        }
+                    }
                 }
             }
 
@@ -1017,6 +1186,212 @@ public sealed class Scene3DExporter
         }
 
         return exportMi;
+    }
+
+    private static MeshInstance3D? CloneMeshInstanceForGltfWithDeformation(
+        MeshInstance3D origMi,
+        string meshNodeName,
+        Node3D propRootNode,
+        EvaluatedPropDeformation referenceDeform,
+        IReadOnlyList<DeformationExportCluster> clusters)
+    {
+        if (origMi.Mesh is null || clusters.Count == 0)
+            return CloneMeshInstanceForGltf(origMi, meshNodeName, propRootNode, isSkinned: false);
+
+        var surfaceCount = origMi.Mesh.GetSurfaceCount();
+        if (surfaceCount == 0)
+            return null;
+
+        var relTransform = ComputeRelativeTransform(propRootNode, origMi);
+        var det = relTransform.Basis.Determinant();
+        if (!float.IsFinite(det) || MathF.Abs(det) < 1e-8f)
+            return CloneMeshInstanceForGltf(origMi, meshNodeName, propRootNode, isSkinned: false);
+        var propToMesh = relTransform.AffineInverse();
+
+        var existingArrayMesh = origMi.Mesh as ArrayMesh;
+        var existingBsCount = existingArrayMesh?.GetBlendShapeCount() ?? 0;
+
+        var rebuilt = new ArrayMesh
+        {
+            BlendShapeMode = Mesh.BlendShapeMode.Relative
+        };
+
+        for (var b = 0; b < existingBsCount; b++)
+            rebuilt.AddBlendShape(existingArrayMesh!.GetBlendShapeName(b));
+        for (var c = 0; c < clusters.Count; c++)
+            rebuilt.AddBlendShape(clusters[c].Name);
+
+        var downProp = new NumVector3(
+            referenceDeform.LocalDeformDirection.X,
+            referenceDeform.LocalDeformDirection.Y,
+            referenceDeform.LocalDeformDirection.Z);
+        if (downProp.LengthSquared() < 1e-6f)
+            downProp = -NumVector3.UnitY;
+        else
+            downProp = NumVector3.Normalize(downProp);
+        var upProp = -downProp;
+
+        var keptSurfaces = new List<int>(surfaceCount);
+        for (var s = 0; s < surfaceCount; s++)
+        {
+            if (IsSurfaceHidden(origMi, s))
+                continue;
+
+            var arrays = origMi.Mesh.SurfaceGetArrays(s);
+            if (arrays.Count <= (int)Mesh.ArrayType.Vertex)
+                continue;
+
+            var vArr = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+            if (vArr is null || vArr.Length == 0)
+                continue;
+
+            var blendArrays = new Godot.Collections.Array<Godot.Collections.Array>();
+            if (existingBsCount > 0 && existingArrayMesh is not null)
+            {
+                var origBs = existingArrayMesh.SurfaceGetBlendShapeArrays(s);
+                for (var b = 0; b < existingBsCount && b < origBs.Count; b++)
+                    blendArrays.Add(origBs[b]);
+            }
+
+            for (var c = 0; c < clusters.Count; c++)
+            {
+                var imp = clusters[c].CanonicalImpulse;
+                var deltaVerts = new Vector3[vArr.Length];
+                for (var v = 0; v < vArr.Length; v++)
+                {
+                    var pProp = relTransform * vArr[v];
+                    var pPropNum = new NumVector3(pProp.X, pProp.Y, pProp.Z);
+                    var h = NumVector3.Dot(pPropNum, upProp);
+                    var heightMask = SmoothStep(referenceDeform.MinDeformHeight, referenceDeform.MaxDeformHeight, h);
+                    if (heightMask <= 1e-4f)
+                        continue;
+
+                    var indent = ObjectDeformationSolver.EvaluateSingleImpulseIndent(pPropNum, downProp, imp, heightMask);
+                    if (MathF.Abs(indent) <= 1e-6f)
+                        continue;
+
+                    var propDelta = downProp * indent;
+                    var meshDelta = propToMesh.Basis * new Vector3(propDelta.X, propDelta.Y, propDelta.Z);
+                    deltaVerts[v] = meshDelta;
+                }
+
+                var targetArr = new Godot.Collections.Array();
+                targetArr.Resize((int)Mesh.ArrayType.Max);
+                targetArr[(int)Mesh.ArrayType.Vertex] = deltaVerts;
+                if (arrays.Count > (int)Mesh.ArrayType.Normal && arrays[(int)Mesh.ArrayType.Normal].VariantType == Variant.Type.PackedVector3Array)
+                {
+                    var zeroNormals = new Vector3[vArr.Length];
+                    targetArr[(int)Mesh.ArrayType.Normal] = zeroNormals;
+                }
+                if (arrays.Count > (int)Mesh.ArrayType.Tangent && arrays[(int)Mesh.ArrayType.Tangent].VariantType == Variant.Type.PackedFloat32Array)
+                {
+                    var baseTangents = arrays[(int)Mesh.ArrayType.Tangent].AsFloat32Array();
+                    if (baseTangents is { Length: > 0 })
+                        targetArr[(int)Mesh.ArrayType.Tangent] = new float[baseTangents.Length];
+                }
+                blendArrays.Add(targetArr);
+            }
+
+            var primType = existingArrayMesh is not null
+                ? existingArrayMesh.SurfaceGetPrimitiveType(s)
+                : Mesh.PrimitiveType.Triangles;
+            rebuilt.AddSurfaceFromArrays(primType, arrays, blendArrays);
+            keptSurfaces.Add(s);
+        }
+
+        if (rebuilt.GetSurfaceCount() == 0)
+            return null;
+
+        var exportMi = new MeshInstance3D
+        {
+            Name = meshNodeName,
+            Mesh = rebuilt,
+            Transform = relTransform
+        };
+
+        for (var newSurf = 0; newSurf < keptSurfaces.Count; newSurf++)
+        {
+            var exportMat = ResolveExportStandardMaterial(origMi, keptSurfaces[newSurf]);
+            if (exportMat is not null)
+                exportMi.SetSurfaceOverrideMaterial(newSurf, exportMat);
+        }
+
+        return exportMi;
+    }
+
+    private static List<ExportBlendShapeTarget> BuildSynthesizedExportBlendShapes(
+        NumVector3[] meshLocalPositions,
+        Transform3D meshToPropTransform,
+        EvaluatedPropDeformation referenceDeform,
+        IReadOnlyList<DeformationExportCluster> clusters)
+    {
+        var results = new List<ExportBlendShapeTarget>();
+        if (meshLocalPositions.Length == 0 || clusters.Count == 0)
+            return results;
+
+        var det = meshToPropTransform.Basis.Determinant();
+        if (!float.IsFinite(det) || MathF.Abs(det) < 1e-8f)
+            return results;
+        var propToMesh = meshToPropTransform.AffineInverse();
+
+        var downProp = new NumVector3(
+            referenceDeform.LocalDeformDirection.X,
+            referenceDeform.LocalDeformDirection.Y,
+            referenceDeform.LocalDeformDirection.Z);
+        if (downProp.LengthSquared() < 1e-6f)
+            downProp = -NumVector3.UnitY;
+        else
+            downProp = NumVector3.Normalize(downProp);
+        var upProp = -downProp;
+
+        for (var c = 0; c < clusters.Count; c++)
+        {
+            var cluster = clusters[c];
+            if (!HasNonZeroValues(cluster.FrameWeights))
+                continue;
+
+            var deltas = new NumVector3[meshLocalPositions.Length];
+            var hasAnyDelta = false;
+            for (var v = 0; v < meshLocalPositions.Length; v++)
+            {
+                var pLocal = meshLocalPositions[v];
+                var pProp = meshToPropTransform * new Vector3(pLocal.X, pLocal.Y, pLocal.Z);
+                var pPropNum = new NumVector3(pProp.X, pProp.Y, pProp.Z);
+                var h = NumVector3.Dot(pPropNum, upProp);
+                var heightMask = SmoothStep(referenceDeform.MinDeformHeight, referenceDeform.MaxDeformHeight, h);
+                if (heightMask <= 1e-4f)
+                    continue;
+
+                var indent = ObjectDeformationSolver.EvaluateSingleImpulseIndent(pPropNum, downProp, cluster.CanonicalImpulse, heightMask);
+                if (MathF.Abs(indent) <= 1e-6f)
+                    continue;
+
+                var propDelta = downProp * indent;
+                var meshDelta = propToMesh.Basis * new Vector3(propDelta.X, propDelta.Y, propDelta.Z);
+                deltas[v] = new NumVector3(meshDelta.X, meshDelta.Y, meshDelta.Z);
+                hasAnyDelta = true;
+            }
+
+            if (hasAnyDelta)
+            {
+                results.Add(new ExportBlendShapeTarget
+                {
+                    Name = cluster.Name,
+                    DeltaPositions = deltas,
+                    FrameWeights = cluster.FrameWeights
+                });
+            }
+        }
+
+        return results;
+    }
+
+    private static float SmoothStep(float edge0, float edge1, float x)
+    {
+        if (MathF.Abs(edge1 - edge0) < 1e-6f)
+            return x >= edge1 ? 1f : 0f;
+        var t = Math.Clamp((x - edge0) / (edge1 - edge0), 0f, 1f);
+        return t * t * (3f - (2f * t));
     }
 
     private static void AddTrsTracks(
@@ -1439,19 +1814,43 @@ public sealed class Scene3DExporter
         if (mat is ShaderMaterial sm)
         {
             var synthesized = new StandardMaterial3D { Roughness = 0.65f };
-            var colParam = sm.GetShaderParameter("albedo_color");
+
+            var colParam = sm.GetShaderParameter("u_albedo_color");
+            if (colParam.VariantType != Variant.Type.Color)
+                colParam = sm.GetShaderParameter("albedo_color");
+            if (colParam.VariantType != Variant.Type.Color)
+                colParam = sm.GetShaderParameter("base_color");
             if (colParam.VariantType == Variant.Type.Color)
                 synthesized.AlbedoColor = colParam.AsColor();
-            else
-            {
-                var baseColParam = sm.GetShaderParameter("base_color");
-                if (baseColParam.VariantType == Variant.Type.Color)
-                    synthesized.AlbedoColor = baseColParam.AsColor();
-            }
 
-            var texParam = sm.GetShaderParameter("albedo_texture");
+            var texParam = sm.GetShaderParameter("u_albedo_texture");
+            if (texParam.VariantType != Variant.Type.Object)
+                texParam = sm.GetShaderParameter("albedo_texture");
             if (texParam.VariantType == Variant.Type.Object && texParam.AsGodotObject() is Texture2D tex)
                 synthesized.AlbedoTexture = tex;
+
+            var roughParam = sm.GetShaderParameter("u_roughness");
+            if (roughParam.VariantType is Variant.Type.Float or Variant.Type.Int)
+                synthesized.Roughness = Math.Clamp((float)roughParam.AsDouble(), 0f, 1f);
+
+            var metalParam = sm.GetShaderParameter("u_metallic");
+            if (metalParam.VariantType is Variant.Type.Float or Variant.Type.Int)
+                synthesized.Metallic = Math.Clamp((float)metalParam.AsDouble(), 0f, 1f);
+
+            var emOnParam = sm.GetShaderParameter("u_emission_enabled");
+            if (emOnParam.VariantType == Variant.Type.Bool && emOnParam.AsBool())
+            {
+                synthesized.EmissionEnabled = true;
+                var emCol = sm.GetShaderParameter("u_emission_color");
+                if (emCol.VariantType == Variant.Type.Color)
+                    synthesized.Emission = emCol.AsColor();
+                var emEnergy = sm.GetShaderParameter("u_emission_energy");
+                if (emEnergy.VariantType is Variant.Type.Float or Variant.Type.Int)
+                    synthesized.EmissionEnergyMultiplier = MathF.Max(0f, (float)emEnergy.AsDouble());
+            }
+
+            if (sm.HasMeta("orig_cull_disabled") && sm.GetMeta("orig_cull_disabled").AsBool())
+                synthesized.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
 
             return synthesized;
         }

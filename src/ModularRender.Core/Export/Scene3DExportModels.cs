@@ -443,6 +443,18 @@ public sealed record ExportLiquidPropRef(
     LiquidCacheSettings? LiquidCache);
 
 /// <summary>
+/// Deformable prop metadata recorded in Step 4.5 / Step 5.2 sidecar manifests documenting
+/// deterministic weight-driven deformation settings and baked morph-target clusters.
+/// </summary>
+public sealed record ExportDeformablePropRef(
+    string PropId,
+    string Name,
+    ScenePropKind Kind,
+    ObjectDeformationSettings Deformation,
+    float PeakIndentMeters,
+    int BakedMorphClusterCount);
+
+/// <summary>
 /// Complete engine-agnostic 3D scene &amp; baked animation snapshot shared across OpenUSD, Binary FBX, and Step 4.5 sidecars.
 /// </summary>
 public sealed record SceneExportDocument
@@ -462,6 +474,7 @@ public sealed record SceneExportDocument
     public IReadOnlyList<ExportAudioTrackRef> AudioTracks { get; init; } = [];
     public IReadOnlyList<ExportCustomShaderRef> CustomShaders { get; init; } = [];
     public IReadOnlyList<ExportLiquidPropRef> LiquidProps { get; init; } = [];
+    public IReadOnlyList<ExportDeformablePropRef> DeformableProps { get; init; } = [];
 
     public int FrameCount => FrameTimes.Length;
 }

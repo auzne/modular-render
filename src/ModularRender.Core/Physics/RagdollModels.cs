@@ -499,6 +499,30 @@ public static class ScenePropColliderExtractor
                 AddLocalBox(new Vector3(0.90f, 2.08f, 0.05f), new Vector3(0f, 1.04f, 0f));
                 break;
             }
+            case ScenePropKind.Couch:
+            {
+                var sh = Math.Clamp(prop.Anchors.FirstOrDefault()?.SeatHeightMeters ?? 0.44f, 0.24f, 0.90f);
+                // Base + seat cushion + backrest + armrests
+                AddLocalBox(new Vector3(1.86f, sh, 0.86f), new Vector3(0f, sh * 0.5f, 0f));
+                AddLocalBox(new Vector3(1.86f, 0.48f, 0.18f), new Vector3(0f, sh + 0.24f, -0.34f));
+                AddLocalBox(new Vector3(0.16f, 0.26f, 0.86f), new Vector3(-0.85f, sh + 0.13f, 0f));
+                AddLocalBox(new Vector3(0.16f, 0.26f, 0.86f), new Vector3(+0.85f, sh + 0.13f, 0f));
+                break;
+            }
+            case ScenePropKind.Bed:
+            {
+                var sh = Math.Clamp(prop.Anchors.FirstOrDefault()?.SeatHeightMeters ?? 0.50f, 0.24f, 1.0f);
+                // Frame + mattress + headboard
+                AddLocalBox(new Vector3(1.66f, sh, 2.08f), new Vector3(0f, sh * 0.5f, 0f));
+                AddLocalBox(new Vector3(1.70f, 0.58f, 0.10f), new Vector3(0f, sh + 0.29f, -1.00f));
+                break;
+            }
+            case ScenePropKind.Cushion:
+            {
+                var sh = Math.Clamp(prop.Anchors.FirstOrDefault()?.SeatHeightMeters ?? 0.24f, 0.10f, 0.65f);
+                AddLocalBox(new Vector3(0.76f, sh, 0.76f), new Vector3(0f, sh * 0.5f, 0f));
+                break;
+            }
             case ScenePropKind.LiquidSurface:
             case ScenePropKind.LiquidCache:
                 // Liquids are non-solid volumes; characters and ragdolls pass through them rather than colliding rigidly.
