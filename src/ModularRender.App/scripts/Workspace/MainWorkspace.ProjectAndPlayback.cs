@@ -776,6 +776,7 @@ public partial class MainWorkspace
         _propStage?.ApplyDeformationState(sample, _characterStage.LatestDeformationContacts);
         _customShaderStage?.Apply(_project, sample.TimeSeconds, _characterStage, _propStage, _sceneryStage);
         _selectionHighlight?.Update(sample, _project);
+        _pathSplineViewport?.UpdateVisuals(sample.TimeSeconds);
 
         if (_transitionGhosts is not null)
         {

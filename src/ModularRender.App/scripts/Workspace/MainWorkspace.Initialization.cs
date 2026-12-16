@@ -59,6 +59,13 @@ public partial class MainWorkspace
             if (IsModalUiActive())
                 return;
 
+            if (_viewportTransform is not { IsActive: true } &&
+                _pathSplineViewport?.HandleViewportGuiInput(@event) == true)
+            {
+                viewportContainer.AcceptEvent();
+                return;
+            }
+
             if (_viewportTransform?.HandleViewportGuiInput(@event) == true)
             {
                 viewportContainer.AcceptEvent();
@@ -199,6 +206,18 @@ public partial class MainWorkspace
             isPlaybackRunning: () => _isPlaying,
             reportStatus: SetStatus,
             getPlayheadTime: () => _playbackTime);
+        _pathSplineViewport = new PathSplineViewportController(
+            viewportContainer,
+            sceneViewport,
+            camera,
+            _commandHistory,
+            getProject: () => _project,
+            getSelection: () => _sequencerPanel?.CurrentSelection ?? default,
+            selectItem: sel => _sequencerPanel?.SelectItem(sel),
+            refreshLiveViewport: RefreshLiveViewportPreview,
+            isPlaybackRunning: () => _isPlaying,
+            reportStatus: SetStatus,
+            getPlayheadTime: () => _playbackTime);
         _transitionGhosts = new TransitionGhostController(sceneViewport, _rigAdapter, _assetResolver);
 
         _recentProjects = new RecentProjectsStore(ResolveConfigFilePath("recent_projects.json"));
@@ -217,7 +236,8 @@ public partial class MainWorkspace
             _selectionHighlight,
             _sceneryStage,
             _customShaderStage,
-            () => _project);
+            () => _project,
+            _pathSplineViewport);
         _scene3DExporter = new Scene3DExporter(
             this,
             camera,
@@ -433,7 +453,22 @@ public partial class MainWorkspace
             CaptureViewportCameraState);
         _sequencerPanel.ScrubRequested += ScrubToTime;
         _sequencerPanel.ActiveGraphChanged += SwitchActiveGraph;
-        _sequencerPanel.SelectionChanged += selection => _selectionHighlight?.SetSelection(selection);
+        _sequencerPanel.SelectionChanged += selection =>
+        {
+            _selectionHighlight?.SetSelection(selection);
+            _pathSplineViewport?.UpdateVisuals(_playbackTime);
+        };
+        _sequencerPanel.InspectorPanel.PathWaypointSelected += (ownerKind, ownerId, pathId, wpIdx) =>
+        {
+            _pathSplineViewport?.SetSelectedWaypoint(ownerKind, ownerId, pathId, wpIdx);
+        };
+        if (_pathSplineViewport is not null)
+        {
+            _pathSplineViewport.WaypointSelected += (ownerKind, ownerId, pathId, wpIdx) =>
+            {
+                _sequencerPanel.InspectorPanel.SelectPathWaypointFromViewport(ownerKind, ownerId, pathId, wpIdx);
+            };
+        }
         _sequencerPanel.GraphNodeFocusRequested += (trackId, layerId, nodeId) =>
         {
             SwitchActiveGraph(trackId, layerId);
@@ -1162,6 +1197,8 @@ public partial class MainWorkspace
         }
 
         popup.AddSeparator();
+        popup.AddCheckItem(Loc.T("menu.view.show_path_splines"), 104);
+        popup.SetItemChecked(popup.ItemCount - 1, _pathSplineViewport?.Enabled ?? true);
         popup.AddCheckItem(Loc.T("menu.view.fullscreen_viewer"), 103);
         popup.SetItemChecked(popup.ItemCount - 1, _isViewportFullscreen);
         popup.AddSeparator();
@@ -1194,6 +1231,14 @@ public partial class MainWorkspace
                 return;
             case 103:
                 ToggleViewportFullscreen();
+                return;
+            case 104:
+                if (_pathSplineViewport is not null)
+                {
+                    _pathSplineViewport.Enabled = !_pathSplineViewport.Enabled;
+                    _pathSplineViewport.UpdateVisuals(_playbackTime);
+                    RefreshViewMenuItems();
+                }
                 return;
         }
 
@@ -1425,6 +1470,7 @@ public partial class MainWorkspace
             WorkspaceThemeManager.SetLabelColor(_statusLabel, _lastStatusWasError ? palette.SeverityError : palette.SeveritySuccess);
 
         _viewportTransform?.RefreshTheme(palette);
+        _pathSplineViewport?.RefreshTheme(palette);
         _graphController?.RefreshTheme();
         RefreshViewMenuItems();
     }

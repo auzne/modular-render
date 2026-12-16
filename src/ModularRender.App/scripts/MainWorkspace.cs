@@ -51,6 +51,7 @@ public partial class MainWorkspace : Control
     private SceneryStageController? _sceneryStage;
     private SelectionHighlightController? _selectionHighlight;
     private ViewportTransformController? _viewportTransform;
+    private PathSplineViewportController? _pathSplineViewport;
     private TransitionGhostController? _transitionGhosts;
     private TimelineEvaluationSample? _lastEvaluationSample;
     private FileDialog? _sceneryFileDialog;
@@ -299,6 +300,12 @@ public partial class MainWorkspace : Control
 
         if (IsModalUiActive())
             return;
+
+        if (_pathSplineViewport is { IsDragging: true } && _pathSplineViewport.HandleKeyInput(keyEvent))
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
 
         if (_viewportTransform is { IsActive: true } && _viewportTransform.HandleKeyInput(keyEvent))
         {

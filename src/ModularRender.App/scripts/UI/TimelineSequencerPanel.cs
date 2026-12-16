@@ -41,6 +41,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     private readonly Button _addSyncGroupButton;
     private readonly Button _addRagdollButton;
     private readonly Button _addExpressionButton;
+    private readonly Button _addPathButton;
     private readonly Button _addMarkerButton;
     private readonly Button _snapMarkersToggle;
     private readonly HSlider _zoomSlider;
@@ -153,6 +154,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         shotPopup.AddItem(Loc.T("timeline.shot_ots"), (int)DirectorShotPreset.OverTheShoulder);
         shotPopup.AddItem(Loc.T("timeline.shot_portrait"), (int)DirectorShotPreset.CloseUpPortrait);
         shotPopup.AddItem(Loc.T("timeline.shot_orbit"), (int)DirectorShotPreset.HeroOrbit);
+        shotPopup.AddItem(Loc.T("timeline.shot_dolly"), (int)DirectorShotPreset.DollyPath);
         shotPopup.AddSeparator();
         shotPopup.AddItem(Loc.T("timeline.shot_manual"), (int)DirectorShotPreset.ManualKeyframes);
         shotPopup.IdPressed += id => AddCameraShotAtPlayhead((DirectorShotPreset)id);
@@ -254,6 +256,14 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         };
         _addExpressionButton.Pressed += AddExpressionCueAtPlayhead;
         toolbar.AddChild(_addExpressionButton);
+
+        _addPathButton = new Button
+        {
+            Text = Loc.T("timeline.add_path"),
+            TooltipText = Loc.T("timeline.add_path_tooltip")
+        };
+        _addPathButton.Pressed += AddPathSplineAtPlayhead;
+        toolbar.AddChild(_addPathButton);
 
         toolbar.AddChild(new VSeparator { CustomMinimumSize = new Vector2(2, 18) });
 
@@ -378,6 +388,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _addShotSubmenu.AddItem(Loc.T("timeline.shot_ots"), (int)DirectorShotPreset.OverTheShoulder);
         _addShotSubmenu.AddItem(Loc.T("timeline.shot_portrait"), (int)DirectorShotPreset.CloseUpPortrait);
         _addShotSubmenu.AddItem(Loc.T("timeline.shot_orbit"), (int)DirectorShotPreset.HeroOrbit);
+        _addShotSubmenu.AddItem(Loc.T("timeline.shot_dolly"), (int)DirectorShotPreset.DollyPath);
         _addShotSubmenu.AddSeparator();
         _addShotSubmenu.AddItem(Loc.T("timeline.shot_manual"), (int)DirectorShotPreset.ManualKeyframes);
         _addShotSubmenu.IdPressed += id =>
@@ -451,6 +462,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _inspector.AddCharacterExpressionCueRequested += trackId => AddCharacterExpressionCueAtTime(trackId, _playbackTime);
         _inspector.AddCharacterRagdollSpanRequested += trackId => AddCharacterRagdollSpanAtTime(trackId, _playbackTime);
         _inspector.AddTransformCueRequested += (targetKind, targetId) => AddTransformCueAtTime(targetKind, targetId, _playbackTime);
+        _inspector.AddPathSplineRequested += (ownerKind, ownerId) => AddPathSplineAtTime(ownerKind, ownerId, _playbackTime);
         _inspector.JumpToTimeRequested += t => ScrubRequested?.Invoke(t);
         _inspector.DetectBeatMarkersRequested += DetectBeatMarkersFromAudioClip;
         _inspector.SelectTimelineMarkerRequested += markerId =>
@@ -608,6 +620,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _addSyncGroupButton.Disabled = locked;
         _addRagdollButton.Disabled = locked;
         _addExpressionButton.Disabled = locked;
+        _addPathButton.Disabled = locked;
         _addMarkerButton.Disabled = locked;
     }
 
@@ -874,6 +887,17 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             SequencerSelectionKind.CharacterRagdollSpan =>
                 _selection.TrackId is string rtid && _selection.ItemId is string rsid &&
                 _project.TryGetCharacterRagdollSpan(rtid, rsid) is not null,
+            SequencerSelectionKind.TransformCue =>
+                _selection.TrackId is string ttid && _selection.ItemId is string tcid &&
+                _project.TryGetTransformCue(_selection.TargetKind, ttid, tcid) is not null,
+            SequencerSelectionKind.PathSpline =>
+                _selection.TrackId is string ptid && _selection.ItemId is string psid &&
+                _project.TryGetPathSpline(
+                    _selection.TargetKind == SceneTransformCueTargetKind.Prop
+                        ? PathSplineOwnerKind.Prop
+                        : PathSplineOwnerKind.Character,
+                    ptid,
+                    psid) is not null,
             SequencerSelectionKind.SceneProp =>
                 _selection.ItemId is string pid && _project.TryGetProp(pid) is not null,
             SequencerSelectionKind.SceneScenery =>
@@ -927,6 +951,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         CharacterExpressions,
         CharacterRagdoll,
         TransformCues,
+        PathSplines,
         SyncGroup,
         SceneProp,
         SceneScenery,

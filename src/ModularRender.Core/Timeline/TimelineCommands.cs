@@ -1591,3 +1591,114 @@ public sealed class UpdateCharacterExpressionCueCommand : IEditCommand
         return false;
     }
 }
+
+public sealed class AddPathSplineCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly PathSplineOwnerKind _ownerKind;
+    private readonly string _ownerId;
+    private readonly MotionPathSpline _spline;
+
+    public AddPathSplineCommand(
+        SceneProject project,
+        PathSplineOwnerKind ownerKind,
+        string ownerId,
+        MotionPathSpline spline)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        _ownerKind = ownerKind;
+        _ownerId = ownerId;
+        _spline = spline ?? throw new ArgumentNullException(nameof(spline));
+    }
+
+    public string Description => $"Add motion path '{_spline.EffectiveLabel}'";
+
+    public void Execute() => _project.AddPathSpline(_ownerKind, _ownerId, _spline);
+
+    public void Undo() => _project.RemovePathSpline(_ownerKind, _ownerId, _spline.PathId);
+}
+
+public sealed class UpdatePathSplineCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly PathSplineOwnerKind _ownerKind;
+    private readonly string _ownerId;
+    private MotionPathSpline _updated;
+    private MotionPathSpline? _previous;
+
+    public UpdatePathSplineCommand(
+        SceneProject project,
+        PathSplineOwnerKind ownerKind,
+        string ownerId,
+        MotionPathSpline updated)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        _ownerKind = ownerKind;
+        _ownerId = ownerId;
+        _updated = updated ?? throw new ArgumentNullException(nameof(updated));
+    }
+
+    public string Description => $"Update motion path '{_updated.EffectiveLabel}'";
+
+    public void Execute()
+    {
+        var prev = _project.UpdatePathSpline(_ownerKind, _ownerId, _updated);
+        _previous ??= prev;
+    }
+
+    public void Undo()
+    {
+        if (_previous is not null)
+            _project.UpdatePathSpline(_ownerKind, _ownerId, _previous);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdatePathSplineCommand other &&
+            ReferenceEquals(_project, other._project) &&
+            _ownerKind == other._ownerKind &&
+            string.Equals(_ownerId, other._ownerId, StringComparison.Ordinal) &&
+            string.Equals(_updated.PathId, other._updated.PathId, StringComparison.Ordinal))
+        {
+            _updated = other._updated;
+            return true;
+        }
+
+        return false;
+    }
+}
+
+public sealed class RemovePathSplineCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly PathSplineOwnerKind _ownerKind;
+    private readonly string _ownerId;
+    private readonly string _pathId;
+    private MotionPathSpline? _removed;
+
+    public RemovePathSplineCommand(
+        SceneProject project,
+        PathSplineOwnerKind ownerKind,
+        string ownerId,
+        string pathId)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(pathId);
+        _ownerKind = ownerKind;
+        _ownerId = ownerId;
+        _pathId = pathId;
+    }
+
+    public string Description => $"Remove motion path '{_removed?.EffectiveLabel ?? _pathId}'";
+
+    public void Execute() => _removed = _project.RemovePathSpline(_ownerKind, _ownerId, _pathId);
+
+    public void Undo()
+    {
+        if (_removed is not null)
+            _project.AddPathSpline(_ownerKind, _ownerId, _removed);
+    }
+}

@@ -400,6 +400,17 @@ public sealed partial class TimelineSequencerPanel
                     ct.TrackId,
                     ct.TransformCues.Count);
             }
+
+            // Compact Motion Path sub-row (only shown when this character has 1+ path splines)
+            if (ct.PathSplines.Count > 0)
+            {
+                AddPathSplinesSubRow(
+                    rows,
+                    palette,
+                    SceneTransformCueTargetKind.Character,
+                    ct.TrackId,
+                    ct.PathSplines.Count);
+            }
         }
 
         // Multi-Character Sync Locks Row (shown when any sync group exists)
@@ -482,6 +493,16 @@ public sealed partial class TimelineSequencerPanel
                     SceneTransformCueTargetKind.Prop,
                     prop.PropId,
                     prop.TransformCues.Count);
+            }
+
+            if (prop.PathSplines.Count > 0)
+            {
+                AddPathSplinesSubRow(
+                    rows,
+                    palette,
+                    SceneTransformCueTargetKind.Prop,
+                    prop.PropId,
+                    prop.PathSplines.Count);
             }
         }
 
@@ -737,6 +758,48 @@ public sealed partial class TimelineSequencerPanel
         _headersColumn.AddChild(cell);
         rows.Add(new SequencerRowDescriptor(
             SequencerRowKind.TransformCues,
+            ownerId,
+            TransformTargetKind: targetKind));
+    }
+
+    private void AddPathSplinesSubRow(
+        List<SequencerRowDescriptor> rows,
+        WorkspaceThemePalette palette,
+        SceneTransformCueTargetKind targetKind,
+        string ownerId,
+        int pathCount)
+    {
+        var isSelected = _selection.Kind == SequencerSelectionKind.PathSpline &&
+                         _selection.TargetKind == targetKind &&
+                         string.Equals(_selection.TrackId, ownerId, StringComparison.Ordinal);
+        var cell = CreateHeaderCell(TrackRowHeight, isSelected ? palette.ButtonPressed : palette.SurfaceElevated);
+        var box = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        cell.AddChild(box);
+
+        var pathLbl = new Label
+        {
+            Text = Loc.Format("timeline.path_row", pathCount),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            ClipText = true
+        };
+        WorkspaceThemeManager.SetLabelColor(pathLbl, palette.SeveritySuccess);
+        box.AddChild(pathLbl);
+
+        var ownerKind = targetKind == SceneTransformCueTargetKind.Prop
+            ? PathSplineOwnerKind.Prop
+            : PathSplineOwnerKind.Character;
+        var addBtn = new Button
+        {
+            Text = "+",
+            TooltipText = Loc.T("timeline.add_path_tooltip"),
+            CustomMinimumSize = new Vector2(22, 0)
+        };
+        addBtn.Pressed += () => AddPathSplineAtTime(ownerKind, ownerId, _playbackTime);
+        box.AddChild(addBtn);
+
+        _headersColumn.AddChild(cell);
+        rows.Add(new SequencerRowDescriptor(
+            SequencerRowKind.PathSplines,
             ownerId,
             TransformTargetKind: targetKind));
     }

@@ -198,6 +198,12 @@ public sealed record SceneProp
     [JsonPropertyName("transform_cues")]
     public IReadOnlyList<SceneTransformCue> TransformCues { get; init; } = [];
 
+    /// <summary>
+    /// Optional 3D viewport Bezier/Catmull-Rom motion path splines driving smooth moving-prop trajectories.
+    /// </summary>
+    [JsonPropertyName("path_splines")]
+    public IReadOnlyList<MotionPathSpline> PathSplines { get; init; } = [];
+
     public PropAnchor? TryGetAnchor(string? anchorId)
     {
         if (Anchors.Count == 0)
@@ -469,6 +475,18 @@ public sealed record SceneProp
             errors.AddRange(anchor.Validate(PropId));
         }
 
+        if (PathSplines is { Count: > 0 })
+        {
+            var seenPaths = new HashSet<string>(StringComparer.Ordinal);
+            for (var i = 0; i < PathSplines.Count; i++)
+            {
+                var path = PathSplines[i];
+                if (!string.IsNullOrWhiteSpace(path.PathId) && !seenPaths.Add(path.PathId))
+                    errors.Add($"SceneProp '{PropId}' contains duplicate path_id '{path.PathId}'.");
+                errors.AddRange(path.Validate($"SceneProp '{PropId}'"));
+            }
+        }
+
         return errors;
     }
 }
@@ -680,6 +698,12 @@ public sealed record SceneScenery
     /// </summary>
     [JsonPropertyName("transform_cues")]
     public IReadOnlyList<SceneTransformCue> TransformCues { get; init; } = [];
+
+    /// <summary>
+    /// Optional 3D viewport Bezier/Catmull-Rom motion path splines driving smooth moving-prop trajectories.
+    /// </summary>
+    [JsonPropertyName("path_splines")]
+    public IReadOnlyList<MotionPathSpline> PathSplines { get; init; } = [];
 
     public IReadOnlyList<string> Validate()
     {

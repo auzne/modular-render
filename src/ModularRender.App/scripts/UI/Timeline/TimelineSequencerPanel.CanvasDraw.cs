@@ -111,6 +111,10 @@ public sealed partial class TimelineSequencerPanel
                         DrawTransformCuesLane(font, row.TransformTargetKind, row.TrackId, yTop, size.X);
                         break;
 
+                    case SequencerRowKind.PathSplines:
+                        DrawPathSplinesLane(font, row.TransformTargetKind, row.TrackId, yTop, size.X);
+                        break;
+
                     case SequencerRowKind.SyncGroup:
                         DrawSyncGroupLane(font, _project.SyncGroups, yTop);
                         break;
@@ -581,6 +585,74 @@ public sealed partial class TimelineSequencerPanel
                         cue.EffectiveLabel,
                         HorizontalAlignment.Left,
                         pillW - 12f,
+                        11,
+                        palette.TextOnAccent);
+                }
+            }
+        }
+
+        private void DrawPathSplinesLane(Font? font, SceneTransformCueTargetKind targetKind, string ownerId, float yTop, float totalWidth)
+        {
+            if (_project is null)
+                return;
+
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            var laneColor = targetKind == SceneTransformCueTargetKind.Prop
+                ? new Color(0.95f, 0.65f, 0.18f, 0.12f)
+                : new Color(0.18f, 0.80f, 0.62f, 0.12f);
+            DrawRect(new Rect2(0, yTop + 6f, totalWidth, TrackRowHeight - 12f), laneColor);
+
+            var ownerKind = targetKind == SceneTransformCueTargetKind.Prop
+                ? PathSplineOwnerKind.Prop
+                : PathSplineOwnerKind.Character;
+            var splines = _project.GetPathSplines(ownerKind, ownerId);
+
+            foreach (var sp in splines)
+            {
+                var x0 = sp.StartTime * _pixelsPerSecond;
+                var w = MathF.Max(18f, sp.DurationSeconds * _pixelsPerSecond);
+                var isSelected = _selection.Kind == SequencerSelectionKind.PathSpline &&
+                                 _selection.TargetKind == targetKind &&
+                                 string.Equals(_selection.TrackId, ownerId, StringComparison.Ordinal) &&
+                                 string.Equals(_selection.ItemId, sp.PathId, StringComparison.Ordinal);
+
+                var baseFill = targetKind == SceneTransformCueTargetKind.Prop
+                    ? new Color(0.76f, 0.50f, 0.14f, sp.Enabled ? 0.90f : 0.35f)
+                    : new Color(0.14f, 0.58f, 0.46f, sp.Enabled ? 0.90f : 0.35f);
+                var rect = new Rect2(x0, yTop + 6f, w, TrackRowHeight - 12f);
+                DrawRect(rect, baseFill);
+                DrawRect(
+                    rect,
+                    isSelected ? palette.TimelineSelectionBorder : palette.BorderStrong,
+                    filled: false,
+                    width: isSelected ? 2f : 1f);
+
+                // Right-edge resize handle accent
+                DrawRect(
+                    new Rect2(rect.End.X - 4f, rect.Position.Y + 3f, 3f, rect.Size.Y - 6f),
+                    new Color(1f, 1f, 1f, 0.45f));
+
+                if (font is not null && w > 28f)
+                {
+                    var curveTag = sp.CurveKind switch
+                    {
+                        PathSplineCurveKind.CubicBezier => "Bezier",
+                        PathSplineCurveKind.Linear => "Linear",
+                        _ => "Catmull"
+                    };
+                    var loopTag = sp.LoopMode switch
+                    {
+                        PathLoopMode.Loop => " ↻",
+                        PathLoopMode.PingPong => " ⇄",
+                        _ => string.Empty
+                    };
+                    var label = $"{sp.EffectiveLabel} ({curveTag} · {sp.Waypoints.Count}pt){loopTag}";
+                    DrawString(
+                        font,
+                        new Vector2(x0 + 6f, yTop + 24f),
+                        label,
+                        HorizontalAlignment.Left,
+                        w - 14f,
                         11,
                         palette.TextOnAccent);
                 }

@@ -541,6 +541,10 @@ public sealed partial class TimelineSequencerPanel
                     HandleTransformCuesLaneClick(row.TransformTargetKind, row.TrackId, pos.X, clickedTime);
                     break;
 
+                case SequencerRowKind.PathSplines:
+                    HandlePathSplinesLaneClick(row.TransformTargetKind, row.TrackId, pos.X, clickedTime);
+                    break;
+
                 case SequencerRowKind.SyncGroup:
                     HandleSyncLaneClick(pos.X, clickedTime);
                     break;
@@ -761,6 +765,61 @@ public sealed partial class TimelineSequencerPanel
         {
             var labelLen = Math.Max(3, cue.EffectiveLabel.Length);
             return Math.Clamp(22f + (labelLen * 6.8f), 44f, 145f);
+        }
+
+        private void HandlePathSplinesLaneClick(SceneTransformCueTargetKind targetKind, string ownerId, float mouseX, float clickedTime)
+        {
+            if (_project is null)
+                return;
+
+            var ownerKind = targetKind == SceneTransformCueTargetKind.Prop
+                ? PathSplineOwnerKind.Prop
+                : PathSplineOwnerKind.Character;
+            var splines = _project.GetPathSplines(ownerKind, ownerId);
+            var hitPath = splines.LastOrDefault(s => clickedTime >= s.StartTime && clickedTime <= s.EndTime);
+            if (hitPath is not null)
+            {
+                SelectionRequested?.Invoke(new SequencerSelection(
+                    SequencerSelectionKind.PathSpline,
+                    TrackId: ownerId,
+                    ItemId: hitPath.PathId,
+                    TargetKind: targetKind));
+
+                var rightEdgePx = hitPath.EndTime * _pixelsPerSecond;
+                if (MathF.Abs(mouseX - rightEdgePx) <= 9f)
+                {
+                    _dragHasMoved = true;
+                    _pendingClickScrubTime = -1f;
+                    _dragOp = new DragOperation(
+                        DragMode.ResizePathSpline,
+                        ownerId,
+                        hitPath.PathId,
+                        mouseX,
+                        hitPath.StartTime,
+                        hitPath.DurationSeconds,
+                        targetKind);
+                }
+                else
+                {
+                    _dragHasMoved = false;
+                    _pendingClickScrubTime = clickedTime;
+                    _dragOp = new DragOperation(
+                        DragMode.MovePathSpline,
+                        ownerId,
+                        hitPath.PathId,
+                        mouseX,
+                        hitPath.StartTime,
+                        hitPath.DurationSeconds,
+                        targetKind);
+                }
+
+                return;
+            }
+
+            SelectionRequested?.Invoke(targetKind == SceneTransformCueTargetKind.Prop
+                ? new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: ownerId)
+                : new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: ownerId));
+            ScrubRequested?.Invoke(clickedTime);
         }
 
         private void HandleCharacterRagdollLaneClick(CompiledCharacterTrack cct, float mouseX, float clickedTime)
@@ -1036,6 +1095,38 @@ public sealed partial class TimelineSequencerPanel
                     break;
                 }
 
+                case DragMode.MovePathSpline:
+                {
+                    var ownerKind = _dragOp.TransformTargetKind == SceneTransformCueTargetKind.Prop
+                        ? PathSplineOwnerKind.Prop
+                        : PathSplineOwnerKind.Character;
+                    var sp = _project.TryGetPathSpline(ownerKind, _dragOp.TrackId, _dragOp.ItemId);
+                    if (sp is not null)
+                    {
+                        var newStart = ApplyMarkerSpanSnap(_dragOp.InitialStart + deltaSeconds, sp.DurationSeconds);
+                        if (MathF.Abs(newStart - sp.StartTime) > 0.005f)
+                            _history.Execute(new UpdatePathSplineCommand(_project, ownerKind, _dragOp.TrackId, sp with { StartTime = newStart }));
+                    }
+
+                    break;
+                }
+
+                case DragMode.ResizePathSpline:
+                {
+                    var ownerKind = _dragOp.TransformTargetKind == SceneTransformCueTargetKind.Prop
+                        ? PathSplineOwnerKind.Prop
+                        : PathSplineOwnerKind.Character;
+                    var sp = _project.TryGetPathSpline(ownerKind, _dragOp.TrackId, _dragOp.ItemId);
+                    if (sp is not null)
+                    {
+                        var newDur = ApplyMarkerEndResizeSnap(sp.StartTime, _dragOp.InitialDuration + deltaSeconds);
+                        if (MathF.Abs(newDur - sp.DurationSeconds) > 0.005f)
+                            _history.Execute(new UpdatePathSplineCommand(_project, ownerKind, _dragOp.TrackId, sp with { DurationSeconds = newDur }));
+                    }
+
+                    break;
+                }
+
                 case DragMode.ResizeSyncGroup:
                 {
                     var sync = _project.TryGetSyncGroup(_dragOp.ItemId);
@@ -1290,6 +1381,24 @@ public sealed partial class TimelineSequencerPanel
                     break;
                 }
 
+                case SequencerRowKind.PathSplines:
+                {
+                    var ownerKind = row.TransformTargetKind == SceneTransformCueTargetKind.Prop
+                        ? PathSplineOwnerKind.Prop
+                        : PathSplineOwnerKind.Character;
+                    var splines = _project.GetPathSplines(ownerKind, row.TrackId);
+                    var hitPath = splines.LastOrDefault(s => hoverTime >= s.StartTime && hoverTime <= s.EndTime);
+                    if (hitPath is not null)
+                    {
+                        MouseDefaultCursorShape = MathF.Abs(mouseX - (hitPath.EndTime * _pixelsPerSecond)) <= 9f
+                            ? CursorShape.Hsize
+                            : CursorShape.Move;
+                        return;
+                    }
+
+                    break;
+                }
+
                 case SequencerRowKind.SyncGroup:
                 {
                     var hitSync = _project.SyncGroups.LastOrDefault(s => hoverTime >= s.StartTime && hoverTime <= s.EndTime);
@@ -1369,6 +1478,8 @@ public sealed partial class TimelineSequencerPanel
             MoveCharacterRagdollSpan,
             ResizeCharacterRagdollSpan,
             MoveTransformCue,
+            MovePathSpline,
+            ResizePathSpline,
             MoveAudioClip,
             ResizeAudioClip,
             MoveTimelineMarker

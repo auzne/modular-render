@@ -20,6 +20,7 @@ public enum SequencerSelectionKind
     CharacterExpressionCue,
     CharacterRagdollSpan,
     TransformCue,
+    PathSpline,
     SceneProp,
     SceneScenery,
     SyncGroup,
@@ -116,6 +117,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         BuildScenerySection(root);
         BuildSyncSection(root);
         BuildTransformCueSection(root);
+        BuildPathSplineSection(root);
         BuildMarkerSection(root);
 
         WorkspaceDockHost.ApplyResponsiveSizing(root);
@@ -143,6 +145,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     public event Action<string>? AddCharacterExpressionCueRequested;
     public event Action<string>? AddCharacterRagdollSpanRequested;
     public event Action<SceneTransformCueTargetKind, string>? AddTransformCueRequested;
+    public event Action<PathSplineOwnerKind, string>? AddPathSplineRequested;
     public event Action<float>? JumpToTimeRequested;
     public event Action<string, string>? DetectBeatMarkersRequested;
     public event Action<string>? SelectTimelineMarkerRequested;
@@ -193,6 +196,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             _charExprCueBox.Visible = false;
             _ragdollBox.Visible = false;
             _transformCueBox.Visible = false;
+            _pathBox.Visible = false;
             _layerBox.Visible = false;
             _propBox.Visible = false;
             _sceneryBox.Visible = false;
@@ -229,6 +233,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
                     break;
                 case SequencerSelectionKind.TransformCue:
                     RefreshTransformCueInspector();
+                    break;
+                case SequencerSelectionKind.PathSpline:
+                    RefreshPathSplineInspector();
                     break;
                 case SequencerSelectionKind.SceneProp:
                     RefreshPropInspector();

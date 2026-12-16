@@ -104,6 +104,20 @@ public sealed partial class TimelineSequencerPanel
                 });
                 return true;
 
+            case SequencerSelectionKind.PathSpline when _selection.TrackId is string pOwnerId && _selection.ItemId is string pathId:
+            {
+                var ownerKind = _selection.TargetKind == SceneTransformCueTargetKind.Prop
+                    ? PathSplineOwnerKind.Prop
+                    : PathSplineOwnerKind.Character;
+                if (_project.TryGetPathSpline(ownerKind, pOwnerId, pathId) is null)
+                    return false;
+                _history.Execute(new RemovePathSplineCommand(_project, ownerKind, pOwnerId, pathId), allowMerge: false);
+                ApplySelection(ownerKind == PathSplineOwnerKind.Prop
+                    ? new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: pOwnerId)
+                    : new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: pOwnerId));
+                return true;
+            }
+
             case SequencerSelectionKind.AudioTrack when _selection.TrackId is string audTrackId:
                 if (!_project.AudioTracks.Any(t => string.Equals(t.TrackId, audTrackId, StringComparison.Ordinal)))
                     return false;
@@ -155,6 +169,14 @@ public sealed partial class TimelineSequencerPanel
 
             case SequencerSelectionKind.TransformCue when _selection.TrackId is string tOwnerId && _selection.ItemId is string tCueId:
                 return PromptRenameTransformCue(_selection.TargetKind, tOwnerId, tCueId);
+
+            case SequencerSelectionKind.PathSpline when _selection.TrackId is string pOwnerId && _selection.ItemId is string pathId:
+                return PromptRenamePathSpline(
+                    _selection.TargetKind == SceneTransformCueTargetKind.Prop
+                        ? PathSplineOwnerKind.Prop
+                        : PathSplineOwnerKind.Character,
+                    pOwnerId,
+                    pathId);
 
             case SequencerSelectionKind.SceneProp when _selection.ItemId is string propId:
                 return PromptRenameProp(propId);
@@ -661,14 +683,33 @@ public sealed partial class TimelineSequencerPanel
 
         var startTime = MathF.Round(MathF.Max(0f, timeSeconds), 2);
         var shotId = AllocateId("shot");
+        var duration = preset == DirectorShotPreset.DollyPath ? 4.0f : 2.5f;
+        MotionPathSpline? dollyPath = null;
+        if (preset == DirectorShotPreset.DollyPath)
+        {
+            var focus = new SceneVec3(0f, 1.25f, 0f);
+            if (!string.IsNullOrWhiteSpace(_activeCharacterTrackId) &&
+                _project.TryGetCharacterTrack(_activeCharacterTrackId) is CharacterTrack focusChar)
+            {
+                focus = focusChar.InitialTransform.Position + new SceneVec3(0f, 1.25f, 0f);
+            }
+
+            dollyPath = MotionPathSpline.CreateDefaultCameraDollyPath(
+                $"{shotId}_dolly",
+                focus,
+                startTime,
+                duration);
+        }
+
         var shot = new CameraShot
         {
             ShotId = shotId,
             StartTime = startTime,
-            DurationSeconds = 2.5f,
+            DurationSeconds = duration,
             Preset = preset,
             TargetCharacterTrackId = _activeCharacterTrackId,
-            TargetBone = CameraShot.GetDefaultTargetBone(preset)
+            TargetBone = CameraShot.GetDefaultTargetBone(preset),
+            DollyPath = dollyPath
         };
 
         _history.Execute(new AddCameraShotCommand(_project, shot), allowMerge: false);
@@ -1086,5 +1127,126 @@ public sealed partial class TimelineSequencerPanel
         ApplySelection(new SequencerSelection(SequencerSelectionKind.TimelineMarker, ItemId: toAdd[0].MarkerId));
         _canvas.QueueRedraw();
         StatusReported?.Invoke(Loc.Format("timeline.detect_beats_added", toAdd.Count, clip.Label), false);
+    }
+
+    private void AddPathSplineAtPlayhead()
+    {
+        if (_project is null || _isPlaybackLocked)
+            return;
+
+        if (_selection.Kind == SequencerSelectionKind.SceneProp && _selection.ItemId is string propId)
+        {
+            AddPathSplineAtTime(PathSplineOwnerKind.Prop, propId, _playbackTime);
+            return;
+        }
+
+        if (_selection.Kind == SequencerSelectionKind.PathSpline && _selection.TrackId is string pOwnerId)
+        {
+            var ownerKind = _selection.TargetKind == SceneTransformCueTargetKind.Prop
+                ? PathSplineOwnerKind.Prop
+                : PathSplineOwnerKind.Character;
+            AddPathSplineAtTime(ownerKind, pOwnerId, _playbackTime);
+            return;
+        }
+
+        if (_selection.Kind == SequencerSelectionKind.CameraShot)
+        {
+            AddCameraShotAtTime(DirectorShotPreset.DollyPath, _playbackTime);
+            return;
+        }
+
+        var charTrackId = _activeCharacterTrackId ?? _project.CharacterTracks.FirstOrDefault()?.TrackId;
+        if (!string.IsNullOrWhiteSpace(charTrackId))
+        {
+            AddPathSplineAtTime(PathSplineOwnerKind.Character, charTrackId, _playbackTime);
+            return;
+        }
+
+        var firstProp = _project.Props.FirstOrDefault();
+        if (firstProp is not null)
+        {
+            AddPathSplineAtTime(PathSplineOwnerKind.Prop, firstProp.PropId, _playbackTime);
+            return;
+        }
+
+        AddCameraShotAtTime(DirectorShotPreset.DollyPath, _playbackTime);
+    }
+
+    private void AddPathSplineAtTime(PathSplineOwnerKind ownerKind, string ownerId, float timeSeconds)
+    {
+        if (_project is null || _isPlaybackLocked)
+            return;
+
+        if (ownerKind == PathSplineOwnerKind.CameraShot)
+        {
+            AddCameraShotAtTime(DirectorShotPreset.DollyPath, timeSeconds);
+            return;
+        }
+
+        var evalSample = _inspector.EvaluationSampleProvider?.Invoke();
+        SceneTransform originTransform;
+        string defaultLabel;
+        IReadOnlyList<MotionPathSpline> existing;
+
+        if (ownerKind == PathSplineOwnerKind.Prop)
+        {
+            if (_project.TryGetProp(ownerId) is not SceneProp prop)
+                return;
+            existing = prop.PathSplines;
+            originTransform = evalSample is not null && evalSample.PropTransformsById.TryGetValue(ownerId, out var pt)
+                ? pt
+                : prop.Transform;
+            defaultLabel = Loc.Format("timeline.default_path_label", existing.Count + 1);
+        }
+        else
+        {
+            if (_project.TryGetCharacterTrack(ownerId) is not CharacterTrack ct)
+                return;
+            existing = ct.PathSplines;
+            originTransform = evalSample is not null && evalSample.CharactersByTrackId.TryGetValue(ownerId, out var cs)
+                ? cs.WorldTransform
+                : ct.InitialTransform;
+            defaultLabel = Loc.Format("timeline.default_path_label", existing.Count + 1);
+        }
+
+        var pathId = PathSplineEvaluator.AllocatePathId(existing);
+        var spline = MotionPathSpline.CreateDefaultActorPath(
+            pathId,
+            originTransform.Position,
+            originTransform.YawDegrees,
+            MathF.Round(MathF.Max(0f, timeSeconds), 2),
+            durationSeconds: 4.0f,
+            label: defaultLabel);
+
+        _history.Execute(new AddPathSplineCommand(_project, ownerKind, ownerId, spline), allowMerge: false);
+        ApplySelection(new SequencerSelection(
+            SequencerSelectionKind.PathSpline,
+            TrackId: ownerId,
+            ItemId: pathId,
+            TargetKind: ownerKind == PathSplineOwnerKind.Prop
+                ? SceneTransformCueTargetKind.Prop
+                : SceneTransformCueTargetKind.Character));
+        RebuildHeadersAndRows();
+        _canvas.GrabFocus();
+    }
+
+    private bool PromptRenamePathSpline(PathSplineOwnerKind ownerKind, string ownerId, string pathId)
+    {
+        if (_project?.TryGetPathSpline(ownerKind, ownerId, pathId) is not MotionPathSpline spline)
+            return false;
+
+        OpenRenameDialog(
+            Loc.T("context_menu.rename_path_title"),
+            spline.EffectiveLabel,
+            newName =>
+            {
+                if (_project?.TryGetPathSpline(ownerKind, ownerId, pathId) is MotionPathSpline cur)
+                {
+                    var trimmed = newName.Trim();
+                    if (!string.IsNullOrWhiteSpace(trimmed) && !string.Equals(cur.Label, trimmed, StringComparison.Ordinal))
+                        _history.Execute(new UpdatePathSplineCommand(_project, ownerKind, ownerId, cur with { Label = trimmed }), allowMerge: false);
+                }
+            });
+        return true;
     }
 }

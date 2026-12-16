@@ -18,7 +18,15 @@ public sealed partial class SequencerInspectorPanel
         DirectorShotPreset.OverTheShoulder,
         DirectorShotPreset.CloseUpPortrait,
         DirectorShotPreset.HeroOrbit,
+        DirectorShotPreset.DollyPath,
         DirectorShotPreset.ManualKeyframes
+    ];
+
+    private static readonly CameraDollyLookAtMode[] DollyLookAtOrder =
+    [
+        CameraDollyLookAtMode.TargetActor,
+        CameraDollyLookAtMode.PathTangent,
+        CameraDollyLookAtMode.FixedPoint
     ];
 
     private static readonly HumanoidBone[] TargetBoneOrder =
@@ -76,6 +84,12 @@ public sealed partial class SequencerInspectorPanel
     private OptionButton _camKfInterpOption = null!;
     private Button _captureKeyframeBtn = null!;
     private Button _clearKeyframesBtn = null!;
+    private VBoxContainer _camDollyBox = null!;
+    private OptionButton _camDollyLookAtOption = null!;
+    private VBoxContainer _camDollyLookPtBox = null!;
+    private SpinBox _camDollyLookXSpin = null!;
+    private SpinBox _camDollyLookYSpin = null!;
+    private SpinBox _camDollyLookZSpin = null!;
     private Button _deleteShotBtn = null!;
     private readonly List<string?> _camCharTrackIds = [];
 
@@ -236,6 +250,34 @@ public sealed partial class SequencerInspectorPanel
         _clearKeyframesBtn.Pressed += OnClearCameraKeyframesPressed;
         _camKeyframesBox.AddChild(_clearKeyframesBtn);
         _camBox.AddChild(_camKeyframesBox);
+
+        _camDollyBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        _camDollyBox.AddChild(new HSeparator());
+        _camDollyBox.AddChild(new Label
+        {
+            Text = Loc.T("sequencer_inspector.cam_dolly_header"),
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
+        });
+
+        _camDollyLookAtOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _camDollyLookAtOption.AddItem(Loc.T("sequencer_inspector.cam_dolly_look_actor"));
+        _camDollyLookAtOption.AddItem(Loc.T("sequencer_inspector.cam_dolly_look_tangent"));
+        _camDollyLookAtOption.AddItem(Loc.T("sequencer_inspector.cam_dolly_look_fixed"));
+        _camDollyLookAtOption.ItemSelected += _ => ApplyCameraShotFromUi();
+        _camDollyBox.AddChild(MakeRow(Loc.T("sequencer_inspector.cam_dolly_look_mode"), _camDollyLookAtOption));
+
+        _camDollyLookPtBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        _camDollyLookXSpin = new SpinBox { MinValue = -500.0, MaxValue = 500.0, Step = 0.05, Format = "%s m", AllowGreater = true, AllowLesser = true };
+        _camDollyLookYSpin = new SpinBox { MinValue = -500.0, MaxValue = 500.0, Step = 0.05, Format = "%s m", AllowGreater = true, AllowLesser = true };
+        _camDollyLookZSpin = new SpinBox { MinValue = -500.0, MaxValue = 500.0, Step = 0.05, Format = "%s m", AllowGreater = true, AllowLesser = true };
+        _camDollyLookXSpin.ValueChanged += _ => ApplyCameraShotFromUi();
+        _camDollyLookYSpin.ValueChanged += _ => ApplyCameraShotFromUi();
+        _camDollyLookZSpin.ValueChanged += _ => ApplyCameraShotFromUi();
+        _camDollyLookPtBox.AddChild(MakeRow("Look X", _camDollyLookXSpin));
+        _camDollyLookPtBox.AddChild(MakeRow("Look Y", _camDollyLookYSpin));
+        _camDollyLookPtBox.AddChild(MakeRow("Look Z", _camDollyLookZSpin));
+        _camDollyBox.AddChild(_camDollyLookPtBox);
+        _camBox.AddChild(_camDollyBox);
 
         _deleteShotBtn = new Button { Text = Loc.T("sequencer_inspector.delete_cam_shot") };
         _deleteShotBtn.Pressed += () =>
@@ -513,12 +555,15 @@ public sealed partial class SequencerInspectorPanel
         };
 
         var isManual = shot.Preset == DirectorShotPreset.ManualKeyframes;
-        _camTargetCharOption.Disabled = isManual;
-        _camTargetBoneOption.Disabled = isManual;
-        _camFramingOption.Disabled = isManual;
-        _camSmoothingSpin.Editable = !isManual;
+        var isDolly = shot.Preset == DirectorShotPreset.DollyPath;
+        var dollyTracksActor = isDolly && shot.DollyLookAtMode == CameraDollyLookAtMode.TargetActor;
+        _camTargetCharOption.Disabled = isManual || (isDolly && !dollyTracksActor);
+        _camTargetBoneOption.Disabled = isManual || (isDolly && !dollyTracksActor);
+        _camFramingOption.Disabled = isManual || (isDolly && shot.DollyLookAtMode == CameraDollyLookAtMode.PathTangent);
+        _camSmoothingSpin.Editable = !isManual && (!isDolly || dollyTracksActor);
         _camOrbitSpeedRow.Visible = shot.Preset == DirectorShotPreset.HeroOrbit;
         _camKeyframesBox.Visible = isManual;
+        _camDollyBox.Visible = isDolly;
 
         _camStartSpin.Value = shot.StartTime;
         _camDurationSpin.Value = shot.DurationSeconds;
@@ -536,6 +581,27 @@ public sealed partial class SequencerInspectorPanel
         _camDofCheck.ButtonPressed = shot.DepthOfFieldEnabled;
         _camKeyframesInfoLabel.Text = Loc.Format("sequencer_inspector.cam_keyframes_count", shot.Keyframes.Count);
         _clearKeyframesBtn.Disabled = shot.Keyframes.Count == 0;
+
+        if (isDolly)
+        {
+            var lookIdx = Array.IndexOf(DollyLookAtOrder, shot.DollyLookAtMode);
+            _camDollyLookAtOption.Selected = lookIdx >= 0 ? lookIdx : 0;
+            _camDollyLookPtBox.Visible = shot.DollyLookAtMode == CameraDollyLookAtMode.FixedPoint;
+            var lookPt = shot.DollyLookAtPoint ?? new SceneVec3(0f, 1.15f, 0f);
+            _camDollyLookXSpin.Value = lookPt.X;
+            _camDollyLookYSpin.Value = lookPt.Y;
+            _camDollyLookZSpin.Value = lookPt.Z;
+
+            if (shot.DollyPath is MotionPathSpline dollySpline)
+            {
+                PopulatePathSplineSection(
+                    PathSplineOwnerKind.CameraShot,
+                    shot.ShotId,
+                    dollySpline,
+                    effectiveDuration: shot.DurationSeconds,
+                    isCameraDolly: true);
+            }
+        }
     }
 
     private void RefreshEnvironmentInspector()
@@ -653,6 +719,28 @@ public sealed partial class SequencerInspectorPanel
             _ => FramingRuleOfThirds.Center
         };
 
+        var dollyMode = DollyLookAtOrder[Math.Clamp(_camDollyLookAtOption.Selected, 0, DollyLookAtOrder.Length - 1)];
+        MotionPathSpline? dollyPath = existing.DollyPath;
+        if (preset == DirectorShotPreset.DollyPath && (dollyPath is null || dollyPath.Waypoints.Count < 2))
+        {
+            var focus = new SceneVec3(0f, 1.25f, 0f);
+            if (!string.IsNullOrWhiteSpace(targetCharId) &&
+                _project.TryGetCharacterTrack(targetCharId) is CharacterTrack focusChar)
+            {
+                focus = focusChar.InitialTransform.Position + new SceneVec3(0f, 1.25f, 0f);
+            }
+
+            dollyPath = MotionPathSpline.CreateDefaultCameraDollyPath(
+                $"{existing.ShotId}_dolly",
+                focus,
+                (float)_camStartSpin.Value,
+                (float)_camDurationSpin.Value);
+        }
+
+        SceneVec3? dollyLookPt = dollyMode == CameraDollyLookAtMode.FixedPoint
+            ? new SceneVec3((float)_camDollyLookXSpin.Value, (float)_camDollyLookYSpin.Value, (float)_camDollyLookZSpin.Value)
+            : existing.DollyLookAtPoint;
+
         var updated = existing with
         {
             Preset = preset,
@@ -665,7 +753,10 @@ public sealed partial class SequencerInspectorPanel
             OrbitSpeedDegreesPerSecond = (float)_camOrbitSpeedSpin.Value,
             FovDegreesOverride = _camFovOverrideCheck.ButtonPressed ? (float)_camFovSpin.Value : null,
             DistanceOverride = _camDistOverrideCheck.ButtonPressed ? (float)_camDistSpin.Value : null,
-            DepthOfFieldEnabled = _camDofCheck.ButtonPressed
+            DepthOfFieldEnabled = _camDofCheck.ButtonPressed,
+            DollyPath = dollyPath,
+            DollyLookAtMode = dollyMode,
+            DollyLookAtPoint = dollyLookPt
         };
 
         if (updated != existing)

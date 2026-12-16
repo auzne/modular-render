@@ -232,6 +232,18 @@ public sealed partial class SequencerInspectorPanel
         };
         _charBox.AddChild(_charAddTransformCueBtn);
 
+        var charAddPathBtn = new Button
+        {
+            Text = Loc.T("sequencer_inspector.add_motion_path"),
+            TooltipText = Loc.T("sequencer_inspector.add_motion_path_char_tooltip")
+        };
+        charAddPathBtn.Pressed += () =>
+        {
+            if (_project is not null && _selection.TrackId is string tid)
+                AddPathSplineRequested?.Invoke(PathSplineOwnerKind.Character, tid);
+        };
+        _charBox.AddChild(charAddPathBtn);
+
         var charFlagsRow1 = new HBoxContainer();
         _charLoopCheck = new CheckBox { Text = Loc.T("sequencer_inspector.char_loop"), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _charLoopCheck.Toggled += _ => ApplyCharacterFromUi();

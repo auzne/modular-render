@@ -195,6 +195,18 @@ public sealed partial class SequencerInspectorPanel
         };
         _propBox.AddChild(_propAddTransformCueBtn);
 
+        var propAddPathBtn = new Button
+        {
+            Text = Loc.T("sequencer_inspector.add_motion_path"),
+            TooltipText = Loc.T("sequencer_inspector.add_motion_path_prop_tooltip")
+        };
+        propAddPathBtn.Pressed += () =>
+        {
+            if (_project is not null && _selection.ItemId is string pid)
+                AddPathSplineRequested?.Invoke(PathSplineOwnerKind.Prop, pid);
+        };
+        _propBox.AddChild(propAddPathBtn);
+
         _propSeatHeightSpin = new SpinBox { MinValue = 0.22, MaxValue = 1.15, Step = 0.02, Value = 0.46, Format = "%s m" };
         _propSeatHeightSpin.ValueChanged += _ => ApplyPropFromUi();
         _propSeatHeightRow = MakeRow(Loc.T("sequencer_inspector.prop_seat_height"), _propSeatHeightSpin);

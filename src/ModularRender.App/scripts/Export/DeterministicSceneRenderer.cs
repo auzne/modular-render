@@ -54,6 +54,7 @@ public sealed class DeterministicSceneRenderer
     private readonly PropStageController? _propStage;
     private readonly SceneryStageController? _sceneryStage;
     private readonly SelectionHighlightController? _selectionHighlight;
+    private readonly PathSplineViewportController? _pathSplineViewport;
     private readonly CustomShaderStageController? _customShaderStage;
     private readonly Func<SceneProject>? _getProject;
 
@@ -69,7 +70,8 @@ public sealed class DeterministicSceneRenderer
         SelectionHighlightController? selectionHighlight = null,
         SceneryStageController? sceneryStage = null,
         CustomShaderStageController? customShaderStage = null,
-        Func<SceneProject>? getProject = null)
+        Func<SceneProject>? getProject = null,
+        PathSplineViewportController? pathSplineViewport = null)
     {
         _hostNode = hostNode ?? throw new ArgumentNullException(nameof(hostNode));
         _sourceSceneViewport = sourceSceneViewport ?? throw new ArgumentNullException(nameof(sourceSceneViewport));
@@ -81,6 +83,7 @@ public sealed class DeterministicSceneRenderer
         _propStage = propStage;
         _sceneryStage = sceneryStage;
         _selectionHighlight = selectionHighlight;
+        _pathSplineViewport = pathSplineViewport;
         _customShaderStage = customShaderStage;
         _getProject = getProject;
     }
@@ -121,6 +124,7 @@ public sealed class DeterministicSceneRenderer
         var priorGhostsEnabled = _transitionGhosts?.Enabled ?? false;
         var priorPropGizmos = _propStage?.ShowAnchorGizmos ?? false;
         var priorSelectionHighlight = _selectionHighlight?.Enabled ?? false;
+        var priorPathSplines = _pathSplineViewport?.Enabled ?? false;
         var liftedRenderCap = false;
         var priorMaxFps = 0;
         var priorVsyncMode = DisplayServer.VSyncMode.Enabled;
@@ -157,6 +161,9 @@ public sealed class DeterministicSceneRenderer
 
             if (_selectionHighlight is not null)
                 _selectionHighlight.Enabled = false;
+
+            if (_pathSplineViewport is not null)
+                _pathSplineViewport.Enabled = false;
 
             if (settings.IsVideo)
             {
@@ -446,6 +453,8 @@ public sealed class DeterministicSceneRenderer
                 _propStage.ShowAnchorGizmos = priorPropGizmos;
             if (_selectionHighlight is not null)
                 _selectionHighlight.Enabled = priorSelectionHighlight;
+            if (_pathSplineViewport is not null)
+                _pathSplineViewport.Enabled = priorPathSplines;
 
             if (liftedRenderCap)
             {

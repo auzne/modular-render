@@ -94,6 +94,9 @@ public static class DirectorAssistSolver
         if (shot.Preset == DirectorShotPreset.ManualKeyframes)
             return EvaluateManualKeyframes(shot, sceneTimeSeconds, isTrackEnabled);
 
+        if (shot.Preset == DirectorShotPreset.DollyPath)
+            return EvaluateDollyPathShot(shot, sceneTimeSeconds, targetAnchors, historicalAnchorSampler, isTrackEnabled, discontinuityBoundaryTime);
+
         var dampedAnchors = ComputeIntraShotSmoothedAnchors(
             shot,
             sceneTimeSeconds,
@@ -406,6 +409,79 @@ public static class DirectorAssistSolver
             RollDegrees = kf.RollDegrees,
             DepthOfFieldEnabled = shot.DepthOfFieldEnabled,
             FocusDistance = focusDist
+        };
+    }
+
+    private static EvaluatedCameraState EvaluateDollyPathShot(
+        CameraShot shot,
+        float sceneTimeSeconds,
+        CharacterBoneAnchors targetAnchors,
+        Func<float, CharacterBoneAnchors>? historicalAnchorSampler,
+        bool isTrackEnabled,
+        float? discontinuityBoundaryTime)
+    {
+        var dampedAnchors = ComputeIntraShotSmoothedAnchors(
+            shot,
+            sceneTimeSeconds,
+            targetAnchors,
+            historicalAnchorSampler,
+            discontinuityBoundaryTime);
+
+        var boneTarget = dampedAnchors.GetBoneWorldPosition(shot.TargetBone);
+        var spline = shot.DollyPath is { Waypoints.Count: >= 2 } existing
+            ? existing
+            : MotionPathSpline.CreateDefaultCameraDollyPath(
+                $"{shot.ShotId}_dolly",
+                boneTarget,
+                shot.StartTime,
+                shot.DurationSeconds);
+
+        var sample = PathSplineEvaluator.EvaluateAtTime(
+            spline,
+            sceneTimeSeconds,
+            overrideStartTime: shot.StartTime,
+            overrideDuration: shot.DurationSeconds);
+
+        var cameraPos = sample.Position;
+        var fov = shot.FovDegreesOverride ?? 45f;
+
+        SceneVec3 rawLookAt;
+        switch (shot.DollyLookAtMode)
+        {
+            case CameraDollyLookAtMode.PathTangent:
+                rawLookAt = cameraPos + (sample.Tangent.Length > 1e-4f
+                    ? sample.Tangent.Normalized() * 3.0f
+                    : new SceneVec3(0f, 0f, -3.0f));
+                break;
+
+            case CameraDollyLookAtMode.FixedPoint:
+                rawLookAt = shot.DollyLookAtPoint ?? new SceneVec3(0f, 1.15f, 0f);
+                break;
+
+            default: // TargetActor
+                rawLookAt = boneTarget;
+                break;
+        }
+
+        var subjectDist = MathF.Max(0.25f, SceneVec3.Distance(cameraPos, rawLookAt));
+        var framedLookAt = shot.DollyLookAtMode == CameraDollyLookAtMode.PathTangent
+            ? rawLookAt
+            : ApplyRuleOfThirdsFraming(cameraPos, rawLookAt, subjectDist, fov, shot.Framing);
+
+        return new EvaluatedCameraState
+        {
+            IsTrackEnabled = isTrackEnabled,
+            HasActiveShot = true,
+            ActiveShotId = shot.ShotId,
+            Preset = DirectorShotPreset.DollyPath,
+            TargetCharacterTrackId = shot.TargetCharacterTrackId,
+            TargetBone = shot.TargetBone,
+            Position = cameraPos,
+            LookAtTarget = framedLookAt,
+            FovDegrees = fov,
+            RollDegrees = sample.RollDegrees,
+            DepthOfFieldEnabled = shot.DepthOfFieldEnabled,
+            FocusDistance = subjectDist
         };
     }
 }

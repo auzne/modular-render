@@ -296,6 +296,21 @@ public sealed record CompiledCharacterTrack
                 sceneTimeSeconds);
         }
 
+        if (PathSplineEvaluator.TryEvaluateTrackPaths(
+                Track.PathSplines,
+                worldTransform,
+                sceneTimeSeconds,
+                out var pathTransform,
+                out var govSpline,
+                out _))
+        {
+            worldTransform = CompiledTimeline.ApplyPostPathTransformCues(
+                pathTransform,
+                Track.TransformCues,
+                govSpline!,
+                sceneTimeSeconds);
+        }
+
         return new EvaluatedCharacterState
         {
             TrackId = Track.TrackId,
@@ -611,8 +626,21 @@ public sealed record CompiledTimeline
             {
                 var prop = Props[p];
                 var evalT = TransformCueEvaluator.EvaluateStaticTransform(prop.Transform, prop.TransformCues, clampedTime);
+                var mutated = prop.TransformCues is { Count: > 0 };
+                if (PathSplineEvaluator.TryEvaluateTrackPaths(
+                        prop.PathSplines,
+                        evalT,
+                        clampedTime,
+                        out var propPathT,
+                        out var propGovSpline,
+                        out _))
+                {
+                    evalT = ApplyPostPathTransformCues(propPathT, prop.TransformCues, propGovSpline!, clampedTime);
+                    mutated = true;
+                }
+
                 propTransformsById[prop.PropId] = evalT;
-                propsById[prop.PropId] = prop.TransformCues is { Count: > 0 } ? prop with { Transform = evalT } : prop;
+                propsById[prop.PropId] = mutated ? prop with { Transform = evalT } : prop;
             }
         }
 
@@ -810,6 +838,49 @@ public sealed record CompiledTimeline
         }
 
         return active;
+    }
+
+    internal static SceneTransform ApplyPostPathTransformCues(
+        SceneTransform pathTransform,
+        IReadOnlyList<SceneTransformCue>? cues,
+        MotionPathSpline govSpline,
+        float sceneTimeSeconds)
+    {
+        if (cues is null || cues.Count == 0 ||
+            govSpline.LoopMode != PathLoopMode.HoldEnd ||
+            sceneTimeSeconds <= govSpline.EndTime + 1e-5f)
+        {
+            return pathTransform;
+        }
+
+        var pos = pathTransform.Position;
+        var pitch = pathTransform.PitchDegrees;
+        var yaw = pathTransform.YawDegrees;
+        var roll = pathTransform.RollDegrees;
+        var scale = pathTransform.Scale;
+
+        var ordered = TransformCueEvaluator.OrderCues(cues);
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var cue = ordered[i];
+            if (cue.StartTime <= govSpline.EndTime + 1e-5f)
+                continue;
+            if (cue.StartTime > sceneTimeSeconds + 1e-5f)
+                break;
+
+            if (cue.Position is SceneVec3 p)
+                pos = p;
+            if (cue.PitchDegrees is float px && float.IsFinite(px))
+                pitch = px;
+            if (cue.YawDegrees is float y && float.IsFinite(y))
+                yaw = y;
+            if (cue.RollDegrees is float rz && float.IsFinite(rz))
+                roll = rz;
+            if (cue.Scale is float s && float.IsFinite(s) && s > 0f)
+                scale = s;
+        }
+
+        return new SceneTransform(pos, yaw, scale, pitch, roll);
     }
 
     private static (bool HasMove, bool HasYaw) HasTransformCueChannelInWindow(
@@ -1483,6 +1554,15 @@ public static class TimelineCompiler
                 foreach (var tc in ct.TransformCues)
                     maxEndTime = MathF.Max(maxEndTime, tc.StartTime + 0.25f);
             }
+
+            if (ct.PathSplines is { Count: > 0 })
+            {
+                foreach (var sp in ct.PathSplines)
+                {
+                    if (sp.Enabled)
+                        maxEndTime = MathF.Max(maxEndTime, sp.EndTime);
+                }
+            }
         }
 
         foreach (var prop in project.Props)
@@ -1491,6 +1571,15 @@ public static class TimelineCompiler
             {
                 foreach (var tc in prop.TransformCues)
                     maxEndTime = MathF.Max(maxEndTime, tc.StartTime + 0.25f);
+            }
+
+            if (prop.PathSplines is { Count: > 0 })
+            {
+                foreach (var sp in prop.PathSplines)
+                {
+                    if (sp.Enabled)
+                        maxEndTime = MathF.Max(maxEndTime, sp.EndTime);
+                }
             }
         }
 

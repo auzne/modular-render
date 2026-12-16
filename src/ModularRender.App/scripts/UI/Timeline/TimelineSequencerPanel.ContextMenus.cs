@@ -45,6 +45,7 @@ public sealed partial class TimelineSequencerPanel
         AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameCharacterTrack(trackId));
         AddContextItem(ref id, Loc.T("context_menu.add_layer"), () => AppendTimelineLayer(trackId));
         AddContextItem(ref id, Loc.T("context_menu.add_expr_cue_playhead"), () => AddCharacterExpressionCueAtTime(trackId, _playbackTime));
+        AddContextItem(ref id, Loc.T("context_menu.add_path_playhead"), () => AddPathSplineAtTime(PathSplineOwnerKind.Character, trackId, _playbackTime));
         AddContextItem(ref id, "Add Ragdoll Span at Playhead", () => AddCharacterRagdollSpanAtTime(trackId, _playbackTime));
         AddContextItem(ref id, Loc.T("context_menu.toggle_visibility"), () =>
         {
@@ -102,6 +103,7 @@ public sealed partial class TimelineSequencerPanel
 
         BeginContextMenu(out var id);
         AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameProp(propId));
+        AddContextItem(ref id, Loc.T("context_menu.add_path_playhead"), () => AddPathSplineAtTime(PathSplineOwnerKind.Prop, propId, _playbackTime));
         AddContextItem(ref id, Loc.T("context_menu.toggle_visibility"), () =>
         {
             if (_project.TryGetProp(propId) is SceneProp cur)
@@ -226,6 +228,7 @@ public sealed partial class TimelineSequencerPanel
 
                 AddContextItem(ref id, Loc.T("context_menu.add_layer"), () => AppendTimelineLayer(trackId));
                 AddContextItem(ref id, Loc.T("context_menu.add_expr_cue_here"), () => AddCharacterExpressionCueAtTime(trackId, _contextClickTime));
+                AddContextItem(ref id, Loc.T("context_menu.add_path_here"), () => AddPathSplineAtTime(PathSplineOwnerKind.Character, trackId, _contextClickTime));
                 AddContextItem(ref id, "Add Part / Physics Cue Here", () => AddCharacterStateCueAtTime(trackId, _contextClickTime));
                 AddContextItem(ref id, "Add Ragdoll Span Here", () => AddCharacterRagdollSpanAtTime(trackId, _contextClickTime));
 
@@ -281,6 +284,7 @@ public sealed partial class TimelineSequencerPanel
                 AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameCharacterTrack(trackId));
                 AddContextItem(ref id, Loc.T("context_menu.add_layer"), () => AppendTimelineLayer(trackId));
                 AddContextItem(ref id, Loc.T("context_menu.add_expr_cue_here"), () => AddCharacterExpressionCueAtTime(trackId, _contextClickTime));
+                AddContextItem(ref id, Loc.T("context_menu.add_path_here"), () => AddPathSplineAtTime(PathSplineOwnerKind.Character, trackId, _contextClickTime));
                 AddContextItem(ref id, "Add Part / Physics Cue Here", () => AddCharacterStateCueAtTime(trackId, _contextClickTime));
                 AddContextItem(ref id, "Add Ragdoll Span Here", () => AddCharacterRagdollSpanAtTime(trackId, _contextClickTime));
                 AddContextItem(ref id, Loc.T("context_menu.toggle_visibility"), () =>
@@ -376,6 +380,36 @@ public sealed partial class TimelineSequencerPanel
                 }
 
                 AddContextItem(ref id, "Add Transform Cue Here", () => AddTransformCueAtTime(kind, ownerId, _contextClickTime));
+                break;
+            }
+
+            case SequencerRowKind.PathSplines:
+            {
+                var ownerId = row.TrackId;
+                var ownerKind = row.TransformTargetKind == SceneTransformCueTargetKind.Prop
+                    ? PathSplineOwnerKind.Prop
+                    : PathSplineOwnerKind.Character;
+                var splines = _project.GetPathSplines(ownerKind, ownerId);
+                var hitPath = splines.LastOrDefault(s => _contextClickTime >= s.StartTime && _contextClickTime <= s.EndTime);
+                if (hitPath is not null)
+                {
+                    AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenamePathSpline(ownerKind, ownerId, hitPath.PathId));
+                    AddContextItem(
+                        ref id,
+                        hitPath.Enabled ? Loc.T("context_menu.disable_path") : Loc.T("context_menu.enable_path"),
+                        () =>
+                        {
+                            if (_project.TryGetPathSpline(ownerKind, ownerId, hitPath.PathId) is MotionPathSpline cur)
+                                _history.Execute(new UpdatePathSplineCommand(_project, ownerKind, ownerId, cur with { Enabled = !cur.Enabled }), allowMerge: false);
+                        });
+                    AddContextItem(ref id, Loc.T("context_menu.delete_path"), () =>
+                    {
+                        _history.Execute(new RemovePathSplineCommand(_project, ownerKind, ownerId, hitPath.PathId), allowMerge: false);
+                    });
+                    _contextMenu.AddSeparator();
+                }
+
+                AddContextItem(ref id, Loc.T("context_menu.add_path_here"), () => AddPathSplineAtTime(ownerKind, ownerId, _contextClickTime));
                 break;
             }
 

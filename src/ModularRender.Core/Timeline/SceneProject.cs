@@ -1383,6 +1383,152 @@ public sealed class SceneProject
         }
     }
 
+    // --- 3D Viewport Motion Path Splines (Characters, Props & Camera Dolly) ---
+
+    public IReadOnlyList<MotionPathSpline> GetPathSplines(PathSplineOwnerKind ownerKind, string ownerId)
+    {
+        return ownerKind switch
+        {
+            PathSplineOwnerKind.Character => TryGetCharacterTrack(ownerId)?.PathSplines ?? [],
+            PathSplineOwnerKind.Prop => TryGetProp(ownerId)?.PathSplines ?? [],
+            PathSplineOwnerKind.CameraShot => CameraTrack.Shots
+                .FirstOrDefault(s => string.Equals(s.ShotId, ownerId, StringComparison.Ordinal))?.DollyPath is MotionPathSpline dp
+                ? [dp]
+                : [],
+            _ => []
+        };
+    }
+
+    public MotionPathSpline? TryGetPathSpline(PathSplineOwnerKind ownerKind, string ownerId, string? pathId = null)
+    {
+        var list = GetPathSplines(ownerKind, ownerId);
+        if (list.Count == 0)
+            return null;
+        if (string.IsNullOrWhiteSpace(pathId))
+            return list[0];
+
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (string.Equals(list[i].PathId, pathId, StringComparison.Ordinal))
+                return list[i];
+        }
+
+        return null;
+    }
+
+    public void AddPathSpline(PathSplineOwnerKind ownerKind, string ownerId, MotionPathSpline spline)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentNullException.ThrowIfNull(spline);
+        ArgumentException.ThrowIfNullOrWhiteSpace(spline.PathId);
+
+        if (ownerKind == PathSplineOwnerKind.CameraShot)
+        {
+            var shot = CameraTrack.Shots.FirstOrDefault(s => string.Equals(s.ShotId, ownerId, StringComparison.Ordinal))
+                ?? throw new KeyNotFoundException($"CameraShot '{ownerId}' does not exist in project '{ProjectId}'.");
+            UpdateCameraShot(shot with { DollyPath = spline });
+            return;
+        }
+
+        var existing = GetPathSplines(ownerKind, ownerId);
+        if (existing.Any(p => string.Equals(p.PathId, spline.PathId, StringComparison.Ordinal)))
+            throw new InvalidOperationException($"MotionPathSpline '{spline.PathId}' already exists on {ownerKind} '{ownerId}'.");
+
+        var next = PathSplineEvaluator.OrderSplines(existing.Append(spline).ToArray());
+        SetPathSplines(ownerKind, ownerId, next);
+    }
+
+    public MotionPathSpline UpdatePathSpline(PathSplineOwnerKind ownerKind, string ownerId, MotionPathSpline updated)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentNullException.ThrowIfNull(updated);
+        ArgumentException.ThrowIfNullOrWhiteSpace(updated.PathId);
+
+        if (ownerKind == PathSplineOwnerKind.CameraShot)
+        {
+            var shot = CameraTrack.Shots.FirstOrDefault(s => string.Equals(s.ShotId, ownerId, StringComparison.Ordinal))
+                ?? throw new KeyNotFoundException($"CameraShot '{ownerId}' does not exist in project '{ProjectId}'.");
+            var prevDolly = shot.DollyPath ?? updated;
+            UpdateCameraShot(shot with { DollyPath = updated });
+            return prevDolly;
+        }
+
+        var existing = GetPathSplines(ownerKind, ownerId);
+        var previous = existing.FirstOrDefault(p => string.Equals(p.PathId, updated.PathId, StringComparison.Ordinal))
+            ?? throw new KeyNotFoundException($"MotionPathSpline '{updated.PathId}' does not exist on {ownerKind} '{ownerId}'.");
+
+        var next = PathSplineEvaluator.OrderSplines(
+            existing.Select(p => string.Equals(p.PathId, updated.PathId, StringComparison.Ordinal) ? updated : p).ToArray());
+        SetPathSplines(ownerKind, ownerId, next);
+        return previous;
+    }
+
+    public MotionPathSpline RemovePathSpline(PathSplineOwnerKind ownerKind, string ownerId, string pathId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(pathId);
+
+        if (ownerKind == PathSplineOwnerKind.CameraShot)
+        {
+            var shot = CameraTrack.Shots.FirstOrDefault(s => string.Equals(s.ShotId, ownerId, StringComparison.Ordinal))
+                ?? throw new KeyNotFoundException($"CameraShot '{ownerId}' does not exist in project '{ProjectId}'.");
+            var existingDolly = shot.DollyPath
+                ?? throw new KeyNotFoundException($"CameraShot '{ownerId}' does not have a DollyPath.");
+            UpdateCameraShot(shot with { DollyPath = null });
+            return existingDolly;
+        }
+
+        var existing = GetPathSplines(ownerKind, ownerId);
+        var removed = existing.FirstOrDefault(p => string.Equals(p.PathId, pathId, StringComparison.Ordinal))
+            ?? throw new KeyNotFoundException($"MotionPathSpline '{pathId}' does not exist on {ownerKind} '{ownerId}'.");
+
+        var next = existing.Where(p => !string.Equals(p.PathId, pathId, StringComparison.Ordinal)).ToArray();
+        SetPathSplines(ownerKind, ownerId, next);
+        return removed;
+    }
+
+    public IReadOnlyList<MotionPathSpline> SetPathSplines(
+        PathSplineOwnerKind ownerKind,
+        string ownerId,
+        IReadOnlyList<MotionPathSpline> newSplines)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        var ordered = PathSplineEvaluator.OrderSplines(newSplines);
+
+        switch (ownerKind)
+        {
+            case PathSplineOwnerKind.Character:
+            {
+                var track = TryGetCharacterTrack(ownerId)
+                    ?? throw new KeyNotFoundException($"CharacterTrack '{ownerId}' does not exist in project '{ProjectId}'.");
+                var prev = track.PathSplines ?? [];
+                UpdateCharacterTrack(track with { PathSplines = ordered });
+                return prev;
+            }
+
+            case PathSplineOwnerKind.Prop:
+            {
+                var prop = TryGetProp(ownerId)
+                    ?? throw new KeyNotFoundException($"SceneProp '{ownerId}' does not exist in project '{ProjectId}'.");
+                var prev = prop.PathSplines ?? [];
+                UpdateProp(prop with { PathSplines = ordered });
+                return prev;
+            }
+
+            case PathSplineOwnerKind.CameraShot:
+            {
+                var shot = CameraTrack.Shots.FirstOrDefault(s => string.Equals(s.ShotId, ownerId, StringComparison.Ordinal))
+                    ?? throw new KeyNotFoundException($"CameraShot '{ownerId}' does not exist in project '{ProjectId}'.");
+                var prev = shot.DollyPath is MotionPathSpline dp ? new[] { dp } : [];
+                UpdateCameraShot(shot with { DollyPath = ordered.Count > 0 ? ordered[0] : null });
+                return prev;
+            }
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(ownerKind));
+        }
+    }
+
     public string ToJson() => JsonSerializer.Serialize(ToSnapshot(), JsonOptions);
 
     public static SceneProject FromJson(string json)

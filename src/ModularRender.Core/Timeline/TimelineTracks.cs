@@ -20,7 +20,8 @@ public enum DirectorShotPreset
     MediumTracking,
     OverTheShoulder,
     CloseUpPortrait,
-    HeroOrbit
+    HeroOrbit,
+    DollyPath
 }
 
 /// <summary>
@@ -417,6 +418,13 @@ public sealed record CharacterTrack
     public IReadOnlyList<CharacterExpressionCue> ExpressionCues { get; init; } = [];
 
     /// <summary>
+    /// Optional 3D viewport Bezier/Catmull-Rom motion path splines driving character movement along custom
+    /// curves with ease-in/out speed curves (ideal for <c>in_place</c> locomotion).
+    /// </summary>
+    [JsonPropertyName("path_splines")]
+    public IReadOnlyList<MotionPathSpline> PathSplines { get; init; } = [];
+
+    /// <summary>
     /// Returns the ordered timelines for this character (index <c>0</c> = highest priority).
     /// Synthesizes a single Timeline 0 from the legacy scalar fields when <see cref="Timelines"/> is empty.
     /// </summary>
@@ -515,6 +523,18 @@ public sealed record CharacterTrack
             }
         }
 
+        if (PathSplines is { Count: > 0 })
+        {
+            var seenPathIds = new HashSet<string>(StringComparer.Ordinal);
+            for (var i = 0; i < PathSplines.Count; i++)
+            {
+                var path = PathSplines[i];
+                if (!string.IsNullOrWhiteSpace(path.PathId) && !seenPathIds.Add(path.PathId))
+                    errors.Add($"CharacterTrack '{TrackId}' contains duplicate path_id '{path.PathId}'.");
+                errors.AddRange(path.Validate($"CharacterTrack '{TrackId}'"));
+            }
+        }
+
         return errors;
     }
 }
@@ -610,6 +630,26 @@ public sealed record CameraShot
     [JsonPropertyName("keyframes")]
     public IReadOnlyList<CameraKeyframe> Keyframes { get; init; } = [];
 
+    /// <summary>
+    /// Optional 3D Bezier/Catmull-Rom dolly/crane camera path evaluated when <see cref="Preset"/> is
+    /// <see cref="DirectorShotPreset.DollyPath"/>. Timing follows this shot's <see cref="StartTime"/> and <see cref="DurationSeconds"/>.
+    /// </summary>
+    [JsonPropertyName("dolly_path")]
+    public MotionPathSpline? DollyPath { get; init; }
+
+    /// <summary>
+    /// Look-at target policy used when <see cref="Preset"/> is <see cref="DirectorShotPreset.DollyPath"/>.
+    /// </summary>
+    [JsonPropertyName("dolly_look_at_mode")]
+    public CameraDollyLookAtMode DollyLookAtMode { get; init; } = CameraDollyLookAtMode.TargetActor;
+
+    /// <summary>
+    /// World-space target point used when <see cref="Preset"/> is <see cref="DirectorShotPreset.DollyPath"/>
+    /// and <see cref="DollyLookAtMode"/> is <see cref="CameraDollyLookAtMode.FixedPoint"/>.
+    /// </summary>
+    [JsonPropertyName("dolly_look_at_point")]
+    public SceneVec3? DollyLookAtPoint { get; init; }
+
     [JsonIgnore]
     public float EndTime => StartTime + DurationSeconds;
 
@@ -632,6 +672,7 @@ public sealed record CameraShot
         DirectorShotPreset.OverTheShoulder => "Over-the-Shoulder",
         DirectorShotPreset.CloseUpPortrait => "Close-Up Portrait",
         DirectorShotPreset.HeroOrbit => "Hero Orbit",
+        DirectorShotPreset.DollyPath => "Dolly / Crane Path",
         _ => "Manual Keyframes"
     };
 
@@ -656,6 +697,9 @@ public sealed record CameraShot
             foreach (var kfErr in Keyframes[i].Validate())
                 errors.Add($"CameraShot '{ShotId}' keyframe[{i}]: {kfErr}");
         }
+
+        if (DollyPath is not null)
+            errors.AddRange(DollyPath.Validate($"CameraShot '{ShotId}'"));
 
         return errors;
     }
