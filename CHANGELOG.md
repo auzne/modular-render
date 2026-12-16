@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added a **Crash Recovery** warning prompt in `ProjectLauncherOverlay` (shown automatically on startup whenever unexpected-exit backups are detected, even if Startup Launcher is disabled) with per-session rolling snapshot selection, 1-click **Recover**, **Discard**, and **Discard All**, keeping recovered projects marked dirty so `Ctrl+S` saves back to the original `.mrender` archive (or prompts Save As for unsaved scenes).
   - Maintained 100% `en`/`pt-BR` localization parity and added 5 new unit tests (`AutoSaveManagerTests` + legacy `AppSettings` backward-compatibility test).
 
+### Fixed
+- **Transport Bar & Top Bar Button Bottom Clipping (`MainWorkspace.Initialization`)**: Synced the clipped `controlsHost` / `leftSlot` vertical minimum height dynamically to the inner `HBoxContainer`'s combined minimum height (`>= 34px` on Transport Bar, `>= 32px` on Top Bar) and increased Transport Bar row spacing (`4px -> 6px`) so the `Play`, `Restart`, and `Cam` buttons are no longer clipped at the bottom against the status readout line.
+
 ## [1.0.0] - 2026-12-15
 
 ### Added

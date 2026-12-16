@@ -766,7 +766,7 @@ public partial class MainWorkspace
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(120f, 28f),
+            CustomMinimumSize = new Vector2(120f, 32f),
             ClipContents = true,
             MouseFilter = MouseFilterEnum.Pass
         };
@@ -781,6 +781,12 @@ public partial class MainWorkspace
         };
         row.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         row.AddThemeConstantOverride("separation", 5);
+        row.MinimumSizeChanged += () =>
+        {
+            var h = MathF.Max(32f, row.GetCombinedMinimumSize().Y);
+            if (MathF.Abs(leftSlot.CustomMinimumSize.Y - h) > 0.5f)
+                leftSlot.CustomMinimumSize = new Vector2(120f, h);
+        };
         leftSlot.AddChild(row);
         _windowChrome?.AttachDragSurface(row);
 
@@ -1221,14 +1227,15 @@ public partial class MainWorkspace
         };
         _transportPanel = panel;
         var vbox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        vbox.AddThemeConstantOverride("separation", 4);
+        vbox.AddThemeConstantOverride("separation", 6);
         panel.AddChild(vbox);
 
-        // Plain Control host prevents Transport Bar controls from forcing the center viewport wider than the window.
+        // Plain Control host prevents Transport Bar controls from forcing the center viewport wider than the window,
+        // while tracking the row's natural vertical height so buttons are never clipped at the bottom.
         var controlsHost = new Control
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(120f, 28f),
+            CustomMinimumSize = new Vector2(120f, 34f),
             ClipContents = true
         };
         vbox.AddChild(controlsHost);
@@ -1236,6 +1243,12 @@ public partial class MainWorkspace
         var controlsRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         controlsRow.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         controlsRow.AddThemeConstantOverride("separation", 6);
+        controlsRow.MinimumSizeChanged += () =>
+        {
+            var h = MathF.Max(34f, controlsRow.GetCombinedMinimumSize().Y);
+            if (MathF.Abs(controlsHost.CustomMinimumSize.Y - h) > 0.5f)
+                controlsHost.CustomMinimumSize = new Vector2(120f, h);
+        };
         controlsHost.AddChild(controlsRow);
 
         _playPauseButton = new Button
