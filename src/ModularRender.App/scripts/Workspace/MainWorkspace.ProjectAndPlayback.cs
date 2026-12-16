@@ -760,7 +760,8 @@ public partial class MainWorkspace
         var initialSample = _compiledTimeline.Evaluate(timeSeconds);
         _propStage?.ApplyEvaluatedTransforms(initialSample);
         _sceneryStage?.ApplyEvaluatedTransforms(initialSample);
-        var liveBoneAnchors = _characterStage.ApplyCharacterStates(initialSample);
+        var fallbackCamPos = _orbitCamera?.Camera.GlobalPosition;
+        var liveBoneAnchors = _characterStage.ApplyCharacterStates(initialSample, fallbackCamPos);
 
         // Pass 2: Evaluate full scene with live Head/Chest bone anchors so Director Assist cameras track animated poses!
         var sample = _compiledTimeline.Evaluate(timeSeconds, liveBoneAnchors);

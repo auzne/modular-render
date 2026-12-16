@@ -77,6 +77,13 @@ public sealed partial class TimelineSequencerPanel
                 ApplySelection(new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: cueTrackId));
                 return true;
 
+            case SequencerSelectionKind.CharacterExpressionCue when _selection.TrackId is string exprTrackId && _selection.ItemId is string exprCueId:
+                if (_project.TryGetCharacterExpressionCue(exprTrackId, exprCueId) is null)
+                    return false;
+                _history.Execute(new RemoveCharacterExpressionCueCommand(_project, exprTrackId, exprCueId), allowMerge: false);
+                ApplySelection(new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: exprTrackId));
+                return true;
+
             case SequencerSelectionKind.CharacterRagdollSpan when _selection.TrackId is string ragTrackId && _selection.ItemId is string ragSpanId:
                 if (_project.TryGetCharacterRagdollSpan(ragTrackId, ragSpanId) is null)
                     return false;
@@ -139,6 +146,9 @@ public sealed partial class TimelineSequencerPanel
 
             case SequencerSelectionKind.CharacterStateCue when _selection.TrackId is string cueCharId && _selection.ItemId is string charCueId:
                 return PromptRenameCharacterStateCue(cueCharId, charCueId);
+
+            case SequencerSelectionKind.CharacterExpressionCue when _selection.TrackId is string exprCharId && _selection.ItemId is string exprCueId:
+                return PromptRenameCharacterExpressionCue(exprCharId, exprCueId);
 
             case SequencerSelectionKind.CharacterRagdollSpan when _selection.TrackId is string ragCharId && _selection.ItemId is string ragSpanId:
                 return PromptRenameCharacterRagdollSpan(ragCharId, ragSpanId);
@@ -684,6 +694,56 @@ public sealed partial class TimelineSequencerPanel
         ApplySelection(new SequencerSelection(SequencerSelectionKind.CharacterStateCue, TrackId: trackId, ItemId: cueId));
         RebuildHeadersAndRows();
         _canvas.GrabFocus();
+    }
+
+    private void AddExpressionCueAtPlayhead()
+    {
+        var trackId = _activeCharacterTrackId ?? _project?.CharacterTracks.FirstOrDefault()?.TrackId;
+        if (!string.IsNullOrWhiteSpace(trackId))
+            AddCharacterExpressionCueAtTime(trackId, _playbackTime);
+    }
+
+    private void AddCharacterExpressionCueAtTime(string trackId, float timeSeconds)
+    {
+        if (_project?.TryGetCharacterTrack(trackId) is not CharacterTrack)
+            return;
+
+        var cueId = AllocateId("ecue");
+        var cue = new CharacterExpressionCue
+        {
+            CueId = cueId,
+            StartTime = MathF.Round(MathF.Max(0f, timeSeconds), 2),
+            TransitionSeconds = 0.25f,
+            Expression = FacialExpressionPreset.Happy,
+            Intensity = 1.0f
+        };
+
+        _history.Execute(new AddCharacterExpressionCueCommand(_project, trackId, cue), allowMerge: false);
+        ApplySelection(new SequencerSelection(SequencerSelectionKind.CharacterExpressionCue, TrackId: trackId, ItemId: cueId));
+        RebuildHeadersAndRows();
+        _canvas.GrabFocus();
+    }
+
+    private bool PromptRenameCharacterExpressionCue(string trackId, string cueId)
+    {
+        if (_project?.TryGetCharacterExpressionCue(trackId, cueId) is not CharacterExpressionCue cue)
+            return false;
+
+        OpenRenameDialog(
+            Loc.T("context_menu.rename_expr_cue_title"),
+            cue.EffectiveLabel,
+            newName =>
+            {
+                if (_project?.TryGetCharacterExpressionCue(trackId, cueId) is CharacterExpressionCue cur)
+                {
+                    var trimmed = newName.Trim();
+                    _history.Execute(new UpdateCharacterExpressionCueCommand(
+                        _project,
+                        trackId,
+                        cur with { Label = string.IsNullOrWhiteSpace(trimmed) ? null : trimmed }), allowMerge: false);
+                }
+            });
+        return true;
     }
 
     private void AddRagdollSpanAtPlayhead()

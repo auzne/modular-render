@@ -99,6 +99,10 @@ public sealed partial class TimelineSequencerPanel
                         DrawCharacterCuesLane(font, cuesCct, yTop, size.X);
                         break;
 
+                    case SequencerRowKind.CharacterExpressions when row.CompiledCharacter is CompiledCharacterTrack exprCct:
+                        DrawCharacterExpressionsLane(font, exprCct, yTop, size.X);
+                        break;
+
                     case SequencerRowKind.CharacterRagdoll when row.CompiledCharacter is CompiledCharacterTrack ragCct:
                         DrawCharacterRagdollLane(font, ragCct, yTop, size.X);
                         break;
@@ -568,6 +572,95 @@ public sealed partial class TimelineSequencerPanel
                         new Vector2(cx - 5f, midY)
                     ],
                     isSelected ? palette.TimelineSelectionBorder : palette.SeverityInfo);
+
+                if (font is not null)
+                {
+                    DrawString(
+                        font,
+                        new Vector2(cx + 8f, yTop + 23f),
+                        cue.EffectiveLabel,
+                        HorizontalAlignment.Left,
+                        pillW - 12f,
+                        11,
+                        palette.TextOnAccent);
+                }
+            }
+        }
+
+        private void DrawCharacterExpressionsLane(Font? font, CompiledCharacterTrack cct, float yTop, float totalWidth)
+        {
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            var es = cct.Track.ExpressionSettings ?? new CharacterExpressionSettings();
+            var stripCol = new Color(palette.AccentPrimary.R, palette.AccentPrimary.G, palette.AccentPrimary.B, 0.14f);
+            DrawRect(new Rect2(0, yTop + 6f, totalWidth, TrackRowHeight - 12f), stripCol);
+
+            // Show baseline auto-blink / default gaze / default expression summary on the left
+            if (font is not null && es.HasActiveFeatures)
+            {
+                var tags = new List<string>(3);
+                if (es.DefaultExpression != FacialExpressionPreset.Neutral)
+                    tags.Add(CharacterExpressionCue.FormatPresetName(es.DefaultExpression));
+                if (es.AutoBlinkEnabled)
+                    tags.Add($"Auto-Blink ({es.BlinkIntervalSeconds:0.0}s)");
+                if (es.DefaultLookAtMode != EyeLookAtTargetKind.None)
+                    tags.Add($"Look: {CharacterExpressionCue.FormatLookAtKind(es.DefaultLookAtMode)}");
+
+                if (tags.Count > 0)
+                {
+                    DrawString(
+                        font,
+                        new Vector2(8f, yTop + 24f),
+                        string.Join(" · ", tags),
+                        HorizontalAlignment.Left,
+                        totalWidth - 16f,
+                        11,
+                        palette.TextMuted);
+                }
+            }
+
+            var midY = yTop + (TrackRowHeight * 0.5f);
+            foreach (var cue in cct.Track.ExpressionCues)
+            {
+                var cx = cue.StartTime * _pixelsPerSecond;
+                var pillW = EstimateExpressionCuePillWidth(cue);
+                var isSelected = _selection.Kind == SequencerSelectionKind.CharacterExpressionCue &&
+                                 string.Equals(_selection.TrackId, cct.Track.TrackId, StringComparison.Ordinal) &&
+                                 string.Equals(_selection.ItemId, cue.CueId, StringComparison.Ordinal);
+
+                // Transition ramp preview behind the pill
+                var transW = cue.TransitionSeconds * _pixelsPerSecond;
+                if (transW > 2f)
+                {
+                    DrawRect(
+                        new Rect2(cx, yTop + 5f, transW, 4f),
+                        new Color(palette.AccentHover.R, palette.AccentHover.G, palette.AccentHover.B, 0.85f));
+                }
+
+                var fill = cue.Expression switch
+                {
+                    FacialExpressionPreset.Happy or FacialExpressionPreset.Relaxed => new Color(0.24f, 0.62f, 0.44f, 0.90f),
+                    FacialExpressionPreset.Angry => new Color(0.76f, 0.28f, 0.28f, 0.90f),
+                    FacialExpressionPreset.Sad => new Color(0.28f, 0.46f, 0.74f, 0.90f),
+                    FacialExpressionPreset.Surprised => new Color(0.78f, 0.52f, 0.18f, 0.90f),
+                    _ => palette.AccentPrimary
+                };
+
+                var rect = new Rect2(cx, yTop + 5f, pillW, TrackRowHeight - 10f);
+                DrawRect(rect, fill);
+                DrawRect(
+                    rect,
+                    isSelected ? palette.TimelineSelectionBorder : (palette.IsLight ? fill.Darkened(0.24f) : fill.Lightened(0.32f)),
+                    filled: false,
+                    width: isSelected ? 2f : 1f);
+
+                DrawColoredPolygon(
+                    [
+                        new Vector2(cx, midY - 5f),
+                        new Vector2(cx + 5f, midY),
+                        new Vector2(cx, midY + 5f),
+                        new Vector2(cx - 5f, midY)
+                    ],
+                    isSelected ? palette.TimelineSelectionBorder : palette.TextOnAccent);
 
                 if (font is not null)
                 {

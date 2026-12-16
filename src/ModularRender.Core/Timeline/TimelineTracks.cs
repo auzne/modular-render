@@ -405,6 +405,18 @@ public sealed record CharacterTrack
     public CharacterSoftTissueSettings SoftTissue { get; init; } = new();
 
     /// <summary>
+    /// Baseline facial expression, deterministic auto-blink, and eye/head look-at settings.
+    /// </summary>
+    [JsonPropertyName("expression_settings")]
+    public CharacterExpressionSettings ExpressionSettings { get; init; } = new();
+
+    /// <summary>
+    /// Optional timestamped facial expression, blink, and eye look-at cues layered cleanly over audio lip-sync.
+    /// </summary>
+    [JsonPropertyName("expression_cues")]
+    public IReadOnlyList<CharacterExpressionCue> ExpressionCues { get; init; } = [];
+
+    /// <summary>
     /// Returns the ordered timelines for this character (index <c>0</c> = highest priority).
     /// Synthesizes a single Timeline 0 from the legacy scalar fields when <see cref="Timelines"/> is empty.
     /// </summary>
@@ -487,6 +499,21 @@ public sealed record CharacterTrack
 
         if (SoftTissue is not null)
             errors.AddRange(SoftTissue.Validate(TrackId));
+
+        if (ExpressionSettings is not null)
+            errors.AddRange(ExpressionSettings.Validate(TrackId));
+
+        if (ExpressionCues is { Count: > 0 })
+        {
+            var seenExprCueIds = new HashSet<string>(StringComparer.Ordinal);
+            for (var i = 0; i < ExpressionCues.Count; i++)
+            {
+                var cue = ExpressionCues[i];
+                if (!string.IsNullOrWhiteSpace(cue.CueId) && !seenExprCueIds.Add(cue.CueId))
+                    errors.Add($"CharacterTrack '{TrackId}' contains duplicate expression cue_id '{cue.CueId}'.");
+                errors.AddRange(cue.Validate());
+            }
+        }
 
         return errors;
     }

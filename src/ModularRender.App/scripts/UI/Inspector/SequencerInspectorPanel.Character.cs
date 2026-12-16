@@ -764,6 +764,11 @@ public sealed partial class SequencerInspectorPanel
 
         _charBox.AddChild(new HSeparator());
 
+        // --- Facial Expression, Eye Look-At & Auto-Blink (Step 6.3) ---
+        BuildCharacterExpressionSettingsSubsection(_charBox);
+
+        _charBox.AddChild(new HSeparator());
+
         // --- Custom Shaders (.gdshader) (Step 4.3) ---
         _charCustomShaders = new CustomShaderInspectorSection(_history, CustomShaderTargetKind.Character);
         _charCustomShaders.ReloadShaderFilesRequested += () => ReloadCustomShadersRequested?.Invoke();
@@ -771,6 +776,18 @@ public sealed partial class SequencerInspectorPanel
         _charBox.AddChild(_charCustomShaders);
 
         _charBox.AddChild(new HSeparator());
+
+        _addCharExprCueBtn = new Button
+        {
+            Text = Loc.T("sequencer_inspector.add_expr_cue"),
+            TooltipText = Loc.T("sequencer_inspector.add_expr_cue_tooltip")
+        };
+        _addCharExprCueBtn.Pressed += () =>
+        {
+            if (_selection.TrackId is string tid)
+                AddCharacterExpressionCueRequested?.Invoke(tid);
+        };
+        _charBox.AddChild(_addCharExprCueBtn);
 
         _addCharStateCueBtn = new Button
         {
@@ -1111,6 +1128,7 @@ public sealed partial class SequencerInspectorPanel
         }
 
         RebuildSoftTissueBonesTree(stStatus.Bones ?? [], st);
+        RefreshCharacterExpressionSettings(track);
         _charCustomShaders.Bind(_project, track.TrackId, _currentMeshParts);
 
         _removeCharBtn.Disabled = _project.CharacterTracks.Count <= 1;
@@ -1226,7 +1244,8 @@ public sealed partial class SequencerInspectorPanel
                 KnockdownDurationSeconds = (float)_charContactKnockdownDurSpin.Value,
                 IgnoreSyncedPartners = _charContactIgnoreSyncCheck.ButtonPressed
             },
-            SoftTissue = BuildSoftTissueFromUi(existing.SoftTissue ?? new CharacterSoftTissueSettings())
+            SoftTissue = BuildSoftTissueFromUi(existing.SoftTissue ?? new CharacterSoftTissueSettings()),
+            ExpressionSettings = BuildExpressionSettingsFromUi(existing.ExpressionSettings ?? new CharacterExpressionSettings())
         };
 
         var softTissueCustomChanged = !((existing.SoftTissue?.CustomBoneNames ?? []).SequenceEqual(updated.SoftTissue.CustomBoneNames, StringComparer.Ordinal));

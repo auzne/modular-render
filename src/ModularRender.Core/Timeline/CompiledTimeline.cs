@@ -308,6 +308,7 @@ public sealed record CompiledCharacterTrack
             DefaultAnchors = CharacterBoneAnchors.FromRootTransform(worldTransform),
             PoseSample = primaryContributing?.PoseSample,
             LayerStates = layerStates,
+            FacialExpression = FacialExpressionEvaluator.EvaluateAtTime(Track, sceneTimeSeconds),
             ContactIkTargets = contactIkTargets,
             ActivePropAnchorSummary = activeAnchorSummary
         };
@@ -400,6 +401,7 @@ public sealed record EvaluatedCharacterState
     public TrackSample? PoseSample { get; init; }
     public IReadOnlyList<EvaluatedCharacterLayerState> LayerStates { get; init; } = [];
     public LipSyncPoseSample? LipSyncPose { get; init; }
+    public EvaluatedFacialExpressionState? FacialExpression { get; init; }
     public IReadOnlyList<ContactIkTarget> ContactIkTargets { get; init; } = [];
     public string? ActivePropAnchorSummary { get; init; }
 }

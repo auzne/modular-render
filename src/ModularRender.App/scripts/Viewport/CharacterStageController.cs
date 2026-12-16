@@ -334,7 +334,9 @@ public sealed class CharacterStageController
     /// Deterministically applies all character poses and world transforms for <paramref name="sample"/>,
     /// returning live world-space <c>Head</c> and <c>Chest</c> bone anchors for Director Assist camera framing.
     /// </summary>
-    public IReadOnlyDictionary<string, CharacterBoneAnchors> ApplyCharacterStates(TimelineEvaluationSample sample)
+    public IReadOnlyDictionary<string, CharacterBoneAnchors> ApplyCharacterStates(
+        TimelineEvaluationSample sample,
+        Vector3? fallbackCameraWorldPos = null)
     {
         ArgumentNullException.ThrowIfNull(sample);
         _boneAnchorBuffer.Clear();
@@ -498,6 +500,49 @@ public sealed class CharacterStageController
                 actor.Player.ApplyBakedBonePoseCache(bakedCache, sample.TimeSeconds);
         }
 
+        // Pass 2.6: Layer facial expressions, deterministic auto-blink, and eye/head look-at over posed actors & lip-sync.
+        var preLookAtHeads = new Dictionary<string, SceneVec3>(actorWorldTransforms.Count, StringComparer.Ordinal);
+        foreach (var (trackId, (actor, charState, skelWorld)) in actorWorldTransforms)
+        {
+            var headPos = actor.HeadBoneIndex >= 0
+                ? ToSceneVec3(skelWorld * actor.Rig.Skeleton.GetBoneGlobalPose(actor.HeadBoneIndex).Origin)
+                : charState.DefaultAnchors.WorldHeadPosition;
+            preLookAtHeads[trackId] = headPos;
+        }
+
+        var cameraWorldTarget = sample.Camera.IsTrackEnabled && sample.Camera.HasActiveShot
+            ? sample.Camera.Position
+            : fallbackCameraWorldPos is Vector3 fbCam
+                ? new SceneVec3(fbCam.X, fbCam.Y, fbCam.Z)
+                : sample.Camera.Position;
+
+        foreach (var (trackId, (actor, charState, skelWorld)) in actorWorldTransforms)
+        {
+            if (!charState.IsVisible || charState.IsMuted)
+                continue;
+
+            var expr = charState.FacialExpression;
+            if (expr is null || !expr.IsActive)
+                continue;
+
+            var lookAt = SolveCharacterEyeLookAt(
+                trackId,
+                actor,
+                expr,
+                skelWorld,
+                cameraWorldTarget,
+                preLookAtHeads,
+                sample.PropTransformsById);
+
+            var isRagdolled = IsActorDynamicallySimulatedAtTime(actor, sample.TimeSeconds, totalTimelineDur);
+            actor.Player.ApplyFacialExpressionAndGaze(
+                expr,
+                lipSyncActive: charState.LipSyncPose is { IsActive: true },
+                lookAt,
+                allowHeadTurn: !isRagdolled,
+                skelWorld);
+        }
+
         // Pass 3: Compute exact world-space Head and Chest bone positions + Step 5.2 deformation contact probes.
         _deformationContactBuffer.Clear();
         foreach (var (trackId, (actor, charState, skelWorld)) in actorWorldTransforms)
@@ -523,6 +568,120 @@ public sealed class CharacterStageController
         }
 
         return _boneAnchorBuffer;
+    }
+
+    private static EyeLookAtResult SolveCharacterEyeLookAt(
+        string selfTrackId,
+        RuntimeActor actor,
+        EvaluatedFacialExpressionState expr,
+        Transform3D skelWorld,
+        SceneVec3 cameraWorldPos,
+        IReadOnlyDictionary<string, SceneVec3> actorHeadPositions,
+        IReadOnlyDictionary<string, SceneTransform> propTransforms)
+    {
+        if (!expr.HasAnyLookAt)
+            return default;
+
+        actor.Player.TryGetHeadWorldFrame(
+            skelWorld,
+            out var headPos,
+            out var headRight,
+            out var headUp,
+            out var headFwd);
+
+        var headPosCore = ToSceneVec3(headPos);
+        var headRightCore = ToSceneVec3(headRight);
+        var headUpCore = ToSceneVec3(headUp);
+        var headFwdCore = ToSceneVec3(headFwd);
+
+        bool TryResolveSpec(LookAtTargetSpec spec, out SceneVec3 targetPos)
+        {
+            switch (spec.Mode)
+            {
+                case EyeLookAtTargetKind.Camera:
+                    targetPos = cameraWorldPos;
+                    return true;
+
+                case EyeLookAtTargetKind.Character:
+                    if (!string.IsNullOrWhiteSpace(spec.TargetId) &&
+                        !string.Equals(spec.TargetId, selfTrackId, StringComparison.Ordinal) &&
+                        actorHeadPositions.TryGetValue(spec.TargetId, out targetPos))
+                    {
+                        return true;
+                    }
+                    // Fallback: look at first other character if no explicit ID was chosen.
+                    foreach (var (otherId, otherHead) in actorHeadPositions)
+                    {
+                        if (!string.Equals(otherId, selfTrackId, StringComparison.Ordinal))
+                        {
+                            targetPos = otherHead;
+                            return true;
+                        }
+                    }
+                    targetPos = default;
+                    return false;
+
+                case EyeLookAtTargetKind.Prop:
+                    if (!string.IsNullOrWhiteSpace(spec.TargetId) &&
+                        propTransforms.TryGetValue(spec.TargetId, out var propTx))
+                    {
+                        targetPos = new SceneVec3(propTx.Position.X, propTx.Position.Y + (0.65f * propTx.Scale), propTx.Position.Z);
+                        return true;
+                    }
+                    targetPos = default;
+                    return false;
+
+                case EyeLookAtTargetKind.WorldPoint when spec.WorldPoint is SceneVec3 wp:
+                    targetPos = wp;
+                    return true;
+
+                default:
+                    targetPos = default;
+                    return false;
+            }
+        }
+
+        var hasPrimary = TryResolveSpec(expr.PrimaryLookAt, out var primaryPos);
+        SceneVec3 prevPos = default;
+        var hasPrev = expr.LookAtTransitionAlpha < 0.999f && TryResolveSpec(expr.PreviousLookAt, out prevPos);
+
+        if (!hasPrimary && !hasPrev)
+            return default;
+
+        SceneVec3 finalTarget;
+        float finalWeight;
+        if (hasPrimary && hasPrev)
+        {
+            var a = expr.LookAtTransitionAlpha;
+            finalTarget = new SceneVec3(
+                prevPos.X + ((primaryPos.X - prevPos.X) * a),
+                prevPos.Y + ((primaryPos.Y - prevPos.Y) * a),
+                prevPos.Z + ((primaryPos.Z - prevPos.Z) * a));
+            finalWeight = 1f;
+        }
+        else if (hasPrimary)
+        {
+            finalTarget = primaryPos;
+            finalWeight = expr.LookAtTransitionAlpha;
+        }
+        else
+        {
+            finalTarget = prevPos;
+            finalWeight = 1f - expr.LookAtTransitionAlpha;
+        }
+
+        return EyeLookAtSolver.Solve(
+            headPosCore,
+            headRightCore,
+            headUpCore,
+            headFwdCore,
+            finalTarget,
+            finalWeight,
+            expr.HeadFollowWeight,
+            expr.EyeMaxYawDegrees,
+            expr.EyeMaxPitchDegrees,
+            expr.HeadMaxYawDegrees,
+            expr.HeadMaxPitchDegrees);
     }
 
     private void AppendActorDeformationContacts(

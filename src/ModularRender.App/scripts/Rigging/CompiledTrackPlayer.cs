@@ -44,8 +44,12 @@ public sealed class CompiledTrackPlayer
     private readonly int _hipsBoneIdx;
     private readonly int _spineBoneIdx;
     private readonly int _chestBoneIdx;
+    private readonly int _neckBoneIdx;
     private readonly int _headBoneIdx;
     private readonly int _jawBoneIdx;
+    private readonly int _leftEyeBoneIdx;
+    private readonly int _rightEyeBoneIdx;
+    private readonly Quaternion _headRestInvInRoot;
     private readonly (int Upper, int Lower, int End) _leftArmChain;
     private readonly (int Upper, int Lower, int End) _rightArmChain;
     private readonly (int Upper, int Lower, int End) _leftLegChain;
@@ -87,8 +91,14 @@ public sealed class CompiledTrackPlayer
         _hipsBoneIdx = FindMappedBone(HumanoidBone.Hips);
         _spineBoneIdx = FindMappedBone(HumanoidBone.Spine);
         _chestBoneIdx = FindMappedBone(HumanoidBone.Chest);
+        _neckBoneIdx = FindMappedBone(HumanoidBone.Neck);
         _headBoneIdx = FindMappedBone(HumanoidBone.Head);
         _jawBoneIdx = FindJawBone(_rig.Skeleton, _boneCount);
+        _leftEyeBoneIdx = FindEyeBone(_rig.Skeleton, _boneCount, isLeft: true);
+        _rightEyeBoneIdx = FindEyeBone(_rig.Skeleton, _boneCount, isLeft: false);
+        _headRestInvInRoot = _headBoneIdx >= 0
+            ? _rig.Skeleton.GetBoneGlobalRest(_headBoneIdx).Basis.Orthonormalized().GetRotationQuaternion().Inverse()
+            : Quaternion.Identity;
         _leftArmChain = (FindMappedBone(HumanoidBone.LeftUpperArm), FindMappedBone(HumanoidBone.LeftLowerArm), FindMappedBone(HumanoidBone.LeftHand));
         _rightArmChain = (FindMappedBone(HumanoidBone.RightUpperArm), FindMappedBone(HumanoidBone.RightLowerArm), FindMappedBone(HumanoidBone.RightHand));
         _leftLegChain = (FindMappedBone(HumanoidBone.LeftUpperLeg), FindMappedBone(HumanoidBone.LeftLowerLeg), FindMappedBone(HumanoidBone.LeftFoot));
@@ -802,6 +812,153 @@ public sealed class CompiledTrackPlayer
     }
 
     /// <summary>
+    /// Computes the posed world-space Head position and orthonormal basis (Right, Up, Forward) for
+    /// rig-orientation-independent Eye Look-At solving across glTF, VRM 0.x/1.0, FBX, and MMD rigs.
+    /// </summary>
+    public bool TryGetHeadWorldFrame(
+        Transform3D skelWorld,
+        out Vector3 headWorldPos,
+        out Vector3 headRightWorld,
+        out Vector3 headUpWorld,
+        out Vector3 headForwardWorld)
+    {
+        if (_headBoneIdx < 0 || _headBoneIdx >= _boneCount)
+        {
+            headWorldPos = skelWorld.Origin + new Vector3(0f, 1.55f, 0f);
+            var rootRot = skelWorld.Basis.Orthonormalized().GetRotationQuaternion();
+            headForwardWorld = (rootRot * Vector3.Back).Normalized();
+            headUpWorld = (rootRot * Vector3.Up).Normalized();
+            headRightWorld = headForwardWorld.Cross(headUpWorld).Normalized();
+            return false;
+        }
+
+        var headGlobal = _rig.Skeleton.GetBoneGlobalPose(_headBoneIdx);
+        headWorldPos = skelWorld * headGlobal.Origin;
+
+        var skelRot = skelWorld.Basis.Orthonormalized().GetRotationQuaternion();
+        var headPoseRot = headGlobal.Basis.Orthonormalized().GetRotationQuaternion();
+        // Delta from rest head orientation in skeleton space applied to canonical +Z forward / +Y up.
+        var worldDeltaFromRest = skelRot * headPoseRot * _headRestInvInRoot;
+
+        headForwardWorld = (worldDeltaFromRest * Vector3.Back).Normalized();
+        headUpWorld = (worldDeltaFromRest * Vector3.Up).Normalized();
+        headRightWorld = headForwardWorld.Cross(headUpWorld).Normalized();
+        if (headRightWorld.LengthSquared() < 1e-6f)
+            headRightWorld = Vector3.Left;
+        else
+            headUpWorld = headRightWorld.Cross(headForwardWorld).Normalized();
+
+        return true;
+    }
+
+    /// <summary>
+    /// Deterministically overlays facial emotion presets, auto-blink, and eye/head look-at onto the
+    /// character's blendshapes and head/eye bones without clobbering active audio lip-sync visemes.
+    /// </summary>
+    public void ApplyFacialExpressionAndGaze(
+        EvaluatedFacialExpressionState? expr,
+        bool lipSyncActive,
+        EyeLookAtResult lookAt,
+        bool allowHeadTurn,
+        Transform3D skelWorld)
+    {
+        if (expr is null || (!expr.IsActive && !lookAt.IsActive))
+            return;
+
+        // 1. Apply eye & subtle head-follow rotations via rig-independent world-space delta.
+        if (lookAt.IsActive &&
+            TryGetHeadWorldFrame(skelWorld, out _, out var headRight, out var headUp, out _))
+        {
+            if (allowHeadTurn &&
+                (MathF.Abs(lookAt.HeadYawDegrees) > 0.05f || MathF.Abs(lookAt.HeadPitchDegrees) > 0.05f))
+            {
+                if (_neckBoneIdx >= 0 && _headBoneIdx >= 0)
+                {
+                    ApplyWorldDeltaRotationToBone(_neckBoneIdx, skelWorld, headUp, headRight, lookAt.HeadYawDegrees * 0.35f, lookAt.HeadPitchDegrees * 0.35f);
+                    ApplyWorldDeltaRotationToBone(_headBoneIdx, skelWorld, headUp, headRight, lookAt.HeadYawDegrees * 0.65f, lookAt.HeadPitchDegrees * 0.65f);
+                }
+                else if (_headBoneIdx >= 0)
+                {
+                    ApplyWorldDeltaRotationToBone(_headBoneIdx, skelWorld, headUp, headRight, lookAt.HeadYawDegrees, lookAt.HeadPitchDegrees);
+                }
+            }
+
+            if (MathF.Abs(lookAt.EyeYawDegrees) > 0.05f || MathF.Abs(lookAt.EyePitchDegrees) > 0.05f)
+            {
+                if (_leftEyeBoneIdx >= 0)
+                    ApplyWorldDeltaRotationToBone(_leftEyeBoneIdx, skelWorld, headUp, headRight, lookAt.EyeYawDegrees, lookAt.EyePitchDegrees);
+                if (_rightEyeBoneIdx >= 0)
+                    ApplyWorldDeltaRotationToBone(_rightEyeBoneIdx, skelWorld, headUp, headRight, lookAt.EyeYawDegrees, lookAt.EyePitchDegrees);
+            }
+        }
+
+        // 2. Apply VRM expression presets first (when present), then direct glTF/ARKit/MMD blendshapes.
+        var appliedVrmAny = false;
+        for (var i = 0; i < _vrmExpressionBindings.Count; i++)
+        {
+            var vrmExpr = _vrmExpressionBindings[i];
+            if (expr.EvaluateBlendShapeWeight(
+                    vrmExpr.PresetLower,
+                    lipSyncActive,
+                    lookAt.LookLeftWeight,
+                    lookAt.LookRightWeight,
+                    lookAt.LookUpWeight,
+                    lookAt.LookDownWeight) is float weight && weight > 1e-4f)
+            {
+                if (vrmExpr.IsBinary)
+                    weight = weight >= 0.5f ? 1f : 0f;
+                ApplyResolvedVrmExpression(vrmExpr, Math.Clamp(weight, 0f, 1f));
+                appliedVrmAny = true;
+            }
+        }
+
+        if (!appliedVrmAny)
+        {
+            for (var i = 0; i < _blendShapeBindings.Count; i++)
+            {
+                var (mesh, blendIdx, nameLower) = _blendShapeBindings[i];
+                if (expr.EvaluateBlendShapeWeight(
+                        nameLower,
+                        lipSyncActive,
+                        lookAt.LookLeftWeight,
+                        lookAt.LookRightWeight,
+                        lookAt.LookUpWeight,
+                        lookAt.LookDownWeight) is float weight && weight > 1e-4f)
+                {
+                    var current = mesh.GetBlendShapeValue(blendIdx);
+                    mesh.SetBlendShapeValue(blendIdx, MathF.Max(current, Math.Clamp(weight, 0f, 1f)));
+                }
+            }
+        }
+    }
+
+    private void ApplyWorldDeltaRotationToBone(
+        int boneIdx,
+        Transform3D skelWorld,
+        Vector3 headUpWorld,
+        Vector3 headRightWorld,
+        float yawDegrees,
+        float pitchDegrees)
+    {
+        if (boneIdx < 0 || boneIdx >= _boneCount)
+            return;
+
+        var yawRad = Mathf.DegToRad(yawDegrees);
+        var pitchRad = Mathf.DegToRad(pitchDegrees);
+        var worldDelta = (new Quaternion(headUpWorld, yawRad) * new Quaternion(headRightWorld, pitchRad)).Normalized();
+
+        var parentIdx = _rig.Skeleton.GetBoneParent(boneIdx);
+        var parentWorldBasis = parentIdx >= 0
+            ? (skelWorld.Basis * _rig.Skeleton.GetBoneGlobalPose(parentIdx).Basis).Orthonormalized()
+            : skelWorld.Basis.Orthonormalized();
+        var parentWorldRot = parentWorldBasis.GetRotationQuaternion();
+
+        var localDelta = (parentWorldRot.Inverse() * worldDelta * parentWorldRot).Normalized();
+        var curPoseRot = _rig.Skeleton.GetBonePoseRotation(boneIdx);
+        _rig.Skeleton.SetBonePoseRotation(boneIdx, (localDelta * curPoseRot).Normalized());
+    }
+
+    /// <summary>
     /// Deterministically integrates forward displacement from <c>0</c> to <paramref name="clampedTime"/>
     /// using explicit <see cref="CompiledSegment.RootVelocityMetersPerSecond"/> metadata.
     /// </summary>
@@ -1181,6 +1338,27 @@ public sealed class CompiledTrackPlayer
             var name = skeleton.GetBoneName(i);
             if (name.Contains("jaw", StringComparison.OrdinalIgnoreCase))
                 return i;
+        }
+
+        return -1;
+    }
+
+    private static int FindEyeBone(Skeleton3D skeleton, int boneCount, bool isLeft)
+    {
+        for (var i = 0; i < boneCount; i++)
+        {
+            var name = skeleton.GetBoneName(i);
+            var lower = name.Trim().ToLowerInvariant();
+            if (isLeft)
+            {
+                if (lower is "lefteye" or "eye_l" or "eye.l" or "l_eye" or "left_eye" or "j_adj_l_faceeye" or "左目")
+                    return i;
+            }
+            else
+            {
+                if (lower is "righteye" or "eye_r" or "eye.r" or "r_eye" or "right_eye" or "j_adj_r_faceeye" or "右目")
+                    return i;
+            }
         }
 
         return -1;

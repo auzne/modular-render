@@ -44,6 +44,7 @@ public sealed partial class TimelineSequencerPanel
         BeginContextMenu(out var id);
         AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameCharacterTrack(trackId));
         AddContextItem(ref id, Loc.T("context_menu.add_layer"), () => AppendTimelineLayer(trackId));
+        AddContextItem(ref id, Loc.T("context_menu.add_expr_cue_playhead"), () => AddCharacterExpressionCueAtTime(trackId, _playbackTime));
         AddContextItem(ref id, "Add Ragdoll Span at Playhead", () => AddCharacterRagdollSpanAtTime(trackId, _playbackTime));
         AddContextItem(ref id, Loc.T("context_menu.toggle_visibility"), () =>
         {
@@ -224,6 +225,7 @@ public sealed partial class TimelineSequencerPanel
                 }
 
                 AddContextItem(ref id, Loc.T("context_menu.add_layer"), () => AppendTimelineLayer(trackId));
+                AddContextItem(ref id, Loc.T("context_menu.add_expr_cue_here"), () => AddCharacterExpressionCueAtTime(trackId, _contextClickTime));
                 AddContextItem(ref id, "Add Part / Physics Cue Here", () => AddCharacterStateCueAtTime(trackId, _contextClickTime));
                 AddContextItem(ref id, "Add Ragdoll Span Here", () => AddCharacterRagdollSpanAtTime(trackId, _contextClickTime));
 
@@ -278,6 +280,7 @@ public sealed partial class TimelineSequencerPanel
                 }
                 AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameCharacterTrack(trackId));
                 AddContextItem(ref id, Loc.T("context_menu.add_layer"), () => AppendTimelineLayer(trackId));
+                AddContextItem(ref id, Loc.T("context_menu.add_expr_cue_here"), () => AddCharacterExpressionCueAtTime(trackId, _contextClickTime));
                 AddContextItem(ref id, "Add Part / Physics Cue Here", () => AddCharacterStateCueAtTime(trackId, _contextClickTime));
                 AddContextItem(ref id, "Add Ragdoll Span Here", () => AddCharacterRagdollSpanAtTime(trackId, _contextClickTime));
                 AddContextItem(ref id, Loc.T("context_menu.toggle_visibility"), () =>
@@ -290,6 +293,24 @@ public sealed partial class TimelineSequencerPanel
                     Loc.T("context_menu.remove_character"),
                     () => _history.Execute(new RemoveCharacterTrackCommand(_project, trackId), allowMerge: false),
                     disabled: _project.CharacterTracks.Count <= 1);
+                break;
+            }
+
+            case SequencerRowKind.CharacterExpressions when row.CompiledCharacter is CompiledCharacterTrack exprCct:
+            {
+                var trackId = exprCct.Track.TrackId;
+                var hitCue = exprCct.Track.ExpressionCues.LastOrDefault(c => MathF.Abs((_contextClickTime - c.StartTime) * _pixelsPerSecond) <= 44f);
+                if (hitCue is not null)
+                {
+                    AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameCharacterExpressionCue(trackId, hitCue.CueId));
+                    AddContextItem(ref id, Loc.T("context_menu.delete_expr_cue"), () =>
+                    {
+                        _history.Execute(new RemoveCharacterExpressionCueCommand(_project, trackId, hitCue.CueId), allowMerge: false);
+                    });
+                    _contextMenu.AddSeparator();
+                }
+
+                AddContextItem(ref id, Loc.T("context_menu.add_expr_cue_here"), () => AddCharacterExpressionCueAtTime(trackId, _contextClickTime));
                 break;
             }
 

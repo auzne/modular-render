@@ -287,6 +287,42 @@ public sealed partial class TimelineSequencerPanel
             }
 
             // Compact Parts / Physics Cues sub-row (only shown when this character has 1+ timed cues)
+            // Compact Facial Expression, Eye Look-At & Blink sub-row
+            if (ct.ExpressionCues.Count > 0 || (ct.ExpressionSettings?.HasActiveFeatures ?? false))
+            {
+                var exprRowSelected = _selection.Kind == SequencerSelectionKind.CharacterExpressionCue &&
+                                      string.Equals(_selection.TrackId, ct.TrackId, StringComparison.Ordinal);
+                var exprCell = CreateHeaderCell(TrackRowHeight, exprRowSelected ? palette.ButtonPressed : palette.SurfaceElevated);
+                var exprRowBox = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+                exprCell.AddChild(exprRowBox);
+
+                var exprLbl = new Label
+                {
+                    Text = ct.ExpressionCues.Count > 0
+                        ? Loc.Format("timeline.expression_row", ct.ExpressionCues.Count)
+                        : Loc.T("timeline.expression_row_base"),
+                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                    ClipText = true
+                };
+                WorkspaceThemeManager.SetLabelColor(exprLbl, palette.AccentHover);
+                exprRowBox.AddChild(exprLbl);
+
+                var addExprMiniBtn = new Button
+                {
+                    Text = "+",
+                    TooltipText = Loc.T("timeline.add_expression_tooltip"),
+                    CustomMinimumSize = new Vector2(22, 0)
+                };
+                addExprMiniBtn.Pressed += () => AddCharacterExpressionCueAtTime(capturedTrackId, _playbackTime);
+                exprRowBox.AddChild(addExprMiniBtn);
+
+                _headersColumn.AddChild(exprCell);
+                rows.Add(new SequencerRowDescriptor(
+                    SequencerRowKind.CharacterExpressions,
+                    ct.TrackId,
+                    CompiledCharacter: compiledChar));
+            }
+
             if (ct.StateCues.Count > 0)
             {
                 var cueRowSelected = _selection.Kind == SequencerSelectionKind.CharacterStateCue &&

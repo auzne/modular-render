@@ -713,6 +713,76 @@ public sealed class SceneProject
         return previous;
     }
 
+    // --- Character Facial Expression, Eye Look-At & Blink Cues (Step 6.3) ---
+
+    public CharacterExpressionCue? TryGetCharacterExpressionCue(string trackId, string cueId)
+    {
+        var track = TryGetCharacterTrack(trackId);
+        return track?.ExpressionCues.FirstOrDefault(c => string.Equals(c.CueId, cueId, StringComparison.Ordinal));
+    }
+
+    public void AddCharacterExpressionCue(string trackId, CharacterExpressionCue cue)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        ArgumentNullException.ThrowIfNull(cue);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cue.CueId);
+
+        var track = TryGetCharacterTrack(trackId)
+            ?? throw new KeyNotFoundException($"CharacterTrack '{trackId}' does not exist in project '{ProjectId}'.");
+
+        if (track.ExpressionCues.Any(c => string.Equals(c.CueId, cue.CueId, StringComparison.Ordinal)))
+            throw new InvalidOperationException($"CharacterExpressionCue '{cue.CueId}' already exists on track '{trackId}'.");
+
+        var updatedCues = track.ExpressionCues
+            .Append(cue)
+            .OrderBy(c => c.StartTime)
+            .ThenBy(c => c.CueId, StringComparer.Ordinal)
+            .ToArray();
+
+        UpdateCharacterTrack(track with { ExpressionCues = updatedCues });
+    }
+
+    public CharacterExpressionCue RemoveCharacterExpressionCue(string trackId, string cueId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cueId);
+
+        var track = TryGetCharacterTrack(trackId)
+            ?? throw new KeyNotFoundException($"CharacterTrack '{trackId}' does not exist in project '{ProjectId}'.");
+
+        var existing = track.ExpressionCues.FirstOrDefault(c => string.Equals(c.CueId, cueId, StringComparison.Ordinal))
+            ?? throw new KeyNotFoundException($"CharacterExpressionCue '{cueId}' does not exist on track '{trackId}'.");
+
+        var updatedCues = track.ExpressionCues
+            .Where(c => !string.Equals(c.CueId, cueId, StringComparison.Ordinal))
+            .ToArray();
+
+        UpdateCharacterTrack(track with { ExpressionCues = updatedCues });
+        return existing;
+    }
+
+    public CharacterExpressionCue UpdateCharacterExpressionCue(string trackId, CharacterExpressionCue updated)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
+        ArgumentNullException.ThrowIfNull(updated);
+        ArgumentException.ThrowIfNullOrWhiteSpace(updated.CueId);
+
+        var track = TryGetCharacterTrack(trackId)
+            ?? throw new KeyNotFoundException($"CharacterTrack '{trackId}' does not exist in project '{ProjectId}'.");
+
+        var previous = track.ExpressionCues.FirstOrDefault(c => string.Equals(c.CueId, updated.CueId, StringComparison.Ordinal))
+            ?? throw new KeyNotFoundException($"CharacterExpressionCue '{updated.CueId}' does not exist on track '{trackId}'.");
+
+        var updatedCues = track.ExpressionCues
+            .Select(c => string.Equals(c.CueId, updated.CueId, StringComparison.Ordinal) ? updated : c)
+            .OrderBy(c => c.StartTime)
+            .ThenBy(c => c.CueId, StringComparer.Ordinal)
+            .ToArray();
+
+        UpdateCharacterTrack(track with { ExpressionCues = updatedCues });
+        return previous;
+    }
+
     // --- Audio Tracks & Clips ---
 
     public void AddAudioTrack(AudioTrack track, int? insertIndex = null)

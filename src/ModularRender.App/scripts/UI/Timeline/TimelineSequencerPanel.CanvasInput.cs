@@ -529,6 +529,10 @@ public sealed partial class TimelineSequencerPanel
                     HandleCharacterCuesLaneClick(cuesCct, pos.X, clickedTime);
                     break;
 
+                case SequencerRowKind.CharacterExpressions when row.CompiledCharacter is CompiledCharacterTrack exprCct:
+                    HandleCharacterExpressionsLaneClick(exprCct, pos.X, clickedTime);
+                    break;
+
                 case SequencerRowKind.CharacterRagdoll when row.CompiledCharacter is CompiledCharacterTrack ragCct:
                     HandleCharacterRagdollLaneClick(ragCct, pos.X, clickedTime);
                     break;
@@ -688,6 +692,35 @@ public sealed partial class TimelineSequencerPanel
         {
             var labelLen = Math.Max(4, cue.EffectiveLabel.Length);
             return Math.Clamp(22f + (labelLen * 6.8f), 48f, 150f);
+        }
+
+        private void HandleCharacterExpressionsLaneClick(CompiledCharacterTrack cct, float mouseX, float clickedTime)
+        {
+            foreach (var cue in cct.Track.ExpressionCues.Reverse())
+            {
+                var cx = cue.StartTime * _pixelsPerSecond;
+                var pillWidth = EstimateExpressionCuePillWidth(cue);
+                if (mouseX >= cx - 8f && mouseX <= cx + pillWidth + 6f)
+                {
+                    SelectionRequested?.Invoke(new SequencerSelection(
+                        SequencerSelectionKind.CharacterExpressionCue,
+                        TrackId: cct.Track.TrackId,
+                        ItemId: cue.CueId));
+                    _dragHasMoved = false;
+                    _pendingClickScrubTime = cue.StartTime;
+                    _dragOp = new DragOperation(DragMode.MoveCharacterExpressionCue, cct.Track.TrackId, cue.CueId, mouseX, cue.StartTime, 0f);
+                    return;
+                }
+            }
+
+            SelectionRequested?.Invoke(new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: cct.Track.TrackId));
+            ScrubRequested?.Invoke(clickedTime);
+        }
+
+        private static float EstimateExpressionCuePillWidth(CharacterExpressionCue cue)
+        {
+            var labelLen = Math.Max(4, cue.EffectiveLabel.Length);
+            return Math.Clamp(22f + (labelLen * 6.6f), 50f, 165f);
         }
 
         private void HandleTransformCuesLaneClick(SceneTransformCueTargetKind targetKind, string ownerId, float mouseX, float clickedTime)
@@ -1068,6 +1101,19 @@ public sealed partial class TimelineSequencerPanel
                     break;
                 }
 
+                case DragMode.MoveCharacterExpressionCue:
+                {
+                    var cue = _project.TryGetCharacterExpressionCue(_dragOp.TrackId, _dragOp.ItemId);
+                    if (cue is not null)
+                    {
+                        var newStart = ApplyMarkerSnap(_dragOp.InitialStart + deltaSeconds);
+                        if (MathF.Abs(newStart - cue.StartTime) > 0.005f)
+                            _history.Execute(new UpdateCharacterExpressionCueCommand(_project, _dragOp.TrackId, cue with { StartTime = newStart }));
+                    }
+
+                    break;
+                }
+
                 case DragMode.MoveCharacterRagdollSpan:
                 {
                     var span = _project.TryGetCharacterRagdollSpan(_dragOp.TrackId, _dragOp.ItemId);
@@ -1194,6 +1240,22 @@ public sealed partial class TimelineSequencerPanel
                     break;
                 }
 
+                case SequencerRowKind.CharacterExpressions when row.CompiledCharacter is CompiledCharacterTrack exprCct:
+                {
+                    foreach (var cue in exprCct.Track.ExpressionCues.Reverse())
+                    {
+                        var cx = cue.StartTime * _pixelsPerSecond;
+                        var pillW = EstimateExpressionCuePillWidth(cue);
+                        if (mouseX >= cx - 8f && mouseX <= cx + pillW + 6f)
+                        {
+                            MouseDefaultCursorShape = CursorShape.Move;
+                            return;
+                        }
+                    }
+
+                    break;
+                }
+
                 case SequencerRowKind.CharacterRagdoll when row.CompiledCharacter is CompiledCharacterTrack ragCct:
                 {
                     var totalDur = _compiled?.TotalDuration ?? 0f;
@@ -1303,6 +1365,7 @@ public sealed partial class TimelineSequencerPanel
             ResizeCameraShot,
             MoveEnvironmentCue,
             MoveCharacterStateCue,
+            MoveCharacterExpressionCue,
             MoveCharacterRagdollSpan,
             ResizeCharacterRagdollSpan,
             MoveTransformCue,

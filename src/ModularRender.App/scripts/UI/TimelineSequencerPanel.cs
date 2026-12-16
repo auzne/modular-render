@@ -40,6 +40,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     private readonly Button _importSceneryButton;
     private readonly Button _addSyncGroupButton;
     private readonly Button _addRagdollButton;
+    private readonly Button _addExpressionButton;
     private readonly Button _addMarkerButton;
     private readonly Button _snapMarkersToggle;
     private readonly HSlider _zoomSlider;
@@ -246,6 +247,14 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _addRagdollButton.Pressed += AddRagdollSpanAtPlayhead;
         toolbar.AddChild(_addRagdollButton);
 
+        _addExpressionButton = new Button
+        {
+            Text = Loc.T("timeline.add_expression"),
+            TooltipText = Loc.T("timeline.add_expression_tooltip")
+        };
+        _addExpressionButton.Pressed += AddExpressionCueAtPlayhead;
+        toolbar.AddChild(_addExpressionButton);
+
         toolbar.AddChild(new VSeparator { CustomMinimumSize = new Vector2(2, 18) });
 
         _addMarkerButton = new Button
@@ -439,6 +448,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             () => _playbackTime);
         _inspector.AddTimelineLayerRequested += AppendTimelineLayer;
         _inspector.AddCharacterStateCueRequested += trackId => AddCharacterStateCueAtTime(trackId, _playbackTime);
+        _inspector.AddCharacterExpressionCueRequested += trackId => AddCharacterExpressionCueAtTime(trackId, _playbackTime);
         _inspector.AddCharacterRagdollSpanRequested += trackId => AddCharacterRagdollSpanAtTime(trackId, _playbackTime);
         _inspector.AddTransformCueRequested += (targetKind, targetId) => AddTransformCueAtTime(targetKind, targetId, _playbackTime);
         _inspector.JumpToTimeRequested += t => ScrubRequested?.Invoke(t);
@@ -597,6 +607,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _importSceneryButton.Disabled = locked;
         _addSyncGroupButton.Disabled = locked;
         _addRagdollButton.Disabled = locked;
+        _addExpressionButton.Disabled = locked;
         _addMarkerButton.Disabled = locked;
     }
 
@@ -857,6 +868,9 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
             SequencerSelectionKind.CharacterStateCue =>
                 _selection.TrackId is string ctid && _selection.ItemId is string ccid &&
                 _project.TryGetCharacterStateCue(ctid, ccid) is not null,
+            SequencerSelectionKind.CharacterExpressionCue =>
+                _selection.TrackId is string etid && _selection.ItemId is string ecid &&
+                _project.TryGetCharacterExpressionCue(etid, ecid) is not null,
             SequencerSelectionKind.CharacterRagdollSpan =>
                 _selection.TrackId is string rtid && _selection.ItemId is string rsid &&
                 _project.TryGetCharacterRagdollSpan(rtid, rsid) is not null,
@@ -910,6 +924,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         CharacterGroupHeader,
         CharacterLayer,
         CharacterCues,
+        CharacterExpressions,
         CharacterRagdoll,
         TransformCues,
         SyncGroup,

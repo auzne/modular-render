@@ -17,6 +17,7 @@ public enum SequencerSelectionKind
     CharacterTrack,
     CharacterLayer,
     CharacterStateCue,
+    CharacterExpressionCue,
     CharacterRagdollSpan,
     TransformCue,
     SceneProp,
@@ -105,6 +106,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
         BuildCharacterSection(root);
         BuildCharacterStateCueSection(root);
+        BuildCharacterExpressionCueSection(root);
         BuildRagdollSection(root);
         BuildLayerSection(root);
         BuildCameraSection(root);
@@ -138,6 +140,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     public event Action? SelectionDeleted;
     public event Action<string>? AddTimelineLayerRequested;
     public event Action<string>? AddCharacterStateCueRequested;
+    public event Action<string>? AddCharacterExpressionCueRequested;
     public event Action<string>? AddCharacterRagdollSpanRequested;
     public event Action<SceneTransformCueTargetKind, string>? AddTransformCueRequested;
     public event Action<float>? JumpToTimeRequested;
@@ -187,6 +190,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         {
             _charBox.Visible = false;
             _charCueBox.Visible = false;
+            _charExprCueBox.Visible = false;
             _ragdollBox.Visible = false;
             _transformCueBox.Visible = false;
             _layerBox.Visible = false;
@@ -216,6 +220,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
                     break;
                 case SequencerSelectionKind.CharacterStateCue:
                     RefreshCharacterStateCueInspector();
+                    break;
+                case SequencerSelectionKind.CharacterExpressionCue:
+                    RefreshCharacterExpressionCueInspector();
                     break;
                 case SequencerSelectionKind.CharacterRagdollSpan:
                     RefreshRagdollSpanInspector();
