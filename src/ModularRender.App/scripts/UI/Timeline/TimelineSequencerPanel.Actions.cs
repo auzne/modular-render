@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using ModularRender.Core.Animations;
+using ModularRender.Core.Audio;
 using ModularRender.Core.Commands;
 using ModularRender.Core.Interactions;
 using ModularRender.Core.Physics;
@@ -111,6 +112,13 @@ public sealed partial class TimelineSequencerPanel
                 ApplySelection(new SequencerSelection(SequencerSelectionKind.AudioTrack, TrackId: clipTrackId));
                 return true;
 
+            case SequencerSelectionKind.TimelineMarker when _selection.ItemId is string markerId:
+                if (_project.TryGetTimelineMarker(markerId) is null)
+                    return false;
+                _history.Execute(new RemoveTimelineMarkerCommand(_project, markerId), allowMerge: false);
+                ApplySelection(default);
+                return true;
+
             default:
                 return false;
         }
@@ -155,6 +163,9 @@ public sealed partial class TimelineSequencerPanel
 
             case SequencerSelectionKind.AudioClip when _selection.TrackId is string clipTrackId && _selection.ItemId is string clipId:
                 return PromptRenameAudioClip(clipTrackId, clipId);
+
+            case SequencerSelectionKind.TimelineMarker when _selection.ItemId is string markerId:
+                return PromptRenameTimelineMarker(markerId);
 
             default:
                 return false;
@@ -899,5 +910,121 @@ public sealed partial class TimelineSequencerPanel
                 }
             });
         return true;
+    }
+
+    public void AddMarkerAtPlayhead() => AddTimelineMarkerAtTime(_playbackTime, TimelineMarkerKind.Bookmark);
+
+    public bool JumpToRelativeMarker(bool previous)
+    {
+        if (_project is null || _project.TimelineMarkers.Count == 0)
+            return false;
+
+        var target = previous
+            ? TimelineMarkerSnapHelper.FindPreviousMarker(_project.TimelineMarkers, _playbackTime)
+            : TimelineMarkerSnapHelper.FindNextMarker(_project.TimelineMarkers, _playbackTime);
+        if (target is null)
+            return false;
+
+        ApplySelection(new SequencerSelection(SequencerSelectionKind.TimelineMarker, ItemId: target.MarkerId));
+        ScrubRequested?.Invoke(target.TimeSeconds);
+        return true;
+    }
+
+    private void AddTimelineMarkerAtTime(float timeSeconds, TimelineMarkerKind kind)
+    {
+        if (_project is null || _isPlaybackLocked)
+            return;
+
+        var markerId = AllocateId("marker");
+        var index = _project.TimelineMarkers.Count + 1;
+        var label = kind == TimelineMarkerKind.Beat
+            ? Loc.Format("timeline.default_beat_label", index)
+            : Loc.Format("timeline.default_marker_label", index);
+
+        var marker = new TimelineMarker
+        {
+            MarkerId = markerId,
+            TimeSeconds = MathF.Round(MathF.Max(0f, timeSeconds), 2),
+            Label = label,
+            Kind = kind
+        };
+
+        _history.Execute(new AddTimelineMarkerCommand(_project, marker), allowMerge: false);
+        ApplySelection(new SequencerSelection(SequencerSelectionKind.TimelineMarker, ItemId: markerId));
+        _canvas.QueueRedraw();
+    }
+
+    private bool PromptRenameTimelineMarker(string markerId)
+    {
+        if (_project?.TryGetTimelineMarker(markerId) is not TimelineMarker marker)
+            return false;
+
+        OpenRenameDialog(
+            Loc.T("context_menu.rename_marker_title"),
+            marker.EffectiveLabel,
+            newName =>
+            {
+                if (_project?.TryGetTimelineMarker(markerId) is TimelineMarker cur)
+                {
+                    var trimmed = newName.Trim();
+                    if (!string.IsNullOrWhiteSpace(trimmed) && !string.Equals(cur.Label, trimmed, StringComparison.Ordinal))
+                        _history.Execute(new UpdateTimelineMarkerCommand(_project, cur with { Label = trimmed }), allowMerge: false);
+                }
+            });
+        return true;
+    }
+
+    private void DetectBeatMarkersFromAudioClip(string audioTrackId, string clipId)
+    {
+        if (_project is null || _isPlaybackLocked)
+            return;
+
+        var track = _project.AudioTracks.FirstOrDefault(t => string.Equals(t.TrackId, audioTrackId, StringComparison.Ordinal));
+        var clip = track?.Clips.FirstOrDefault(c => string.Equals(c.ClipId, clipId, StringComparison.Ordinal));
+        if (clip is null)
+            return;
+
+        if (_canvas.WaveformProvider is null || !_canvas.WaveformProvider.TryGetWaveform(clip.AssetPath, out var waveform) || waveform is null)
+        {
+            StatusReported?.Invoke(Loc.Format("timeline.detect_beats_no_waveform", clip.Label), true);
+            return;
+        }
+
+        var sourceBeats = AudioWaveformExtractor.DetectBeatTimestamps(waveform, sensitivity: 0.5f, minSpacingSeconds: 0.25f);
+        var toAdd = new List<TimelineMarker>();
+        var beatIndex = 1;
+
+        foreach (var srcBeat in sourceBeats)
+        {
+            if (srcBeat < clip.TrimStartSeconds)
+                continue;
+
+            var timelineTime = MathF.Round(clip.StartTime + (srcBeat - clip.TrimStartSeconds), 2);
+            if (timelineTime > clip.EndTime + 0.01f)
+                break;
+
+            // Avoid duplicating an already-existing marker within 0.06s.
+            if (_project.TimelineMarkers.Any(m => MathF.Abs(m.TimeSeconds - timelineTime) < 0.06f))
+                continue;
+
+            toAdd.Add(new TimelineMarker
+            {
+                MarkerId = AllocateId("beat"),
+                TimeSeconds = timelineTime,
+                Label = Loc.Format("timeline.default_beat_label", beatIndex++),
+                Kind = TimelineMarkerKind.Beat
+            });
+        }
+
+        if (toAdd.Count == 0)
+        {
+            StatusReported?.Invoke(Loc.Format("timeline.detect_beats_none", clip.Label), false);
+            return;
+        }
+
+        _history.Execute(new AddTimelineMarkersBatchCommand(_project, toAdd), allowMerge: false);
+        ApplySelection(new SequencerSelection(SequencerSelectionKind.TimelineMarker, ItemId: toAdd[0].MarkerId));
+        _canvas.QueueRedraw();
+        StatusReported?.Invoke(Loc.Format("timeline.detect_beats_added", toAdd.Count, clip.Label), false);
     }
 }

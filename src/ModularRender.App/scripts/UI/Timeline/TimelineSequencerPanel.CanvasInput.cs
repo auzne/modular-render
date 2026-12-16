@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using Godot;
 using ModularRender.Core.Animations;
+using ModularRender.Core.Audio;
 using ModularRender.Core.Commands;
 using ModularRender.Core.Interactions;
 using ModularRender.Core.Physics;
@@ -41,6 +42,7 @@ public sealed partial class TimelineSequencerPanel
         private int _dropPreviewRowIdx = -1;
         private float _dropPreviewTime;
         private string _dropPreviewLabel = string.Empty;
+        private float? _activeSnapGuideTime;
 
         public SequencerCanvas(CoreAnimationLibrary library, CommandHistory history)
         {
@@ -60,7 +62,106 @@ public sealed partial class TimelineSequencerPanel
         public event Action<bool, float, float>? ZoomWheelRequested;
 
         public bool InvertScrollAxes { get; set; }
+        public bool SnapToMarkers { get; set; } = true;
         public Func<IReadOnlyList<ContactImpactEvent>>? ContactImpactProvider { get; set; }
+        public AudioWaveformProvider? WaveformProvider { get; set; }
+
+        public TimelineMarker? TryHitTimelineMarker(float mouseX)
+        {
+            if (_project is null || _project.TimelineMarkers.Count == 0)
+                return null;
+
+            for (var i = _project.TimelineMarkers.Count - 1; i >= 0; i--)
+            {
+                var marker = _project.TimelineMarkers[i];
+                var mx = marker.TimeSeconds * _pixelsPerSecond;
+                var flagW = EstimateMarkerFlagWidth(marker);
+                if (mouseX >= mx - 7f && mouseX <= mx + flagW + 4f)
+                    return marker;
+            }
+
+            return null;
+        }
+
+        private static float EstimateMarkerFlagWidth(TimelineMarker marker)
+        {
+            var label = marker.EffectiveLabel;
+            return Math.Clamp((label.Length * 6.4f) + 12f, 22f, 128f);
+        }
+
+        private float ApplyMarkerSnap(float candidateTime, string? excludeMarkerId = null)
+        {
+            var clamped = MathF.Max(0f, candidateTime);
+            if (!SnapToMarkers || _project is null || _project.TimelineMarkers.Count == 0 || Input.IsKeyPressed(Key.Alt))
+            {
+                SetActiveSnapGuide(null);
+                return MathF.Round(clamped, 2);
+            }
+
+            var res = TimelineMarkerSnapHelper.SnapTime(
+                clamped,
+                _project.TimelineMarkers,
+                _pixelsPerSecond,
+                TimelineMarkerSnapHelper.DefaultSnapThresholdPixels,
+                excludeMarkerId);
+
+            SetActiveSnapGuide(res.DidSnap ? res.TimeSeconds : null);
+            return res.DidSnap ? res.TimeSeconds : MathF.Round(clamped, 2);
+        }
+
+        private float ApplyMarkerSpanSnap(float candidateStart, float durationSeconds)
+        {
+            var clamped = MathF.Max(0f, candidateStart);
+            if (!SnapToMarkers || _project is null || _project.TimelineMarkers.Count == 0 || Input.IsKeyPressed(Key.Alt))
+            {
+                SetActiveSnapGuide(null);
+                return MathF.Round(clamped, 2);
+            }
+
+            var res = TimelineMarkerSnapHelper.SnapSpanStart(
+                clamped,
+                durationSeconds,
+                _project.TimelineMarkers,
+                _pixelsPerSecond,
+                TimelineMarkerSnapHelper.DefaultSnapThresholdPixels);
+
+            SetActiveSnapGuide(res.DidSnap && res.SnappedMarker is not null ? res.SnappedMarker.TimeSeconds : null);
+            return res.DidSnap ? MathF.Round(res.TimeSeconds, 3) : MathF.Round(clamped, 2);
+        }
+
+        private float ApplyMarkerEndResizeSnap(float itemStart, float candidateDuration, float minDuration = 0.2f)
+        {
+            var clampedDur = MathF.Max(minDuration, candidateDuration);
+            if (!SnapToMarkers || _project is null || _project.TimelineMarkers.Count == 0 || Input.IsKeyPressed(Key.Alt))
+            {
+                SetActiveSnapGuide(null);
+                return MathF.Round(clampedDur, 2);
+            }
+
+            var candidateEnd = itemStart + clampedDur;
+            var res = TimelineMarkerSnapHelper.SnapTime(
+                candidateEnd,
+                _project.TimelineMarkers,
+                _pixelsPerSecond,
+                TimelineMarkerSnapHelper.DefaultSnapThresholdPixels);
+
+            if (res.DidSnap && res.TimeSeconds >= itemStart + minDuration)
+            {
+                SetActiveSnapGuide(res.TimeSeconds);
+                return MathF.Round(res.TimeSeconds - itemStart, 3);
+            }
+
+            SetActiveSnapGuide(null);
+            return MathF.Round(clampedDur, 2);
+        }
+
+        private void SetActiveSnapGuide(float? snapTime)
+        {
+            if (_activeSnapGuideTime == snapTime)
+                return;
+            _activeSnapGuideTime = snapTime;
+            QueueRedraw();
+        }
 
         public void BindData(
             SceneProject project,
@@ -128,7 +229,14 @@ public sealed partial class TimelineSequencerPanel
                 return false;
             }
 
-            var dropTime = MathF.Max(0f, MathF.Round((atPosition.X / _pixelsPerSecond) * 20f) / 20f);
+            var rawDropTime = MathF.Max(0f, atPosition.X / _pixelsPerSecond);
+            var dropSnap = SnapToMarkers && _project is not null && !Input.IsKeyPressed(Key.Alt)
+                ? TimelineMarkerSnapHelper.SnapTime(rawDropTime, _project.TimelineMarkers, _pixelsPerSecond)
+                : default;
+            var dropTime = dropSnap.DidSnap
+                ? dropSnap.TimeSeconds
+                : MathF.Max(0f, MathF.Round(rawDropTime * 20f) / 20f);
+            SetActiveSnapGuide(dropSnap.DidSnap ? dropTime : null);
             var rowIdx = ResolveDropRowIndex(atPosition.Y);
             var row = rowIdx >= 0 && rowIdx < _rows.Count ? _rows[rowIdx] : null;
             var label = BuildDropPreviewLabel(anim, row, dropTime);
@@ -157,7 +265,13 @@ public sealed partial class TimelineSequencerPanel
             }
 
             var animId = AnimationGraphController.TryParseAnimationDragPayload(data);
-            var dropTime = MathF.Max(0f, MathF.Round((atPosition.X / _pixelsPerSecond) * 20f) / 20f);
+            var rawDropTime = MathF.Max(0f, atPosition.X / _pixelsPerSecond);
+            var snapRes = SnapToMarkers && _project is not null && !Input.IsKeyPressed(Key.Alt)
+                ? TimelineMarkerSnapHelper.SnapTime(rawDropTime, _project.TimelineMarkers, _pixelsPerSecond)
+                : default;
+            var dropTime = snapRes.DidSnap
+                ? snapRes.TimeSeconds
+                : MathF.Max(0f, MathF.Round(rawDropTime * 20f) / 20f);
             var rowIdx = ResolveDropRowIndex(atPosition.Y);
             var row = rowIdx >= 0 && rowIdx < _rows.Count ? _rows[rowIdx] : null;
             ClearDropPreview();
@@ -175,12 +289,14 @@ public sealed partial class TimelineSequencerPanel
 
         private void ClearDropPreview()
         {
-            if (!_hasAnimDropPreview)
+            var needsRedraw = _hasAnimDropPreview || _activeSnapGuideTime.HasValue;
+            if (!needsRedraw)
                 return;
 
             _hasAnimDropPreview = false;
             _dropPreviewRowIdx = -1;
             _dropPreviewLabel = string.Empty;
+            _activeSnapGuideTime = null;
             QueueRedraw();
         }
 
@@ -277,6 +393,7 @@ public sealed partial class TimelineSequencerPanel
                         _dragGroupInitialOffsets = null;
                         _dragHasMoved = false;
                         _pendingClickScrubTime = -1f;
+                        SetActiveSnapGuide(null);
                     }
                     AcceptEvent();
                     break;
@@ -357,9 +474,25 @@ public sealed partial class TimelineSequencerPanel
 
             var clickedTime = MathF.Max(0f, pos.X / _pixelsPerSecond);
 
-            // Clicking inside Time Ruler scrubs immediately.
+            // Clicking inside Time Ruler: check marker pins first, otherwise scrub immediately.
             if (pos.Y <= RulerHeight)
             {
+                var hitMarker = TryHitTimelineMarker(pos.X);
+                if (hitMarker is not null)
+                {
+                    SelectionRequested?.Invoke(new SequencerSelection(SequencerSelectionKind.TimelineMarker, ItemId: hitMarker.MarkerId));
+                    if (IsPlaybackLocked)
+                    {
+                        ScrubRequested?.Invoke(hitMarker.TimeSeconds);
+                        return;
+                    }
+
+                    _dragHasMoved = false;
+                    _pendingClickScrubTime = hitMarker.TimeSeconds;
+                    _dragOp = new DragOperation(DragMode.MoveTimelineMarker, string.Empty, hitMarker.MarkerId, pos.X, hitMarker.TimeSeconds, 0f);
+                    return;
+                }
+
                 _dragHasMoved = true;
                 _pendingClickScrubTime = -1f;
                 _dragOp = new DragOperation(DragMode.ScrubRuler, string.Empty, string.Empty, pos.X, clickedTime, 0f);
@@ -767,12 +900,25 @@ public sealed partial class TimelineSequencerPanel
                     ScrubRequested?.Invoke(MathF.Max(0f, pos.X / _pixelsPerSecond));
                     break;
 
+                case DragMode.MoveTimelineMarker:
+                {
+                    var marker = _project.TryGetTimelineMarker(_dragOp.ItemId);
+                    if (marker is not null)
+                    {
+                        var newTime = ApplyMarkerSnap(_dragOp.InitialStart + deltaSeconds, excludeMarkerId: marker.MarkerId);
+                        if (MathF.Abs(newTime - marker.TimeSeconds) > 0.005f)
+                            _history.Execute(new UpdateTimelineMarkerCommand(_project, marker with { TimeSeconds = newTime }));
+                    }
+
+                    break;
+                }
+
                 case DragMode.MoveCharacterOffset:
                 {
                     var ct = _project.TryGetCharacterTrack(_dragOp.TrackId);
                     if (ct is not null)
                     {
-                        var newOffset = MathF.Round(MathF.Max(0f, _dragOp.InitialStart + deltaSeconds), 2);
+                        var newOffset = ApplyMarkerSnap(_dragOp.InitialStart + deltaSeconds);
                         if (MathF.Abs(newOffset - ct.StartOffsetSeconds) > 0.005f)
                             _history.Execute(new UpdateCharacterTrackCommand(_project, ct with { StartOffsetSeconds = newOffset }));
                     }
@@ -785,7 +931,7 @@ public sealed partial class TimelineSequencerPanel
                     var layer = _project.TryGetTimelineLayer(_dragOp.TrackId, _dragOp.ItemId);
                     if (layer is not null)
                     {
-                        var newOffset = MathF.Round(MathF.Max(0f, _dragOp.InitialStart + deltaSeconds), 2);
+                        var newOffset = ApplyMarkerSnap(_dragOp.InitialStart + deltaSeconds);
                         if (MathF.Abs(newOffset - layer.StartOffsetSeconds) > 0.005f)
                             _history.Execute(new UpdateCharacterTimelineLayerCommand(_project, _dragOp.TrackId, layer with { StartOffsetSeconds = newOffset }));
                     }
@@ -799,8 +945,8 @@ public sealed partial class TimelineSequencerPanel
                     if (ct is not null && _dragGroupInitialOffsets is { Count: > 0 } initialOffsets)
                     {
                         // Clamp group delta so the earliest layer never goes below 0.0s.
-                        var clampedDelta = MathF.Max(-_dragOp.InitialStart, deltaSeconds);
-                        var roundedDelta = MathF.Round(clampedDelta, 2);
+                        var snappedStart = ApplyMarkerSnap(_dragOp.InitialStart + deltaSeconds);
+                        var roundedDelta = MathF.Round(snappedStart - _dragOp.InitialStart, 3);
                         var currentLayers = ct.EffectiveTimelines;
                         if (currentLayers.Count == initialOffsets.Count)
                         {
@@ -808,7 +954,7 @@ public sealed partial class TimelineSequencerPanel
                             var updatedLayers = new List<CharacterTimelineLayer>(currentLayers.Count);
                             for (var i = 0; i < currentLayers.Count; i++)
                             {
-                                var targetOffset = MathF.Round(MathF.Max(0f, initialOffsets[i].InitialOffset + roundedDelta), 2);
+                                var targetOffset = MathF.Round(MathF.Max(0f, initialOffsets[i].InitialOffset + roundedDelta), 3);
                                 if (MathF.Abs(targetOffset - currentLayers[i].StartOffsetSeconds) > 0.005f)
                                     changed = true;
                                 updatedLayers.Add(currentLayers[i] with { StartOffsetSeconds = targetOffset });
@@ -836,7 +982,7 @@ public sealed partial class TimelineSequencerPanel
                     var sync = _project.TryGetSyncGroup(_dragOp.ItemId);
                     if (sync is not null)
                     {
-                        var newStart = MathF.Round(MathF.Max(0f, _dragOp.InitialStart + deltaSeconds), 2);
+                        var newStart = ApplyMarkerSpanSnap(_dragOp.InitialStart + deltaSeconds, sync.DurationSeconds);
                         if (MathF.Abs(newStart - sync.StartTime) > 0.005f)
                             _history.Execute(new UpdateSyncGroupCommand(_project, sync with { StartTime = newStart }));
                     }
@@ -849,7 +995,7 @@ public sealed partial class TimelineSequencerPanel
                     var cue = _project.TryGetTransformCue(_dragOp.TransformTargetKind, _dragOp.TrackId, _dragOp.ItemId);
                     if (cue is not null)
                     {
-                        var newStart = MathF.Round(MathF.Max(0f, _dragOp.InitialStart + deltaSeconds), 2);
+                        var newStart = ApplyMarkerSnap(_dragOp.InitialStart + deltaSeconds);
                         if (MathF.Abs(newStart - cue.StartTime) > 0.005f)
                             _history.Execute(new UpdateTransformCueCommand(_project, _dragOp.TransformTargetKind, _dragOp.TrackId, cue with { StartTime = newStart }));
                     }
@@ -862,7 +1008,7 @@ public sealed partial class TimelineSequencerPanel
                     var sync = _project.TryGetSyncGroup(_dragOp.ItemId);
                     if (sync is not null)
                     {
-                        var newDur = MathF.Round(MathF.Max(0.2f, _dragOp.InitialDuration + deltaSeconds), 2);
+                        var newDur = ApplyMarkerEndResizeSnap(sync.StartTime, _dragOp.InitialDuration + deltaSeconds);
                         if (MathF.Abs(newDur - sync.DurationSeconds) > 0.005f)
                             _history.Execute(new UpdateSyncGroupCommand(_project, sync with { DurationSeconds = newDur }));
                     }
@@ -875,7 +1021,7 @@ public sealed partial class TimelineSequencerPanel
                     var shot = _project.CameraTrack.Shots.FirstOrDefault(s => string.Equals(s.ShotId, _dragOp.ItemId, StringComparison.Ordinal));
                     if (shot is not null)
                     {
-                        var newStart = MathF.Round(MathF.Max(0f, _dragOp.InitialStart + deltaSeconds), 2);
+                        var newStart = ApplyMarkerSpanSnap(_dragOp.InitialStart + deltaSeconds, shot.DurationSeconds);
                         if (MathF.Abs(newStart - shot.StartTime) > 0.005f)
                             _history.Execute(new UpdateCameraShotCommand(_project, shot with { StartTime = newStart }));
                     }
@@ -888,7 +1034,7 @@ public sealed partial class TimelineSequencerPanel
                     var shot = _project.CameraTrack.Shots.FirstOrDefault(s => string.Equals(s.ShotId, _dragOp.ItemId, StringComparison.Ordinal));
                     if (shot is not null)
                     {
-                        var newDur = MathF.Round(MathF.Max(0.2f, _dragOp.InitialDuration + deltaSeconds), 2);
+                        var newDur = ApplyMarkerEndResizeSnap(shot.StartTime, _dragOp.InitialDuration + deltaSeconds);
                         if (MathF.Abs(newDur - shot.DurationSeconds) > 0.005f)
                             _history.Execute(new UpdateCameraShotCommand(_project, shot with { DurationSeconds = newDur }));
                     }
@@ -901,7 +1047,7 @@ public sealed partial class TimelineSequencerPanel
                     var cue = _project.EnvironmentTrack.Cues.FirstOrDefault(c => string.Equals(c.CueId, _dragOp.ItemId, StringComparison.Ordinal));
                     if (cue is not null)
                     {
-                        var newStart = MathF.Round(MathF.Max(0f, _dragOp.InitialStart + deltaSeconds), 2);
+                        var newStart = ApplyMarkerSnap(_dragOp.InitialStart + deltaSeconds);
                         if (MathF.Abs(newStart - cue.StartTime) > 0.005f)
                             _history.Execute(new UpdateEnvironmentCueCommand(_project, cue with { StartTime = newStart }));
                     }
@@ -914,7 +1060,7 @@ public sealed partial class TimelineSequencerPanel
                     var cue = _project.TryGetCharacterStateCue(_dragOp.TrackId, _dragOp.ItemId);
                     if (cue is not null)
                     {
-                        var newStart = MathF.Round(MathF.Max(0f, _dragOp.InitialStart + deltaSeconds), 2);
+                        var newStart = ApplyMarkerSnap(_dragOp.InitialStart + deltaSeconds);
                         if (MathF.Abs(newStart - cue.StartTime) > 0.005f)
                             _history.Execute(new UpdateCharacterStateCueCommand(_project, _dragOp.TrackId, cue with { StartTime = newStart }));
                     }
@@ -927,7 +1073,9 @@ public sealed partial class TimelineSequencerPanel
                     var span = _project.TryGetCharacterRagdollSpan(_dragOp.TrackId, _dragOp.ItemId);
                     if (span is not null)
                     {
-                        var newStart = MathF.Round(MathF.Max(0f, _dragOp.InitialStart + deltaSeconds), 2);
+                        var newStart = span.HoldUntilEnd
+                            ? ApplyMarkerSnap(_dragOp.InitialStart + deltaSeconds)
+                            : ApplyMarkerSpanSnap(_dragOp.InitialStart + deltaSeconds, span.DurationSeconds);
                         if (MathF.Abs(newStart - span.StartTime) > 0.005f)
                             _history.Execute(new UpdateCharacterRagdollSpanCommand(_project, _dragOp.TrackId, span with { StartTime = newStart }));
                     }
@@ -940,7 +1088,7 @@ public sealed partial class TimelineSequencerPanel
                     var span = _project.TryGetCharacterRagdollSpan(_dragOp.TrackId, _dragOp.ItemId);
                     if (span is not null && !span.HoldUntilEnd)
                     {
-                        var newDur = MathF.Round(MathF.Max(0.2f, _dragOp.InitialDuration + deltaSeconds), 2);
+                        var newDur = ApplyMarkerEndResizeSnap(span.StartTime, _dragOp.InitialDuration + deltaSeconds);
                         if (MathF.Abs(newDur - span.DurationSeconds) > 0.005f)
                             _history.Execute(new UpdateCharacterRagdollSpanCommand(_project, _dragOp.TrackId, span with { DurationSeconds = newDur }));
                     }
@@ -954,7 +1102,7 @@ public sealed partial class TimelineSequencerPanel
                     var clip = track?.Clips.FirstOrDefault(c => string.Equals(c.ClipId, _dragOp.ItemId, StringComparison.Ordinal));
                     if (clip is not null)
                     {
-                        var newStart = MathF.Round(MathF.Max(0f, _dragOp.InitialStart + deltaSeconds), 2);
+                        var newStart = ApplyMarkerSpanSnap(_dragOp.InitialStart + deltaSeconds, clip.DurationSeconds);
                         if (MathF.Abs(newStart - clip.StartTime) > 0.005f)
                             _history.Execute(new UpdateAudioClipCommand(_project, _dragOp.TrackId, clip with { StartTime = newStart }));
                     }
@@ -968,7 +1116,7 @@ public sealed partial class TimelineSequencerPanel
                     var clip = track?.Clips.FirstOrDefault(c => string.Equals(c.ClipId, _dragOp.ItemId, StringComparison.Ordinal));
                     if (clip is not null)
                     {
-                        var newDur = MathF.Round(MathF.Max(0.2f, _dragOp.InitialDuration + deltaSeconds), 2);
+                        var newDur = ApplyMarkerEndResizeSnap(clip.StartTime, _dragOp.InitialDuration + deltaSeconds);
                         if (MathF.Abs(newDur - clip.DurationSeconds) > 0.005f)
                             _history.Execute(new UpdateAudioClipCommand(_project, _dragOp.TrackId, clip with { DurationSeconds = newDur }));
                     }
@@ -980,9 +1128,17 @@ public sealed partial class TimelineSequencerPanel
 
         private void UpdateHoverCursor(Vector2 pos)
         {
-            if (IsPlaybackLocked || _project is null || _compiled is null || pos.Y <= RulerHeight)
+            if (IsPlaybackLocked || _project is null || _compiled is null)
             {
                 MouseDefaultCursorShape = CursorShape.Arrow;
+                return;
+            }
+
+            if (pos.Y <= RulerHeight)
+            {
+                MouseDefaultCursorShape = TryHitTimelineMarker(pos.X) is not null
+                    ? CursorShape.Move
+                    : CursorShape.Arrow;
                 return;
             }
 
@@ -1151,7 +1307,8 @@ public sealed partial class TimelineSequencerPanel
             ResizeCharacterRagdollSpan,
             MoveTransformCue,
             MoveAudioClip,
-            ResizeAudioClip
+            ResizeAudioClip,
+            MoveTimelineMarker
         }
 
         private readonly record struct DragOperation(

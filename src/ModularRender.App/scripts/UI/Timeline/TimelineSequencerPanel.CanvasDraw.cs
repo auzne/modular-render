@@ -142,6 +142,16 @@ public sealed partial class TimelineSequencerPanel
                 DrawLine(new Vector2(endX, 0f), new Vector2(endX, size.Y), palette.TimelineEndMarker, 1.5f);
             }
 
+            // Named Timeline Markers / Beat Bookmarks (vertical guidelines + ruler flag pins)
+            DrawTimelineMarkers(font, size);
+
+            // Active snap-to-marker highlight guide during drag/resize/drop
+            if (_activeSnapGuideTime is float snapTime)
+            {
+                var snapX = snapTime * _pixelsPerSecond;
+                DrawLine(new Vector2(snapX, 0f), new Vector2(snapX, size.Y), palette.TimelineSelectionBorder, 2f);
+            }
+
             // Live animation drag-and-drop highlight on target row
             if (_hasAnimDropPreview)
             {
@@ -749,6 +759,16 @@ public sealed partial class TimelineSequencerPanel
                     ? palette.TimelineClipAudioMuted
                     : palette.TimelineClipAudio;
                 DrawRect(rect, fill);
+
+                // Render cached PCM waveform directly inside the audio clip bar
+                Core.Audio.AudioWaveformData? waveform = null;
+                var hasWaveform = WaveformProvider is not null &&
+                                  WaveformProvider.TryGetWaveform(clip.AssetPath, out waveform) &&
+                                  waveform is not null &&
+                                  waveform.Buckets.Count > 0;
+                if (hasWaveform && waveform is not null && w > 6f)
+                    DrawClipWaveform(rect, clip, waveform, audTrack.Muted, palette);
+
                 DrawRect(
                     rect,
                     isSelected ? palette.TimelineSelectionBorder : (palette.IsLight ? fill.Darkened(0.24f) : fill.Lightened(0.32f)),
@@ -767,14 +787,155 @@ public sealed partial class TimelineSequencerPanel
 
                 if (font is not null && w > 24f)
                 {
+                    if (hasWaveform)
+                    {
+                        var pillW = MathF.Min(w - 6f, MathF.Max(28f, (clip.Label.Length * 6.8f) + 10f));
+                        DrawRect(
+                            new Rect2(x0 + 3f, rect.Position.Y + 2f, pillW, 15f),
+                            new Color(palette.BackgroundBase.R, palette.BackgroundBase.G, palette.BackgroundBase.B, 0.56f));
+                    }
+
                     DrawString(
                         font,
-                        new Vector2(x0 + 5f, yTop + 24f),
+                        new Vector2(x0 + 6f, hasWaveform ? rect.Position.Y + 13f : yTop + 24f),
                         clip.Label,
                         HorizontalAlignment.Left,
                         w - 10f,
-                        12,
+                        11,
                         palette.TextOnAccent);
+                }
+            }
+        }
+
+        private void DrawClipWaveform(
+            Rect2 rect,
+            AudioTrackClip clip,
+            Core.Audio.AudioWaveformData waveform,
+            bool muted,
+            WorkspaceThemePalette palette)
+        {
+            var padX = 2f;
+            var usableW = rect.Size.X - (padX * 2f);
+            if (usableW <= 2f)
+                return;
+
+            var yMid = rect.Position.Y + (rect.Size.Y * 0.5f);
+            var halfH = (rect.Size.Y * 0.5f) - 2.5f;
+            if (halfH <= 1f)
+                return;
+
+            var baseAlpha = muted ? 0.28f : 0.62f;
+            var rmsAlpha = muted ? 0.42f : 0.90f;
+            var peakCol = new Color(palette.TextOnAccent.R, palette.TextOnAccent.G, palette.TextOnAccent.B, baseAlpha);
+            var rmsCol = new Color(palette.TextOnAccent.R, palette.TextOnAccent.G, palette.TextOnAccent.B, rmsAlpha);
+            var centerLineCol = new Color(palette.TextOnAccent.R, palette.TextOnAccent.G, palette.TextOnAccent.B, 0.22f);
+
+            DrawLine(new Vector2(rect.Position.X + padX, yMid), new Vector2(rect.End.X - padX, yMid), centerLineCol, 1f);
+
+            const float stepPx = 2f;
+            var volumeScale = Math.Clamp(clip.Volume, 0f, 2f);
+            var duration = MathF.Max(1e-4f, clip.DurationSeconds);
+
+            for (var dx = 0f; dx < usableW; dx += stepPx)
+            {
+                var localT0 = (dx / usableW) * duration;
+                var localT1 = (MathF.Min(usableW, dx + stepPx) / usableW) * duration;
+                var srcT0 = clip.TrimStartSeconds + localT0;
+                var srcT1 = clip.TrimStartSeconds + localT1;
+
+                var bucket = waveform.SampleRange(srcT0, srcT1);
+
+                // Reflect fade-in/fade-out and volume gain visually
+                var midLocalT = (localT0 + localT1) * 0.5f;
+                var fadeGain = 1f;
+                if (clip.FadeInSeconds > 1e-4f && midLocalT < clip.FadeInSeconds)
+                    fadeGain *= Math.Clamp(midLocalT / clip.FadeInSeconds, 0f, 1f);
+                if (clip.FadeOutSeconds > 1e-4f && midLocalT > duration - clip.FadeOutSeconds)
+                    fadeGain *= Math.Clamp((duration - midLocalT) / clip.FadeOutSeconds, 0f, 1f);
+
+                var gain = volumeScale * fadeGain;
+                var peakTop = Math.Clamp(bucket.Max * gain, 0f, 1f) * halfH;
+                var peakBot = Math.Clamp(-bucket.Min * gain, 0f, 1f) * halfH;
+                var rmsH = Math.Clamp(bucket.Rms * gain, 0f, 1f) * halfH;
+
+                var x = rect.Position.X + padX + dx + 0.5f;
+                if (peakTop + peakBot > 0.6f)
+                {
+                    DrawLine(
+                        new Vector2(x, yMid - MathF.Max(0.5f, peakTop)),
+                        new Vector2(x, yMid + MathF.Max(0.5f, peakBot)),
+                        peakCol,
+                        1.4f);
+                }
+
+                if (rmsH > 0.6f)
+                {
+                    DrawLine(
+                        new Vector2(x, yMid - rmsH),
+                        new Vector2(x, yMid + rmsH),
+                        rmsCol,
+                        1.4f);
+                }
+            }
+        }
+
+        private void DrawTimelineMarkers(Font? font, Vector2 canvasSize)
+        {
+            if (_project is null || _project.TimelineMarkers.Count == 0)
+                return;
+
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            for (var i = 0; i < _project.TimelineMarkers.Count; i++)
+            {
+                var marker = _project.TimelineMarkers[i];
+                var x = marker.TimeSeconds * _pixelsPerSecond;
+                var isSelected = _selection.Kind == SequencerSelectionKind.TimelineMarker &&
+                                 string.Equals(_selection.ItemId, marker.MarkerId, StringComparison.Ordinal);
+
+                var mc = marker.EffectiveColor;
+                var markerCol = new Color(mc.R, mc.G, mc.B, 1f);
+                var guideCol = new Color(mc.R, mc.G, mc.B, isSelected ? 0.68f : 0.30f);
+
+                // Full-height vertical marker guideline across all lanes
+                DrawLine(new Vector2(x, RulerHeight), new Vector2(x, canvasSize.Y), guideCol, isSelected ? 1.8f : 1f);
+
+                // Ruler flag stem + pin head
+                DrawLine(new Vector2(x, 2f), new Vector2(x, RulerHeight), markerCol, isSelected ? 2f : 1.5f);
+
+                var flagW = EstimateMarkerFlagWidth(marker);
+                var flagRect = new Rect2(x, 2f, flagW, 15f);
+                var flagFill = isSelected
+                    ? markerCol
+                    : new Color(mc.R, mc.G, mc.B, 0.85f);
+                DrawRect(flagRect, flagFill);
+                DrawRect(
+                    flagRect,
+                    isSelected ? palette.TimelineSelectionBorder : markerCol.Darkened(0.28f),
+                    filled: false,
+                    width: isSelected ? 1.8f : 1f);
+
+                // Downward pointer notch on ruler bottom edge
+                DrawColoredPolygon(
+                    [
+                        new Vector2(x - 4f, RulerHeight - 5f),
+                        new Vector2(x + 4f, RulerHeight - 5f),
+                        new Vector2(x, RulerHeight)
+                    ],
+                    markerCol);
+
+                if (font is not null)
+                {
+                    var textCol = (mc.R * 0.299f + mc.G * 0.587f + mc.B * 0.114f) > 0.62f
+                        ? new Color(0.08f, 0.09f, 0.11f, 1f)
+                        : new Color(0.98f, 0.98f, 0.99f, 1f);
+                    DrawString(
+                        font,
+                        new Vector2(x + 4f, 13f),
+                        marker.EffectiveLabel,
+                        HorizontalAlignment.Left,
+                        flagW - 6f,
+                        10,
+                        textCol);
                 }
             }
         }

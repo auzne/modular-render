@@ -171,6 +171,21 @@ public sealed partial class TimelineSequencerPanel
 
         if (row is null)
         {
+            var hitMarker = _canvas.TryHitTimelineMarker(_contextClickTime * _pixelsPerSecond);
+            if (hitMarker is not null)
+            {
+                AddContextItem(ref id, Loc.T("context_menu.jump_to_marker"), () => ScrubRequested?.Invoke(hitMarker.TimeSeconds));
+                AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameTimelineMarker(hitMarker.MarkerId));
+                AddContextItem(ref id, Loc.T("context_menu.delete_marker"),
+                    () => _history.Execute(new RemoveTimelineMarkerCommand(_project, hitMarker.MarkerId), allowMerge: false));
+                _contextMenu.AddSeparator();
+            }
+
+            AddContextItem(ref id, Loc.Format("context_menu.add_marker_here", roundedTime.ToString("0.00", CultureInfo.InvariantCulture)),
+                () => AddTimelineMarkerAtTime(_contextClickTime, TimelineMarkerKind.Bookmark));
+            AddContextItem(ref id, Loc.Format("context_menu.add_beat_marker_here", roundedTime.ToString("0.00", CultureInfo.InvariantCulture)),
+                () => AddTimelineMarkerAtTime(_contextClickTime, TimelineMarkerKind.Beat));
+            _contextMenu.AddSeparator();
             AddContextItem(ref id, Loc.Format("context_menu.jump_playhead", roundedTime.ToString("0.00", CultureInfo.InvariantCulture)),
                 () => ScrubRequested?.Invoke(_contextClickTime));
             PopupContextMenuAtCursor();
@@ -398,6 +413,8 @@ public sealed partial class TimelineSequencerPanel
                 if (hitClip is not null)
                 {
                     AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameAudioClip(audTrack.TrackId, hitClip.ClipId));
+                    AddContextItem(ref id, Loc.T("context_menu.detect_beats"),
+                        () => DetectBeatMarkersFromAudioClip(audTrack.TrackId, hitClip.ClipId));
                     AddContextItem(ref id, Loc.T("context_menu.duplicate_audio"), () =>
                     {
                         var dupId = AllocateId("aclip");

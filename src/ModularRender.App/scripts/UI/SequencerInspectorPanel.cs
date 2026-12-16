@@ -26,7 +26,8 @@ public enum SequencerSelectionKind
     EnvironmentDefault,
     EnvironmentCue,
     AudioTrack,
-    AudioClip
+    AudioClip,
+    TimelineMarker
 }
 
 public readonly record struct SequencerSelection(
@@ -113,6 +114,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         BuildScenerySection(root);
         BuildSyncSection(root);
         BuildTransformCueSection(root);
+        BuildMarkerSection(root);
 
         WorkspaceDockHost.ApplyResponsiveSizing(root);
     }
@@ -139,6 +141,8 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     public event Action<string>? AddCharacterRagdollSpanRequested;
     public event Action<SceneTransformCueTargetKind, string>? AddTransformCueRequested;
     public event Action<float>? JumpToTimeRequested;
+    public event Action<string, string>? DetectBeatMarkersRequested;
+    public event Action<string>? SelectTimelineMarkerRequested;
     public event Action<string>? RebakeSecondaryMotionRequested;
     public event Action<string>? RebakeSoftTissueRequested;
     public event Action<string>? RebakeRagdollRequested;
@@ -192,6 +196,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             _camBox.Visible = false;
             _envBox.Visible = false;
             _audioBox.Visible = false;
+            _markerBox.Visible = false;
             _emptyLabel.Visible = false;
 
             if (_project is null || _selection.Kind == SequencerSelectionKind.None)
@@ -250,6 +255,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
                     break;
                 case SequencerSelectionKind.AudioClip:
                     RefreshAudioClipInspector();
+                    break;
+                case SequencerSelectionKind.TimelineMarker:
+                    RefreshMarkerInspector();
                     break;
                 default:
                     _emptyLabel.Visible = true;

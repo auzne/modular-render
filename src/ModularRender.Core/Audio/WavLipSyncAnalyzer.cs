@@ -152,6 +152,19 @@ public static class WavLipSyncAnalyzer
 
     public static AudioLipSyncEnvelope AnalyzeBytes(ReadOnlySpan<byte> wavBytes, float frameHopSeconds = DefaultFrameHopSeconds)
     {
+        var monoSamples = DecodeWavToMonoSamples(wavBytes, out var sampleRate, out _);
+        return AnalyzeMonoSamples(monoSamples, sampleRate, frameHopSeconds);
+    }
+
+    /// <summary>
+    /// Decodes a RIFF/WAVE buffer (8/16/24-bit integer PCM or 32-bit IEEE float PCM) into downmixed
+    /// mono floating-point samples in <c>[-1, 1]</c>.
+    /// </summary>
+    public static float[] DecodeWavToMonoSamples(
+        ReadOnlySpan<byte> wavBytes,
+        out int sampleRate,
+        out int channels)
+    {
         if (wavBytes.Length < 44)
             throw new InvalidDataException("WAV buffer is too short to contain a valid RIFF/WAVE header.");
 
@@ -159,8 +172,8 @@ public static class WavLipSyncAnalyzer
             throw new InvalidDataException("Input is not a valid RIFF/WAVE file.");
 
         ushort audioFormat = 0;
-        ushort channels = 0;
-        int sampleRate = 0;
+        ushort parsedChannels = 0;
+        sampleRate = 0;
         ushort bitsPerSample = 0;
         var hasFmt = false;
         ReadOnlySpan<byte> dataChunk = default;
@@ -184,7 +197,7 @@ public static class WavLipSyncAnalyzer
                     throw new InvalidDataException("WAV 'fmt ' chunk is truncated.");
 
                 audioFormat = BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(0, 2));
-                channels = BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(2, 2));
+                parsedChannels = BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(2, 2));
                 sampleRate = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(4, 4));
                 bitsPerSample = BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(14, 2));
                 hasFmt = true;
@@ -198,11 +211,12 @@ public static class WavLipSyncAnalyzer
             offset += chunkSize + (chunkSize & 1); // RIFF chunks are word-aligned.
         }
 
+        channels = parsedChannels;
         if (!hasFmt || !hasData)
             throw new InvalidDataException("WAV file is missing required 'fmt ' or 'data' chunk.");
 
-        if (channels < 1 || sampleRate < 1000)
-            throw new InvalidDataException($"Unsupported WAV format (channels={channels}, sampleRate={sampleRate}).");
+        if (parsedChannels < 1 || sampleRate < 1000)
+            throw new InvalidDataException($"Unsupported WAV format (channels={parsedChannels}, sampleRate={sampleRate}).");
 
         if (audioFormat != 1 && audioFormat != 3)
             throw new InvalidDataException($"Unsupported WAV audio format tag {audioFormat} (expected 1=PCM or 3=IEEE Float).");
@@ -214,7 +228,7 @@ public static class WavLipSyncAnalyzer
             throw new InvalidDataException($"Unsupported WAV bit depth {bitsPerSample} for format {audioFormat}.");
         }
 
-        var frameStride = bytesPerSample * channels;
+        var frameStride = bytesPerSample * parsedChannels;
         var totalSampleFrames = dataChunk.Length / frameStride;
         var monoSamples = new float[totalSampleFrames];
 
@@ -222,7 +236,7 @@ public static class WavLipSyncAnalyzer
         {
             var baseOff = i * frameStride;
             var sum = 0f;
-            for (var ch = 0; ch < channels; ch++)
+            for (var ch = 0; ch < parsedChannels; ch++)
             {
                 var sampleOff = baseOff + (ch * bytesPerSample);
                 float sample = audioFormat switch
@@ -236,10 +250,10 @@ public static class WavLipSyncAnalyzer
                 sum += sample;
             }
 
-            monoSamples[i] = Math.Clamp(sum / channels, -1f, 1f);
+            monoSamples[i] = Math.Clamp(sum / parsedChannels, -1f, 1f);
         }
 
-        return AnalyzeMonoSamples(monoSamples, sampleRate, frameHopSeconds);
+        return monoSamples;
     }
 
     public static AudioLipSyncEnvelope AnalyzeMonoSamples(

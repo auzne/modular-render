@@ -44,6 +44,7 @@ public partial class MainWorkspace : Control
     private GltfClipMetadataProvider? _clipMetadataProvider;
     private GltfPoseContinuityProvider? _poseContinuityProvider;
     private FileLipSyncDataProvider? _lipSyncDataProvider;
+    private AudioWaveformProvider? _audioWaveformProvider;
     private OrbitCameraRig? _orbitCamera;
     private CharacterStageController? _characterStage;
     private PropStageController? _propStage;
@@ -438,6 +439,20 @@ public partial class MainWorkspace : Control
         else if (keyEvent.Keycode == Key.O && _ghostsCheck is not null)
         {
             _ghostsCheck.ButtonPressed = !_ghostsCheck.ButtonPressed;
+            GetViewport().SetInputAsHandled();
+        }
+        else if (keyEvent.Keycode == Key.M)
+        {
+            if (!RejectEditWhilePlaying())
+                _sequencerPanel?.AddMarkerAtPlayhead();
+            GetViewport().SetInputAsHandled();
+        }
+        else if (keyEvent.Keycode == Key.Bracketleft && _sequencerPanel?.JumpToRelativeMarker(previous: true) == true)
+        {
+            GetViewport().SetInputAsHandled();
+        }
+        else if (keyEvent.Keycode == Key.Bracketright && _sequencerPanel?.JumpToRelativeMarker(previous: false) == true)
+        {
             GetViewport().SetInputAsHandled();
         }
         else if (keyEvent.Keycode == Key.F2 && !RejectEditWhilePlaying() && _sequencerPanel?.BeginRenameSelectedItem() == true)

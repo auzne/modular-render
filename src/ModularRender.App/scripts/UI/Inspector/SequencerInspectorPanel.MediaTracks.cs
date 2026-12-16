@@ -46,6 +46,14 @@ public sealed partial class SequencerInspectorPanel
         LipSyncMode.Off
     ];
 
+    private static readonly TimelineMarkerKind[] MarkerKindOrder =
+    [
+        TimelineMarkerKind.Bookmark,
+        TimelineMarkerKind.Beat,
+        TimelineMarkerKind.Dialogue,
+        TimelineMarkerKind.Action
+    ];
+
 
     // Camera shot section
     private VBoxContainer _camBox = null!;
@@ -98,6 +106,20 @@ public sealed partial class SequencerInspectorPanel
     private SpinBox _audioVolumeSpin = null!;
     private SpinBox _audioFadeInSpin = null!;
     private SpinBox _audioFadeOutSpin = null!;
+    private Button _audioDetectBeatsBtn = null!;
+
+    // Timeline marker section
+    private VBoxContainer _markerBox = null!;
+    private LineEdit _markerLabelEdit = null!;
+    private SpinBox _markerTimeSpin = null!;
+    private OptionButton _markerKindOption = null!;
+    private ColorPickerButton _markerColorPicker = null!;
+    private Button _markerResetColorBtn = null!;
+    private LineEdit _markerNotesEdit = null!;
+    private Button _markerPrevBtn = null!;
+    private Button _markerNextBtn = null!;
+    private Button _markerJumpBtn = null!;
+    private Button _deleteMarkerBtn = null!;
     private OptionButton _audioTargetCharOption = null!;
     private OptionButton _audioLipSyncModeOption = null!;
     private LineEdit _audioRhubarbPathEdit = null!;
@@ -429,6 +451,18 @@ public sealed partial class SequencerInspectorPanel
             ApplyAudioClipFromUi();
         };
         AddChild(_rhubarbFileDialog);
+
+        _audioDetectBeatsBtn = new Button
+        {
+            Text = Loc.T("sequencer_inspector.audio_detect_beats"),
+            TooltipText = Loc.T("sequencer_inspector.audio_detect_beats_tooltip")
+        };
+        _audioDetectBeatsBtn.Pressed += () =>
+        {
+            if (_selection.TrackId is string trackId && _selection.ItemId is string clipId)
+                DetectBeatMarkersRequested?.Invoke(trackId, clipId);
+        };
+        _audioBox.AddChild(_audioDetectBeatsBtn);
 
         _deleteAudioClipBtn = new Button { Text = Loc.T("sequencer_inspector.delete_audio_clip") };
         _deleteAudioClipBtn.Pressed += () =>
@@ -765,5 +799,172 @@ public sealed partial class SequencerInspectorPanel
 
         if (updated != existing)
             _history.Execute(new UpdateAudioClipCommand(_project, trackId, updated));
+    }
+
+    private void BuildMarkerSection(VBoxContainer root)
+    {
+        _markerBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        root.AddChild(_markerBox);
+
+        _markerLabelEdit = new LineEdit();
+        _markerLabelEdit.TextSubmitted += _ => ApplyMarkerFromUi();
+        _markerLabelEdit.FocusExited += ApplyMarkerFromUi;
+        _markerBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_label"), _markerLabelEdit));
+
+        var timeRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _markerTimeSpin = new SpinBox
+        {
+            MinValue = 0.0,
+            MaxValue = 600.0,
+            Step = 0.01,
+            Format = "%s s",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _markerTimeSpin.ValueChanged += _ => ApplyMarkerFromUi();
+        timeRow.AddChild(_markerTimeSpin);
+
+        _markerJumpBtn = new Button
+        {
+            Text = Loc.T("sequencer_inspector.marker_jump"),
+            TooltipText = Loc.T("sequencer_inspector.marker_jump_tooltip")
+        };
+        _markerJumpBtn.Pressed += () => JumpToTimeRequested?.Invoke((float)_markerTimeSpin.Value);
+        timeRow.AddChild(_markerJumpBtn);
+        _markerBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_time"), timeRow));
+
+        _markerKindOption = new OptionButton();
+        _markerKindOption.AddItem(Loc.T("sequencer_inspector.marker_kind_bookmark"));
+        _markerKindOption.AddItem(Loc.T("sequencer_inspector.marker_kind_beat"));
+        _markerKindOption.AddItem(Loc.T("sequencer_inspector.marker_kind_dialogue"));
+        _markerKindOption.AddItem(Loc.T("sequencer_inspector.marker_kind_action"));
+        _markerKindOption.ItemSelected += _ => ApplyMarkerFromUi();
+        _markerBox.AddChild(MakeRow(Loc.T("sequencer_inspector.marker_kind"), _markerKindOption));
+
+        var colorRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _markerColorPicker = new ColorPickerButton
+        {
+            EditAlpha = false,
+            CustomMinimumSize = new Vector2(64, 24),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _markerColorPicker.ColorChanged += _ => ApplyMarkerFromUi(useCustomColor: true);
+        colorRow.AddChild(_markerColorPicker);
+
+        _markerResetColorBtn = new Button { Text = Loc.T("common.reset") };
+        _markerResetColorBtn.Pressed += () => ApplyMarkerFromUi(clearCustomColor: true);
+        colorRow.AddChild(_markerResetColorBtn);
+        _markerBox.AddChild(MakeRow(Loc.T("sequencer_inspector.marker_color"), colorRow));
+
+        _markerNotesEdit = new LineEdit
+        {
+            PlaceholderText = Loc.T("sequencer_inspector.marker_notes_placeholder")
+        };
+        _markerNotesEdit.TextSubmitted += _ => ApplyMarkerFromUi();
+        _markerNotesEdit.FocusExited += ApplyMarkerFromUi;
+        _markerBox.AddChild(MakeRow(Loc.T("sequencer_inspector.marker_notes"), _markerNotesEdit));
+
+        var navRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _markerPrevBtn = new Button
+        {
+            Text = Loc.T("sequencer_inspector.marker_prev"),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _markerPrevBtn.Pressed += () => NavigateMarkerRelative(previous: true);
+        navRow.AddChild(_markerPrevBtn);
+
+        _markerNextBtn = new Button
+        {
+            Text = Loc.T("sequencer_inspector.marker_next"),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _markerNextBtn.Pressed += () => NavigateMarkerRelative(previous: false);
+        navRow.AddChild(_markerNextBtn);
+        _markerBox.AddChild(navRow);
+
+        _deleteMarkerBtn = new Button { Text = Loc.T("sequencer_inspector.delete_marker") };
+        _deleteMarkerBtn.Pressed += () =>
+        {
+            if (_project is not null && _selection.ItemId is string markerId)
+            {
+                _history.Execute(new RemoveTimelineMarkerCommand(_project, markerId), allowMerge: false);
+                SelectionDeleted?.Invoke();
+            }
+        };
+        _markerBox.AddChild(_deleteMarkerBtn);
+    }
+
+    private void RefreshMarkerInspector()
+    {
+        if (_project is null ||
+            _selection.ItemId is not string markerId ||
+            _project.TryGetTimelineMarker(markerId) is not TimelineMarker marker)
+        {
+            _emptyLabel.Visible = true;
+            return;
+        }
+
+        _headerLabel.Text = Loc.Format("sequencer_inspector.header_marker", marker.EffectiveLabel);
+        _markerBox.Visible = true;
+        _markerLabelEdit.Text = marker.Label;
+        _markerTimeSpin.Value = marker.TimeSeconds;
+        _markerKindOption.Selected = Math.Max(0, Array.IndexOf(MarkerKindOrder, marker.Kind));
+        var col = marker.EffectiveColor;
+        _markerColorPicker.Color = new Color(col.R, col.G, col.B, 1f);
+        _markerResetColorBtn.Disabled = marker.Color is null;
+        _markerNotesEdit.Text = marker.Notes ?? string.Empty;
+
+        _markerPrevBtn.Disabled = TimelineMarkerSnapHelper.FindPreviousMarker(_project.TimelineMarkers, marker.TimeSeconds) is null;
+        _markerNextBtn.Disabled = TimelineMarkerSnapHelper.FindNextMarker(_project.TimelineMarkers, marker.TimeSeconds) is null;
+    }
+
+    private void ApplyMarkerFromUi() => ApplyMarkerFromUi(useCustomColor: false, clearCustomColor: false);
+
+    private void ApplyMarkerFromUi(bool useCustomColor = false, bool clearCustomColor = false)
+    {
+        if (_suppressEvents || _project is null || _selection.ItemId is not string markerId)
+            return;
+
+        var existing = _project.TryGetTimelineMarker(markerId);
+        if (existing is null)
+            return;
+
+        var kind = MarkerKindOrder[Math.Clamp(_markerKindOption.Selected, 0, MarkerKindOrder.Length - 1)];
+        var customColor = clearCustomColor
+            ? null
+            : useCustomColor
+                ? new SceneColor(_markerColorPicker.Color.R, _markerColorPicker.Color.G, _markerColorPicker.Color.B)
+                : existing.Color;
+
+        var notes = string.IsNullOrWhiteSpace(_markerNotesEdit.Text) ? null : _markerNotesEdit.Text.Trim();
+        var updated = existing with
+        {
+            Label = string.IsNullOrWhiteSpace(_markerLabelEdit.Text) ? existing.Label : _markerLabelEdit.Text.Trim(),
+            TimeSeconds = MathF.Round((float)_markerTimeSpin.Value, 3),
+            Kind = kind,
+            Color = customColor,
+            Notes = notes
+        };
+
+        if (updated != existing)
+            _history.Execute(new UpdateTimelineMarkerCommand(_project, updated));
+    }
+
+    private void NavigateMarkerRelative(bool previous)
+    {
+        if (_project is null || _selection.ItemId is not string markerId)
+            return;
+
+        var current = _project.TryGetTimelineMarker(markerId);
+        if (current is null)
+            return;
+
+        var target = previous
+            ? TimelineMarkerSnapHelper.FindPreviousMarker(_project.TimelineMarkers, current.TimeSeconds)
+            : TimelineMarkerSnapHelper.FindNextMarker(_project.TimelineMarkers, current.TimeSeconds);
+        if (target is null)
+            return;
+
+        SelectTimelineMarkerRequested?.Invoke(target.MarkerId);
+        JumpToTimeRequested?.Invoke(target.TimeSeconds);
     }
 }

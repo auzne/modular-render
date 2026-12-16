@@ -1391,3 +1391,111 @@ public sealed class RemoveCustomShaderCommand : IEditCommand
             _project.AddCustomShader(_removed, _originalIndex);
     }
 }
+
+public sealed class AddTimelineMarkerCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly TimelineMarker _marker;
+
+    public AddTimelineMarkerCommand(SceneProject project, TimelineMarker marker)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _marker = marker ?? throw new ArgumentNullException(nameof(marker));
+    }
+
+    public string Description => $"Add timeline marker '{_marker.EffectiveLabel}'";
+
+    public void Execute() => _project.AddTimelineMarker(_marker);
+
+    public void Undo() => _project.RemoveTimelineMarker(_marker.MarkerId);
+}
+
+public sealed class AddTimelineMarkersBatchCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly IReadOnlyList<TimelineMarker> _markers;
+
+    public AddTimelineMarkersBatchCommand(SceneProject project, IReadOnlyList<TimelineMarker> markers)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _markers = markers ?? throw new ArgumentNullException(nameof(markers));
+    }
+
+    public string Description => $"Add {_markers.Count} timeline marker(s)";
+
+    public void Execute()
+    {
+        foreach (var marker in _markers)
+            _project.AddTimelineMarker(marker);
+    }
+
+    public void Undo()
+    {
+        for (var i = _markers.Count - 1; i >= 0; i--)
+            _project.RemoveTimelineMarker(_markers[i].MarkerId);
+    }
+}
+
+public sealed class UpdateTimelineMarkerCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private TimelineMarker _updated;
+    private TimelineMarker? _previous;
+
+    public UpdateTimelineMarkerCommand(SceneProject project, TimelineMarker updated)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _updated = updated ?? throw new ArgumentNullException(nameof(updated));
+    }
+
+    public string Description => $"Update timeline marker '{_updated.EffectiveLabel}'";
+
+    public void Execute()
+    {
+        var prev = _project.UpdateTimelineMarker(_updated);
+        _previous ??= prev;
+    }
+
+    public void Undo()
+    {
+        if (_previous is not null)
+            _project.UpdateTimelineMarker(_previous);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdateTimelineMarkerCommand other &&
+            ReferenceEquals(_project, other._project) &&
+            string.Equals(_updated.MarkerId, other._updated.MarkerId, StringComparison.Ordinal))
+        {
+            _updated = other._updated;
+            return true;
+        }
+
+        return false;
+    }
+}
+
+public sealed class RemoveTimelineMarkerCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _markerId;
+    private TimelineMarker? _removed;
+
+    public RemoveTimelineMarkerCommand(SceneProject project, string markerId)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(markerId);
+        _markerId = markerId;
+    }
+
+    public string Description => $"Remove timeline marker '{_removed?.EffectiveLabel ?? _markerId}'";
+
+    public void Execute() => _removed = _project.RemoveTimelineMarker(_markerId);
+
+    public void Undo()
+    {
+        if (_removed is not null)
+            _project.AddTimelineMarker(_removed);
+    }
+}

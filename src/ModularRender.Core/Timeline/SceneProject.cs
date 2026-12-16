@@ -59,6 +59,9 @@ public sealed record SceneProjectSnapshot
 
     [JsonPropertyName("custom_shaders")]
     public IReadOnlyList<CustomShaderAttachment> CustomShaders { get; init; } = [];
+
+    [JsonPropertyName("timeline_markers")]
+    public IReadOnlyList<TimelineMarker> TimelineMarkers { get; init; } = [];
 }
 
 /// <summary>
@@ -83,6 +86,7 @@ public sealed class SceneProject
     private readonly List<SceneScenery> _sceneries = [];
     private readonly List<MultiCharacterSyncGroup> _syncGroups = [];
     private readonly List<CustomShaderAttachment> _customShaders = [];
+    private readonly List<TimelineMarker> _timelineMarkers = [];
 
     public SceneProject(string projectId, string name = "Untitled Scene", int frameRate = 30)
     {
@@ -110,6 +114,7 @@ public sealed class SceneProject
     public IReadOnlyList<SceneScenery> Sceneries => _sceneries;
     public IReadOnlyList<MultiCharacterSyncGroup> SyncGroups => _syncGroups;
     public IReadOnlyList<CustomShaderAttachment> CustomShaders => _customShaders;
+    public IReadOnlyList<TimelineMarker> TimelineMarkers => _timelineMarkers;
 
     public (string PreviousName, int PreviousFrameRate, float? PreviousDurationOverride) SetProjectSettings(
         string name,
@@ -1035,6 +1040,61 @@ public sealed class SceneProject
         return list;
     }
 
+    // --- Timeline Markers / Bookmarks ---
+
+    public TimelineMarker? TryGetTimelineMarker(string markerId) =>
+        _timelineMarkers.FirstOrDefault(m => string.Equals(m.MarkerId, markerId, StringComparison.Ordinal));
+
+    public void AddTimelineMarker(TimelineMarker marker)
+    {
+        ArgumentNullException.ThrowIfNull(marker);
+        ArgumentException.ThrowIfNullOrWhiteSpace(marker.MarkerId);
+
+        if (_timelineMarkers.Any(m => string.Equals(m.MarkerId, marker.MarkerId, StringComparison.Ordinal)))
+            throw new InvalidOperationException($"TimelineMarker '{marker.MarkerId}' already exists in project '{ProjectId}'.");
+
+        var normalized = marker with { TimeSeconds = MathF.Round(MathF.Max(0f, marker.TimeSeconds), 3) };
+        _timelineMarkers.Add(normalized);
+        SortTimelineMarkers();
+    }
+
+    public TimelineMarker UpdateTimelineMarker(TimelineMarker updated)
+    {
+        ArgumentNullException.ThrowIfNull(updated);
+        ArgumentException.ThrowIfNullOrWhiteSpace(updated.MarkerId);
+
+        var index = _timelineMarkers.FindIndex(m => string.Equals(m.MarkerId, updated.MarkerId, StringComparison.Ordinal));
+        if (index < 0)
+            throw new KeyNotFoundException($"TimelineMarker '{updated.MarkerId}' does not exist in project '{ProjectId}'.");
+
+        var previous = _timelineMarkers[index];
+        _timelineMarkers[index] = updated with { TimeSeconds = MathF.Round(MathF.Max(0f, updated.TimeSeconds), 3) };
+        SortTimelineMarkers();
+        return previous;
+    }
+
+    public TimelineMarker RemoveTimelineMarker(string markerId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(markerId);
+
+        var index = _timelineMarkers.FindIndex(m => string.Equals(m.MarkerId, markerId, StringComparison.Ordinal));
+        if (index < 0)
+            throw new KeyNotFoundException($"TimelineMarker '{markerId}' does not exist in project '{ProjectId}'.");
+
+        var removed = _timelineMarkers[index];
+        _timelineMarkers.RemoveAt(index);
+        return removed;
+    }
+
+    private void SortTimelineMarkers()
+    {
+        _timelineMarkers.Sort((a, b) =>
+        {
+            var cmp = a.TimeSeconds.CompareTo(b.TimeSeconds);
+            return cmp != 0 ? cmp : string.CompareOrdinal(a.MarkerId, b.MarkerId);
+        });
+    }
+
     // --- Validation & Serialization ---
 
     public IReadOnlyList<string> Validate()
@@ -1079,6 +1139,14 @@ public sealed class SceneProject
         foreach (var shader in _customShaders)
             errors.AddRange(shader.Validate());
 
+        var seenMarkerIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var marker in _timelineMarkers)
+        {
+            if (!string.IsNullOrWhiteSpace(marker.MarkerId) && !seenMarkerIds.Add(marker.MarkerId))
+                errors.Add($"Project '{ProjectId}' contains duplicate timeline marker_id '{marker.MarkerId}'.");
+            errors.AddRange(marker.Validate());
+        }
+
         return errors;
     }
 
@@ -1099,7 +1167,8 @@ public sealed class SceneProject
         Props = _props.ToArray(),
         Sceneries = _sceneries.ToArray(),
         SyncGroups = _syncGroups.ToArray(),
-        CustomShaders = _customShaders.ToArray()
+        CustomShaders = _customShaders.ToArray(),
+        TimelineMarkers = _timelineMarkers.ToArray()
     };
 
     public static SceneProject FromSnapshot(SceneProjectSnapshot snapshot)
@@ -1168,6 +1237,12 @@ public sealed class SceneProject
         {
             foreach (var shader in snapshot.CustomShaders)
                 project.AddCustomShader(shader);
+        }
+
+        if (snapshot.TimelineMarkers is { Count: > 0 })
+        {
+            foreach (var marker in snapshot.TimelineMarkers)
+                project.AddTimelineMarker(marker);
         }
 
         return project;

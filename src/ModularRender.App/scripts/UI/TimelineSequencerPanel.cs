@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using Godot;
 using ModularRender.App.Viewport;
+using ModularRender.Core.Audio;
 using ModularRender.Core.Commands;
 using ModularRender.Core.Interactions;
 using ModularRender.Core.Physics;
@@ -39,6 +40,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     private readonly Button _importSceneryButton;
     private readonly Button _addSyncGroupButton;
     private readonly Button _addRagdollButton;
+    private readonly Button _addMarkerButton;
+    private readonly Button _snapMarkersToggle;
     private readonly HSlider _zoomSlider;
     private readonly Label _rulerCornerTimeLabel;
     private readonly VBoxContainer _headersColumn;
@@ -243,6 +246,32 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _addRagdollButton.Pressed += AddRagdollSpanAtPlayhead;
         toolbar.AddChild(_addRagdollButton);
 
+        toolbar.AddChild(new VSeparator { CustomMinimumSize = new Vector2(2, 18) });
+
+        _addMarkerButton = new Button
+        {
+            Text = Loc.T("timeline.add_marker"),
+            TooltipText = Loc.T("timeline.add_marker_tooltip")
+        };
+        _addMarkerButton.Pressed += AddMarkerAtPlayhead;
+        toolbar.AddChild(_addMarkerButton);
+
+        _snapMarkersToggle = new Button
+        {
+            Text = Loc.T("timeline.snap_markers"),
+            ToggleMode = true,
+            ButtonPressed = true,
+            TooltipText = Loc.T("timeline.snap_markers_tooltip")
+        };
+        _snapMarkersToggle.Toggled += enabled =>
+        {
+            if (_canvas is not null)
+                _canvas.SnapToMarkers = enabled;
+            UpdateSnapToggleVisual();
+        };
+        toolbar.AddChild(_snapMarkersToggle);
+        UpdateSnapToggleVisual();
+
         toolbar.AddChild(new Label
         {
             Text = Loc.T("timeline.zoom"),
@@ -413,6 +442,12 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _inspector.AddCharacterRagdollSpanRequested += trackId => AddCharacterRagdollSpanAtTime(trackId, _playbackTime);
         _inspector.AddTransformCueRequested += (targetKind, targetId) => AddTransformCueAtTime(targetKind, targetId, _playbackTime);
         _inspector.JumpToTimeRequested += t => ScrubRequested?.Invoke(t);
+        _inspector.DetectBeatMarkersRequested += DetectBeatMarkersFromAudioClip;
+        _inspector.SelectTimelineMarkerRequested += markerId =>
+        {
+            ApplySelection(new SequencerSelection(SequencerSelectionKind.TimelineMarker, ItemId: markerId));
+            _canvas.QueueRedraw();
+        };
         _inspector.RebakeSecondaryMotionRequested += trackId => RebakeSecondaryMotionRequested?.Invoke(trackId);
         _inspector.RebakeSoftTissueRequested += trackId => RebakeSoftTissueRequested?.Invoke(trackId);
         _inspector.RebakeRagdollRequested += trackId => RebakeRagdollRequested?.Invoke(trackId);
@@ -452,11 +487,48 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     public event Action<string>? RebakeRagdollRequested;
     public event Action? RebakeContactPhysicsRequested;
     public event Action? ReloadCustomShadersRequested;
+    public event Action<string, bool>? StatusReported;
 
     public Func<IReadOnlyList<ContactImpactEvent>>? ContactImpactProvider
     {
         get => _canvas.ContactImpactProvider;
         set => _canvas.ContactImpactProvider = value;
+    }
+
+    public AudioWaveformProvider? WaveformProvider
+    {
+        get => _canvas.WaveformProvider;
+        set
+        {
+            _canvas.WaveformProvider = value;
+            _canvas.QueueRedraw();
+        }
+    }
+
+    public bool SnapToMarkers
+    {
+        get => _canvas.SnapToMarkers;
+        set
+        {
+            _canvas.SnapToMarkers = value;
+            _snapMarkersToggle.SetPressedNoSignal(value);
+            UpdateSnapToggleVisual();
+        }
+    }
+
+    private void UpdateSnapToggleVisual()
+    {
+        var palette = WorkspaceThemeManager.CurrentPalette;
+        if (_snapMarkersToggle.ButtonPressed)
+        {
+            _snapMarkersToggle.ThemeTypeVariation = WorkspaceThemeVariations.AccentButton;
+            _snapMarkersToggle.Icon = WorkspaceIcons.Get(WorkspaceIconKind.SnapGrid, palette.TextOnAccent, 13);
+        }
+        else
+        {
+            _snapMarkersToggle.ThemeTypeVariation = string.Empty;
+            _snapMarkersToggle.Icon = WorkspaceIcons.Get(WorkspaceIconKind.SnapGrid, palette.TextSecondary, 13);
+        }
     }
 
     public override void _EnterTree()
@@ -472,6 +544,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
     private void OnWorkspaceThemeChanged(WorkspaceThemePalette _)
     {
+        UpdateSnapToggleVisual();
         RebuildHeadersAndRows();
         _canvas.QueueRedraw();
     }
@@ -524,6 +597,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _importSceneryButton.Disabled = locked;
         _addSyncGroupButton.Disabled = locked;
         _addRagdollButton.Disabled = locked;
+        _addMarkerButton.Disabled = locked;
     }
 
     public void SelectItem(SequencerSelection selection)
@@ -804,6 +878,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 _selection.TrackId is string atid && _selection.ItemId is string acid &&
                 _project.AudioTracks.Any(t => string.Equals(t.TrackId, atid, StringComparison.Ordinal) &&
                                               t.Clips.Any(c => string.Equals(c.ClipId, acid, StringComparison.Ordinal))),
+            SequencerSelectionKind.TimelineMarker =>
+                _selection.ItemId is string mid && _project.TryGetTimelineMarker(mid) is not null,
             _ => false
         };
 

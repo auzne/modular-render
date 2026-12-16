@@ -167,6 +167,11 @@ public partial class MainWorkspace
         _clipMetadataProvider = new GltfClipMetadataProvider(_gltfRigAdapter, _assetResolver);
         _poseContinuityProvider = new GltfPoseContinuityProvider(_gltfRigAdapter, _animationLibrary, _assetResolver);
         _lipSyncDataProvider = new FileLipSyncDataProvider(_assetResolver, loadResult.Manifest.PackId);
+        _audioWaveformProvider = new AudioWaveformProvider(
+            _assetResolver,
+            loadResult.Manifest.PackId,
+            () => _appSettingsStore?.Current.FfmpegExecutablePath);
+        _audioWaveformProvider.WaveformReady += _ => CallDeferred(nameof(RedrawSequencerAfterWaveformReady));
         _characterStage = new CharacterStageController(sceneViewport, _rigAdapter, _assetResolver, humanoidPath);
         _propStage = new PropStageController(sceneViewport);
         _propStage.LoadWarning += msg => SetStatus(msg, isError: true);
@@ -442,6 +447,8 @@ public partial class MainWorkspace
                 ? status
                 : null;
         _sequencerPanel.ContactImpactProvider = () => _characterStage?.LatestContactImpacts ?? [];
+        _sequencerPanel.WaveformProvider = _audioWaveformProvider;
+        _sequencerPanel.StatusReported += SetStatus;
         _sequencerPanel.InspectorPanel.EvaluationSampleProvider = () => _lastEvaluationSample;
         _sequencerPanel.InspectorPanel.CustomShaderStatusProvider = id => _customShaderStage?.TryGetStatus(id);
         _sequencerPanel.InspectorPanel.LiquidCacheStatusProvider = id =>
@@ -1451,6 +1458,11 @@ public partial class MainWorkspace
     }
 
     private void ToggleViewportFullscreen() => SetViewportFullscreen(!_isViewportFullscreen);
+
+    private void RedrawSequencerAfterWaveformReady()
+    {
+        _sequencerPanel?.QueueCanvasRedraw();
+    }
 
     private void SetViewportFullscreen(bool enabled)
     {
