@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Godot;
 using ModularRender.App.Export;
 using ModularRender.App.Rigging;
@@ -156,6 +157,16 @@ public partial class MainWorkspace : Control
     private bool _hasActiveUserSession;
     private string _appVersion = "1.0.0";
     private bool _isHeadless;
+    private bool _isCliBatchMode;
+    private AutoSaveManager? _autoSaveManager;
+    private double _autoSaveElapsedSeconds;
+    private string _lastAutoSavedProjectJson = string.Empty;
+    private volatile bool _autoSaveInFlight;
+    private Task? _activeAutoSaveTask;
+    private string? _adoptedRecoverySessionId;
+    private DateTime? _lastAutoSaveLocalTime;
+    private string? _pendingAutoSaveError;
+    private bool _pendingAutoSaveSucceeded;
     private string _cleanProjectJson = string.Empty;
     private bool _isProjectDirty;
     private ConfirmationDialog? _unsavedDialog;
@@ -189,6 +200,7 @@ public partial class MainWorkspace : Control
         var parsedCli = CliRenderArguments.Parse(cliArgs);
         var parsedCliExport3D = CliExport3DArguments.Parse(cliArgs);
         var isCliBatchMode = parsedCli.IsRenderCommand || parsedCliExport3D.IsExport3DCommand;
+        _isCliBatchMode = isCliBatchMode;
 
         if (!_isHeadless && !isCliBatchMode)
             GetTree().AutoAcceptQuit = false;
@@ -225,15 +237,22 @@ public partial class MainWorkspace : Control
         var confirmOnExit = _appSettingsStore?.Current.ConfirmUnsavedOnExit ?? true;
         if (_isHeadless || !_hasActiveUserSession || !_isProjectDirty || !confirmOnExit)
         {
+            PerformCleanAutoSaveShutdown();
             GetTree().Quit(0);
             return;
         }
 
-        ConfirmDiscardUnsavedChanges(() => GetTree().Quit(0));
+        ConfirmDiscardUnsavedChanges(() =>
+        {
+            PerformCleanAutoSaveShutdown();
+            GetTree().Quit(0);
+        });
     }
 
     public override void _Process(double delta)
     {
+        TickAutoSave(delta);
+
         if (!_isPlaying || _isRenderingExport || _compiledTimeline is not { TotalDuration: > 0f } timeline)
             return;
 

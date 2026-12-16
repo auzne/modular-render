@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Godot;
 using ModularRender.App.Export;
 using ModularRender.App.Rigging;
@@ -111,6 +113,7 @@ public partial class MainWorkspace
     private void OnProjectSavedToArchive(SceneProject savedProject, string archivePath)
     {
         MarkProjectClean();
+        ResetAutoSaveTracking(clearCurrentSessionFiles: true, deleteAdoptedRecovery: true);
         _filesPanel?.UpdateFromProject(_project, _animationLibrary, _assetResolver, archivePath, ResolveFilesRelativeFallbackBase());
         _recentProjects?.Record(savedProject.Name, archivePath);
         _launcherOverlay?.RefreshRecentProjects();
@@ -174,7 +177,10 @@ public partial class MainWorkspace
                     ? $"{baseHeader} · {_project.Name} *"
                     : $"{baseHeader} · {_project.Name}")
                 : baseHeader;
-            _topBarTitleLabel.TooltipText = formattedTitle;
+            var tooltip = _lastAutoSaveLocalTime is DateTime savedAt
+                ? $"{formattedTitle} · {Loc.Format("autosave.tooltip_last_saved", savedAt.ToString("HH:mm"))}"
+                : formattedTitle;
+            _topBarTitleLabel.TooltipText = tooltip;
         }
 
         if (_isHeadless)
@@ -265,6 +271,7 @@ public partial class MainWorkspace
         if (loadResult.LoadedEmbeddedPackIds.Count > 0)
             RebuildCompatibilityGraphAndRefresh();
 
+        ResetAutoSaveTracking(clearCurrentSessionFiles: true, deleteAdoptedRecovery: true);
         LoadSceneProject(loadedProject, emitStartupLogs: false);
         _hasActiveUserSession = true;
         _launcherOverlay?.HideLauncher();
@@ -276,6 +283,242 @@ public partial class MainWorkspace
             Loc.T("menu.file.title"),
             Loc.Format("package.opened_project", loadedProject.Name, loadResult.LoadedEmbeddedPackIds.Count),
             revealPath: archivePath);
+    }
+
+    private IReadOnlyList<AutoSaveRecoverySession> GetVisibleRecoverySessions()
+    {
+        if (_autoSaveManager is null)
+            return [];
+
+        var discovered = _autoSaveManager.DiscoverRecoverableSessions();
+        if (string.IsNullOrWhiteSpace(_adoptedRecoverySessionId))
+            return discovered;
+
+        return discovered
+            .Where(s => !string.Equals(s.SessionId, _adoptedRecoverySessionId, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+    }
+
+    private void RefreshLauncherRecoverySessions()
+    {
+        _launcherOverlay?.SetRecoverySessions(GetVisibleRecoverySessions());
+    }
+
+    private void TickAutoSave(double delta)
+    {
+        if (_pendingAutoSaveSucceeded)
+        {
+            _pendingAutoSaveSucceeded = false;
+            _lastAutoSaveLocalTime = DateTime.Now;
+            UpdateWindowTitle();
+        }
+
+        if (_pendingAutoSaveError is string pendingErr)
+        {
+            _pendingAutoSaveError = null;
+            var msg = Loc.Format("autosave.failed", pendingErr);
+            GD.PushWarning(msg);
+            _notificationsPanel?.Push(NotificationLevel.Warning, Loc.T("autosave.title"), msg);
+            _diagnosticsPanel?.AddRuntimeMessage(DiagnosticSeverity.Warning, "AutoSave", msg, "AUTOSAVE_ERR");
+        }
+
+        if (_isHeadless || _isCliBatchMode || _autoSaveManager is null || !_hasActiveUserSession || _isRenderingExport || _autoSaveInFlight)
+            return;
+
+        var settings = _appSettingsStore?.Current;
+        if (settings is null || !settings.AutoSaveEnabled)
+        {
+            _autoSaveElapsedSeconds = 0;
+            return;
+        }
+
+        if (!_isProjectDirty)
+        {
+            _autoSaveElapsedSeconds = 0;
+            return;
+        }
+
+        _autoSaveElapsedSeconds += delta;
+        var intervalSeconds = Math.Max(60.0, settings.AutoSaveIntervalMinutes * 60.0);
+        if (_autoSaveElapsedSeconds < intervalSeconds)
+            return;
+
+        _autoSaveElapsedSeconds = 0;
+
+        var projectJson = _project.ToJson();
+        if (string.Equals(projectJson, _lastAutoSavedProjectJson, StringComparison.Ordinal))
+            return;
+
+        var manager = _autoSaveManager;
+        var projectId = _project.ProjectId;
+        var projectName = _project.Name;
+        var sourcePath = _packageController?.CurrentProjectPath;
+        var characterCount = _project.CharacterTracks.Count;
+        var durationSeconds = _compiledTimeline?.TotalDuration ?? 0f;
+        var maxBackups = settings.AutoSaveMaxBackups;
+
+        _autoSaveInFlight = true;
+        _activeAutoSaveTask = Task.Run(() =>
+        {
+            try
+            {
+                var entry = manager.WriteSnapshot(
+                    projectId,
+                    projectName,
+                    projectJson,
+                    sourcePath,
+                    characterCount,
+                    durationSeconds,
+                    maxBackups);
+                _lastAutoSavedProjectJson = projectJson;
+                _pendingAutoSaveSucceeded = true;
+                GD.Print($"Auto-saved recovery snapshot '{Path.GetFileName(entry.FilePath)}' for '{projectName}'.");
+            }
+            catch (Exception ex)
+            {
+                _pendingAutoSaveError = ex.Message;
+            }
+            finally
+            {
+                _autoSaveInFlight = false;
+            }
+        });
+    }
+
+    private void RecoverFromAutoSaveSnapshot(AutoSaveRecoveryEntry entry)
+    {
+        if (entry is null)
+            return;
+
+        ConfirmDiscardUnsavedChanges(() =>
+        {
+            var result = AutoSaveManager.LoadSnapshotForRecovery(
+                entry.FilePath,
+                _animationLibrary,
+                _assetResolver);
+
+            if (!result.IsSuccess || result.Project is null)
+            {
+                var err = Loc.Format("autosave.recover_failed", string.Join("; ", result.Errors));
+                SetStatus(err, isError: true);
+                _notificationsPanel?.Push(NotificationLevel.Error, Loc.T("autosave.title"), err);
+                _diagnosticsPanel?.AddRuntimeMessage(DiagnosticSeverity.Error, "AutoSave", err, "AUTOSAVE_RECOVER_ERR");
+                return;
+            }
+
+            if (result.LoadedEmbeddedPackIds.Count > 0)
+                RebuildCompatibilityGraphAndRefresh();
+
+            ResetAutoSaveTracking(clearCurrentSessionFiles: true, deleteAdoptedRecovery: true);
+            LoadSceneProject(result.Project, emitStartupLogs: false);
+
+            var sourcePath = result.Metadata?.SourceProjectPath;
+            if (!string.IsNullOrWhiteSpace(sourcePath) && File.Exists(sourcePath))
+                _packageController?.SetCurrentProjectPath(sourcePath);
+            else
+                _packageController?.ClearCurrentProjectPath();
+
+            // Recovered state has unsaved changes relative to disk; keep it dirty so Ctrl+S saves
+            // and closing prompts the user to save.
+            _cleanProjectJson = string.Empty;
+            _isProjectDirty = true;
+            _adoptedRecoverySessionId = entry.Metadata.SessionId;
+            _lastAutoSavedProjectJson = result.Project.ToJson();
+            _hasActiveUserSession = true;
+            UpdateWindowTitle();
+
+            _filesPanel?.UpdateFromProject(
+                _project,
+                _animationLibrary,
+                _assetResolver,
+                _packageController?.CurrentProjectPath,
+                ResolveFilesRelativeFallbackBase());
+
+            RefreshLauncherRecoverySessions();
+            _launcherOverlay?.HideLauncher();
+
+            var timestamp = AutoSaveManager.FormatSnapshotTimestamp(entry.Metadata.SavedUtc);
+            var statusMsg = Loc.Format("autosave.recovered_status", result.Project.Name, timestamp);
+            SetStatus(statusMsg, isError: false);
+            _notificationsPanel?.Push(NotificationLevel.Success, Loc.T("autosave.title"), statusMsg);
+
+            foreach (var warning in result.Warnings)
+                _diagnosticsPanel?.AddRuntimeMessage(DiagnosticSeverity.Warning, "AutoSave", warning, "AUTOSAVE_WARN");
+        });
+    }
+
+    private void DiscardAutoSaveRecoverySession(string sessionId)
+    {
+        if (_autoSaveManager is null || string.IsNullOrWhiteSpace(sessionId))
+            return;
+
+        _autoSaveManager.DeleteSessionSnapshots(sessionId);
+        if (string.Equals(_adoptedRecoverySessionId, sessionId, StringComparison.OrdinalIgnoreCase))
+            _adoptedRecoverySessionId = null;
+        RefreshLauncherRecoverySessions();
+    }
+
+    private void DiscardAllAutoSaveRecoverySessions()
+    {
+        if (_autoSaveManager is null)
+            return;
+
+        foreach (var session in GetVisibleRecoverySessions())
+            _autoSaveManager.DeleteSessionSnapshots(session.SessionId);
+        RefreshLauncherRecoverySessions();
+    }
+
+    private void ResetAutoSaveTracking(bool clearCurrentSessionFiles, bool deleteAdoptedRecovery = false)
+    {
+        _autoSaveElapsedSeconds = 0;
+        _lastAutoSaveLocalTime = null;
+        _lastAutoSavedProjectJson = string.Empty;
+
+        if (_autoSaveManager is null)
+            return;
+
+        if (_activeAutoSaveTask is { IsCompleted: false } inFlight)
+        {
+            try
+            {
+                inFlight.Wait(TimeSpan.FromSeconds(1));
+            }
+            catch (Exception)
+            {
+                // Ignore background wait exceptions.
+            }
+        }
+
+        if (clearCurrentSessionFiles)
+            _autoSaveManager.ClearCurrentSessionSnapshots();
+
+        if (deleteAdoptedRecovery && !string.IsNullOrWhiteSpace(_adoptedRecoverySessionId))
+        {
+            _autoSaveManager.DeleteSessionSnapshots(_adoptedRecoverySessionId);
+            _adoptedRecoverySessionId = null;
+            RefreshLauncherRecoverySessions();
+        }
+    }
+
+    private void PerformCleanAutoSaveShutdown()
+    {
+        if (_autoSaveManager is null)
+            return;
+
+        if (_activeAutoSaveTask is { IsCompleted: false } inFlight)
+        {
+            try
+            {
+                inFlight.Wait(TimeSpan.FromSeconds(2));
+            }
+            catch (Exception)
+            {
+                // Ignore background task errors during shutdown.
+            }
+        }
+
+        _autoSaveManager.MarkCleanShutdown(_adoptedRecoverySessionId);
+        _adoptedRecoverySessionId = null;
     }
 
     private void RebuildCompatibilityGraphAndRefresh()

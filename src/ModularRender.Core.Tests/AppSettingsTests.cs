@@ -28,6 +28,9 @@ public sealed class AppSettingsTests
         Assert.True(defaults.UseNativeFileDialogs);
         Assert.False(defaults.InvertTimelineScroll);
         Assert.True(defaults.ConfirmUnsavedOnExit);
+        Assert.True(defaults.AutoSaveEnabled);
+        Assert.Equal(3, defaults.AutoSaveIntervalMinutes);
+        Assert.Equal(5, defaults.AutoSaveMaxBackups);
         Assert.True(defaults.LoopPlaybackByDefault);
         Assert.False(defaults.ShowTransitionGhostsByDefault);
         Assert.True(defaults.ShowPropAnchorGizmos);
@@ -58,6 +61,8 @@ public sealed class AppSettingsTests
             ViewportOrbitSensitivity = float.NaN,
             SceneFlowGridStep = 999,
             MaxUndoHistoryDepth = 5,
+            AutoSaveIntervalMinutes = 0,
+            AutoSaveMaxBackups = 99,
             LocaleCode = "   ",
             ThemeId = "  unknown-theme  ",
             FfmpegExecutablePath = "   ",
@@ -75,7 +80,12 @@ public sealed class AppSettingsTests
         Assert.Equal(1.0f, normalized.ViewportOrbitSensitivity);
         Assert.Equal(60, normalized.SceneFlowGridStep);
         Assert.Equal(20, normalized.MaxUndoHistoryDepth);
+        Assert.Equal(1, normalized.AutoSaveIntervalMinutes);
+        Assert.Equal(20, normalized.AutoSaveMaxBackups);
         Assert.Equal("en", normalized.LocaleCode);
+
+        Assert.Equal(60, (new AppSettings { AutoSaveIntervalMinutes = 500 }).Normalize().AutoSaveIntervalMinutes);
+        Assert.Equal(1, (new AppSettings { AutoSaveMaxBackups = -3 }).Normalize().AutoSaveMaxBackups);
 
         Assert.Equal(0.25f, (new AppSettings { ViewportOrbitSensitivity = 0.01f }).Normalize().ViewportOrbitSensitivity);
         Assert.Equal(3.0f, (new AppSettings { ViewportOrbitSensitivity = 10f }).Normalize().ViewportOrbitSensitivity);
@@ -136,6 +146,9 @@ public sealed class AppSettingsTests
                 UseNativeFileDialogs = false,
                 InvertTimelineScroll = true,
                 ConfirmUnsavedOnExit = false,
+                AutoSaveEnabled = false,
+                AutoSaveIntervalMinutes = 10,
+                AutoSaveMaxBackups = 8,
                 ShowTransitionGhostsByDefault = true,
                 ShowPropAnchorGizmos = false,
                 LocaleCode = "pt-BR",
@@ -185,6 +198,27 @@ public sealed class AppSettingsTests
             if (Directory.Exists(tempDir))
                 Directory.Delete(tempDir, recursive: true);
         }
+    }
+
+    [Fact]
+    public void FromJson_LegacyV100JsonWithoutAutoSaveFields_PreservesBackwardCompatibleDefaults()
+    {
+        var legacyJson = """
+        {
+          "SchemaVersion": 1,
+          "GraphicsBackend": "Vulkan",
+          "ThemeId": "light",
+          "ConfirmUnsavedOnExit": false
+        }
+        """;
+
+        var parsed = AppSettingsStore.FromJson(legacyJson);
+
+        Assert.Equal(AppSettings.LightThemeId, parsed.ThemeId);
+        Assert.False(parsed.ConfirmUnsavedOnExit);
+        Assert.True(parsed.AutoSaveEnabled);
+        Assert.Equal(3, parsed.AutoSaveIntervalMinutes);
+        Assert.Equal(5, parsed.AutoSaveMaxBackups);
     }
 
     [Fact]

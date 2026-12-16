@@ -92,6 +92,22 @@ public sealed record AppSettings
     public bool InvertTimelineScroll { get; init; } = false;
 
     public bool ConfirmUnsavedOnExit { get; init; } = true;
+
+    /// <summary>
+    /// Enables periodic background auto-save recovery snapshots for unsaved project edits.
+    /// </summary>
+    public bool AutoSaveEnabled { get; init; } = true;
+
+    /// <summary>
+    /// Interval in minutes between periodic background auto-save snapshots (<c>1..60</c>, default <c>3</c>).
+    /// </summary>
+    public int AutoSaveIntervalMinutes { get; init; } = 3;
+
+    /// <summary>
+    /// Maximum rolling auto-save snapshots retained per editing session (<c>1..20</c>, default <c>5</c>).
+    /// </summary>
+    public int AutoSaveMaxBackups { get; init; } = 5;
+
     public bool LoopPlaybackByDefault { get; init; } = true;
     public bool ShowTransitionGhostsByDefault { get; init; } = false;
     public bool ShowPropAnchorGizmos { get; init; } = true;
@@ -165,6 +181,8 @@ public sealed record AppSettings
             : 1.0f;
         var gridStep = Math.Clamp(SceneFlowGridStep, 10, 60);
         var undoDepth = Math.Clamp(MaxUndoHistoryDepth, 20, 1000);
+        var autoSaveInterval = Math.Clamp(AutoSaveIntervalMinutes, 1, 60);
+        var autoSaveMaxBackups = Math.Clamp(AutoSaveMaxBackups, 1, 20);
 
         return this with
         {
@@ -176,6 +194,8 @@ public sealed record AppSettings
             ViewportOrbitSensitivity = orbitSensitivity,
             SceneFlowGridStep = gridStep,
             MaxUndoHistoryDepth = undoDepth,
+            AutoSaveIntervalMinutes = autoSaveInterval,
+            AutoSaveMaxBackups = autoSaveMaxBackups,
             LocaleCode = normalizedLocale,
             ThemeId = normalizedThemeId,
             FfmpegExecutablePath = normalizedFfmpeg,

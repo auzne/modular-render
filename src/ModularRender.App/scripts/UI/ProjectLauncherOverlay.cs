@@ -1,13 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Godot;
+using ModularRender.Core.Packaging;
 
 namespace ModularRender.App.UI;
 
 /// <summary>
 /// Startup Project Launcher screen (inspired by Godot, Visual Studio, and Blender) allowing
-/// users to create a clean empty project, open an existing <c>.mrender</c> project, or reopen
-/// recently used projects.
+/// users to recover unsaved projects after an unexpected exit, create a clean empty project,
+/// open an existing <c>.mrender</c> project, or reopen recently used projects.
 /// </summary>
 public sealed partial class ProjectLauncherOverlay : Control
 {
@@ -16,10 +18,16 @@ public sealed partial class ProjectLauncherOverlay : Control
     private readonly RecentProjectsStore _recentStore;
     private readonly ColorRect _backdrop;
     private readonly PanelContainer _card;
+    private readonly PanelContainer _recoveryBanner;
+    private readonly ScrollContainer _recoveryScroll;
+    private readonly VBoxContainer _recoveryListBox;
+    private readonly Button _discardAllRecoveryBtn;
     private readonly PanelContainer _newEmptyCard;
     private readonly PanelContainer _openExistingCard;
     private readonly VBoxContainer _recentListBox;
     private readonly Button _returnWorkspaceButton;
+
+    private IReadOnlyList<AutoSaveRecoverySession> _recoverySessions = [];
 
     public ProjectLauncherOverlay(string appVersion, RecentProjectsStore recentStore)
     {
@@ -108,6 +116,63 @@ public sealed partial class ProjectLauncherOverlay : Control
         metaCol.AddChild(repoBtn);
 
         rootVBox.AddChild(new HSeparator());
+
+        // 1b. Crash Recovery Prompt (shown automatically when unsaved backup snapshots exist after an unexpected exit)
+        _recoveryBanner = new PanelContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            ThemeTypeVariation = WorkspaceThemeVariations.WarningBannerPanel,
+            Visible = false
+        };
+        rootVBox.AddChild(_recoveryBanner);
+
+        var recoveryRoot = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        recoveryRoot.AddThemeConstantOverride("separation", 8);
+        _recoveryBanner.AddChild(recoveryRoot);
+
+        var recoveryHeaderRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        recoveryHeaderRow.AddThemeConstantOverride("separation", 8);
+        recoveryRoot.AddChild(recoveryHeaderRow);
+
+        var recoveryTitleCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        recoveryTitleCol.AddThemeConstantOverride("separation", 2);
+        recoveryHeaderRow.AddChild(recoveryTitleCol);
+
+        var recoveryTitle = new Label
+        {
+            Text = Loc.T("launcher.recovery_title"),
+            ThemeTypeVariation = WorkspaceThemeVariations.WarningLabel
+        };
+        recoveryTitle.AddThemeFontSizeOverride("font_size", 14);
+        recoveryTitleCol.AddChild(recoveryTitle);
+
+        recoveryTitleCol.AddChild(new Label
+        {
+            Text = Loc.T("launcher.recovery_subtitle"),
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
+        });
+
+        _discardAllRecoveryBtn = new Button
+        {
+            Text = Loc.T("launcher.recovery_discard_all"),
+            Flat = true,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter
+        };
+        _discardAllRecoveryBtn.Pressed += () => DiscardAllRecoveryRequested?.Invoke();
+        recoveryHeaderRow.AddChild(_discardAllRecoveryBtn);
+
+        _recoveryScroll = new ScrollContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            CustomMinimumSize = new Vector2(0f, 64f)
+        };
+        recoveryRoot.AddChild(_recoveryScroll);
+
+        _recoveryListBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _recoveryListBox.AddThemeConstantOverride("separation", 6);
+        _recoveryScroll.AddChild(_recoveryListBox);
 
         // 2. Body Columns (Left: Start Actions | Right: Recent Projects)
         var bodyColumns = new HBoxContainer
@@ -221,6 +286,7 @@ public sealed partial class ProjectLauncherOverlay : Control
 
         RefreshTheme(palette);
         RefreshRecentProjects();
+        RefreshRecoverySessions();
     }
 
     public override void _EnterTree()
@@ -255,18 +321,29 @@ public sealed partial class ProjectLauncherOverlay : Control
             "panel",
             WorkspaceThemeManager.CreateFlatBox(palette.SurfaceElevated, palette.BorderStrong, borderWidth: 1, cornerRadius: 6, padH: 12, padV: 10));
 
+        RefreshRecoverySessions();
         RefreshRecentProjects();
     }
 
     public event Action? NewEmptyProjectRequested;
     public event Action? OpenProjectDialogRequested;
     public event Action<string>? OpenRecentProjectRequested;
+    public event Action<AutoSaveRecoveryEntry>? RecoverSnapshotRequested;
+    public event Action<string>? DiscardRecoverySessionRequested;
+    public event Action? DiscardAllRecoveryRequested;
     public event Action? SettingsRequested;
     public event Action? DismissRequested;
+
+    public void SetRecoverySessions(IReadOnlyList<AutoSaveRecoverySession>? sessions)
+    {
+        _recoverySessions = sessions ?? [];
+        RefreshRecoverySessions();
+    }
 
     public void ShowLauncher(bool canReturnToWorkspace)
     {
         _returnWorkspaceButton.Visible = canReturnToWorkspace;
+        RefreshRecoverySessions();
         RefreshRecentProjects();
         Visible = true;
     }
@@ -274,6 +351,121 @@ public sealed partial class ProjectLauncherOverlay : Control
     public void HideLauncher()
     {
         Visible = false;
+    }
+
+    private void RefreshRecoverySessions()
+    {
+        foreach (var child in _recoveryListBox.GetChildren())
+        {
+            _recoveryListBox.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        var hasRecovery = _recoverySessions.Count > 0;
+        _recoveryBanner.Visible = hasRecovery;
+        _card.CustomMinimumSize = hasRecovery ? new Vector2(880f, 610f) : new Vector2(860f, 520f);
+        if (!hasRecovery)
+            return;
+
+        _discardAllRecoveryBtn.Visible = _recoverySessions.Count > 1;
+        _recoveryScroll.CustomMinimumSize = new Vector2(0f, MathF.Min(136f, _recoverySessions.Count * 58f + 4f));
+
+        var palette = WorkspaceThemeManager.CurrentPalette;
+        foreach (var session in _recoverySessions)
+        {
+            var latest = session.Latest;
+            var meta = latest.Metadata;
+
+            var rowPanel = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            rowPanel.AddThemeStyleboxOverride(
+                "panel",
+                WorkspaceThemeManager.CreateFlatBox(
+                    palette.SurfaceElevated,
+                    palette.SeverityWarning,
+                    borderWidth: 1,
+                    cornerRadius: 4,
+                    padH: 10,
+                    padV: 6));
+
+            var hbox = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            hbox.AddThemeConstantOverride("separation", 8);
+            rowPanel.AddChild(hbox);
+
+            var infoCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            hbox.AddChild(infoCol);
+
+            var sourceTag = !string.IsNullOrWhiteSpace(meta.SourceProjectPath)
+                ? Path.GetFileName(meta.SourceProjectPath)
+                : Loc.T("launcher.recovery_unsaved_project");
+            var nameLbl = new Label
+            {
+                Text = $"{meta.ProjectName}  ({sourceTag})",
+                ClipText = true
+            };
+            infoCol.AddChild(nameLbl);
+
+            var detailsText = Loc.Format(
+                "launcher.recovery_item_meta",
+                AutoSaveManager.FormatSnapshotTimestamp(meta.SavedUtc),
+                meta.CharacterCount,
+                meta.DurationSeconds);
+            infoCol.AddChild(new Label
+            {
+                Text = detailsText,
+                ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel,
+                ClipText = true
+            });
+
+            var selectedSnapshot = latest;
+            if (session.Snapshots.Count > 1)
+            {
+                var snapPicker = new OptionButton
+                {
+                    CustomMinimumSize = new Vector2(150f, 0f),
+                    SizeFlagsVertical = SizeFlags.ShrinkCenter,
+                    TooltipText = Loc.T("launcher.recovery_snapshot_picker_tooltip")
+                };
+                for (var i = 0; i < session.Snapshots.Count; i++)
+                {
+                    var snap = session.Snapshots[i];
+                    var timeStr = snap.Metadata.SavedUtc.ToLocalTime().ToString("HH:mm:ss");
+                    var label = i == 0
+                        ? Loc.Format("launcher.recovery_snapshot_latest", timeStr)
+                        : Loc.Format("launcher.recovery_snapshot_older", timeStr);
+                    snapPicker.AddItem(label, i);
+                }
+
+                var capturedSession = session;
+                snapPicker.ItemSelected += idx =>
+                {
+                    var chosen = (int)idx;
+                    if (chosen >= 0 && chosen < capturedSession.Snapshots.Count)
+                        selectedSnapshot = capturedSession.Snapshots[chosen];
+                };
+                hbox.AddChild(snapPicker);
+            }
+
+            var recoverBtn = new Button
+            {
+                Text = Loc.T("launcher.recovery_recover"),
+                ThemeTypeVariation = WorkspaceThemeVariations.AccentButton,
+                SizeFlagsVertical = SizeFlags.ShrinkCenter
+            };
+            recoverBtn.Pressed += () => RecoverSnapshotRequested?.Invoke(selectedSnapshot);
+            hbox.AddChild(recoverBtn);
+
+            var capturedSessionId = session.SessionId;
+            var discardBtn = new Button
+            {
+                Text = Loc.T("launcher.recovery_discard"),
+                Flat = true,
+                SizeFlagsVertical = SizeFlags.ShrinkCenter
+            };
+            discardBtn.Pressed += () => DiscardRecoverySessionRequested?.Invoke(capturedSessionId);
+            hbox.AddChild(discardBtn);
+
+            _recoveryListBox.AddChild(rowPanel);
+        }
     }
 
     public void RefreshRecentProjects()

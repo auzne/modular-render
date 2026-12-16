@@ -111,7 +111,17 @@
       "clear_recent": "Limpar Histórico",
       "settings_button": "Configurações...",
       "settings_tooltip": "Configurar backend Vulkan/OpenGL, viewport e preferências de exportação (Ctrl+,)",
-      "return_workspace": "Voltar à Cena Atual"
+      "return_workspace": "Voltar à Cena Atual",
+      "recovery_title": "Recuperação de Falha — Backups Não Salvos Disponíveis",
+      "recovery_subtitle": "O Modular Render foi encerrado inesperadamente em uma sessão anterior. Recupere um instantâneo salvo automaticamente ou descarte-o.",
+      "recovery_discard_all": "Descartar Tudo",
+      "recovery_unsaved_project": "Projeto Não Salvo",
+      "recovery_item_meta": "Salvo em {0}  ·  {1} ator(es)  ·  {2:0.0}s",
+      "recovery_snapshot_picker_tooltip": "Escolha qual instantâneo de salvamento automático desta sessão deseja recuperar",
+      "recovery_snapshot_latest": "Mais recente ({0})",
+      "recovery_snapshot_older": "Backup ({0})",
+      "recovery_recover": "Recuperar",
+      "recovery_discard": "Descartar"
     },
     "settings": {
       "title": "Configurações",
@@ -173,6 +183,13 @@
       "confirm_exit_label": "Proteção contra Alterações Não Salvas",
       "confirm_exit_check": "Perguntar se deseja salvar alterações não salvas antes de fechar",
       "confirm_exit_desc": "Protege contra perda acidental de dados ao fechar a janela com edições não salvas.",
+      "autosave_label": "Salvamento Automático e Recuperação",
+      "autosave_check": "Salvar periodicamente instantâneos de recuperação em segundo plano",
+      "autosave_desc": "Grava automaticamente instantâneos leves de recuperação para edições não salvas, permitindo restaurar o trabalho no Inicializador de Projetos após um encerramento inesperado.",
+      "autosave_interval_format": "%d min",
+      "autosave_retention_label": "Retenção de Backups Automáticos",
+      "autosave_retention_desc": "Número máximo de instantâneos rotativos mantidos por sessão ativa antes que os mais antigos sejam removidos.",
+      "autosave_backups_format": "%d backups",
       "loop_playback_label": "Repetição Padrão de Reprodução",
       "loop_playback_check": "Repetir reprodução da linha do tempo continuamente por padrão",
       "loop_playback_desc": "Define o estado inicial da opção Repetir na barra de transporte ao iniciar o Modular Render.",
@@ -1409,6 +1426,13 @@
       "code_dialog_title": "Editar Shader Personalizado — {0}",
       "code_dialog_hint": "Edite o código Godot Shading Language (.gdshader). Declare 'uniform float u_time = 0.0;' para animação determinística sincronizada com a linha do tempo.",
       "code_dialog_apply": "Aplicar e Compilar"
+    },
+    "autosave": {
+      "title": "Salvamento Automático e Recuperação",
+      "tooltip_last_saved": "Último salvamento automático: {0}",
+      "failed": "Falha no salvamento automático em segundo plano: {0}",
+      "recover_failed": "Falha ao recuperar instantâneo automático: {0}",
+      "recovered_status": "'{0}' recuperado do salvamento automático ({1}). Salve com Ctrl+S para confirmar as alterações."
     }
   }
 }

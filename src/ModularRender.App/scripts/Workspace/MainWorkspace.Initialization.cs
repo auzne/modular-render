@@ -656,13 +656,21 @@ public partial class MainWorkspace
         // 7. Load initial empty SceneProject
         LoadSceneProject(CreateEmptySceneProject(), emitStartupLogs: true);
 
+        // 7b. Initialize Auto-Save & Crash Recovery manager for interactive desktop sessions
+        if (!_isHeadless && !_isCliBatchMode)
+            _autoSaveManager = new AutoSaveManager(AppPaths.GetAutoSaveDirectory(), appVersion);
+
+        var recoverableSessions = GetVisibleRecoverySessions();
+
         // 8. Startup Project Launcher (Godot / VS / Blender style) for interactive desktop launches
         _launcherOverlay = new ProjectLauncherOverlay(appVersion, _recentProjects);
+        _launcherOverlay.SetRecoverySessions(recoverableSessions);
         _launcherOverlay.NewEmptyProjectRequested += () =>
         {
             ConfirmDiscardUnsavedChanges(() =>
             {
                 _packageController?.ClearCurrentProjectPath();
+                ResetAutoSaveTracking(clearCurrentSessionFiles: true, deleteAdoptedRecovery: true);
                 LoadSceneProject(CreateEmptySceneProject(), emitStartupLogs: false);
                 _hasActiveUserSession = true;
                 _launcherOverlay.HideLauncher();
@@ -678,6 +686,9 @@ public partial class MainWorkspace
                     _launcherOverlay.HideLauncher();
             });
         };
+        _launcherOverlay.RecoverSnapshotRequested += RecoverFromAutoSaveSnapshot;
+        _launcherOverlay.DiscardRecoverySessionRequested += DiscardAutoSaveRecoverySession;
+        _launcherOverlay.DiscardAllRecoveryRequested += DiscardAllAutoSaveRecoverySessions;
         _launcherOverlay.SettingsRequested += () => _settingsOverlay?.ShowSettings();
         _launcherOverlay.DismissRequested += () => _launcherOverlay.HideLauncher();
         if (_windowChrome is not null)
@@ -706,7 +717,7 @@ public partial class MainWorkspace
         if (_windowChrome is not null)
             AddChild(_windowChrome);
 
-        if (showStartupLauncher)
+        if (showStartupLauncher || recoverableSessions.Count > 0)
         {
             _isPlaying = false;
             UpdateTransportUi();
@@ -825,12 +836,14 @@ public partial class MainWorkspace
                     _exportDialog?.OpenWithTimeline(_compiledTimeline);
                     break;
                 case 7:
+                    RefreshLauncherRecoverySessions();
                     _launcherOverlay?.ShowLauncher(canReturnToWorkspace: _hasActiveUserSession);
                     break;
                 case 8:
                     ConfirmDiscardUnsavedChanges(() =>
                     {
                         _packageController?.ClearCurrentProjectPath();
+                        ResetAutoSaveTracking(clearCurrentSessionFiles: true, deleteAdoptedRecovery: true);
                         LoadSceneProject(CreateEmptySceneProject(), emitStartupLogs: false);
                         _hasActiveUserSession = true;
                     });
@@ -1563,6 +1576,9 @@ public partial class MainWorkspace
         _commandHistory.MaxHistoryDepth = settings.MaxUndoHistoryDepth;
         _graphController?.ConfigureGrid(settings.SceneFlowSnapToGrid, settings.SceneFlowGridStep);
 
+        if (!settings.AutoSaveEnabled)
+            _autoSaveElapsedSeconds = 0;
+
         if (_sceneRenderer is not null)
             _sceneRenderer.UncapFpsDuringExport = settings.UncapFpsDuringExport;
 
@@ -1585,6 +1601,7 @@ public partial class MainWorkspace
         {
             try
             {
+                PerformCleanAutoSaveShutdown();
                 var exePath = OS.GetExecutablePath();
                 string[] args = OS.HasFeature("standalone")
                     ? []

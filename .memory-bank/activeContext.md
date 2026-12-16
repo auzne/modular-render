@@ -1,7 +1,11 @@
 # Active Context
 
 ## Current Stage
-**Phase 5 Completed / Phase 6 Planned (`v1.0.0`)**:
+**Phase 6 In Progress (`Step 6.1` Completed; `v1.0.0` released)**:
+- **Step 6.1 — Auto-Save & Crash Recovery (`AutoSaveManager`, `AppSettings`, `AppPaths`, `ProjectPackager`, `WorkspacePackageController`, `AppSettingsOverlay`, `ProjectLauncherOverlay`, `MainWorkspace`, `en.json`, `pt-BR.json`, `AutoSaveManagerTests`, `AppSettingsTests`)**:
+  - Implemented pure-C# `AutoSaveManager` writing atomic background JSON snapshots (`*.mrbackup.json`) into `AppPaths.GetAutoSaveDirectory()` (`<config>/autosave/`), with rolling per-session retention, dead-process crash detection (filtering current session and live concurrent processes + cleaning stale `.mrbackup.tmp` files), clean shutdown cleanup (including Settings relaunch), and source `.mrender` embedded pack/asset hydration (`ProjectPackager.RemapMissingExternalPaths`) on recovery.
+  - Added backward-compatible `AppSettings` options (`AutoSaveEnabled = true`, `AutoSaveIntervalMinutes = 3` [1–60], `AutoSaveMaxBackups = 5` [1–20]) exposed in `AppSettingsOverlay` (`Workspace & Controls`) with an **Open Folder** shortcut.
+  - Added a **Crash Recovery** banner in `ProjectLauncherOverlay` (auto-opening the Launcher on startup if crash backups exist even when `ShowLauncherOnStartup` is disabled) with rolling snapshot selector, **Recover**, **Discard**, and **Discard All**, keeping recovered projects dirty for immediate `Ctrl+S` saving and maintaining 100% `en`/`pt-BR` localization parity (`197` unit tests passing).
 - **Post-1.0 Planning & Compatibility Policy (`AGENTS.md`, `.memory-bank/roadmap.md`, `.memory-bank/projectbrief.md`)**:
   - Updated Rule 8 in `AGENTS.md` to enforce backward compatibility across `.mrender` projects, `.mrpack`/`.mranim` packs, settings, and CLI contracts within the same MAJOR version for `v1.0.0+` (MAJOR version bumps do not need compatibility with earlier major versions; breaking changes still require explicit user alert & confirmation).
   - Added priority-ordered **Phase 6** (`Steps 6.1–6.12`) to `.memory-bank/roadmap.md`: Auto-Save & Crash Recovery, Timeline Beat Markers & Audio Waveforms, Facial Expression/Eye Look-At/Blink Track, 3D Viewport Path Splines, Placeable Custom Lights & `.hdr`/`.exr` Skyboxes, Clip Trimmer/Loop Slicer & Visual Bone Remapper, Multi-Shot/Batch Render Queue, Reusable Scene Prefabs & Shot Presets, `.cube` LUTs & Post-FX Curves, Customizable Shortcuts & Command Palette, Deterministic Particle/VFX Props, and BVH/Webcam Mocap Import.

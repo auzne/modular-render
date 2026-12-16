@@ -101,6 +101,9 @@ public sealed partial class AppSettingsOverlay : Control
     private readonly CheckBox _nativeDialogsCheck;
     private readonly CheckBox _invertTimelineScrollCheck;
     private readonly CheckBox _confirmExitCheck;
+    private readonly CheckBox _autoSaveEnabledCheck;
+    private readonly SpinBox _autoSaveIntervalSpin;
+    private readonly SpinBox _autoSaveMaxBackupsSpin;
     private readonly CheckBox _loopPlaybackDefaultCheck;
     private readonly CheckBox _defaultGhostsCheck;
     private readonly CheckBox _showPropGizmosCheck;
@@ -496,6 +499,66 @@ public sealed partial class AppSettingsOverlay : Control
             Loc.T("settings.confirm_exit_desc"),
             _confirmExitCheck,
             "unsaved changes confirm quit close exit prompt");
+
+        var autoSaveRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        autoSaveRow.AddThemeConstantOverride("separation", 10);
+        _autoSaveEnabledCheck = new CheckBox
+        {
+            Text = Loc.T("settings.autosave_check"),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _autoSaveEnabledCheck.Toggled += _ => CommitFromUi();
+        autoSaveRow.AddChild(_autoSaveEnabledCheck);
+
+        _autoSaveIntervalSpin = new SpinBox
+        {
+            MinValue = 1,
+            MaxValue = 60,
+            Step = 1,
+            Rounded = true,
+            Format = Loc.T("settings.autosave_interval_format"),
+            CustomMinimumSize = new Vector2(125, 0)
+        };
+        _autoSaveIntervalSpin.ValueChanged += _ => CommitFromUi();
+        autoSaveRow.AddChild(_autoSaveIntervalSpin);
+
+        AddSettingRow(
+            workspaceBox,
+            categoryIndex: 1,
+            Loc.T("settings.autosave_label"),
+            Loc.T("settings.autosave_desc"),
+            autoSaveRow,
+            "autosave auto-save auto save crash recovery backup snapshot interval minutes");
+
+        var autoSaveRetentionRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        autoSaveRetentionRow.AddThemeConstantOverride("separation", 8);
+        _autoSaveMaxBackupsSpin = new SpinBox
+        {
+            MinValue = 1,
+            MaxValue = 20,
+            Step = 1,
+            Rounded = true,
+            Format = Loc.T("settings.autosave_backups_format"),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _autoSaveMaxBackupsSpin.ValueChanged += _ => CommitFromUi();
+        autoSaveRetentionRow.AddChild(_autoSaveMaxBackupsSpin);
+
+        var openAutoSaveFolderBtn = new Button
+        {
+            Text = Loc.T("common.open_folder"),
+            TooltipText = AppPaths.GetAutoSaveDirectory()
+        };
+        openAutoSaveFolderBtn.Pressed += () => OpenConfigFolder(AppPaths.GetAutoSaveDirectory());
+        autoSaveRetentionRow.AddChild(openAutoSaveFolderBtn);
+
+        AddSettingRow(
+            workspaceBox,
+            categoryIndex: 1,
+            Loc.T("settings.autosave_retention_label"),
+            Loc.T("settings.autosave_retention_desc"),
+            autoSaveRetentionRow,
+            "autosave auto-save backups retention count snapshots folder crash recovery");
 
         _loopPlaybackDefaultCheck = new CheckBox { Text = Loc.T("settings.loop_playback_check") };
         _loopPlaybackDefaultCheck.Toggled += _ => CommitFromUi();
@@ -1116,6 +1179,11 @@ public sealed partial class AppSettingsOverlay : Control
             _nativeDialogsCheck.ButtonPressed = settings.UseNativeFileDialogs;
             _invertTimelineScrollCheck.ButtonPressed = settings.InvertTimelineScroll;
             _confirmExitCheck.ButtonPressed = settings.ConfirmUnsavedOnExit;
+            _autoSaveEnabledCheck.ButtonPressed = settings.AutoSaveEnabled;
+            _autoSaveIntervalSpin.Value = settings.AutoSaveIntervalMinutes;
+            _autoSaveIntervalSpin.Editable = settings.AutoSaveEnabled;
+            _autoSaveMaxBackupsSpin.Value = settings.AutoSaveMaxBackups;
+            _autoSaveMaxBackupsSpin.Editable = settings.AutoSaveEnabled;
             _loopPlaybackDefaultCheck.ButtonPressed = settings.LoopPlaybackByDefault;
             _defaultGhostsCheck.ButtonPressed = settings.ShowTransitionGhostsByDefault;
             _showPropGizmosCheck.ButtonPressed = settings.ShowPropAnchorGizmos;
@@ -1176,6 +1244,9 @@ public sealed partial class AppSettingsOverlay : Control
             UseNativeFileDialogs = _nativeDialogsCheck.ButtonPressed,
             InvertTimelineScroll = _invertTimelineScrollCheck.ButtonPressed,
             ConfirmUnsavedOnExit = _confirmExitCheck.ButtonPressed,
+            AutoSaveEnabled = _autoSaveEnabledCheck.ButtonPressed,
+            AutoSaveIntervalMinutes = (int)Math.Round(_autoSaveIntervalSpin.Value),
+            AutoSaveMaxBackups = (int)Math.Round(_autoSaveMaxBackupsSpin.Value),
             LoopPlaybackByDefault = _loopPlaybackDefaultCheck.ButtonPressed,
             ShowTransitionGhostsByDefault = _defaultGhostsCheck.ButtonPressed,
             ShowPropAnchorGizmos = _showPropGizmosCheck.ButtonPressed,
@@ -1194,6 +1265,8 @@ public sealed partial class AppSettingsOverlay : Control
             AsyncExportQueueCapacity = (int)Math.Round(_asyncQueueCapacitySpin.Value)
         };
 
+        _autoSaveIntervalSpin.Editable = updated.AutoSaveEnabled;
+        _autoSaveMaxBackupsSpin.Editable = updated.AutoSaveEnabled;
         _asyncQueueCapacitySpin.Editable = updated.AsyncExportPipeline;
 
         var saved = _store.Save(updated);

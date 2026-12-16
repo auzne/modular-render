@@ -111,7 +111,17 @@
       "clear_recent": "Clear History",
       "settings_button": "Settings...",
       "settings_tooltip": "Configure Vulkan/OpenGL backend, viewport, and export preferences (Ctrl+,)",
-      "return_workspace": "Return to Current Scene"
+      "return_workspace": "Return to Current Scene",
+      "recovery_title": "Crash Recovery — Unsaved Backups Available",
+      "recovery_subtitle": "Modular Render exited unexpectedly during a previous session. Recover an auto-saved snapshot or discard it.",
+      "recovery_discard_all": "Discard All",
+      "recovery_unsaved_project": "Unsaved Project",
+      "recovery_item_meta": "Saved {0}  ·  {1} actor(s)  ·  {2:0.0}s",
+      "recovery_snapshot_picker_tooltip": "Choose which rolling auto-save snapshot from this session to recover",
+      "recovery_snapshot_latest": "Latest ({0})",
+      "recovery_snapshot_older": "Backup ({0})",
+      "recovery_recover": "Recover",
+      "recovery_discard": "Discard"
     },
     "settings": {
       "title": "Settings",
@@ -173,6 +183,13 @@
       "confirm_exit_label": "Unsaved Changes Guard",
       "confirm_exit_check": "Prompt to save unsaved changes before closing",
       "confirm_exit_desc": "Protects against accidental data loss when closing the window with unsaved edits.",
+      "autosave_label": "Auto-Save & Crash Recovery",
+      "autosave_check": "Periodically save background recovery snapshots",
+      "autosave_desc": "Automatically writes lightweight recovery snapshots for unsaved edits so work can be restored in the Project Launcher after an unexpected exit.",
+      "autosave_interval_format": "%d min",
+      "autosave_retention_label": "Auto-Save Backup Retention",
+      "autosave_retention_desc": "Maximum number of rolling backup snapshots retained per active session before older snapshots are pruned.",
+      "autosave_backups_format": "%d backups",
       "loop_playback_label": "Default Playback Loop",
       "loop_playback_check": "Loop timeline playback continuously by default",
       "loop_playback_desc": "Sets the initial state of the Loop toggle on the viewport transport bar when starting Modular Render.",
@@ -1409,6 +1426,13 @@
       "code_dialog_title": "Edit Custom Shader — {0}",
       "code_dialog_hint": "Edit Godot Shading Language (.gdshader) code. Declare 'uniform float u_time = 0.0;' for deterministic timeline-synced animation.",
       "code_dialog_apply": "Apply & Compile"
+    },
+    "autosave": {
+      "title": "Auto-Save & Recovery",
+      "tooltip_last_saved": "Last auto-save: {0}",
+      "failed": "Background auto-save failed: {0}",
+      "recover_failed": "Failed to recover auto-save snapshot: {0}",
+      "recovered_status": "Recovered '{0}' from auto-save ({1}). Save with Ctrl+S to commit changes."
     }
   }
 }

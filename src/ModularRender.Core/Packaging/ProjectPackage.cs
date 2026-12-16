@@ -723,7 +723,7 @@ public static class ProjectPackager
         }
     }
 
-    private static void RemapMissingExternalPaths(SceneProject project, Dictionary<string, string> extractedAssets)
+    internal static void RemapMissingExternalPaths(SceneProject project, IReadOnlyDictionary<string, string> extractedAssets)
     {
         foreach (var ct in project.CharacterTracks.ToArray())
         {

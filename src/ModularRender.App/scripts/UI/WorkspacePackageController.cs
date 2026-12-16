@@ -63,6 +63,11 @@ public sealed class WorkspacePackageController
         CurrentProjectPath = null;
     }
 
+    public void SetCurrentProjectPath(string? path)
+    {
+        CurrentProjectPath = string.IsNullOrWhiteSpace(path) ? null : path;
+    }
+
     public void QuickSaveOrPrompt()
     {
         if (!string.IsNullOrWhiteSpace(CurrentProjectPath))

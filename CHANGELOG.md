@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Step 6.1 — Auto-Save & Crash Recovery (`AutoSaveManager`, `AppSettings`, `AppPaths`, `ProjectPackager`, `WorkspacePackageController`, `AppSettingsOverlay`, `ProjectLauncherOverlay`, `MainWorkspace`, `en.json`, `pt-BR.json`, `AutoSaveManagerTests`, `AppSettingsTests`)**:
+  - Added pure-C# `AutoSaveManager` writing atomic background JSON recovery snapshots (`*.mrbackup.json`) into the platform config directory (`AppPaths.GetAutoSaveDirectory()` -> `<config>/autosave/`) with per-session rolling backup pruning, dead-process crash detection (skipping active concurrent instances and stale temp files), clean shutdown cleanup, and `.mrender` embedded-pack/asset hydration on recovery.
+  - Added backward-compatible Settings preferences (`AutoSaveEnabled`, `AutoSaveIntervalMinutes` `1–60` min default `3`, `AutoSaveMaxBackups` `1–20` default `5`) with live controls and **Open Folder** shortcut under **Workspace & Controls** in `AppSettingsOverlay`.
+  - Added a **Crash Recovery** warning prompt in `ProjectLauncherOverlay` (shown automatically on startup whenever unexpected-exit backups are detected, even if Startup Launcher is disabled) with per-session rolling snapshot selection, 1-click **Recover**, **Discard**, and **Discard All**, keeping recovered projects marked dirty so `Ctrl+S` saves back to the original `.mrender` archive (or prompts Save As for unsaved scenes).
+  - Maintained 100% `en`/`pt-BR` localization parity and added 5 new unit tests (`AutoSaveManagerTests` + legacy `AppSettings` backward-compatibility test).
+
 ## [1.0.0] - 2026-12-15
 
 ### Added
