@@ -1702,3 +1702,218 @@ public sealed class RemovePathSplineCommand : IEditCommand
             _project.AddPathSpline(_ownerKind, _ownerId, _removed);
     }
 }
+
+public sealed class UpdateEnvironmentTrackCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private EnvironmentTrack _updated;
+    private EnvironmentTrack? _previous;
+
+    public UpdateEnvironmentTrackCommand(SceneProject project, EnvironmentTrack updated)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _updated = updated ?? throw new ArgumentNullException(nameof(updated));
+    }
+
+    public string Description => "Update environment / skybox settings";
+
+    public void Execute()
+    {
+        var prev = _project.SetEnvironmentTrack(_updated);
+        _previous ??= prev;
+    }
+
+    public void Undo()
+    {
+        if (_previous is not null)
+            _project.SetEnvironmentTrack(_previous);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdateEnvironmentTrackCommand other && ReferenceEquals(_project, other._project))
+        {
+            _updated = other._updated;
+            return true;
+        }
+
+        return false;
+    }
+}
+
+public sealed class AddSceneLightCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly SceneLight _light;
+    private readonly int? _insertIndex;
+
+    public AddSceneLightCommand(SceneProject project, SceneLight light, int? insertIndex = null)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _light = light ?? throw new ArgumentNullException(nameof(light));
+        _insertIndex = insertIndex;
+    }
+
+    public string Description => $"Add {(_light.Kind.ToString().ToLowerInvariant())} light '{_light.DisplayName}'";
+
+    public void Execute() => _project.AddLight(_light, _insertIndex);
+
+    public void Undo() => _project.RemoveLight(_light.LightId);
+}
+
+public sealed class RemoveSceneLightCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _lightId;
+    private SceneLight? _removed;
+    private int _originalIndex;
+
+    public RemoveSceneLightCommand(SceneProject project, string lightId)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(lightId);
+        _lightId = lightId;
+    }
+
+    public string Description => $"Remove light '{_removed?.DisplayName ?? _lightId}'";
+
+    public void Execute() => (_removed, _originalIndex) = _project.RemoveLight(_lightId);
+
+    public void Undo()
+    {
+        if (_removed is not null)
+            _project.AddLight(_removed, _originalIndex);
+    }
+}
+
+public sealed class UpdateSceneLightCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private SceneLight _updated;
+    private SceneLight? _previous;
+
+    public UpdateSceneLightCommand(SceneProject project, SceneLight updated)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _updated = updated ?? throw new ArgumentNullException(nameof(updated));
+    }
+
+    public string Description => $"Update light '{_updated.DisplayName}'";
+
+    public void Execute()
+    {
+        var prev = _project.UpdateLight(_updated);
+        _previous ??= prev;
+    }
+
+    public void Undo()
+    {
+        if (_previous is not null)
+            _project.UpdateLight(_previous);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdateSceneLightCommand other &&
+            ReferenceEquals(_project, other._project) &&
+            string.Equals(_updated.LightId, other._updated.LightId, StringComparison.Ordinal))
+        {
+            _updated = other._updated;
+            return true;
+        }
+
+        return false;
+    }
+}
+
+public sealed class AddSceneLightCueCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _lightId;
+    private readonly SceneLightCue _cue;
+
+    public AddSceneLightCueCommand(SceneProject project, string lightId, SceneLightCue cue)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(lightId);
+        _lightId = lightId;
+        _cue = cue ?? throw new ArgumentNullException(nameof(cue));
+    }
+
+    public string Description => $"Add light cue '{_cue.EffectiveLabel}'";
+
+    public void Execute() => _project.AddLightCue(_lightId, _cue);
+
+    public void Undo() => _project.RemoveLightCue(_lightId, _cue.CueId);
+}
+
+public sealed class UpdateSceneLightCueCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _lightId;
+    private SceneLightCue _updated;
+    private SceneLightCue? _previous;
+
+    public UpdateSceneLightCueCommand(SceneProject project, string lightId, SceneLightCue updated)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(lightId);
+        _lightId = lightId;
+        _updated = updated ?? throw new ArgumentNullException(nameof(updated));
+    }
+
+    public string Description => $"Update light cue '{_updated.EffectiveLabel}'";
+
+    public void Execute()
+    {
+        var prev = _project.UpdateLightCue(_lightId, _updated);
+        _previous ??= prev;
+    }
+
+    public void Undo()
+    {
+        if (_previous is not null)
+            _project.UpdateLightCue(_lightId, _previous);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdateSceneLightCueCommand other &&
+            ReferenceEquals(_project, other._project) &&
+            string.Equals(_lightId, other._lightId, StringComparison.Ordinal) &&
+            string.Equals(_updated.CueId, other._updated.CueId, StringComparison.Ordinal))
+        {
+            _updated = other._updated;
+            return true;
+        }
+
+        return false;
+    }
+}
+
+public sealed class RemoveSceneLightCueCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _lightId;
+    private readonly string _cueId;
+    private SceneLightCue? _removed;
+
+    public RemoveSceneLightCueCommand(SceneProject project, string lightId, string cueId)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(lightId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cueId);
+        _lightId = lightId;
+        _cueId = cueId;
+    }
+
+    public string Description => $"Remove light cue '{_removed?.EffectiveLabel ?? _cueId}'";
+
+    public void Execute() => _removed = _project.RemoveLightCue(_lightId, _cueId);
+
+    public void Undo()
+    {
+        if (_removed is not null)
+            _project.AddLightCue(_lightId, _removed);
+    }
+}

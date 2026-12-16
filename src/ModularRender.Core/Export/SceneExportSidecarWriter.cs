@@ -99,13 +99,22 @@ public sealed record SidecarCameraFrame(
 public sealed record SidecarLightEntry(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("casts_shadows")] bool CastsShadows,
-    [property: JsonPropertyName("frames")] IReadOnlyList<SidecarLightFrame> Frames);
+    [property: JsonPropertyName("frames")] IReadOnlyList<SidecarLightFrame> Frames,
+    [property: JsonPropertyName("kind")] ExportLightKind Kind = ExportLightKind.Directional,
+    [property: JsonPropertyName("range")] float Range = 12f,
+    [property: JsonPropertyName("spot_angle_degrees")] float SpotAngleDegrees = 38f,
+    [property: JsonPropertyName("area_width")] float AreaWidth = 1.5f,
+    [property: JsonPropertyName("area_height")] float AreaHeight = 1.0f,
+    [property: JsonPropertyName("shadow_radius")] float ShadowRadius = 0.15f);
 
 public sealed record SidecarLightFrame(
     [property: JsonPropertyName("frame")] int FrameIndex,
     [property: JsonPropertyName("time")] float TimeSeconds,
     [property: JsonPropertyName("color")] SceneColor Color,
-    [property: JsonPropertyName("energy")] float Energy);
+    [property: JsonPropertyName("energy")] float Energy,
+    [property: JsonPropertyName("enabled")] bool Enabled = true,
+    [property: JsonPropertyName("casts_shadows")] bool? CastsShadows = null,
+    [property: JsonPropertyName("spot_angle_degrees")] float? SpotAngleDegrees = null);
 
 /// <summary>
 /// Builds and serializes <see cref="SceneExportSidecarManifest"/> files.
@@ -151,10 +160,26 @@ public static class SceneExportSidecarWriter
             for (var i = 0; i < count; i++)
             {
                 var lf = light.Frames[i];
-                frames.Add(new SidecarLightFrame(i, document.FrameTimes[i], lf.Color, lf.Energy));
+                frames.Add(new SidecarLightFrame(
+                    i,
+                    document.FrameTimes[i],
+                    lf.Color,
+                    lf.Energy,
+                    lf.Enabled,
+                    lf.CastsShadows,
+                    lf.SpotAngleDegrees));
             }
 
-            lightEntries.Add(new SidecarLightEntry(light.Name, light.CastsShadows, frames));
+            lightEntries.Add(new SidecarLightEntry(
+                light.Name,
+                light.CastsShadows,
+                frames,
+                light.Kind,
+                light.Range,
+                light.SpotAngleDegrees,
+                light.AreaWidth,
+                light.AreaHeight,
+                light.ShadowRadius));
         }
 
         return new SceneExportSidecarManifest

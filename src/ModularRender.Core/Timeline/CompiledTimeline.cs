@@ -461,10 +461,25 @@ public sealed record EvaluatedEnvironmentState
     public required float Contrast { get; init; }
     public required float GlowIntensity { get; init; }
     public required bool AmbientOcclusionEnabled { get; init; }
+    public string? CustomSkyboxPath { get; init; }
+    public float CustomSkyboxRotationDegrees { get; init; }
+    public float CustomSkyboxEnergy { get; init; } = 1.0f;
 
-    public static EvaluatedEnvironmentState FromPreset(LookbookPresetId presetId, EnvironmentCue? cue = null)
+    public static EvaluatedEnvironmentState FromPreset(
+        LookbookPresetId presetId,
+        EnvironmentCue? cue = null,
+        EnvironmentTrack? track = null)
     {
         var def = LookbookPresetCatalog.Get(presetId);
+        var baseSkyboxPath = track is { CustomSkyboxEnabled: true } && !string.IsNullOrWhiteSpace(track.CustomSkyboxPath)
+            ? track.CustomSkyboxPath
+            : null;
+        var resolvedSkyboxPath = !string.IsNullOrWhiteSpace(cue?.CustomSkyboxPathOverride)
+            ? cue!.CustomSkyboxPathOverride
+            : baseSkyboxPath;
+        var resolvedSkyboxRot = cue?.CustomSkyboxRotationOverride ?? track?.CustomSkyboxRotationDegrees ?? 0f;
+        var resolvedSkyboxEnergy = cue?.CustomSkyboxEnergyOverride ?? track?.CustomSkyboxEnergy ?? 1.0f;
+
         return new EvaluatedEnvironmentState
         {
             ActivePreset = def.Id,
@@ -496,7 +511,10 @@ public sealed record EvaluatedEnvironmentState
             Saturation = def.Saturation,
             Contrast = def.Contrast,
             GlowIntensity = def.GlowIntensity,
-            AmbientOcclusionEnabled = def.AmbientOcclusionEnabled
+            AmbientOcclusionEnabled = def.AmbientOcclusionEnabled,
+            CustomSkyboxPath = resolvedSkyboxPath,
+            CustomSkyboxRotationDegrees = resolvedSkyboxRot,
+            CustomSkyboxEnergy = resolvedSkyboxEnergy
         };
     }
 
@@ -542,7 +560,10 @@ public sealed record EvaluatedEnvironmentState
             Saturation = TimelineMath.LerpScalar(from.Saturation, to.Saturation, alpha),
             Contrast = TimelineMath.LerpScalar(from.Contrast, to.Contrast, alpha),
             GlowIntensity = TimelineMath.LerpScalar(from.GlowIntensity, to.GlowIntensity, alpha),
-            AmbientOcclusionEnabled = dominant.AmbientOcclusionEnabled
+            AmbientOcclusionEnabled = dominant.AmbientOcclusionEnabled,
+            CustomSkyboxPath = dominant.CustomSkyboxPath,
+            CustomSkyboxRotationDegrees = TimelineMath.LerpAngleDegrees(from.CustomSkyboxRotationDegrees, to.CustomSkyboxRotationDegrees, alpha),
+            CustomSkyboxEnergy = TimelineMath.LerpScalar(from.CustomSkyboxEnergy, to.CustomSkyboxEnergy, alpha)
         };
     }
 }
@@ -578,6 +599,8 @@ public sealed record TimelineEvaluationSample
     public IReadOnlyList<ActiveSyncPairSample> ActiveSyncPairs { get; init; } = [];
     public IReadOnlyDictionary<string, SceneTransform> PropTransformsById { get; init; } = new Dictionary<string, SceneTransform>(StringComparer.Ordinal);
     public IReadOnlyDictionary<string, SceneTransform> SceneryTransformsById { get; init; } = new Dictionary<string, SceneTransform>(StringComparer.Ordinal);
+    public IReadOnlyList<EvaluatedSceneLightState> Lights { get; init; } = [];
+    public IReadOnlyDictionary<string, EvaluatedSceneLightState> LightsById { get; init; } = new Dictionary<string, EvaluatedSceneLightState>(StringComparer.Ordinal);
 }
 
 /// <summary>
@@ -596,6 +619,7 @@ public sealed record CompiledTimeline
     public IReadOnlyList<SceneProp> Props { get; init; } = [];
     public IReadOnlyList<SceneScenery> Sceneries { get; init; } = [];
     public IReadOnlyList<MultiCharacterSyncGroup> SyncGroups { get; init; } = [];
+    public IReadOnlyList<SceneLight> Lights { get; init; } = [];
     public ILipSyncDataProvider? DefaultLipSyncProvider { get; init; }
 
     public bool HasErrors => Diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error);
@@ -675,6 +699,15 @@ public sealed record CompiledTimeline
         var camera = EvaluateCameraAt(clampedTime, charList, charById, liveBoneAnchors, propsById);
         var environment = EvaluateEnvironmentAt(clampedTime);
 
+        var evaluatedLights = new List<EvaluatedSceneLightState>(Lights.Count);
+        var lightsById = new Dictionary<string, EvaluatedSceneLightState>(Lights.Count, StringComparer.Ordinal);
+        for (var l = 0; l < Lights.Count; l++)
+        {
+            var evalLight = SceneLightEvaluator.EvaluateAtTime(Lights[l], clampedTime);
+            evaluatedLights.Add(evalLight);
+            lightsById[evalLight.LightId] = evalLight;
+        }
+
         return new TimelineEvaluationSample
         {
             TimeSeconds = clampedTime,
@@ -686,7 +719,9 @@ public sealed record CompiledTimeline
             ActiveAudioClips = activeAudio,
             ActiveSyncPairs = activeSyncPairs,
             PropTransformsById = propTransformsById,
-            SceneryTransformsById = sceneryTransformsById
+            SceneryTransformsById = sceneryTransformsById,
+            Lights = evaluatedLights,
+            LightsById = lightsById
         };
     }
 
@@ -1234,7 +1269,7 @@ public sealed record CompiledTimeline
 
     private EvaluatedEnvironmentState EvaluateEnvironmentAt(float timeSeconds)
     {
-        var baseState = EvaluatedEnvironmentState.FromPreset(EnvironmentTrack.DefaultPreset);
+        var baseState = EvaluatedEnvironmentState.FromPreset(EnvironmentTrack.DefaultPreset, cue: null, track: EnvironmentTrack);
         var cues = EnvironmentTrack.Cues;
         if (cues.Count == 0)
             return baseState;
@@ -1246,7 +1281,7 @@ public sealed record CompiledTimeline
             if (timeSeconds < cue.StartTime)
                 break;
 
-            var target = EvaluatedEnvironmentState.FromPreset(cue.Preset, cue);
+            var target = EvaluatedEnvironmentState.FromPreset(cue.Preset, cue, EnvironmentTrack);
             if (cue.TransitionDurationSeconds <= 1e-5f)
             {
                 current = target;
@@ -1592,6 +1627,21 @@ public static class TimelineCompiler
             }
         }
 
+        foreach (var light in project.Lights)
+        {
+            if (light.TransformCues is { Count: > 0 })
+            {
+                foreach (var tc in light.TransformCues)
+                    maxEndTime = MathF.Max(maxEndTime, tc.StartTime + 0.25f);
+            }
+
+            if (light.Cues is { Count: > 0 })
+            {
+                foreach (var lc in light.Cues)
+                    maxEndTime = MathF.Max(maxEndTime, lc.StartTime + MathF.Max(0.25f, lc.TransitionSeconds));
+            }
+        }
+
         var totalDuration = project.DurationOverrideSeconds ?? maxEndTime;
 
         return new CompiledTimeline
@@ -1607,6 +1657,7 @@ public static class TimelineCompiler
             Props = project.Props.ToArray(),
             Sceneries = project.Sceneries.ToArray(),
             SyncGroups = project.SyncGroups.ToArray(),
+            Lights = project.Lights.ToArray(),
             DefaultLipSyncProvider = lipSyncDataProvider
         };
     }

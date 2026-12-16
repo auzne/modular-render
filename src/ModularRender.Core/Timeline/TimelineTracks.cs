@@ -754,6 +754,18 @@ public sealed record EnvironmentCue
     [JsonPropertyName("exposure_override")]
     public float? ExposureOverride { get; init; }
 
+    /// <summary>
+    /// Optional custom <c>.hdr</c>/<c>.exr</c> (or equirectangular image) skybox override activated at this cue.
+    /// </summary>
+    [JsonPropertyName("custom_skybox_path_override")]
+    public string? CustomSkyboxPathOverride { get; init; }
+
+    [JsonPropertyName("custom_skybox_rotation_override")]
+    public float? CustomSkyboxRotationOverride { get; init; }
+
+    [JsonPropertyName("custom_skybox_energy_override")]
+    public float? CustomSkyboxEnergyOverride { get; init; }
+
     [JsonIgnore]
     public string EffectiveLabel => string.IsNullOrWhiteSpace(Label)
         ? LookbookPresetCatalog.Get(Preset).DisplayName
@@ -772,6 +784,10 @@ public sealed record EnvironmentCue
             errors.Add($"EnvironmentCue '{CueId}' key_light_energy_override must be >= 0 when specified.");
         if (ExposureOverride is float exp && (!float.IsFinite(exp) || exp <= 0f))
             errors.Add($"EnvironmentCue '{CueId}' exposure_override must be > 0 when specified.");
+        if (CustomSkyboxRotationOverride is float skyRot && !float.IsFinite(skyRot))
+            errors.Add($"EnvironmentCue '{CueId}' custom_skybox_rotation_override must be finite.");
+        if (CustomSkyboxEnergyOverride is float skyEn && (!float.IsFinite(skyEn) || skyEn < 0f || skyEn > 20f))
+            errors.Add($"EnvironmentCue '{CueId}' custom_skybox_energy_override must be in [0, 20].");
         return errors;
     }
 }
@@ -788,8 +804,34 @@ public sealed record EnvironmentTrack
     [JsonPropertyName("default_preset")]
     public LookbookPresetId DefaultPreset { get; init; } = LookbookPresetId.SoftStudioPbr;
 
+    /// <summary>
+    /// Optional custom <c>.hdr</c>/<c>.exr</c> equirectangular HDRI skybox replacing the procedural Lookbook sky
+    /// across both Godot real-time viewport and headless Blender Cycles renders.
+    /// </summary>
+    [JsonPropertyName("custom_skybox_path")]
+    public string? CustomSkyboxPath { get; init; }
+
+    [JsonPropertyName("custom_skybox_enabled")]
+    public bool CustomSkyboxEnabled { get; init; } = true;
+
+    [JsonPropertyName("custom_skybox_rotation_degrees")]
+    public float CustomSkyboxRotationDegrees { get; init; }
+
+    [JsonPropertyName("custom_skybox_energy")]
+    public float CustomSkyboxEnergy { get; init; } = 1.0f;
+
     [JsonPropertyName("cues")]
     public IReadOnlyList<EnvironmentCue> Cues { get; init; } = [];
+
+    public IReadOnlyList<string> Validate()
+    {
+        var errors = new List<string>();
+        if (!float.IsFinite(CustomSkyboxRotationDegrees))
+            errors.Add("EnvironmentTrack custom_skybox_rotation_degrees must be finite.");
+        if (!float.IsFinite(CustomSkyboxEnergy) || CustomSkyboxEnergy < 0f || CustomSkyboxEnergy > 20f)
+            errors.Add("EnvironmentTrack custom_skybox_energy must be in [0, 20].");
+        return errors;
+    }
 }
 
 /// <summary>

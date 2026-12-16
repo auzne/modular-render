@@ -376,6 +376,10 @@ public sealed class Scene3DExporter
         var keyLightFrames = settings.IncludeLights ? new ExportLightFrameSample[frameCount] : [];
         var fillLightFrames = settings.IncludeLights ? new ExportLightFrameSample[frameCount] : [];
         var rimLightFrames = settings.IncludeLights ? new ExportLightFrameSample[frameCount] : [];
+        var customLights = settings.IncludeLights && project is not null ? project.Lights : [];
+        var customLightFrames = new ExportLightFrameSample[customLights.Count][];
+        for (var l = 0; l < customLights.Count; l++)
+            customLightFrames[l] = new ExportLightFrameSample[frameCount];
 
         EvaluatedEnvironmentState? capturedEnv = null;
 
@@ -479,12 +483,29 @@ public sealed class Scene3DExporter
                     sample.Camera.FocusDistance);
             }
 
-            // Sample 3-point lights
+            // Sample 3-point lights + placeable custom lights (Point / Spot / Area)
             if (settings.IncludeLights)
             {
                 keyLightFrames[f] = SampleLight(_lookbookController.KeyLight);
                 fillLightFrames[f] = SampleLight(_lookbookController.FillLight);
                 rimLightFrames[f] = SampleLight(_lookbookController.RimLight);
+
+                for (var l = 0; l < customLights.Count; l++)
+                {
+                    var evalLight = sample.LightsById.TryGetValue(customLights[l].LightId, out var ev)
+                        ? ev
+                        : SceneLightEvaluator.EvaluateAtTime(customLights[l], step.TimeSeconds);
+                    var lt = evalLight.WorldTransform;
+                    var q = lt.GetRotationQuaternion();
+                    customLightFrames[l][f] = new ExportLightFrameSample(
+                        new NumVector3(lt.Position.X, lt.Position.Y, lt.Position.Z),
+                        q,
+                        evalLight.Color,
+                        evalLight.Energy,
+                        Enabled: evalLight.Enabled,
+                        CastsShadows: evalLight.CastShadows,
+                        SpotAngleDegrees: evalLight.Kind == SceneLightKind.Spot ? evalLight.SpotAngleDegrees : null);
+                }
             }
 
             onProgress?.Invoke(new Scene3DExportProgress(f + 1, frameCount, $"Sampling frame {f + 1}/{frameCount}..."));
@@ -730,9 +751,33 @@ public sealed class Scene3DExporter
         var lights = new List<ExportLightTrack>();
         if (settings.IncludeLights)
         {
-            lights.Add(new ExportLightTrack { Name = "KeyLight", CastsShadows = _lookbookController.KeyLight.ShadowEnabled, Frames = keyLightFrames });
-            lights.Add(new ExportLightTrack { Name = "FillLight", CastsShadows = false, Frames = fillLightFrames });
-            lights.Add(new ExportLightTrack { Name = "RimLight", CastsShadows = false, Frames = rimLightFrames });
+            lights.Add(new ExportLightTrack { Name = "KeyLight", Kind = ExportLightKind.Directional, CastsShadows = _lookbookController.KeyLight.ShadowEnabled, Frames = keyLightFrames });
+            lights.Add(new ExportLightTrack { Name = "FillLight", Kind = ExportLightKind.Directional, CastsShadows = false, Frames = fillLightFrames });
+            lights.Add(new ExportLightTrack { Name = "RimLight", Kind = ExportLightKind.Directional, CastsShadows = false, Frames = rimLightFrames });
+
+            for (var l = 0; l < customLights.Count; l++)
+            {
+                var cl = customLights[l];
+                var exportKind = cl.Kind switch
+                {
+                    SceneLightKind.Point => ExportLightKind.Point,
+                    SceneLightKind.Spot => ExportLightKind.Spot,
+                    SceneLightKind.Area => ExportLightKind.Area,
+                    _ => ExportLightKind.Point
+                };
+                lights.Add(new ExportLightTrack
+                {
+                    Name = $"CustomLight_{cl.LightId}",
+                    Kind = exportKind,
+                    CastsShadows = cl.CastShadows,
+                    Range = cl.Range,
+                    SpotAngleDegrees = cl.SpotAngleDegrees,
+                    AreaWidth = cl.AreaWidth,
+                    AreaHeight = cl.AreaHeight,
+                    ShadowRadius = cl.ShadowRadius,
+                    Frames = customLightFrames[l]
+                });
+            }
         }
 
         var envMeta = capturedEnv is not null
@@ -749,7 +794,10 @@ public sealed class Scene3DExporter
                 Saturation = capturedEnv.Saturation,
                 GlowIntensity = capturedEnv.GlowIntensity,
                 ShadowsEnabled = capturedEnv.ShadowsEnabled,
-                UseToonShading = capturedEnv.UseToonShading
+                UseToonShading = capturedEnv.UseToonShading,
+                CustomSkyboxPath = capturedEnv.CustomSkyboxPath,
+                CustomSkyboxRotationDegrees = capturedEnv.CustomSkyboxRotationDegrees,
+                CustomSkyboxEnergy = capturedEnv.CustomSkyboxEnergy
             }
             : new ExportEnvironmentMetadata();
 
@@ -1049,7 +1097,7 @@ public sealed class Scene3DExporter
                 AddTrsTracks(anim, camName, camTransforms, document, includeScale: false);
             }
 
-            // 4. Directional Lights
+            // 4. Directional & Placeable Custom Lights (Point / Spot / Area)
             if (settings.IncludeLights)
             {
                 foreach (var light in document.Lights)
@@ -1057,16 +1105,38 @@ public sealed class Scene3DExporter
                     if (light.Frames.Length == 0)
                         continue;
 
-                    var lightName = MakeUniqueNodeName(light.Name, "DirectionalLight", usedTopNames);
+                    var lightName = MakeUniqueNodeName(light.Name, "SceneLight", usedTopNames);
                     var f0 = light.Frames[0];
-                    var lightNode = new DirectionalLight3D
+                    var initEnergy = f0.Enabled ? MathF.Max(0f, f0.Energy) : 0f;
+                    Light3D lightNode = light.Kind switch
                     {
-                        Name = lightName,
-                        Transform = FromExportTransform(new ExportTransformSample(f0.Position, f0.Rotation, NumVector3.One)),
-                        LightColor = new Color(f0.Color.R, f0.Color.G, f0.Color.B),
-                        LightEnergy = MathF.Max(0f, f0.Energy),
-                        ShadowEnabled = light.CastsShadows
+                        ExportLightKind.Point => new OmniLight3D
+                        {
+                            Name = lightName,
+                            OmniRange = MathF.Max(0.1f, light.Range),
+                            LightSize = MathF.Max(0f, light.ShadowRadius)
+                        },
+                        ExportLightKind.Spot => new SpotLight3D
+                        {
+                            Name = lightName,
+                            SpotRange = MathF.Max(0.1f, light.Range),
+                            SpotAngle = Math.Clamp(f0.SpotAngleDegrees ?? light.SpotAngleDegrees, 2f, 89f),
+                            LightSize = MathF.Max(0f, light.ShadowRadius)
+                        },
+                        ExportLightKind.Area => new SpotLight3D
+                        {
+                            Name = lightName,
+                            SpotRange = MathF.Max(0.1f, light.Range),
+                            SpotAngle = 76f,
+                            LightSize = MathF.Max(light.ShadowRadius, MathF.Max(light.AreaWidth, light.AreaHeight) * 0.5f)
+                        },
+                        _ => new DirectionalLight3D { Name = lightName }
                     };
+
+                    lightNode.Transform = FromExportTransform(new ExportTransformSample(f0.Position, f0.Rotation, NumVector3.One));
+                    lightNode.LightColor = new Color(f0.Color.R, f0.Color.G, f0.Color.B);
+                    lightNode.LightEnergy = initEnergy;
+                    lightNode.ShadowEnabled = f0.CastsShadows ?? light.CastsShadows;
                     exportRoot.AddChild(lightNode);
 
                     var lightTransforms = light.Frames

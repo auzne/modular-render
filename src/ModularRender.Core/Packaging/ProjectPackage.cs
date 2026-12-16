@@ -454,6 +454,15 @@ public static class ProjectPackager
                 TryEmbedExternalFile(scenery.AssetPath, "scenery");
         }
 
+        if (!string.IsNullOrWhiteSpace(project.EnvironmentTrack.CustomSkyboxPath))
+            TryEmbedExternalFile(project.EnvironmentTrack.CustomSkyboxPath, "skyboxes");
+
+        foreach (var envCue in project.EnvironmentTrack.Cues)
+        {
+            if (!string.IsNullOrWhiteSpace(envCue.CustomSkyboxPathOverride))
+                TryEmbedExternalFile(envCue.CustomSkyboxPathOverride, "skyboxes");
+        }
+
         foreach (var shader in project.CustomShaders)
         {
             if (!string.IsNullOrWhiteSpace(shader.ShaderFilePath))
@@ -868,6 +877,44 @@ public static class ProjectPackager
                     UniformValues = newUniforms ?? shader.UniformValues
                 });
             }
+        }
+
+        // Remap custom .hdr/.exr skyboxes embedded inside the .mrender archive.
+        var envTrack = project.EnvironmentTrack;
+        var envChanged = false;
+        var remappedBaseSky = envTrack.CustomSkyboxPath;
+        if (!string.IsNullOrWhiteSpace(remappedBaseSky) &&
+            !File.Exists(remappedBaseSky) &&
+            extractedAssets.TryGetValue(remappedBaseSky, out var extractedSky))
+        {
+            remappedBaseSky = extractedSky;
+            envChanged = true;
+        }
+
+        EnvironmentCue[]? remappedEnvCues = null;
+        if (envTrack.Cues is { Count: > 0 })
+        {
+            for (var i = 0; i < envTrack.Cues.Count; i++)
+            {
+                var c = envTrack.Cues[i];
+                if (!string.IsNullOrWhiteSpace(c.CustomSkyboxPathOverride) &&
+                    !File.Exists(c.CustomSkyboxPathOverride) &&
+                    extractedAssets.TryGetValue(c.CustomSkyboxPathOverride, out var extractedCueSky))
+                {
+                    remappedEnvCues ??= envTrack.Cues.ToArray();
+                    remappedEnvCues[i] = c with { CustomSkyboxPathOverride = extractedCueSky };
+                    envChanged = true;
+                }
+            }
+        }
+
+        if (envChanged)
+        {
+            project.SetEnvironmentTrack(envTrack with
+            {
+                CustomSkyboxPath = remappedBaseSky,
+                Cues = remappedEnvCues ?? envTrack.Cues
+            });
         }
     }
 

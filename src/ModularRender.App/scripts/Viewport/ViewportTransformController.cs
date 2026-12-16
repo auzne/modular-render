@@ -62,6 +62,7 @@ public sealed class ViewportTransformController
     private readonly CharacterStageController? _characterStage;
     private readonly PropStageController? _propStage;
     private readonly SceneryStageController? _sceneryStage;
+    private readonly LightStageController? _lightStage;
     private readonly Func<bool>? _isPlaybackRunning;
     private readonly Func<float>? _getPlayheadTime;
     private readonly Action<string, bool>? _reportStatus;
@@ -112,7 +113,8 @@ public sealed class ViewportTransformController
         SceneryStageController? sceneryStage = null,
         Func<bool>? isPlaybackRunning = null,
         Action<string, bool>? reportStatus = null,
-        Func<float>? getPlayheadTime = null)
+        Func<float>? getPlayheadTime = null,
+        LightStageController? lightStage = null)
     {
         _viewportContainer = viewportContainer ?? throw new ArgumentNullException(nameof(viewportContainer));
         ArgumentNullException.ThrowIfNull(sceneParent);
@@ -126,6 +128,7 @@ public sealed class ViewportTransformController
         _characterStage = characterStage;
         _propStage = propStage;
         _sceneryStage = sceneryStage;
+        _lightStage = lightStage;
         _isPlaybackRunning = isPlaybackRunning;
         _reportStatus = reportStatus;
         _getPlayheadTime = getPlayheadTime;
@@ -410,6 +413,11 @@ public sealed class ViewportTransformController
             case SequencerSelectionKind.SceneScenery
                 when sel.ItemId is string scid && project.TryGetScenery(scid) is SceneScenery sc:
                 _history.Execute(new UpdateSceneSceneryCommand(project, sc with { Transform = finalTransform }), allowMerge: false);
+                break;
+
+            case SequencerSelectionKind.SceneLight
+                when sel.ItemId is string lid && project.TryGetLight(lid) is SceneLight light:
+                _history.Execute(new UpdateSceneLightCommand(project, light with { Transform = finalTransform }), allowMerge: false);
                 break;
         }
     }
@@ -897,6 +905,13 @@ public sealed class ViewportTransformController
             }
         }
 
+        // 0. Test placeable custom 3D light gizmos (screen-space picking prioritizes compact light bulbs)
+        if (_lightStage is not null && _lightStage.TryPickLight(_camera, mousePos, out var pickedLightId))
+        {
+            selection = new SequencerSelection(SequencerSelectionKind.SceneLight, ItemId: pickedLightId);
+            return true;
+        }
+
         // 3. Test Sceneries (exact double-sided ray-mesh picking; small tie-break bias keeps
         // characters/props standing on a scenery floor easy to click)
         if (_sceneryStage is not null &&
@@ -932,6 +947,7 @@ public sealed class ViewportTransformController
                 SceneTransformCueTargetKind.Character => new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: cueOwnerId),
                 SceneTransformCueTargetKind.Prop => new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: cueOwnerId),
                 SceneTransformCueTargetKind.Scenery => new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: cueOwnerId),
+                SceneTransformCueTargetKind.Light => new SequencerSelection(SequencerSelectionKind.SceneLight, ItemId: cueOwnerId),
                 _ => default
             };
         }
@@ -977,6 +993,20 @@ public sealed class ViewportTransformController
                 pivotWorld = new Vector3(transform.Position.X, transform.Position.Y, transform.Position.Z);
                 cueKind = SceneTransformCueTargetKind.Scenery;
                 cueTargetId = scid;
+                return true;
+            }
+
+            case SequencerSelectionKind.SceneLight
+                when selection.ItemId is string lid && project.TryGetLight(lid) is SceneLight light:
+            {
+                resolvedSelection = selection;
+                targetName = light.DisplayName;
+                transform = sample is not null && sample.LightsById.TryGetValue(lid, out var evLight)
+                    ? evLight.WorldTransform
+                    : light.Transform;
+                pivotWorld = new Vector3(transform.Position.X, transform.Position.Y, transform.Position.Z);
+                cueKind = SceneTransformCueTargetKind.Light;
+                cueTargetId = lid;
                 return true;
             }
 
@@ -1036,6 +1066,11 @@ public sealed class ViewportTransformController
             case SequencerSelectionKind.SceneScenery
                 when sel.ItemId is string scid && project.TryGetScenery(scid) is SceneScenery sc:
                 project.UpdateScenery(sc with { Transform = transform });
+                break;
+
+            case SequencerSelectionKind.SceneLight
+                when sel.ItemId is string lid && project.TryGetLight(lid) is SceneLight light:
+                project.UpdateLight(light with { Transform = transform });
                 break;
         }
     }

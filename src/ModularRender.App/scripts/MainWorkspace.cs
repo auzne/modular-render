@@ -49,6 +49,7 @@ public partial class MainWorkspace : Control
     private CharacterStageController? _characterStage;
     private PropStageController? _propStage;
     private SceneryStageController? _sceneryStage;
+    private LightStageController? _lightStage;
     private SelectionHighlightController? _selectionHighlight;
     private ViewportTransformController? _viewportTransform;
     private PathSplineViewportController? _pathSplineViewport;

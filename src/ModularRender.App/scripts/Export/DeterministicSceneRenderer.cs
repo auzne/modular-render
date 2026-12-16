@@ -55,6 +55,7 @@ public sealed class DeterministicSceneRenderer
     private readonly SceneryStageController? _sceneryStage;
     private readonly SelectionHighlightController? _selectionHighlight;
     private readonly PathSplineViewportController? _pathSplineViewport;
+    private readonly LightStageController? _lightStage;
     private readonly CustomShaderStageController? _customShaderStage;
     private readonly Func<SceneProject>? _getProject;
 
@@ -71,7 +72,8 @@ public sealed class DeterministicSceneRenderer
         SceneryStageController? sceneryStage = null,
         CustomShaderStageController? customShaderStage = null,
         Func<SceneProject>? getProject = null,
-        PathSplineViewportController? pathSplineViewport = null)
+        PathSplineViewportController? pathSplineViewport = null,
+        LightStageController? lightStage = null)
     {
         _hostNode = hostNode ?? throw new ArgumentNullException(nameof(hostNode));
         _sourceSceneViewport = sourceSceneViewport ?? throw new ArgumentNullException(nameof(sourceSceneViewport));
@@ -84,6 +86,7 @@ public sealed class DeterministicSceneRenderer
         _sceneryStage = sceneryStage;
         _selectionHighlight = selectionHighlight;
         _pathSplineViewport = pathSplineViewport;
+        _lightStage = lightStage;
         _customShaderStage = customShaderStage;
         _getProject = getProject;
     }
@@ -125,6 +128,7 @@ public sealed class DeterministicSceneRenderer
         var priorPropGizmos = _propStage?.ShowAnchorGizmos ?? false;
         var priorSelectionHighlight = _selectionHighlight?.Enabled ?? false;
         var priorPathSplines = _pathSplineViewport?.Enabled ?? false;
+        var priorLightGizmos = _lightStage?.ShowLightGizmos ?? false;
         var liftedRenderCap = false;
         var priorMaxFps = 0;
         var priorVsyncMode = DisplayServer.VSyncMode.Enabled;
@@ -164,6 +168,9 @@ public sealed class DeterministicSceneRenderer
 
             if (_pathSplineViewport is not null)
                 _pathSplineViewport.Enabled = false;
+
+            if (_lightStage is not null)
+                _lightStage.ShowLightGizmos = false;
 
             if (settings.IsVideo)
             {
@@ -280,6 +287,7 @@ public sealed class DeterministicSceneRenderer
                     _orbitCamera.ApplyEvaluatedCamera(sample.Camera);
 
                 _lookbookController.Apply(envState, sample.Camera, _characterStage.EnumerateActorMeshes());
+                _lightStage?.ApplyEvaluatedLights(sample);
                 _propStage?.ApplyLookbookStyle(envState);
                 _propStage?.ApplyLiquidState(sample.TimeSeconds, liveAnchors);
                 _propStage?.ApplyDeformationState(sample, _characterStage.LatestDeformationContacts);
@@ -455,6 +463,8 @@ public sealed class DeterministicSceneRenderer
                 _selectionHighlight.Enabled = priorSelectionHighlight;
             if (_pathSplineViewport is not null)
                 _pathSplineViewport.Enabled = priorPathSplines;
+            if (_lightStage is not null)
+                _lightStage.ShowLightGizmos = priorLightGizmos;
 
             if (liftedRenderCap)
             {

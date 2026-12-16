@@ -37,6 +37,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     private readonly Button _addEnvCueButton;
     private readonly Button _addAudioClipButton;
     private readonly MenuButton _addPropMenu;
+    private readonly MenuButton _addLightMenu;
     private readonly Button _importSceneryButton;
     private readonly Button _addSyncGroupButton;
     private readonly Button _addRagdollButton;
@@ -224,6 +225,19 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 AddSceneProp(kind);
         };
         toolbar.AddChild(_addPropMenu);
+
+        _addLightMenu = new MenuButton
+        {
+            Text = Loc.T("timeline.add_light"),
+            Flat = false,
+            TooltipText = Loc.T("timeline.add_light_tooltip")
+        };
+        var lightPopup = _addLightMenu.GetPopup();
+        lightPopup.AddItem(Loc.T("timeline.light_point"), (int)SceneLightKind.Point);
+        lightPopup.AddItem(Loc.T("timeline.light_spot"), (int)SceneLightKind.Spot);
+        lightPopup.AddItem(Loc.T("timeline.light_area"), (int)SceneLightKind.Area);
+        lightPopup.IdPressed += id => AddSceneLight((SceneLightKind)id);
+        toolbar.AddChild(_addLightMenu);
 
         _importSceneryButton = new Button
         {
@@ -463,6 +477,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _inspector.AddCharacterRagdollSpanRequested += trackId => AddCharacterRagdollSpanAtTime(trackId, _playbackTime);
         _inspector.AddTransformCueRequested += (targetKind, targetId) => AddTransformCueAtTime(targetKind, targetId, _playbackTime);
         _inspector.AddPathSplineRequested += (ownerKind, ownerId) => AddPathSplineAtTime(ownerKind, ownerId, _playbackTime);
+        _inspector.AddLightCueRequested += lightId => AddSceneLightCueAtTime(lightId, _playbackTime);
         _inspector.JumpToTimeRequested += t => ScrubRequested?.Invoke(t);
         _inspector.DetectBeatMarkersRequested += DetectBeatMarkersFromAudioClip;
         _inspector.SelectTimelineMarkerRequested += markerId =>
@@ -616,6 +631,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _addEnvCueButton.Disabled = locked;
         _addAudioClipButton.Disabled = locked;
         _addPropMenu.Disabled = locked;
+        _addLightMenu.Disabled = locked;
         _importSceneryButton.Disabled = locked;
         _addSyncGroupButton.Disabled = locked;
         _addRagdollButton.Disabled = locked;
@@ -902,6 +918,11 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
                 _selection.ItemId is string pid && _project.TryGetProp(pid) is not null,
             SequencerSelectionKind.SceneScenery =>
                 _selection.ItemId is string scid && _project.TryGetScenery(scid) is not null,
+            SequencerSelectionKind.SceneLight =>
+                _selection.ItemId is string lid && _project.TryGetLight(lid) is not null,
+            SequencerSelectionKind.SceneLightCue =>
+                _selection.TrackId is string ltid && _selection.ItemId is string lcid &&
+                _project.TryGetLightCue(ltid, lcid) is not null,
             SequencerSelectionKind.SyncGroup =>
                 _selection.ItemId is string sgid && _project.TryGetSyncGroup(sgid) is not null,
             SequencerSelectionKind.CameraShot =>
@@ -955,6 +976,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         SyncGroup,
         SceneProp,
         SceneScenery,
+        SceneLight,
         Camera,
         Environment,
         Audio
@@ -968,5 +990,6 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         AudioTrack? AudioTrack = null,
         SceneProp? SceneProp = null,
         SceneScenery? SceneScenery = null,
+        SceneLight? SceneLight = null,
         SceneTransformCueTargetKind TransformTargetKind = SceneTransformCueTargetKind.Character);
 }

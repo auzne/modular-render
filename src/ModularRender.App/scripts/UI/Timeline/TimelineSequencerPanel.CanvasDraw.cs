@@ -129,6 +129,11 @@ public sealed partial class TimelineSequencerPanel
                         DrawTransformCueAlignmentTicks(scenery.TransformCues, yTop);
                         break;
 
+                    case SequencerRowKind.SceneLight when row.SceneLight is SceneLight light:
+                        DrawLightLane(font, light, yTop, size.X);
+                        DrawTransformCueAlignmentTicks(light.TransformCues, yTop);
+                        break;
+
                     case SequencerRowKind.Camera:
                         DrawCameraLane(font, _project.CameraTrack, yTop);
                         break;
@@ -392,6 +397,71 @@ public sealed partial class TimelineSequencerPanel
                     totalWidth - 16f,
                     11,
                     palette.TextSecondary);
+            }
+        }
+
+        private void DrawLightLane(Font? font, SceneLight light, float yTop, float totalWidth)
+        {
+            var palette = WorkspaceThemeManager.CurrentPalette;
+            var rect = new Rect2(0, yTop + 7f, totalWidth, TrackRowHeight - 14f);
+            var tint = new Color(light.Color.R, light.Color.G, light.Color.B, light.Enabled ? 0.16f : 0.06f);
+            DrawRect(rect, tint);
+
+            if (font is not null)
+            {
+                var summary = $"{light.Kind} · E:{light.Energy:0.0} · R:{light.Range:0.0}m{(light.CastShadows ? " · Shadows" : string.Empty)}";
+                DrawString(
+                    font,
+                    new Vector2(8f, yTop + 24f),
+                    summary,
+                    HorizontalAlignment.Left,
+                    totalWidth - 16f,
+                    11,
+                    palette.TextMuted);
+            }
+
+            foreach (var cue in light.Cues)
+            {
+                var cx = cue.StartTime * _pixelsPerSecond;
+                var pillW = EstimateLightCuePillWidth(cue);
+                var isSelected = _selection.Kind == SequencerSelectionKind.SceneLightCue &&
+                                 string.Equals(_selection.TrackId, light.LightId, StringComparison.Ordinal) &&
+                                 string.Equals(_selection.ItemId, cue.CueId, StringComparison.Ordinal);
+
+                if (cue.TransitionSeconds > 1e-4f)
+                {
+                    var rampW = cue.TransitionSeconds * _pixelsPerSecond;
+                    var rampCol = cue.Color is SceneColor cc
+                        ? new Color(cc.R, cc.G, cc.B, 0.25f)
+                        : new Color(light.Color.R, light.Color.G, light.Color.B, 0.22f);
+                    DrawRect(new Rect2(cx, yTop + 8f, rampW, TrackRowHeight - 16f), rampCol);
+                }
+
+                var swatch = cue.Color ?? light.Color;
+                var fillCol = new Color(
+                    MathF.Max(0.22f, swatch.R * 0.72f),
+                    MathF.Max(0.22f, swatch.G * 0.72f),
+                    MathF.Max(0.22f, swatch.B * 0.72f),
+                    cue.Enabled == false ? 0.45f : 0.92f);
+                var pillRect = new Rect2(cx, yTop + 6f, pillW, TrackRowHeight - 12f);
+                DrawRect(pillRect, fillCol);
+                DrawRect(
+                    pillRect,
+                    isSelected ? palette.TimelineSelectionBorder : palette.BorderStrong,
+                    filled: false,
+                    width: isSelected ? 2f : 1f);
+
+                if (font is not null)
+                {
+                    DrawString(
+                        font,
+                        new Vector2(cx + 6f, yTop + 23f),
+                        cue.EffectiveLabel,
+                        HorizontalAlignment.Left,
+                        pillW - 10f,
+                        11,
+                        palette.TextOnAccent);
+                }
             }
         }
 

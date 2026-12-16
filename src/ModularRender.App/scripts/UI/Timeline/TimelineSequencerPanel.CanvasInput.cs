@@ -559,6 +559,10 @@ public sealed partial class TimelineSequencerPanel
                     ScrubRequested?.Invoke(clickedTime);
                     break;
 
+                case SequencerRowKind.SceneLight when row.SceneLight is SceneLight light:
+                    HandleSceneLightLaneClick(light, pos.X, clickedTime);
+                    break;
+
                 case SequencerRowKind.Camera:
                     HandleCameraLaneClick(pos.X, clickedTime);
                     break;
@@ -756,6 +760,7 @@ public sealed partial class TimelineSequencerPanel
                 SceneTransformCueTargetKind.Character => new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: ownerId),
                 SceneTransformCueTargetKind.Prop => new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: ownerId),
                 SceneTransformCueTargetKind.Scenery => new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: ownerId),
+                SceneTransformCueTargetKind.Light => new SequencerSelection(SequencerSelectionKind.SceneLight, ItemId: ownerId),
                 _ => default
             });
             ScrubRequested?.Invoke(clickedTime);
@@ -891,6 +896,35 @@ public sealed partial class TimelineSequencerPanel
             }
 
             ScrubRequested?.Invoke(clickedTime);
+        }
+
+        private void HandleSceneLightLaneClick(SceneLight light, float mouseX, float clickedTime)
+        {
+            foreach (var cue in light.Cues.Reverse())
+            {
+                var cx = cue.StartTime * _pixelsPerSecond;
+                var pillW = EstimateLightCuePillWidth(cue);
+                if (mouseX >= cx - 8f && mouseX <= cx + pillW + 6f)
+                {
+                    SelectionRequested?.Invoke(new SequencerSelection(
+                        SequencerSelectionKind.SceneLightCue,
+                        TrackId: light.LightId,
+                        ItemId: cue.CueId));
+                    _dragHasMoved = false;
+                    _pendingClickScrubTime = cue.StartTime;
+                    _dragOp = new DragOperation(DragMode.MoveSceneLightCue, light.LightId, cue.CueId, mouseX, cue.StartTime, cue.TransitionSeconds);
+                    return;
+                }
+            }
+
+            SelectionRequested?.Invoke(new SequencerSelection(SequencerSelectionKind.SceneLight, ItemId: light.LightId));
+            ScrubRequested?.Invoke(clickedTime);
+        }
+
+        private static float EstimateLightCuePillWidth(SceneLightCue cue)
+        {
+            var labelLen = Math.Max(3, cue.EffectiveLabel.Length);
+            return Math.Clamp(18f + (labelLen * 6.8f), 42f, 148f);
         }
 
         private void HandleCameraLaneClick(float mouseX, float clickedTime)
@@ -1179,6 +1213,19 @@ public sealed partial class TimelineSequencerPanel
                     break;
                 }
 
+                case DragMode.MoveSceneLightCue:
+                {
+                    var cue = _project.TryGetLightCue(_dragOp.TrackId, _dragOp.ItemId);
+                    if (cue is not null)
+                    {
+                        var newStart = ApplyMarkerSnap(_dragOp.InitialStart + deltaSeconds);
+                        if (MathF.Abs(newStart - cue.StartTime) > 0.005f)
+                            _history.Execute(new UpdateSceneLightCueCommand(_project, _dragOp.TrackId, cue with { StartTime = newStart }));
+                    }
+
+                    break;
+                }
+
                 case DragMode.MoveCharacterStateCue:
                 {
                     var cue = _project.TryGetCharacterStateCue(_dragOp.TrackId, _dragOp.ItemId);
@@ -1413,6 +1460,22 @@ public sealed partial class TimelineSequencerPanel
                     break;
                 }
 
+                case SequencerRowKind.SceneLight when row.SceneLight is SceneLight hoverLight:
+                {
+                    foreach (var cue in hoverLight.Cues.Reverse())
+                    {
+                        var cx = cue.StartTime * _pixelsPerSecond;
+                        var pillW = EstimateLightCuePillWidth(cue);
+                        if (mouseX >= cx - 8f && mouseX <= cx + pillW + 6f)
+                        {
+                            MouseDefaultCursorShape = CursorShape.Move;
+                            return;
+                        }
+                    }
+
+                    break;
+                }
+
                 case SequencerRowKind.Camera:
                 {
                     var hitShot = _project.CameraTrack.Shots.LastOrDefault(s => hoverTime >= s.StartTime && hoverTime <= s.EndTime);
@@ -1473,6 +1536,7 @@ public sealed partial class TimelineSequencerPanel
             MoveCameraShot,
             ResizeCameraShot,
             MoveEnvironmentCue,
+            MoveSceneLightCue,
             MoveCharacterStateCue,
             MoveCharacterExpressionCue,
             MoveCharacterRagdollSpan,

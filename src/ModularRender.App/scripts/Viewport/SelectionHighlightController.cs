@@ -167,6 +167,7 @@ public sealed class SelectionHighlightController
                 SceneTransformCueTargetKind.Character => new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: cueOwnerId),
                 SceneTransformCueTargetKind.Prop => new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: cueOwnerId),
                 SceneTransformCueTargetKind.Scenery => new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: cueOwnerId),
+                SceneTransformCueTargetKind.Light => new SequencerSelection(SequencerSelectionKind.SceneLight, ItemId: cueOwnerId),
                 _ => default
             };
         }
@@ -312,6 +313,38 @@ public sealed class SelectionHighlightController
                     height: height,
                     accent: SceneryAccent,
                     halo: SceneryHalo);
+                return;
+            }
+
+            case SequencerSelectionKind.SceneLight:
+            case SequencerSelectionKind.SceneLightCue:
+            {
+                var lightId = effectiveSel.Kind == SequencerSelectionKind.SceneLightCue
+                    ? effectiveSel.TrackId
+                    : effectiveSel.ItemId;
+                if (string.IsNullOrWhiteSpace(lightId) || project.TryGetLight(lightId) is not SceneLight light)
+                {
+                    _root.Visible = false;
+                    return;
+                }
+
+                var evalLight = sample is not null && sample.LightsById.TryGetValue(lightId, out var ev)
+                    ? ev
+                    : SceneLightEvaluator.EvaluateAtTime(light, sample?.TimeSeconds ?? 0f);
+                var pos = new Vector3(evalLight.WorldTransform.Position.X, MathF.Max(0f, evalLight.WorldTransform.Position.Y - 0.25f), evalLight.WorldTransform.Position.Z);
+                var accent = new Color(
+                    MathF.Max(0.45f, evalLight.Color.R),
+                    MathF.Max(0.45f, evalLight.Color.G),
+                    MathF.Max(0.45f, evalLight.Color.B),
+                    0.95f);
+                var halo = new Color(accent.R, accent.G, accent.B, 0.16f);
+                ApplyHighlight(
+                    position: pos,
+                    yawDegrees: evalLight.WorldTransform.YawDegrees,
+                    radius: 0.42f,
+                    height: 0.55f,
+                    accent: accent,
+                    halo: halo);
                 return;
             }
 

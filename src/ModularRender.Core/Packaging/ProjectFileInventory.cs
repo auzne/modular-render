@@ -262,6 +262,36 @@ public static class ProjectFileInventory
             }
         }
 
+        // 4a. Custom .hdr/.exr skyboxes
+        if (!string.IsNullOrWhiteSpace(project.EnvironmentTrack.CustomSkyboxPath))
+        {
+            var resolvedSky = ResolveAssetPath(null, project.EnvironmentTrack.CustomSkyboxPath, assetResolver);
+            if (!string.IsNullOrWhiteSpace(resolvedSky))
+            {
+                AddEntry(
+                    ProjectFileCategory.Scenery,
+                    $"Skybox ({Path.GetFileName(resolvedSky)})",
+                    resolvedSky,
+                    detail: "Custom HDRI / EXR Skybox");
+            }
+        }
+
+        foreach (var envCue in project.EnvironmentTrack.Cues)
+        {
+            if (string.IsNullOrWhiteSpace(envCue.CustomSkyboxPathOverride))
+                continue;
+
+            var resolvedCueSky = ResolveAssetPath(null, envCue.CustomSkyboxPathOverride, assetResolver);
+            if (!string.IsNullOrWhiteSpace(resolvedCueSky))
+            {
+                AddEntry(
+                    ProjectFileCategory.Scenery,
+                    $"Skybox Cue '{envCue.EffectiveLabel}' ({Path.GetFileName(resolvedCueSky)})",
+                    resolvedCueSky,
+                    detail: "Custom HDRI / EXR Skybox (Cue Override)");
+            }
+        }
+
         // 4b. Custom .gdshader files and shader sampler2D textures
         foreach (var shader in project.CustomShaders)
         {

@@ -23,6 +23,8 @@ public enum SequencerSelectionKind
     PathSpline,
     SceneProp,
     SceneScenery,
+    SceneLight,
+    SceneLightCue,
     SyncGroup,
     CameraShot,
     EnvironmentDefault,
@@ -115,6 +117,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         BuildAudioSection(root);
         BuildPropSection(root);
         BuildScenerySection(root);
+        BuildLightSections(root);
         BuildSyncSection(root);
         BuildTransformCueSection(root);
         BuildPathSplineSection(root);
@@ -168,7 +171,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         if (_project is null || _playbackLock.IsLocked)
             return;
 
-        if (_selection.Kind is not (SequencerSelectionKind.CharacterTrack or SequencerSelectionKind.SceneProp or SequencerSelectionKind.SceneScenery))
+        if (_selection.Kind is not (SequencerSelectionKind.CharacterTrack or SequencerSelectionKind.SceneProp or SequencerSelectionKind.SceneScenery or SequencerSelectionKind.SceneLight))
             return;
 
         // Avoid interrupting active typing inside a SpinBox/LineEdit.
@@ -200,6 +203,8 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             _layerBox.Visible = false;
             _propBox.Visible = false;
             _sceneryBox.Visible = false;
+            _lightBox.Visible = false;
+            _lightCueBox.Visible = false;
             _syncBox.Visible = false;
             _camBox.Visible = false;
             _envBox.Visible = false;
@@ -242,6 +247,12 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
                     break;
                 case SequencerSelectionKind.SceneScenery:
                     RefreshSceneryInspector();
+                    break;
+                case SequencerSelectionKind.SceneLight:
+                    RefreshLightInspector();
+                    break;
+                case SequencerSelectionKind.SceneLightCue:
+                    RefreshLightCueInspector();
                     break;
                 case SequencerSelectionKind.SyncGroup:
                     RefreshSyncGroupInspector();

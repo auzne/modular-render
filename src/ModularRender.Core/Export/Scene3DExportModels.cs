@@ -367,21 +367,41 @@ public sealed record ExportCameraTrack
 }
 
 /// <summary>
-/// Single-frame directional light sample.
+/// Emitter kind for an exported 3D scene light track.
+/// </summary>
+public enum ExportLightKind
+{
+    Directional,
+    Point,
+    Spot,
+    Area
+}
+
+/// <summary>
+/// Single-frame light sample (position, rotation, color, energy, and optional dynamic toggles).
 /// </summary>
 public readonly record struct ExportLightFrameSample(
     Vector3 Position,
     Quaternion Rotation,
     SceneColor Color,
-    float Energy);
+    float Energy,
+    bool Enabled = true,
+    bool? CastsShadows = null,
+    float? SpotAngleDegrees = null);
 
 /// <summary>
-/// Exported directional light track (Key, Fill, Rim).
+/// Exported light track (Lookbook Key/Fill/Rim directional lights plus placeable Point/Spot/Area lights).
 /// </summary>
 public sealed record ExportLightTrack
 {
     public required string Name { get; init; }
+    public ExportLightKind Kind { get; init; } = ExportLightKind.Directional;
     public bool CastsShadows { get; init; }
+    public float Range { get; init; } = 12f;
+    public float SpotAngleDegrees { get; init; } = 38f;
+    public float AreaWidth { get; init; } = 1.5f;
+    public float AreaHeight { get; init; } = 1.0f;
+    public float ShadowRadius { get; init; } = 0.15f;
     public required ExportLightFrameSample[] Frames { get; init; }
 }
 
@@ -402,6 +422,9 @@ public sealed record ExportEnvironmentMetadata
     public float GlowIntensity { get; init; } = 0.15f;
     public bool ShadowsEnabled { get; init; } = true;
     public bool UseToonShading { get; init; } = false;
+    public string? CustomSkyboxPath { get; init; }
+    public float CustomSkyboxRotationDegrees { get; init; }
+    public float CustomSkyboxEnergy { get; init; } = 1.0f;
 }
 
 /// <summary>

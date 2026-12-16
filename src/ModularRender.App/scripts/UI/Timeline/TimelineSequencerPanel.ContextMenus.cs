@@ -139,6 +139,28 @@ public sealed partial class TimelineSequencerPanel
         PopupContextMenuAtCursor();
     }
 
+    private void ShowLightContextMenu(string lightId)
+    {
+        if (_project is null || _project.TryGetLight(lightId) is not SceneLight light)
+            return;
+
+        BeginContextMenu(out var id);
+        AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameLight(lightId));
+        AddContextItem(ref id, Loc.T("context_menu.add_light_cue_playhead"), () => AddSceneLightCueAtTime(lightId, _playbackTime));
+        AddContextItem(ref id, light.Enabled ? Loc.T("context_menu.disable_light") : Loc.T("context_menu.enable_light"), () =>
+        {
+            if (_project.TryGetLight(lightId) is SceneLight cur)
+                _history.Execute(new UpdateSceneLightCommand(_project, cur with { Enabled = !cur.Enabled }), allowMerge: false);
+        });
+        _contextMenu.AddSeparator();
+        AddContextItem(ref id, Loc.T("context_menu.remove_light"), () =>
+        {
+            _history.Execute(new RemoveSceneLightCommand(_project, lightId), allowMerge: false);
+            ApplySelection(default);
+        });
+        PopupContextMenuAtCursor();
+    }
+
     private void ShowAudioTrackHeaderContextMenu(string audioTrackId)
     {
         var track = _project?.AudioTracks.FirstOrDefault(t => string.Equals(t.TrackId, audioTrackId, StringComparison.Ordinal));
@@ -541,6 +563,29 @@ public sealed partial class TimelineSequencerPanel
                 });
                 AddContextItem(ref id, "Remove Scenery  [Del]",
                     () => _history.Execute(new RemoveSceneSceneryCommand(_project, scenery.SceneryId), allowMerge: false));
+                break;
+            }
+
+            case SequencerRowKind.SceneLight when row.SceneLight is SceneLight light:
+            {
+                var hitCue = light.Cues.LastOrDefault(c => MathF.Abs((_contextClickTime - c.StartTime) * _pixelsPerSecond) <= 44f);
+                if (hitCue is not null)
+                {
+                    AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameLightCue(light.LightId, hitCue.CueId));
+                    AddContextItem(ref id, Loc.T("context_menu.delete_light_cue"),
+                        () => _history.Execute(new RemoveSceneLightCueCommand(_project, light.LightId, hitCue.CueId), allowMerge: false));
+                    _contextMenu.AddSeparator();
+                }
+
+                AddContextItem(ref id, Loc.T("context_menu.add_light_cue_here"), () => AddSceneLightCueAtTime(light.LightId, _contextClickTime));
+                AddContextItem(ref id, Loc.T("context_menu.rename"), () => PromptRenameLight(light.LightId));
+                AddContextItem(ref id, light.Enabled ? Loc.T("context_menu.disable_light") : Loc.T("context_menu.enable_light"), () =>
+                {
+                    if (_project.TryGetLight(light.LightId) is SceneLight cur)
+                        _history.Execute(new UpdateSceneLightCommand(_project, cur with { Enabled = !cur.Enabled }), allowMerge: false);
+                });
+                AddContextItem(ref id, Loc.T("context_menu.remove_light"),
+                    () => _history.Execute(new RemoveSceneLightCommand(_project, light.LightId), allowMerge: false));
                 break;
             }
         }

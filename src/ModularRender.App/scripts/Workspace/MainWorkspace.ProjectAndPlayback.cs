@@ -600,6 +600,7 @@ public partial class MainWorkspace
 
             _propStage?.SyncProps(_project);
             _sceneryStage?.SyncSceneries(_project);
+            _lightStage?.SyncLights(_project);
             _characterStage.SyncTracks(_project, _compiledTimeline);
             _inspectorPanel?.BindProject(_project);
 
@@ -735,6 +736,7 @@ public partial class MainWorkspace
 
         _propStage?.SyncProps(_project);
         _sceneryStage?.SyncSceneries(_project);
+        _lightStage?.SyncLights(_project);
         _compiledTimeline = TimelineCompiler.Compile(
             _project,
             _animationLibrary,
@@ -771,6 +773,7 @@ public partial class MainWorkspace
             _orbitCamera?.ApplyEvaluatedCamera(sample.Camera);
 
         _lookbookController.Apply(sample.Environment, sample.Camera, _characterStage.EnumerateActorMeshes());
+        _lightStage?.ApplyEvaluatedLights(sample);
         _propStage?.ApplyLookbookStyle(sample.Environment);
         _propStage?.ApplyLiquidState(sample.TimeSeconds, liveBoneAnchors);
         _propStage?.ApplyDeformationState(sample, _characterStage.LatestDeformationContacts);

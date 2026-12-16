@@ -920,13 +920,31 @@ public static class UsdSceneWriter
     private static void WriteDistantLight(StringBuilder sb, ExportLightTrack light, string lightName)
     {
         var first = light.Frames[0];
-        sb.AppendLine($"        def DistantLight \"{lightName}\"");
+        var usdLightType = light.Kind switch
+        {
+            ExportLightKind.Point or ExportLightKind.Spot => "SphereLight",
+            ExportLightKind.Area => "RectLight",
+            _ => "DistantLight"
+        };
+        sb.AppendLine($"        def {usdLightType} \"{lightName}\"");
         sb.AppendLine("        {");
 
         var xforms = new ExportTransformSample[light.Frames.Length];
         for (var i = 0; i < light.Frames.Length; i++)
             xforms[i] = new ExportTransformSample(light.Frames[i].Position, light.Frames[i].Rotation, Vector3.One);
         WriteTransformSamples(sb, "            ", xforms);
+
+        if (light.Kind == ExportLightKind.Area)
+        {
+            sb.AppendLine(F($"            float inputs:width = {MathF.Max(0.05f, light.AreaWidth):0.####}"));
+            sb.AppendLine(F($"            float inputs:height = {MathF.Max(0.05f, light.AreaHeight):0.####}"));
+        }
+        else if (light.Kind is ExportLightKind.Point or ExportLightKind.Spot)
+        {
+            sb.AppendLine(F($"            float inputs:radius = {MathF.Max(0.02f, light.ShadowRadius):0.####}"));
+            if (light.Kind == ExportLightKind.Spot)
+                sb.AppendLine(F($"            float inputs:shaping:cone:angle = {Math.Clamp(light.SpotAngleDegrees, 2f, 89f):0.##}"));
+        }
 
         var colorVaries = light.Frames.Any(f =>
             MathF.Abs(f.Color.R - first.Color.R) > 1e-3f ||
@@ -973,8 +991,23 @@ public static class UsdSceneWriter
 
         sb.AppendLine("        def DomeLight \"SkyDome\"");
         sb.AppendLine("        {");
-        sb.AppendLine(F($"            color3f inputs:color = ({skyR:0.####}, {skyG:0.####}, {skyB:0.####})"));
-        sb.AppendLine(F($"            float inputs:intensity = {MathF.Max(0f, env.AmbientEnergy):0.####}"));
+        if (!string.IsNullOrWhiteSpace(env.CustomSkyboxPath))
+        {
+            var escapedPath = env.CustomSkyboxPath.Replace("\\", "/").Replace("@", string.Empty);
+            sb.AppendLine($"            asset inputs:texture:file = @{escapedPath}@");
+            sb.AppendLine("            token inputs:texture:format = \"latlong\"");
+            sb.AppendLine(F($"            float inputs:intensity = {MathF.Max(0f, env.AmbientEnergy * env.CustomSkyboxEnergy):0.####}"));
+            if (MathF.Abs(env.CustomSkyboxRotationDegrees) > 1e-3f)
+            {
+                sb.AppendLine("            uniform token[] xformOpOrder = [\"xformOp:rotateY\"]");
+                sb.AppendLine(F($"            float xformOp:rotateY = {env.CustomSkyboxRotationDegrees:0.##}"));
+            }
+        }
+        else
+        {
+            sb.AppendLine(F($"            color3f inputs:color = ({skyR:0.####}, {skyG:0.####}, {skyB:0.####})"));
+            sb.AppendLine(F($"            float inputs:intensity = {MathF.Max(0f, env.AmbientEnergy):0.####}"));
+        }
         sb.AppendLine("        }");
     }
 

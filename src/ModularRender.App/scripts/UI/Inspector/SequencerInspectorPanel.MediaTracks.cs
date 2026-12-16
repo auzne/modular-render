@@ -107,6 +107,11 @@ public sealed partial class SequencerInspectorPanel
     private SpinBox _envEnergySpin = null!;
     private CheckBox _envExposureCheck = null!;
     private SpinBox _envExposureSpin = null!;
+    private LineEdit _envSkyboxPathEdit = null!;
+    private CheckBox _envSkyboxEnabledCheck = null!;
+    private SpinBox _envSkyboxRotSpin = null!;
+    private SpinBox _envSkyboxEnergySpin = null!;
+    private FileDialog _envSkyboxFileDialog = null!;
     private Button _deleteCueBtn = null!;
     private CustomShaderInspectorSection _envCustomShaders = null!;
 
@@ -361,6 +366,66 @@ public sealed partial class SequencerInspectorPanel
             }
         };
         _envCueFieldsBox.AddChild(_deleteCueBtn);
+
+        _envBox.AddChild(new HSeparator());
+        _envBox.AddChild(new Label
+        {
+            Text = Loc.T("sequencer_inspector.env_skybox_header"),
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
+        });
+
+        _envSkyboxEnabledCheck = new CheckBox { Text = Loc.T("sequencer_inspector.env_skybox_enabled"), ButtonPressed = true };
+        _envSkyboxEnabledCheck.Toggled += _ => ApplyEnvironmentFromUi();
+        _envBox.AddChild(_envSkyboxEnabledCheck);
+
+        var skyRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _envSkyboxPathEdit = new LineEdit
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            PlaceholderText = Loc.T("sequencer_inspector.env_skybox_placeholder")
+        };
+        _envSkyboxPathEdit.TextSubmitted += _ => ApplyEnvironmentFromUi();
+        _envSkyboxPathEdit.FocusExited += () => ApplyEnvironmentFromUi();
+        skyRow.AddChild(_envSkyboxPathEdit);
+
+        var browseSkyBtn = new Button { Text = Loc.T("common.browse") };
+        browseSkyBtn.Pressed += () => _envSkyboxFileDialog?.PopupCenteredRatio(0.55f);
+        skyRow.AddChild(browseSkyBtn);
+
+        var clearSkyBtn = new Button { Text = "x", TooltipText = Loc.T("common.clear") };
+        clearSkyBtn.Pressed += () =>
+        {
+            _envSkyboxPathEdit.Text = string.Empty;
+            ApplyEnvironmentFromUi();
+        };
+        skyRow.AddChild(clearSkyBtn);
+        _envBox.AddChild(MakeRow(Loc.T("sequencer_inspector.env_skybox_file"), skyRow));
+
+        _envSkyboxRotSpin = new SpinBox { MinValue = -180.0, MaxValue = 180.0, Step = 5.0, Format = "%s deg" };
+        _envSkyboxRotSpin.ValueChanged += _ => ApplyEnvironmentFromUi();
+        _envBox.AddChild(MakeRow(Loc.T("sequencer_inspector.env_skybox_rotation"), _envSkyboxRotSpin));
+
+        _envSkyboxEnergySpin = new SpinBox { MinValue = 0.0, MaxValue = 10.0, Step = 0.05, Value = 1.0 };
+        _envSkyboxEnergySpin.ValueChanged += _ => ApplyEnvironmentFromUi();
+        _envBox.AddChild(MakeRow(Loc.T("sequencer_inspector.env_skybox_energy"), _envSkyboxEnergySpin));
+
+        var useNativeSkyDialog = !string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
+        _envSkyboxFileDialog = new FileDialog
+        {
+            FileMode = FileDialog.FileModeEnum.OpenFile,
+            Access = FileDialog.AccessEnum.Filesystem,
+            UseNativeDialog = useNativeSkyDialog,
+            Exclusive = true,
+            Transient = true,
+            Title = Loc.T("sequencer_inspector.env_skybox_browse_title"),
+            Filters = ["*.hdr, *.exr ; HDRI / EXR Environment Maps", "*.png, *.jpg, *.jpeg ; Equirectangular Images"]
+        };
+        _envSkyboxFileDialog.FileSelected += path =>
+        {
+            _envSkyboxPathEdit.Text = path;
+            ApplyEnvironmentFromUi();
+        };
+        AddChild(_envSkyboxFileDialog);
 
         _envBox.AddChild(new HSeparator());
         _envCustomShaders = new CustomShaderInspectorSection(_history, CustomShaderTargetKind.Environment);
@@ -619,6 +684,11 @@ public sealed partial class SequencerInspectorPanel
             _envCueFieldsBox.Visible = false;
             var defIdx = Array.IndexOf(LookbookOrder, _project.EnvironmentTrack.DefaultPreset);
             _envPresetOption.Selected = defIdx >= 0 ? defIdx : 0;
+            _envSkyboxEnabledCheck.Visible = true;
+            _envSkyboxEnabledCheck.ButtonPressed = _project.EnvironmentTrack.CustomSkyboxEnabled;
+            _envSkyboxPathEdit.Text = _project.EnvironmentTrack.CustomSkyboxPath ?? string.Empty;
+            _envSkyboxRotSpin.Value = _project.EnvironmentTrack.CustomSkyboxRotationDegrees;
+            _envSkyboxEnergySpin.Value = _project.EnvironmentTrack.CustomSkyboxEnergy;
             _envCustomShaders.Bind(_project, "environment");
             return;
         }
@@ -656,6 +726,11 @@ public sealed partial class SequencerInspectorPanel
         _envExposureCheck.ButtonPressed = cue.ExposureOverride.HasValue;
         _envExposureSpin.Value = cue.ExposureOverride ?? presetDef.Exposure;
         _envExposureSpin.Editable = cue.ExposureOverride.HasValue;
+
+        _envSkyboxEnabledCheck.Visible = false;
+        _envSkyboxPathEdit.Text = cue.CustomSkyboxPathOverride ?? string.Empty;
+        _envSkyboxRotSpin.Value = cue.CustomSkyboxRotationOverride ?? _project.EnvironmentTrack.CustomSkyboxRotationDegrees;
+        _envSkyboxEnergySpin.Value = cue.CustomSkyboxEnergyOverride ?? _project.EnvironmentTrack.CustomSkyboxEnergy;
         _envCustomShaders.Bind(_project, "environment");
     }
 
@@ -819,10 +894,22 @@ public sealed partial class SequencerInspectorPanel
             return;
 
         var chosenPreset = LookbookOrder[Math.Clamp(_envPresetOption.Selected, 0, LookbookOrder.Length - 1)];
+        var skyPathTrimmed = _envSkyboxPathEdit.Text.Trim();
+        var skyPathVal = string.IsNullOrWhiteSpace(skyPathTrimmed) ? null : skyPathTrimmed;
+
         if (_selection.Kind == SequencerSelectionKind.EnvironmentDefault)
         {
-            if (_project.EnvironmentTrack.DefaultPreset != chosenPreset)
-                _history.Execute(new SetDefaultLookbookPresetCommand(_project, chosenPreset));
+            var curEnv = _project.EnvironmentTrack;
+            var nextEnv = curEnv with
+            {
+                DefaultPreset = chosenPreset,
+                CustomSkyboxPath = skyPathVal,
+                CustomSkyboxEnabled = _envSkyboxEnabledCheck.ButtonPressed,
+                CustomSkyboxRotationDegrees = (float)_envSkyboxRotSpin.Value,
+                CustomSkyboxEnergy = MathF.Max(0f, (float)_envSkyboxEnergySpin.Value)
+            };
+            if (nextEnv != curEnv)
+                _history.Execute(new UpdateEnvironmentTrackCommand(_project, nextEnv));
             return;
         }
 
@@ -834,6 +921,8 @@ public sealed partial class SequencerInspectorPanel
         if (existing is null)
             return;
 
+        var rotSpinVal = (float)_envSkyboxRotSpin.Value;
+        var energySpinVal = MathF.Max(0f, (float)_envSkyboxEnergySpin.Value);
         var updated = existing with
         {
             Preset = chosenPreset,
@@ -842,7 +931,10 @@ public sealed partial class SequencerInspectorPanel
             SunAzimuthDegreesOverride = _envAzimuthCheck.ButtonPressed ? (float)_envAzimuthSpin.Value : null,
             SunElevationDegreesOverride = _envElevationCheck.ButtonPressed ? (float)_envElevationSpin.Value : null,
             KeyLightEnergyOverride = _envEnergyCheck.ButtonPressed ? (float)_envEnergySpin.Value : null,
-            ExposureOverride = _envExposureCheck.ButtonPressed ? (float)_envExposureSpin.Value : null
+            ExposureOverride = _envExposureCheck.ButtonPressed ? (float)_envExposureSpin.Value : null,
+            CustomSkyboxPathOverride = skyPathVal,
+            CustomSkyboxRotationOverride = MathF.Abs(rotSpinVal - _project.EnvironmentTrack.CustomSkyboxRotationDegrees) > 1e-3f || skyPathVal is not null ? rotSpinVal : null,
+            CustomSkyboxEnergyOverride = MathF.Abs(energySpinVal - _project.EnvironmentTrack.CustomSkyboxEnergy) > 1e-3f || skyPathVal is not null ? energySpinVal : null
         };
 
         if (updated != existing)

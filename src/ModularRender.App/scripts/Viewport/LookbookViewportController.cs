@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Godot;
 using ModularRender.App.Rigging;
 using ModularRender.Core.Timeline;
@@ -19,10 +20,17 @@ public sealed class LookbookViewportController
     private readonly DirectionalLight3D _fillLight;
     private readonly DirectionalLight3D _rimLight;
     private readonly GodotEnvironment _environment;
+    private readonly Sky _sky;
     private readonly ProceduralSkyMaterial _skyMaterial;
+    private readonly PanoramaSkyMaterial _panoramaSkyMaterial;
     private readonly StandardMaterial3D _floorMaterial;
     private readonly CameraAttributesPractical _cameraAttributes;
     private readonly bool _isHeadlessDisplay;
+
+    private string? _cachedSkyboxPath;
+    private DateTime _cachedSkyboxWriteUtc;
+    private ImageTexture? _cachedSkyboxTexture;
+    private string? _lastFailedSkyboxPath;
 
     private readonly Dictionary<string, ActorMaterialRig> _actorMaterials = new(StringComparer.Ordinal);
 
@@ -42,11 +50,12 @@ public sealed class LookbookViewportController
         _isHeadlessDisplay = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
 
         _skyMaterial = new ProceduralSkyMaterial();
-        var sky = new Sky { SkyMaterial = _skyMaterial };
+        _panoramaSkyMaterial = new PanoramaSkyMaterial { Filter = true };
+        _sky = new Sky { SkyMaterial = _skyMaterial };
         _environment = new GodotEnvironment
         {
             BackgroundMode = GodotEnvironment.BGMode.Sky,
-            Sky = sky,
+            Sky = _sky,
             AmbientLightSource = GodotEnvironment.AmbientSource.Sky,
             ReflectedLightSource = GodotEnvironment.ReflectionSource.Sky,
             AdjustmentEnabled = true
@@ -82,6 +91,8 @@ public sealed class LookbookViewportController
     public DirectionalLight3D FillLight => _fillLight;
     public DirectionalLight3D RimLight => _rimLight;
 
+    public event Action<string>? SkyboxLoadWarning;
+
     public void Apply(
         EvaluatedEnvironmentState state,
         EvaluatedCameraState cameraState,
@@ -91,13 +102,30 @@ public sealed class LookbookViewportController
         ArgumentNullException.ThrowIfNull(cameraState);
         ArgumentNullException.ThrowIfNull(actors);
 
-        // 1. Sky & Environment
-        _skyMaterial.SkyTopColor = ToColor(state.SkyTopColor);
-        _skyMaterial.SkyHorizonColor = ToColor(state.SkyHorizonColor);
-        _skyMaterial.GroundBottomColor = ToColor(state.GroundColor);
-        _skyMaterial.GroundHorizonColor = ToColor(SceneColor.Lerp(state.GroundColor, state.SkyHorizonColor, 0.35f));
-
-        _environment.AmbientLightEnergy = state.AmbientEnergy;
+        // 1. Sky & Environment (Custom .hdr/.exr Panorama Skybox or Procedural Lookbook Sky)
+        var customSkyboxTex = TryLoadCustomSkyboxTexture(state.CustomSkyboxPath);
+        if (customSkyboxTex is not null)
+        {
+            _panoramaSkyMaterial.Panorama = customSkyboxTex;
+            _panoramaSkyMaterial.EnergyMultiplier = MathF.Max(0f, state.CustomSkyboxEnergy);
+            if (_sky.SkyMaterial != _panoramaSkyMaterial)
+                _sky.SkyMaterial = _panoramaSkyMaterial;
+            _environment.SkyRotation = new Vector3(0f, Mathf.DegToRad(state.CustomSkyboxRotationDegrees), 0f);
+            _environment.BackgroundEnergyMultiplier = 1.0f;
+            _environment.AmbientLightEnergy = state.AmbientEnergy * MathF.Max(0.05f, state.CustomSkyboxEnergy);
+        }
+        else
+        {
+            if (_sky.SkyMaterial != _skyMaterial)
+                _sky.SkyMaterial = _skyMaterial;
+            _environment.SkyRotation = Vector3.Zero;
+            _environment.BackgroundEnergyMultiplier = 1.0f;
+            _skyMaterial.SkyTopColor = ToColor(state.SkyTopColor);
+            _skyMaterial.SkyHorizonColor = ToColor(state.SkyHorizonColor);
+            _skyMaterial.GroundBottomColor = ToColor(state.GroundColor);
+            _skyMaterial.GroundHorizonColor = ToColor(SceneColor.Lerp(state.GroundColor, state.SkyHorizonColor, 0.35f));
+            _environment.AmbientLightEnergy = state.AmbientEnergy;
+        }
         _environment.TonemapMode = state.ActiveTier == RenderTier.Stylized
             ? GodotEnvironment.ToneMapper.Linear
             : GodotEnvironment.ToneMapper.Filmic;
@@ -326,6 +354,75 @@ public sealed class LookbookViewportController
     }
 
     private static Color ToColor(SceneColor c) => new(c.R, c.G, c.B, c.A);
+
+    private ImageTexture? TryLoadCustomSkyboxTexture(string? rawPath)
+    {
+        if (string.IsNullOrWhiteSpace(rawPath))
+        {
+            _lastFailedSkyboxPath = null;
+            return null;
+        }
+
+        string fullPath;
+        try
+        {
+            fullPath = Path.GetFullPath(rawPath);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+
+        if (!File.Exists(fullPath))
+        {
+            if (!string.Equals(_lastFailedSkyboxPath, fullPath, StringComparison.OrdinalIgnoreCase))
+            {
+                _lastFailedSkyboxPath = fullPath;
+                SkyboxLoadWarning?.Invoke($"Custom skybox file not found: '{fullPath}'.");
+            }
+
+            return null;
+        }
+
+        var writeUtc = File.GetLastWriteTimeUtc(fullPath);
+        if (_cachedSkyboxTexture is not null &&
+            string.Equals(_cachedSkyboxPath, fullPath, StringComparison.OrdinalIgnoreCase) &&
+            _cachedSkyboxWriteUtc == writeUtc)
+        {
+            return _cachedSkyboxTexture;
+        }
+
+        try
+        {
+            var img = Image.LoadFromFile(fullPath);
+            if (img is null || img.IsEmpty())
+            {
+                if (!string.Equals(_lastFailedSkyboxPath, fullPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    _lastFailedSkyboxPath = fullPath;
+                    SkyboxLoadWarning?.Invoke($"Failed to decode custom skybox image '{Path.GetFileName(fullPath)}'.");
+                }
+
+                return null;
+            }
+
+            _cachedSkyboxTexture = ImageTexture.CreateFromImage(img);
+            _cachedSkyboxPath = fullPath;
+            _cachedSkyboxWriteUtc = writeUtc;
+            _lastFailedSkyboxPath = null;
+            return _cachedSkyboxTexture;
+        }
+        catch (Exception ex)
+        {
+            if (!string.Equals(_lastFailedSkyboxPath, fullPath, StringComparison.OrdinalIgnoreCase))
+            {
+                _lastFailedSkyboxPath = fullPath;
+                SkyboxLoadWarning?.Invoke($"Error loading custom skybox '{Path.GetFileName(fullPath)}': {ex.Message}");
+            }
+
+            return null;
+        }
+    }
 
     private sealed record ActorMaterialRig(
         StandardMaterial3D BodyMaterial,

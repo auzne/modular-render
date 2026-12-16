@@ -573,6 +573,82 @@ public sealed partial class TimelineSequencerPanel
             }
         }
 
+        // Placeable Custom Lights Rows (Point, Spot, Area)
+        foreach (var light in _project.Lights)
+        {
+            var capturedLightId = light.LightId;
+            var isSelectedLight = (_selection.Kind == SequencerSelectionKind.SceneLight &&
+                                   string.Equals(_selection.ItemId, light.LightId, StringComparison.Ordinal)) ||
+                                  (_selection.Kind == SequencerSelectionKind.SceneLightCue &&
+                                   string.Equals(_selection.TrackId, light.LightId, StringComparison.Ordinal));
+            var lightCell = CreateHeaderCell(TrackRowHeight, isSelectedLight ? palette.ButtonPressed : palette.SurfacePanel);
+            var lightRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            lightCell.AddChild(lightRow);
+
+            var lightBtn = new Button
+            {
+                Text = Loc.Format("timeline.light_row", light.DisplayName),
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                Alignment = HorizontalAlignment.Left,
+                ClipText = true,
+                Flat = !isSelectedLight,
+                TooltipText = Loc.Format("timeline.light_row_tooltip", light.DisplayName, light.Kind, light.Energy)
+            };
+            lightBtn.Pressed += () =>
+            {
+                ApplySelection(new SequencerSelection(SequencerSelectionKind.SceneLight, ItemId: capturedLightId));
+                RebuildHeadersAndRows();
+                _canvas.GrabFocus();
+            };
+            lightBtn.GuiInput += @event =>
+            {
+                if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
+                {
+                    ApplySelection(new SequencerSelection(SequencerSelectionKind.SceneLight, ItemId: capturedLightId));
+                    RebuildHeadersAndRows();
+                    _canvas.GrabFocus();
+                    ShowLightContextMenu(capturedLightId);
+                    lightBtn.AcceptEvent();
+                }
+            };
+            lightRow.AddChild(lightBtn);
+
+            var addLightCueMiniBtn = new Button
+            {
+                Text = "+",
+                TooltipText = Loc.T("timeline.add_light_cue_tooltip"),
+                CustomMinimumSize = new Vector2(22, 0)
+            };
+            addLightCueMiniBtn.Pressed += () => AddSceneLightCueAtTime(capturedLightId, _playbackTime);
+            lightRow.AddChild(addLightCueMiniBtn);
+
+            var lightEnBtn = new Button
+            {
+                Text = light.Enabled ? "L" : "-",
+                TooltipText = Loc.T("timeline.toggle_light_enabled_tooltip"),
+                CustomMinimumSize = new Vector2(26, 0)
+            };
+            lightEnBtn.Pressed += () =>
+            {
+                if (_project?.TryGetLight(capturedLightId) is SceneLight cur)
+                    _history.Execute(new UpdateSceneLightCommand(_project, cur with { Enabled = !cur.Enabled }), allowMerge: false);
+            };
+            lightRow.AddChild(lightEnBtn);
+
+            _headersColumn.AddChild(lightCell);
+            rows.Add(new SequencerRowDescriptor(SequencerRowKind.SceneLight, light.LightId, SceneLight: light));
+
+            if (light.TransformCues.Count > 0)
+            {
+                AddTransformCuesSubRow(
+                    rows,
+                    palette,
+                    SceneTransformCueTargetKind.Light,
+                    light.LightId,
+                    light.TransformCues.Count);
+            }
+        }
+
         // Camera Track Row
         {
             var camCell = CreateHeaderCell(TrackRowHeight, palette.TimelineHeaderBgCamera);

@@ -49,6 +49,20 @@ public sealed partial class TimelineSequencerPanel
                 ApplySelection(default);
                 return true;
 
+            case SequencerSelectionKind.SceneLight when _selection.ItemId is string lightId:
+                if (_project.TryGetLight(lightId) is null)
+                    return false;
+                _history.Execute(new RemoveSceneLightCommand(_project, lightId), allowMerge: false);
+                ApplySelection(default);
+                return true;
+
+            case SequencerSelectionKind.SceneLightCue when _selection.TrackId is string cueLightId && _selection.ItemId is string lightCueId:
+                if (_project.TryGetLightCue(cueLightId, lightCueId) is null)
+                    return false;
+                _history.Execute(new RemoveSceneLightCueCommand(_project, cueLightId, lightCueId), allowMerge: false);
+                ApplySelection(new SequencerSelection(SequencerSelectionKind.SceneLight, ItemId: cueLightId));
+                return true;
+
             case SequencerSelectionKind.SyncGroup when _selection.ItemId is string syncId:
                 if (_project.TryGetSyncGroup(syncId) is null)
                     return false;
@@ -100,6 +114,7 @@ public sealed partial class TimelineSequencerPanel
                     SceneTransformCueTargetKind.Character => new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: tOwnerId),
                     SceneTransformCueTargetKind.Prop => new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: tOwnerId),
                     SceneTransformCueTargetKind.Scenery => new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: tOwnerId),
+                    SceneTransformCueTargetKind.Light => new SequencerSelection(SequencerSelectionKind.SceneLight, ItemId: tOwnerId),
                     _ => default
                 });
                 return true;
@@ -183,6 +198,12 @@ public sealed partial class TimelineSequencerPanel
 
             case SequencerSelectionKind.SceneScenery when _selection.ItemId is string sceneryId:
                 return PromptRenameScenery(sceneryId);
+
+            case SequencerSelectionKind.SceneLight when _selection.ItemId is string lightId:
+                return PromptRenameLight(lightId);
+
+            case SequencerSelectionKind.SceneLightCue when _selection.TrackId is string cueLightId && _selection.ItemId is string lightCueId:
+                return PromptRenameLightCue(cueLightId, lightCueId);
 
             case SequencerSelectionKind.AudioTrack when _selection.TrackId is string audTrackId:
                 return PromptRenameAudioTrack(audTrackId);
@@ -966,6 +987,9 @@ public sealed partial class TimelineSequencerPanel
             SceneTransformCueTargetKind.Scenery => evalSample is not null && evalSample.SceneryTransformsById.TryGetValue(ownerId, out var s)
                 ? s
                 : (_project.TryGetScenery(ownerId)?.Transform ?? SceneTransform.Identity),
+            SceneTransformCueTargetKind.Light => evalSample is not null && evalSample.LightsById.TryGetValue(ownerId, out var l)
+                ? l.WorldTransform
+                : (_project.TryGetLight(ownerId)?.Transform ?? SceneTransform.Identity),
             _ => SceneTransform.Identity
         };
 
@@ -1245,6 +1269,92 @@ public sealed partial class TimelineSequencerPanel
                     var trimmed = newName.Trim();
                     if (!string.IsNullOrWhiteSpace(trimmed) && !string.Equals(cur.Label, trimmed, StringComparison.Ordinal))
                         _history.Execute(new UpdatePathSplineCommand(_project, ownerKind, ownerId, cur with { Label = trimmed }), allowMerge: false);
+                }
+            });
+        return true;
+    }
+
+    private void AddSceneLight(SceneLightKind kind)
+    {
+        if (_project is null || _isPlaybackLocked)
+            return;
+
+        var lightId = SceneLightEvaluator.AllocateLightId(_project.Lights);
+        var idx = _project.Lights.Count;
+        var offsetX = (idx % 2 == 0 ? 1.8f : -1.8f) + ((idx / 2) * 0.6f);
+        var pos = new SceneVec3(offsetX, kind == SceneLightKind.Point ? 2.1f : 2.8f, 1.8f);
+        var label = kind switch
+        {
+            SceneLightKind.Spot => Loc.Format("timeline.default_spot_light", idx + 1),
+            SceneLightKind.Area => Loc.Format("timeline.default_area_light", idx + 1),
+            _ => Loc.Format("timeline.default_point_light", idx + 1)
+        };
+        var light = SceneLight.CreatePreset(lightId, kind, pos, label);
+
+        _history.Execute(new AddSceneLightCommand(_project, light), allowMerge: false);
+        ApplySelection(new SequencerSelection(SequencerSelectionKind.SceneLight, ItemId: lightId));
+        RebuildHeadersAndRows();
+        _canvas.GrabFocus();
+    }
+
+    private void AddSceneLightCueAtTime(string lightId, float timeSeconds)
+    {
+        if (_project is null || _isPlaybackLocked || _project.TryGetLight(lightId) is not SceneLight light)
+            return;
+
+        var eval = SceneLightEvaluator.EvaluateAtTime(light, timeSeconds);
+        var cueId = SceneLightEvaluator.AllocateCueId(light.Cues);
+        var cue = new SceneLightCue
+        {
+            CueId = cueId,
+            StartTime = MathF.Round(MathF.Max(0f, timeSeconds), 2),
+            TransitionSeconds = 0.35f,
+            Color = eval.Color,
+            Energy = eval.Energy
+        };
+
+        _history.Execute(new AddSceneLightCueCommand(_project, lightId, cue), allowMerge: false);
+        ApplySelection(new SequencerSelection(SequencerSelectionKind.SceneLightCue, TrackId: lightId, ItemId: cueId));
+        RebuildHeadersAndRows();
+        _canvas.GrabFocus();
+    }
+
+    private bool PromptRenameLight(string lightId)
+    {
+        if (_project?.TryGetLight(lightId) is not SceneLight light)
+            return false;
+
+        OpenRenameDialog(
+            Loc.T("context_menu.rename_light_title"),
+            light.DisplayName,
+            newName =>
+            {
+                if (_project?.TryGetLight(lightId) is SceneLight cur &&
+                    !string.Equals(cur.DisplayName, newName, StringComparison.Ordinal))
+                {
+                    _history.Execute(new UpdateSceneLightCommand(_project, cur with { DisplayName = newName }), allowMerge: false);
+                }
+            });
+        return true;
+    }
+
+    private bool PromptRenameLightCue(string lightId, string cueId)
+    {
+        if (_project?.TryGetLightCue(lightId, cueId) is not SceneLightCue cue)
+            return false;
+
+        OpenRenameDialog(
+            Loc.T("context_menu.rename_light_cue_title"),
+            cue.EffectiveLabel,
+            newName =>
+            {
+                if (_project?.TryGetLightCue(lightId, cueId) is SceneLightCue cur)
+                {
+                    var trimmed = newName.Trim();
+                    _history.Execute(new UpdateSceneLightCueCommand(
+                        _project,
+                        lightId,
+                        cur with { Label = string.IsNullOrWhiteSpace(trimmed) ? null : trimmed }), allowMerge: false);
                 }
             });
         return true;

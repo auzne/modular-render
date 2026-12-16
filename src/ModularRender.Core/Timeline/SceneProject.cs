@@ -62,6 +62,9 @@ public sealed record SceneProjectSnapshot
 
     [JsonPropertyName("timeline_markers")]
     public IReadOnlyList<TimelineMarker> TimelineMarkers { get; init; } = [];
+
+    [JsonPropertyName("lights")]
+    public IReadOnlyList<SceneLight> Lights { get; init; } = [];
 }
 
 /// <summary>
@@ -87,6 +90,7 @@ public sealed class SceneProject
     private readonly List<MultiCharacterSyncGroup> _syncGroups = [];
     private readonly List<CustomShaderAttachment> _customShaders = [];
     private readonly List<TimelineMarker> _timelineMarkers = [];
+    private readonly List<SceneLight> _lights = [];
 
     public SceneProject(string projectId, string name = "Untitled Scene", int frameRate = 30)
     {
@@ -115,6 +119,7 @@ public sealed class SceneProject
     public IReadOnlyList<MultiCharacterSyncGroup> SyncGroups => _syncGroups;
     public IReadOnlyList<CustomShaderAttachment> CustomShaders => _customShaders;
     public IReadOnlyList<TimelineMarker> TimelineMarkers => _timelineMarkers;
+    public IReadOnlyList<SceneLight> Lights => _lights;
 
     public (string PreviousName, int PreviousFrameRate, float? PreviousDurationOverride) SetProjectSettings(
         string name,
@@ -520,6 +525,20 @@ public sealed class SceneProject
     {
         var previous = EnvironmentTrack.DefaultPreset;
         EnvironmentTrack = EnvironmentTrack with { DefaultPreset = preset };
+        return previous;
+    }
+
+    public EnvironmentTrack SetEnvironmentTrack(EnvironmentTrack updated)
+    {
+        ArgumentNullException.ThrowIfNull(updated);
+        var previous = EnvironmentTrack;
+        EnvironmentTrack = updated with
+        {
+            Cues = updated.Cues
+                .OrderBy(c => c.StartTime)
+                .ThenBy(c => c.CueId, StringComparer.Ordinal)
+                .ToArray()
+        };
         return previous;
     }
 
@@ -1165,6 +1184,104 @@ public sealed class SceneProject
         });
     }
 
+    // --- Placeable Custom Lights (Point, Spot, Area) ---
+
+    public SceneLight? TryGetLight(string lightId) =>
+        _lights.FirstOrDefault(l => string.Equals(l.LightId, lightId, StringComparison.Ordinal));
+
+    public void AddLight(SceneLight light, int? insertIndex = null)
+    {
+        ArgumentNullException.ThrowIfNull(light);
+        ArgumentException.ThrowIfNullOrWhiteSpace(light.LightId);
+
+        if (_lights.Any(l => string.Equals(l.LightId, light.LightId, StringComparison.Ordinal)))
+            throw new InvalidOperationException($"SceneLight '{light.LightId}' already exists in project '{ProjectId}'.");
+
+        if (insertIndex is int idx)
+            _lights.Insert(Math.Clamp(idx, 0, _lights.Count), light);
+        else
+            _lights.Add(light);
+    }
+
+    public (SceneLight RemovedLight, int OriginalIndex) RemoveLight(string lightId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(lightId);
+        var index = _lights.FindIndex(l => string.Equals(l.LightId, lightId, StringComparison.Ordinal));
+        if (index < 0)
+            throw new KeyNotFoundException($"SceneLight '{lightId}' does not exist in project '{ProjectId}'.");
+
+        var removed = _lights[index];
+        _lights.RemoveAt(index);
+        return (removed, index);
+    }
+
+    public SceneLight UpdateLight(SceneLight updated)
+    {
+        ArgumentNullException.ThrowIfNull(updated);
+        ArgumentException.ThrowIfNullOrWhiteSpace(updated.LightId);
+
+        var index = _lights.FindIndex(l => string.Equals(l.LightId, updated.LightId, StringComparison.Ordinal));
+        if (index < 0)
+            throw new KeyNotFoundException($"SceneLight '{updated.LightId}' does not exist in project '{ProjectId}'.");
+
+        var previous = _lights[index];
+        _lights[index] = updated;
+        return previous;
+    }
+
+    public SceneLightCue? TryGetLightCue(string lightId, string cueId)
+    {
+        var light = TryGetLight(lightId);
+        return light?.Cues.FirstOrDefault(c => string.Equals(c.CueId, cueId, StringComparison.Ordinal));
+    }
+
+    public void AddLightCue(string lightId, SceneLightCue cue)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(lightId);
+        ArgumentNullException.ThrowIfNull(cue);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cue.CueId);
+
+        var light = TryGetLight(lightId)
+            ?? throw new KeyNotFoundException($"SceneLight '{lightId}' does not exist in project '{ProjectId}'.");
+        if (light.Cues.Any(c => string.Equals(c.CueId, cue.CueId, StringComparison.Ordinal)))
+            throw new InvalidOperationException($"SceneLightCue '{cue.CueId}' already exists on light '{lightId}'.");
+
+        var next = SceneLightEvaluator.OrderCues(light.Cues.Append(cue).ToArray());
+        UpdateLight(light with { Cues = next });
+    }
+
+    public SceneLightCue UpdateLightCue(string lightId, SceneLightCue updated)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(lightId);
+        ArgumentNullException.ThrowIfNull(updated);
+        ArgumentException.ThrowIfNullOrWhiteSpace(updated.CueId);
+
+        var light = TryGetLight(lightId)
+            ?? throw new KeyNotFoundException($"SceneLight '{lightId}' does not exist in project '{ProjectId}'.");
+        var previous = light.Cues.FirstOrDefault(c => string.Equals(c.CueId, updated.CueId, StringComparison.Ordinal))
+            ?? throw new KeyNotFoundException($"SceneLightCue '{updated.CueId}' does not exist on light '{lightId}'.");
+
+        var next = SceneLightEvaluator.OrderCues(
+            light.Cues.Select(c => string.Equals(c.CueId, updated.CueId, StringComparison.Ordinal) ? updated : c).ToArray());
+        UpdateLight(light with { Cues = next });
+        return previous;
+    }
+
+    public SceneLightCue RemoveLightCue(string lightId, string cueId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(lightId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cueId);
+
+        var light = TryGetLight(lightId)
+            ?? throw new KeyNotFoundException($"SceneLight '{lightId}' does not exist in project '{ProjectId}'.");
+        var existing = light.Cues.FirstOrDefault(c => string.Equals(c.CueId, cueId, StringComparison.Ordinal))
+            ?? throw new KeyNotFoundException($"SceneLightCue '{cueId}' does not exist on light '{lightId}'.");
+
+        var next = light.Cues.Where(c => !string.Equals(c.CueId, cueId, StringComparison.Ordinal)).ToArray();
+        UpdateLight(light with { Cues = next });
+        return existing;
+    }
+
     // --- Validation & Serialization ---
 
     public IReadOnlyList<string> Validate()
@@ -1191,6 +1308,7 @@ public sealed class SceneProject
         foreach (var shot in CameraTrack.Shots)
             errors.AddRange(shot.Validate());
 
+        errors.AddRange(EnvironmentTrack.Validate());
         foreach (var cue in EnvironmentTrack.Cues)
             errors.AddRange(cue.Validate());
 
@@ -1217,6 +1335,14 @@ public sealed class SceneProject
             errors.AddRange(marker.Validate());
         }
 
+        var seenLightIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var light in _lights)
+        {
+            if (!string.IsNullOrWhiteSpace(light.LightId) && !seenLightIds.Add(light.LightId))
+                errors.Add($"Project '{ProjectId}' contains duplicate light_id '{light.LightId}'.");
+            errors.AddRange(light.Validate());
+        }
+
         return errors;
     }
 
@@ -1238,7 +1364,8 @@ public sealed class SceneProject
         Sceneries = _sceneries.ToArray(),
         SyncGroups = _syncGroups.ToArray(),
         CustomShaders = _customShaders.ToArray(),
-        TimelineMarkers = _timelineMarkers.ToArray()
+        TimelineMarkers = _timelineMarkers.ToArray(),
+        Lights = _lights.ToArray()
     };
 
     public static SceneProject FromSnapshot(SceneProjectSnapshot snapshot)
@@ -1273,10 +1400,8 @@ public sealed class SceneProject
                 .ToArray()
         };
 
-        project.EnvironmentTrack = new EnvironmentTrack
+        project.EnvironmentTrack = snapshot.EnvironmentTrack with
         {
-            TrackId = snapshot.EnvironmentTrack.TrackId,
-            DefaultPreset = snapshot.EnvironmentTrack.DefaultPreset,
             Cues = snapshot.EnvironmentTrack.Cues
                 .OrderBy(c => c.StartTime)
                 .ThenBy(c => c.CueId, StringComparer.Ordinal)
@@ -1315,6 +1440,12 @@ public sealed class SceneProject
                 project.AddTimelineMarker(marker);
         }
 
+        if (snapshot.Lights is { Count: > 0 })
+        {
+            foreach (var light in snapshot.Lights)
+                project.AddLight(light);
+        }
+
         return project;
     }
 
@@ -1325,6 +1456,7 @@ public sealed class SceneProject
             SceneTransformCueTargetKind.Character => TryGetCharacterTrack(targetId)?.TransformCues ?? [],
             SceneTransformCueTargetKind.Prop => TryGetProp(targetId)?.TransformCues ?? [],
             SceneTransformCueTargetKind.Scenery => TryGetScenery(targetId)?.TransformCues ?? [],
+            SceneTransformCueTargetKind.Light => TryGetLight(targetId)?.TransformCues ?? [],
             _ => []
         };
     }
@@ -1375,6 +1507,15 @@ public sealed class SceneProject
                     ?? throw new KeyNotFoundException($"SceneScenery '{targetId}' does not exist in project '{ProjectId}'.");
                 var prev = scenery.TransformCues ?? [];
                 UpdateScenery(scenery with { TransformCues = ordered });
+                return prev;
+            }
+
+            case SceneTransformCueTargetKind.Light:
+            {
+                var light = TryGetLight(targetId)
+                    ?? throw new KeyNotFoundException($"SceneLight '{targetId}' does not exist in project '{ProjectId}'.");
+                var prev = light.TransformCues ?? [];
+                UpdateLight(light with { TransformCues = ordered });
                 return prev;
             }
 

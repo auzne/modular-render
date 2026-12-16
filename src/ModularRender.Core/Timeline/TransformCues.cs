@@ -15,7 +15,8 @@ public enum SceneTransformCueTargetKind
 {
     Character,
     Prop,
-    Scenery
+    Scenery,
+    Light
 }
 
 /// <summary>

@@ -81,6 +81,7 @@ public partial class MainWorkspace
             camera,
             keyLight,
             referenceFloor);
+        _lookbookController.SkyboxLoadWarning += msg => SetStatus(msg, isError: true);
 
         // 2. Wrap ViewportContainer + Transport Bar inside ViewportPanel
         viewportPanel.RemoveChild(viewportContainer);
@@ -184,6 +185,7 @@ public partial class MainWorkspace
         _propStage.LoadWarning += msg => SetStatus(msg, isError: true);
         _sceneryStage = new SceneryStageController(sceneViewport, _assetResolver, referenceFloor);
         _sceneryStage.LoadWarning += msg => SetStatus(msg, isError: true);
+        _lightStage = new LightStageController(sceneViewport);
         _customShaderStage = new CustomShaderStageController(sceneViewport);
         _characterStage.WorldColliderProvider = BuildRagdollWorldColliders;
         _selectionHighlight = new SelectionHighlightController(
@@ -205,7 +207,8 @@ public partial class MainWorkspace
             sceneryStage: _sceneryStage,
             isPlaybackRunning: () => _isPlaying,
             reportStatus: SetStatus,
-            getPlayheadTime: () => _playbackTime);
+            getPlayheadTime: () => _playbackTime,
+            lightStage: _lightStage);
         _pathSplineViewport = new PathSplineViewportController(
             viewportContainer,
             sceneViewport,
@@ -237,7 +240,8 @@ public partial class MainWorkspace
             _sceneryStage,
             _customShaderStage,
             () => _project,
-            _pathSplineViewport);
+            _pathSplineViewport,
+            _lightStage);
         _scene3DExporter = new Scene3DExporter(
             this,
             camera,
@@ -1199,6 +1203,8 @@ public partial class MainWorkspace
         popup.AddSeparator();
         popup.AddCheckItem(Loc.T("menu.view.show_path_splines"), 104);
         popup.SetItemChecked(popup.ItemCount - 1, _pathSplineViewport?.Enabled ?? true);
+        popup.AddCheckItem(Loc.T("menu.view.show_light_gizmos"), 105);
+        popup.SetItemChecked(popup.ItemCount - 1, _lightStage?.ShowLightGizmos ?? true);
         popup.AddCheckItem(Loc.T("menu.view.fullscreen_viewer"), 103);
         popup.SetItemChecked(popup.ItemCount - 1, _isViewportFullscreen);
         popup.AddSeparator();
@@ -1237,6 +1243,13 @@ public partial class MainWorkspace
                 {
                     _pathSplineViewport.Enabled = !_pathSplineViewport.Enabled;
                     _pathSplineViewport.UpdateVisuals(_playbackTime);
+                    RefreshViewMenuItems();
+                }
+                return;
+            case 105:
+                if (_lightStage is not null)
+                {
+                    _lightStage.ShowLightGizmos = !_lightStage.ShowLightGizmos;
                     RefreshViewMenuItems();
                 }
                 return;
