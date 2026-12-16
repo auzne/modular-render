@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-15
+
 ### Added
 - **Step 6.3 — Facial Expression, Eye Look-At & Blink Track (`FacialExpressions`, `FacialExpressionEvaluator`, `EyeLookAtSolver`, `CharacterTrack`, `CompiledTimeline`, `SceneProject`, `TimelineCommands`, `CompiledTrackPlayer`, `CharacterStageController`, `TimelineSequencerPanel`, `SequencerInspectorPanel.Expressions`, `MainWorkspace`, `en.json`, `pt-BR.json`, `FacialExpressionTests`)**:
   - Added backward-compatible per-character `expression_settings` (`CharacterExpressionSettings`) and timestamped `expression_cues` (`CharacterExpressionCue`) supporting 8 cross-rig emotion presets (`Neutral`, `Happy`, `Angry`, `Sad`, `Surprised`, `Relaxed`, `WinkLeft`, `WinkRight`) with smooth crossfades, deterministic seeded natural **Auto-Blink** + manual blink overrides, and smooth **Eye & Head Look-At** targeting the **Active Camera**, another **Character's Head**, a **Scene Prop**, or an explicit **World Point (XYZ)**.

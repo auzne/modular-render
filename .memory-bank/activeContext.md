@@ -1,7 +1,7 @@
 # Active Context
 
 ## Current Stage
-**Phase 6 In Progress (`Steps 6.1–6.3` Completed; `v1.0.0` released)**:
+**Phase 6 In Progress — Steps 6.1–6.3 Completed (`v1.1.0`)**:
 - **Step 6.3 — Facial Expression, Eye Look-At & Blink Track (`FacialExpressions`, `FacialExpressionEvaluator`, `EyeLookAtSolver`, `CharacterTrack`, `CompiledTimeline`, `SceneProject`, `TimelineCommands`, `CompiledTrackPlayer`, `CharacterStageController`, `TimelineSequencerPanel`, `SequencerInspectorPanel.Expressions`, `MainWorkspace`, `en.json`, `pt-BR.json`, `FacialExpressionTests`)**:
   - Added backward-compatible per-character `expression_settings` and timestamped `expression_cues` supporting 8 cross-rig emotion presets (`Neutral`/`Happy`/`Angry`/`Sad`/`Surprised`/`Relaxed`/`WinkLeft`/`WinkRight`) with smooth crossfades, deterministic seeded **Auto-Blink** + manual blink overrides, and smooth **Eye & Head Look-At** targeting Active Camera, Character Head, Scene Prop, or World XYZ point.
   - Wired rig-orientation-independent `EyeLookAtSolver` & `CompiledTrackPlayer.ApplyFacialExpressionAndGaze` into `CharacterStageController.ApplyCharacterStates` (Pass 2.6), layering built-in/glTF/VRM 0.x & 1.0/ARKit/MMD facial morphs and head/eye bone rotations cleanly alongside audio lip-sync across interactive playback, Godot deterministic render, 3D export, and Blender Cycles.
