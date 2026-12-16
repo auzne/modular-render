@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-16
+
 ### Added
 - **Step 6.5 — Placeable Custom Lights & Custom `.hdr`/`.exr` Skyboxes (`CustomLights`, `SceneLightEvaluator`, `EnvironmentTrack`, `EnvironmentCue`, `CompiledTimeline`, `SceneProject`, `TimelineCommands`, `ProjectPackager`, `ProjectFileInventory`, `LightStageController`, `LookbookViewportController`, `Scene3DExporter`, `SceneExportSidecarWriter`, `UsdSceneWriter`, `BlenderCyclesBridge`, `DeterministicSceneRenderer`, `SelectionHighlightController`, `ViewportTransformController`, `TimelineSequencerPanel`, `SequencerInspectorPanel.Lights`, `SequencerInspectorPanel.MediaTracks`, `MainWorkspace`, `en.json`, `pt-BR.json`, `CustomLightsAndSkyboxTests`)**:
   - Added backward-compatible placeable 3D studio lights (`SceneLight` with `Point`, `Spot`, and `Area` Softbox presets, stored under `lights` on `SceneProject`) with smooth keyframed **`SceneLightCue`** transitions (Color, Energy, Enabled fade, Cast Shadows, Range, Spot Angle) and instantaneous `SceneTransformCue` support (`SceneTransformCueTargetKind.Light`), plus full Undo/Redo commands (`Add/Update/RemoveSceneLightCommand`, `Add/Update/RemoveSceneLightCueCommand`, `UpdateEnvironmentTrackCommand`).

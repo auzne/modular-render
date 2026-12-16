@@ -1,7 +1,7 @@
 # Active Context
 
 ## Current Stage
-**Phase 6 In Progress — Steps 6.1–6.5 Completed (Unreleased after `v1.1.0`)**:
+**Phase 6 In Progress — Steps 6.1–6.5 Completed (`v1.2.0`)**:
 - **Step 6.5 — Placeable Custom Lights & Custom `.hdr`/`.exr` Skyboxes (`CustomLights`, `SceneLightEvaluator`, `EnvironmentTrack`, `EnvironmentCue`, `CompiledTimeline`, `SceneProject`, `TimelineCommands`, `ProjectPackager`, `ProjectFileInventory`, `LightStageController`, `LookbookViewportController`, `Scene3DExporter`, `SceneExportSidecarWriter`, `UsdSceneWriter`, `BlenderCyclesBridge`, `DeterministicSceneRenderer`, `SelectionHighlightController`, `ViewportTransformController`, `TimelineSequencerPanel`, `SequencerInspectorPanel.Lights`, `SequencerInspectorPanel.MediaTracks`, `MainWorkspace`, `en.json`, `pt-BR.json`, `CustomLightsAndSkyboxTests`)**:
   - Added backward-compatible placeable `Point`, `Spot`, and `Area` lights (`SceneLight`, `SceneLightCue` smooth color/energy/enabled/shadows/range/spot-angle keyframes, `SceneTransformCueTargetKind.Light`) and custom `.hdr`/`.exr` equirectangular skybox settings on `EnvironmentTrack` & `EnvironmentCue` (with `.mrender` embedding/remapping and Project Files indexing).
   - Built `LightStageController` (Godot `OmniLight3D`/`SpotLight3D` + clickable 3D light gizmos supporting `G`/`R` viewport transforms, `SelectionHighlightController`, `View → Show 3D Light Gizmos`, and auto-hide on offline render) and upgraded `LookbookViewportController` with cached `PanoramaSkyMaterial` HDRI loading, Y-rotation, and intensity scaling.
