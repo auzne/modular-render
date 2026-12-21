@@ -1,7 +1,7 @@
 # Active Context
 
 ## Current Stage
-**Phase 6 In Progress — Steps 6.1–6.7 Completed (`v1.2.0` + `[Unreleased]`)**:
+**Phase 6 In Progress — Steps 6.1–6.7 Completed (`v1.3.0`)**:
 - **Step 6.7 — Multi-Shot / Batch Render Queue (`BatchRenderQueue`, `BatchRenderQueuePlanner`, `CameraRenderOverride`, `CliBatchRenderArguments`, `CompiledTimeline`, `DeterministicSceneRenderer`, `Scene3DExporter`, `OfflineCyclesRenderer`, `BatchRenderQueueRunner`, `BatchRenderQueueDialog`, `ExportRenderDialog`, `MainWorkspace`, `en.json`, `pt-BR.json`, `BatchRenderQueueTests`)**:
   - Added backward-compatible `CameraRenderOverride` (`ShotId`, `DirectorPreset`, or fixed 3D Viewport camera pose) wired through `CompiledTimeline.Evaluate(...)`, `DeterministicSceneRenderer`, `Scene3DExporter`, and `OfflineCyclesRenderer` for Godot Real-Time & Blender Cycles parity.
   - Built portable `.mrbatch.json` queue models & `BatchRenderQueuePlanner` (1-click generators for All Camera Shots, 5 Lookbook Variants, 5 Director Assist Angles, and external `.mrender` archives with collision-free filenames), `BatchRenderQueueRunner` (sequential unattended execution with workspace snapshot/restore), `BatchRenderQueueDialog` (`File → Batch Render Queue...` + `+ Add to Queue` in `ExportRenderDialog`), and headless CLI `--render-batch <queue.mrbatch.json>` (`227` unit tests passing, 100% `en`/`pt-BR` parity).

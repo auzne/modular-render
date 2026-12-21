@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-21
+
 ### Added
 - **Step 6.7 — Multi-Shot / Batch Render Queue (`BatchRenderQueue`, `BatchRenderQueuePlanner`, `CameraRenderOverride`, `CliBatchRenderArguments`, `CompiledTimeline`, `DeterministicSceneRenderer`, `Scene3DExporter`, `OfflineCyclesRenderer`, `BatchRenderQueueRunner`, `BatchRenderQueueDialog`, `ExportRenderDialog`, `MainWorkspace`, `en.json`, `pt-BR.json`, `BatchRenderQueueTests`)**:
   - Added backward-compatible `CameraRenderOverride` support on `RenderExportSettings`, `Scene3DExportSettings`, and `CompiledTimeline.Evaluate(...)` allowing single or batch renders to lock onto any specific timeline `CameraShot`, synthesize a **Director Assist** angle preset (`EstablishingWide`/`MediumTracking`/`OverTheShoulder`/`CloseUpPortrait`/`HeroOrbit`), or use a fixed 3D Viewport camera pose across both **Godot Real-Time** and headless **Blender Cycles**.
