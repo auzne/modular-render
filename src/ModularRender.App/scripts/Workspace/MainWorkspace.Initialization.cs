@@ -343,8 +343,8 @@ public partial class MainWorkspace
             {
                 var dirs = files.Where(Directory.Exists).ToArray();
                 var prefabFiles = files.Where(f => File.Exists(f) && ScenePrefabDocument.IsPrefabFilePath(f)).ToArray();
-                var mmdMotions = files.Where(f => File.Exists(f) && MmdMotionParser.IsMmdMotionOrPosePath(f)).ToArray();
-                var remaining = files.Where(f => !Directory.Exists(f) && !MmdMotionParser.IsMmdMotionOrPosePath(f) && !ScenePrefabDocument.IsPrefabFilePath(f)).ToArray();
+                var mmdMotions = files.Where(f => File.Exists(f) && (MmdMotionParser.IsMmdMotionOrPosePath(f) || BvhMotionParser.IsBvhFilePath(f))).ToArray();
+                var remaining = files.Where(f => !Directory.Exists(f) && !MmdMotionParser.IsMmdMotionOrPosePath(f) && !BvhMotionParser.IsBvhFilePath(f) && !ScenePrefabDocument.IsPrefabFilePath(f)).ToArray();
 
                 if (prefabFiles.Length > 0)
                 {
@@ -482,6 +482,7 @@ public partial class MainWorkspace
         _assetBrowserPanel.ImportPackRequested += () => _packageController?.PromptImportPack();
         _assetBrowserPanel.ImportPackFolderRequested += () => PromptImportDirectory(DirectoryImportScope.AnimationsAndPacks);
         _assetBrowserPanel.ImportMmdMotionRequested += PromptImportMmdMotion;
+        _assetBrowserPanel.WebcamMocapRequested += PromptWebcamMocap;
         _assetBrowserPanel.ApplyScenePrefabRequested += ApplyScenePrefab;
         _assetBrowserPanel.SaveScenePrefabRequested += () => OpenSaveScenePrefabDialog(ScenePrefabKind.SceneLayout);
         _assetBrowserPanel.ImportScenePrefabRequested += PromptImportScenePrefab;
@@ -525,6 +526,13 @@ public partial class MainWorkspace
         _motionImportDialog = new MotionImportDialog(_gltfRigAdapter, humanoidPath);
         _motionImportDialog.MotionImported += OnMotionImportedFromTrimmer;
         AddChild(_motionImportDialog);
+
+        _webcamMocapDialog = new WebcamMocapDialog(
+            ResolveConfigFilePath("mocap"),
+            _isHeadless,
+            () => _appSettingsStore?.Current.UseNativeFileDialogs ?? true,
+            OnWebcamMocapCaptured);
+        AddChild(_webcamMocapDialog);
 
         _saveScenePrefabDialog = new SaveScenePrefabDialog(
             captureViewportCamera: () =>
@@ -1024,6 +1032,9 @@ public partial class MainWorkspace
                     break;
                 case 21:
                     PromptImportScenePrefab();
+                    break;
+                case 22:
+                    PromptWebcamMocap();
                     break;
             }
         };

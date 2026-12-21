@@ -577,6 +577,17 @@ public sealed partial class MotionImportDialog : Window
         }
     }
 
+    public void OpenForFile(string filePath, string? displayNameOverride = null, string? groupOverride = null)
+    {
+        _editingRecordId = null;
+        _packCreatorCallback = null;
+        ConfigureFooterForMode(isPackCreator: false);
+        Title = Loc.T("clip_trimmer.title");
+        PopupCentered();
+        EnablePreviewViewport(true);
+        LoadMotionFile(filePath, displayNameOverride: displayNameOverride, groupOverride: groupOverride);
+    }
+
     public override void _Process(double delta)
     {
         if (!Visible || !_isPlaying || _previewAnimation is null)
@@ -656,7 +667,8 @@ public sealed partial class MotionImportDialog : Window
                 Transient = true,
                 Filters =
                 [
-                    "*.glb, *.gltf, *.fbx, *.vmd, *.vpd ; Motion & Animation Files (glTF / FBX / MMD)",
+                    "*.glb, *.gltf, *.fbx, *.vmd, *.vpd, *.bvh ; Motion & Animation Files (glTF / FBX / MMD / BVH)",
+                    "*.bvh ; BVH Motion Capture (.bvh)",
                     "*.fbx ; Autodesk FBX Animations (.fbx)",
                     "*.glb, *.gltf ; glTF 2.0 Animations (.glb / .gltf)",
                     "*.vmd, *.vpd ; MMD Motions & Poses (.vmd / .vpd)"
@@ -744,7 +756,9 @@ public sealed partial class MotionImportDialog : Window
                 ? groupOverride.Trim()
                 : _currentIsPose
                     ? "mmd_pose"
-                    : ext is ".vmd" ? "mmd_motion" : "custom_motion";
+                    : ext is ".vmd"
+                        ? "mmd_motion"
+                        : ext is ".bvh" ? "bvh_mocap" : "custom_motion";
 
             var targetMode = motionModeOverride ?? MotionMode.InPlace;
             _motionModeOption.Select(targetMode == MotionMode.RootMotion ? 1 : 0);

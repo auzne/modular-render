@@ -89,6 +89,7 @@ public partial class MainWorkspace : Control
     private CharacterImportDialog? _characterImportDialog;
     private BoneRemapperDialog? _boneRemapperDialog;
     private MotionImportDialog? _motionImportDialog;
+    private WebcamMocapDialog? _webcamMocapDialog;
     private SaveScenePrefabDialog? _saveScenePrefabDialog;
     private FileDialog? _importPrefabFileDialog;
     private FileDialog? _exportPrefabFileDialog;

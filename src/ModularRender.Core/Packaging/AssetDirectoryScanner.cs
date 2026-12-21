@@ -12,6 +12,7 @@ public enum ScannedAssetKind
 {
     PackArchive,
     MmdPoseOrMotion,
+    BvhMocap,
     DedicatedCharacter,
     Scene3DModel
 }
@@ -28,7 +29,7 @@ public sealed record ScannedAssetFile(
 
 /// <summary>
 /// Pure-C# recursive directory scanner discovering all compatible Modular Render assets
-/// (<c>.mrpack</c>, <c>.mranim</c>, <c>.vpd</c>, <c>.vmd</c>, <c>.vrm</c>, <c>.pmx</c>,
+/// (<c>.mrpack</c>, <c>.mranim</c>, <c>.vpd</c>, <c>.vmd</c>, <c>.bvh</c>, <c>.vrm</c>, <c>.pmx</c>,
 /// <c>.pmd</c>, <c>.glb</c>, <c>.gltf</c>, <c>.fbx</c>) across nested subdirectories.
 /// </summary>
 public static class AssetDirectoryScanner
@@ -76,6 +77,10 @@ public static class AssetDirectoryScanner
             case ".vpd":
             case ".vmd":
                 kind = ScannedAssetKind.MmdPoseOrMotion;
+                return true;
+
+            case ".bvh":
+                kind = ScannedAssetKind.BvhMocap;
                 return true;
 
             case ".vrm":

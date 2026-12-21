@@ -317,6 +317,13 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
             return mmdBundle;
         }
 
+        if (BvhMotionParser.IsBvhFilePath(fullPath))
+        {
+            var bvhBundle = BuildBvhMotionClipBundle(fullPath);
+            _rawClipCache[fullPath] = bvhBundle;
+            return bvhBundle;
+        }
+
         var sceneRoot = LoadGltfScene(fullPath);
         var clips = new Dictionary<string, Animation>(StringComparer.OrdinalIgnoreCase);
         var sourceRests = new Dictionary<HumanoidBone, BoneRestFrame>();
@@ -346,6 +353,103 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
         var bundle = new RawClipBundle(clips, sourceRests, sourceRestsByRawName, sourceHipHeight);
         _rawClipCache[fullPath] = bundle;
         return bundle;
+    }
+
+    private static RawClipBundle BuildBvhMotionClipBundle(string fullPath)
+    {
+        var doc = BvhMotionParser.ParseFile(fullPath);
+        var duration = MathF.Max(0.05f, doc.DurationSeconds);
+        var anim = new Animation
+        {
+            Length = duration,
+            Step = doc.FrameTimeSeconds,
+            LoopMode = doc.IsPose ? Animation.LoopModeEnum.Linear : Animation.LoopModeEnum.None
+        };
+
+        var sourceRests = new Dictionary<HumanoidBone, BoneRestFrame>();
+        var sourceRestsByRawName = new Dictionary<string, BoneRestFrame>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var joint in doc.Joints)
+        {
+            var restFrame = new BoneRestFrame(
+                LocalRestPosition: joint.LocalRestOffsetMeters,
+                WorldRestPosition: joint.WorldRestPositionMeters,
+                ParentWorldRestRotation: NumQuaternion.Identity,
+                BoneWorldRestRotation: NumQuaternion.Identity);
+
+            sourceRestsByRawName[joint.Name] = restFrame;
+            if (HumanoidBoneMap.TryMatchBoneName(joint.Name, out var canonical) && !sourceRests.ContainsKey(canonical))
+                sourceRests[canonical] = restFrame;
+
+            if (!joint.HasRotationChannels && !(joint.IsRoot && joint.HasPositionChannels))
+                continue;
+
+            var trackPath = new NodePath($"Skeleton3D:{joint.Name}");
+            var rotTrack = joint.HasRotationChannels ? anim.AddTrack(Animation.TrackType.Rotation3D) : -1;
+            if (rotTrack >= 0)
+            {
+                anim.TrackSetPath(rotTrack, trackPath);
+                anim.TrackSetInterpolationType(rotTrack, Animation.InterpolationType.Linear);
+            }
+
+            var posTrack = joint.IsRoot && joint.HasPositionChannels ? anim.AddTrack(Animation.TrackType.Position3D) : -1;
+            if (posTrack >= 0)
+            {
+                anim.TrackSetPath(posTrack, trackPath);
+                anim.TrackSetInterpolationType(posTrack, Animation.InterpolationType.Linear);
+            }
+
+            if (doc.Frames.Count == 0)
+            {
+                if (rotTrack >= 0)
+                {
+                    anim.RotationTrackInsertKey(rotTrack, 0.0, Godot.Quaternion.Identity);
+                    anim.RotationTrackInsertKey(rotTrack, duration, Godot.Quaternion.Identity);
+                }
+                if (posTrack >= 0)
+                {
+                    var p = ToGodot(joint.LocalRestOffsetMeters);
+                    anim.PositionTrackInsertKey(posTrack, 0.0, p);
+                    anim.PositionTrackInsertKey(posTrack, duration, p);
+                }
+                continue;
+            }
+
+            if (doc.Frames.Count == 1)
+            {
+                doc.SampleJointLocalTransformMeters(joint, 0, out var pos0, out var rot0);
+                if (rotTrack >= 0)
+                {
+                    var q = ToGodot(rot0);
+                    anim.RotationTrackInsertKey(rotTrack, 0.0, q);
+                    anim.RotationTrackInsertKey(rotTrack, duration, q);
+                }
+                if (posTrack >= 0)
+                {
+                    var p = ToGodot(pos0);
+                    anim.PositionTrackInsertKey(posTrack, 0.0, p);
+                    anim.PositionTrackInsertKey(posTrack, duration, p);
+                }
+                continue;
+            }
+
+            for (var f = 0; f < doc.Frames.Count; f++)
+            {
+                var t = f * doc.FrameTimeSeconds;
+                doc.SampleJointLocalTransformMeters(joint, f, out var pos, out var rot);
+                if (rotTrack >= 0)
+                    anim.RotationTrackInsertKey(rotTrack, t, ToGodot(rot));
+                if (posTrack >= 0)
+                    anim.PositionTrackInsertKey(posTrack, t, ToGodot(pos));
+            }
+        }
+
+        var clips = new Dictionary<string, Animation>(StringComparer.OrdinalIgnoreCase)
+        {
+            [doc.Name] = anim
+        };
+
+        return new RawClipBundle(clips, sourceRests, sourceRestsByRawName, doc.SourceHipHeightMeters);
     }
 
     private static RawClipBundle BuildMmdMotionClipBundle(string fullPath)

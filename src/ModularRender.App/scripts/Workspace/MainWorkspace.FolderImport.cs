@@ -82,7 +82,7 @@ public partial class MainWorkspace
         {
             DirectoryImportScope.Characters => new HashSet<ScannedAssetKind> { ScannedAssetKind.DedicatedCharacter, ScannedAssetKind.Scene3DModel },
             DirectoryImportScope.PropsAndScenery => new HashSet<ScannedAssetKind> { ScannedAssetKind.Scene3DModel },
-            DirectoryImportScope.AnimationsAndPacks => new HashSet<ScannedAssetKind> { ScannedAssetKind.PackArchive, ScannedAssetKind.MmdPoseOrMotion },
+            DirectoryImportScope.AnimationsAndPacks => new HashSet<ScannedAssetKind> { ScannedAssetKind.PackArchive, ScannedAssetKind.MmdPoseOrMotion, ScannedAssetKind.BvhMocap },
             _ => null
         };
 
@@ -180,6 +180,52 @@ public partial class MainWorkspace
                                 doc.IsPose,
                                 doc.DurationSeconds,
                                 formatLabel));
+                            resultEntries.Add(new FolderImportResultEntry(
+                                Id: entryId,
+                                DisplayName: displayName,
+                                RelativePath: file.RelativePath,
+                                FullPath: file.FullPath,
+                                Category: FolderImportResultCategory.MmdPoseOrMotion,
+                                TypeLabel: typeLabel,
+                                Status: FolderImportResultStatus.Ready,
+                                Detail: detail));
+                        }
+                        catch (Exception ex)
+                        {
+                            batch.SkippedCount++;
+                            resultEntries.Add(new FolderImportResultEntry(
+                                Id: entryId,
+                                DisplayName: file.SuggestedDisplayName,
+                                RelativePath: file.RelativePath,
+                                FullPath: file.FullPath,
+                                Category: FolderImportResultCategory.Skipped,
+                                TypeLabel: typeLabel,
+                                Status: FolderImportResultStatus.Error,
+                                Detail: ex.Message));
+                        }
+                        break;
+                    }
+
+                    case ScannedAssetKind.BvhMocap:
+                    {
+                        const string typeLabel = "BVH Motion (.bvh)";
+                        try
+                        {
+                            var bvh = BvhMotionParser.ParseFile(file.FullPath);
+                            var displayName = string.IsNullOrWhiteSpace(file.SuggestedDisplayName)
+                                ? bvh.Name
+                                : file.SuggestedDisplayName.Trim();
+                            var detail = bvh.IsPose
+                                ? $"Static pose ({bvh.Joints.Count} joints)"
+                                : $"{bvh.DurationSeconds:0.00}s mocap ({bvh.FrameCount}f, {bvh.Joints.Count} joints)";
+
+                            batch.Motions.Add(new PreparedMotionImport(
+                                entryId,
+                                file.FullPath,
+                                displayName,
+                                bvh.IsPose,
+                                bvh.DurationSeconds,
+                                "BVH"));
                             resultEntries.Add(new FolderImportResultEntry(
                                 Id: entryId,
                                 DisplayName: displayName,
@@ -505,7 +551,7 @@ public partial class MainWorkspace
         if (importedChars > 0) summaryParts.Add($"{importedChars} character(s)");
         if (importedProps > 0) summaryParts.Add($"{importedProps} prop(s)");
         if (importedPacks > 0) summaryParts.Add($"{importedPacks} pack(s)");
-        if (importedMotions > 0) summaryParts.Add($"{importedMotions} MMD pose/motion(s)");
+        if (importedMotions > 0) summaryParts.Add($"{importedMotions} motion/pose(s)");
 
         var excludedCount = Math.Max(0, batch.ReadyCount - importedTotal);
         var extraNotes = new List<string>();
@@ -522,7 +568,7 @@ public partial class MainWorkspace
     {
         DirectoryImportScope.Characters => "Characters Only",
         DirectoryImportScope.PropsAndScenery => "Props & Scenery Only",
-        DirectoryImportScope.AnimationsAndPacks => "Packs & MMD Poses/Motions Only",
+        DirectoryImportScope.AnimationsAndPacks => "Packs, BVH Mocap & MMD Poses/Motions Only",
         _ => "All Compatible Assets"
     };
 
@@ -530,7 +576,7 @@ public partial class MainWorkspace
     {
         DirectoryImportScope.Characters => ".vrm, .pmx, .pmd, rigged .glb/.gltf/.fbx",
         DirectoryImportScope.PropsAndScenery => ".glb, .gltf, .fbx",
-        DirectoryImportScope.AnimationsAndPacks => ".mrpack, .mranim, .vpd, .vmd",
-        _ => ".glb, .gltf, .fbx, .vrm, .pmx, .pmd, .mrpack, .mranim, .vpd, .vmd"
+        DirectoryImportScope.AnimationsAndPacks => ".mrpack, .mranim, .bvh, .vpd, .vmd",
+        _ => ".glb, .gltf, .fbx, .vrm, .pmx, .pmd, .mrpack, .mranim, .bvh, .vpd, .vmd"
     };
 }

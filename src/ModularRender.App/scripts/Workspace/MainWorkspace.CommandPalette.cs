@@ -379,6 +379,7 @@ public partial class MainWorkspace
         filePopup.AddItem(Loc.T("menu.file.import_liquid_cache"), 18);
         filePopup.AddItem(Loc.T("menu.file.import_scenery"), 9);
         filePopup.AddItem(Loc.T("menu.file.import_mmd_motion"), 14);
+        filePopup.AddItem(Loc.T("menu.file.webcam_mocap"), 22);
         filePopup.AddItem(Loc.T("menu.file.import_folder"), 15);
         filePopup.AddSeparator();
         filePopup.AddItem(GodotKeyBindingHelper.AppendMenuShortcut(Loc.T("menu.file.save_prefab"), _shortcuts, ShortcutActionIds.SaveScenePrefab), 20);
@@ -496,9 +497,11 @@ public partial class MainWorkspace
         Add("cmd.file.import_scenery", catFile, Loc.T("menu.file.import_scenery"), PromptImportScenery,
             keywords: "import scenery environment stage glb fbx", priority: 14);
         Add("cmd.file.import_motion", catFile, Loc.T("menu.file.import_mmd_motion"), PromptImportMmdMotion,
-            keywords: "import motion clip pose vmd vpd glb fbx trim loop", priority: 14);
+            keywords: "import motion clip pose bvh mocap cmu bandai mixamo vmd vpd glb fbx trim loop", priority: 14);
+        Add("cmd.file.webcam_mocap", catFile, Loc.T("menu.file.webcam_mocap"), PromptWebcamMocap,
+            keywords: "webcam video camera pose capture mocap mediapipe bvh mrpose", priority: 16);
         Add("cmd.file.import_folder", catFile, Loc.T("menu.file.import_folder"), () => PromptImportDirectory(DirectoryImportScope.All),
-            keywords: "import folder directory batch scan", priority: 14);
+            keywords: "import folder directory batch scan bvh", priority: 14);
         Add("cmd.file.save_prefab", catFile, Loc.T("shortcuts.action_save_prefab"), () => OpenSaveScenePrefabDialog(ScenePrefabKind.SceneLayout),
             keywords: "save scene prefab preset mrprefab", shortcutActionId: ShortcutActionIds.SaveScenePrefab, priority: 16);
         Add("cmd.file.import_prefab", catFile, Loc.T("menu.file.import_prefab"), PromptImportScenePrefab,

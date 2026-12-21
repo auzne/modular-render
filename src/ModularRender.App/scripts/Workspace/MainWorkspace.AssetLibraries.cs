@@ -589,7 +589,11 @@ public partial class MainWorkspace
 
             var groupId = !string.IsNullOrWhiteSpace(rec.GroupId)
                 ? rec.GroupId
-                : (rec.IsPose ? "mmd_pose" : (ext is ".vmd" ? "mmd_motion" : "custom_motion"));
+                : (rec.IsPose
+                    ? "mmd_pose"
+                    : (ext is ".vmd"
+                        ? "mmd_motion"
+                        : ext is ".bvh" ? "bvh_mocap" : "custom_motion"));
             var clipName = !string.IsNullOrWhiteSpace(rec.ClipName)
                 ? rec.ClipName
                 : Path.GetFileNameWithoutExtension(rec.FilePath);
@@ -597,6 +601,8 @@ public partial class MainWorkspace
             var tags = new List<string> { ext.TrimStart('.'), "imported" };
             if (ext is ".vpd" or ".vmd")
                 tags.Add("mmd");
+            else if (ext is ".bvh")
+                tags.Add("mocap");
 
             animations.Add(new ModularAnimation
             {
@@ -615,7 +621,7 @@ public partial class MainWorkspace
                     TrimEndSeconds: rec.TrimEndSeconds),
                 NeutralPoints = neutralPoints,
                 DefaultBlendSeconds = 0.18f,
-                ParentGroups = ["idle", "locomotion", "emote", "mmd_pose", "mmd_motion", "custom_motion"],
+                ParentGroups = ["idle", "locomotion", "emote", "mmd_pose", "mmd_motion", "bvh_mocap", "custom_motion"],
                 EntryStance = "any",
                 ExitStance = "any",
                 Tags = tags
@@ -632,11 +638,11 @@ public partial class MainWorkspace
         {
             SchemaVersion = 1,
             PackId = UserMmdMotionsPackId,
-            Name = "Imported MMD Poses & Motions",
+            Name = "Imported Motions & Mocap",
             Version = "1.0.0",
             Author = "User Library",
             License = "Custom",
-            Description = "Standalone imported MMD .vpd poses and .vmd motions.",
+            Description = "Standalone imported BVH mocap, MMD .vpd/.vmd, and custom glTF/FBX motions.",
             Animations = animations
         };
         _animationLibrary.RegisterOrReplacePack(manifest);
@@ -660,7 +666,7 @@ public partial class MainWorkspace
                 UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
                 Exclusive = true,
                 Transient = true,
-                Filters = ["*.vpd, *.vmd ; MMD Pose / Motion (.vpd, .vmd)"],
+                Filters = ["*.vpd, *.vmd, *.bvh ; Motion & Pose Files (.bvh, .vmd, .vpd)"],
                 Size = new Vector2I(760, 500)
             };
             _mmdMotionFileDialog.FileSelected += path =>
@@ -686,6 +692,35 @@ public partial class MainWorkspace
         _mmdMotionFileDialog.PopupCentered();
     }
 
+    private void PromptWebcamMocap()
+    {
+        _webcamMocapDialog?.OpenDialog();
+    }
+
+    private void OnWebcamMocapCaptured(string bvhPath, string clipName, bool openInTrimmer)
+    {
+        if (string.IsNullOrWhiteSpace(bvhPath) || !File.Exists(bvhPath))
+            return;
+
+        if (openInTrimmer && _motionImportDialog is not null)
+        {
+            _motionImportDialog.OpenForFile(bvhPath, displayNameOverride: clipName, groupOverride: "bvh_mocap");
+            SetStatus(Loc.Format("workspace.mocap_captured_trimmer", clipName), isError: false);
+            return;
+        }
+
+        if (TryImportMmdMotionFile(bvhPath, displayNameOverride: clipName, out var imported, out var err))
+        {
+            SyncUserMotionsPackIntoLibrary();
+            RebuildCompatibilityGraphAndRefresh();
+            SetStatus(Loc.Format("workspace.imported_mmd", imported!.FormatLabel, imported.DisplayName, $"{imported.DurationSeconds:0.00}"), isError: false);
+        }
+        else
+        {
+            SetStatus(err ?? Loc.Format("workspace.import_failed", bvhPath), isError: true);
+        }
+    }
+
     private bool TryImportMmdMotionFile(
         string filePath,
         string? displayNameOverride,
@@ -708,8 +743,26 @@ public partial class MainWorkspace
 
         try
         {
-            var doc = MmdMotionParser.ParseFile(filePath);
             var fullPath = Path.GetFullPath(filePath);
+            if (BvhMotionParser.IsBvhFilePath(fullPath))
+            {
+                var bvh = BvhMotionParser.ParseFile(fullPath);
+                var bvhDisplayName = string.IsNullOrWhiteSpace(displayNameOverride)
+                    ? bvh.Name
+                    : displayNameOverride.Trim();
+                _gltfRigAdapter.InvalidateClipCache(fullPath);
+                record = _userMotionLibrary.Upsert(
+                    fullPath,
+                    bvhDisplayName,
+                    bvh.IsPose,
+                    bvh.DurationSeconds,
+                    "BVH",
+                    clipName: bvh.Name,
+                    groupId: "bvh_mocap");
+                return true;
+            }
+
+            var doc = MmdMotionParser.ParseFile(fullPath);
             var displayName = string.IsNullOrWhiteSpace(displayNameOverride)
                 ? doc.Name
                 : displayNameOverride.Trim();
@@ -720,7 +773,7 @@ public partial class MainWorkspace
         }
         catch (Exception ex)
         {
-            error = $"Failed to parse MMD pose/motion '{Path.GetFileName(filePath)}': {ex.Message}";
+            error = $"Failed to parse motion '{Path.GetFileName(filePath)}': {ex.Message}";
             return false;
         }
     }
@@ -1099,8 +1152,8 @@ public partial class MainWorkspace
     private void PromptLocateImportedMotion(ImportedMotionRecord record)
     {
         OpenLocateFileDialog(
-            $"Locate MMD Pose / Motion: {record.DisplayName}",
-            ["*.vpd, *.vmd ; MMD Pose / Motion (.vpd, .vmd)"],
+            $"Locate Motion / Pose: {record.DisplayName}",
+            ["*.bvh, *.vpd, *.vmd ; Motion / Pose Files (.bvh, .vmd, .vpd)"],
             record.FilePath,
             newPath =>
             {
@@ -1110,11 +1163,27 @@ public partial class MainWorkspace
                 try
                 {
                     var fullNew = Path.GetFullPath(newPath);
-                    var doc = MmdMotionParser.ParseFile(fullNew);
+                    bool isPose;
+                    float durationSeconds;
+                    string formatLabel;
+                    if (BvhMotionParser.IsBvhFilePath(fullNew))
+                    {
+                        var bvh = BvhMotionParser.ParseFile(fullNew);
+                        isPose = bvh.IsPose;
+                        durationSeconds = bvh.DurationSeconds;
+                        formatLabel = "BVH";
+                    }
+                    else
+                    {
+                        var doc = MmdMotionParser.ParseFile(fullNew);
+                        isPose = doc.IsPose;
+                        durationSeconds = doc.DurationSeconds;
+                        formatLabel = doc.Format == MmdMotionFormat.Vpd ? "VPD" : "VMD";
+                    }
+
                     _gltfRigAdapter.InvalidateClipCache(record.FilePath);
                     _gltfRigAdapter.InvalidateClipCache(fullNew);
-                    var formatLabel = doc.Format == MmdMotionFormat.Vpd ? "VPD" : "VMD";
-                    var updated = _userMotionLibrary.Relink(record.Id, fullNew, doc.IsPose, doc.DurationSeconds, formatLabel);
+                    var updated = _userMotionLibrary.Relink(record.Id, fullNew, isPose, durationSeconds, formatLabel);
                     if (updated is null)
                         return;
 

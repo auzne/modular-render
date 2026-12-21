@@ -1065,7 +1065,7 @@ public sealed partial class PackCreatorDialog : Window
         OpenFileDialog(
             FileDialog.FileModeEnum.OpenFile,
             Loc.T("pack_creator.select_clip_title"),
-            ["*.glb, *.gltf, *.fbx, *.vpd, *.vmd ; 3D Animation / Pose File (glTF / FBX / MMD VPD / VMD)"],
+            ["*.glb, *.gltf, *.fbx, *.vpd, *.vmd, *.bvh ; 3D Animation / Pose File (glTF / FBX / MMD / BVH)"],
             null,
             selectedPath =>
             {
@@ -1552,7 +1552,7 @@ public sealed partial class PackCreatorDialog : Window
         OpenFileDialog(
             FileDialog.FileModeEnum.OpenFile,
             Loc.T("pack_creator.select_clip_title"),
-            ["*.glb, *.gltf, *.fbx, *.vpd, *.vmd ; 3D Animation / Pose File (glTF / FBX / MMD VPD / VMD)"],
+            ["*.glb, *.gltf, *.fbx, *.vpd, *.vmd, *.bvh ; 3D Animation / Pose File (glTF / FBX / MMD / BVH)"],
             null,
             selectedPath =>
             {

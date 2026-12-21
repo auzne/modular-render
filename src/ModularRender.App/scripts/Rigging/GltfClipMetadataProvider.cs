@@ -36,7 +36,9 @@ public sealed class GltfClipMetadataProvider : IClipMetadataProvider
 
         if (!_assetResolver.TryResolveFilePath(packId, clipRef.File, out var resolvedPath) ||
             !File.Exists(resolvedPath) ||
-            (!_adapter.CanLoad(resolvedPath) && !MmdMotionParser.IsMmdMotionOrPosePath(resolvedPath)))
+            (!_adapter.CanLoad(resolvedPath) &&
+             !MmdMotionParser.IsMmdMotionOrPosePath(resolvedPath) &&
+             !BvhMotionParser.IsBvhFilePath(resolvedPath)))
         {
             durationSeconds = 0f;
             return false;

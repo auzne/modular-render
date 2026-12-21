@@ -297,6 +297,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     public event Action? ImportPackRequested;
     public event Action? ImportPackFolderRequested;
     public event Action? ImportMmdMotionRequested;
+    public event Action? WebcamMocapRequested;
     public event Action<ScenePrefabDocument, ScenePrefabApplyMode>? ApplyScenePrefabRequested;
     public event Action? SaveScenePrefabRequested;
     public event Action? ImportScenePrefabRequested;
@@ -484,6 +485,15 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         importFolderBtn.Pressed += () => ImportPackFolderRequested?.Invoke();
         importRow.AddChild(importFolderBtn);
         _listBox.AddChild(importRow);
+
+        var mocapBtn = new Button
+        {
+            Text = Loc.T("browser.webcam_mocap_btn"),
+            TooltipText = Loc.T("browser.webcam_mocap_tooltip"),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        mocapBtn.Pressed += () => WebcamMocapRequested?.Invoke();
+        _listBox.AddChild(mocapBtn);
 
         var motionByAnimId = new Dictionary<string, ImportedMotionRecord>(StringComparer.Ordinal);
         var missingMotions = new List<ImportedMotionRecord>();
