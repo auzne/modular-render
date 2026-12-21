@@ -30,6 +30,7 @@ CHANGELOG = REPO_ROOT / "CHANGELOG.md"
 README = REPO_ROOT / "README.md"
 ACTIVE_CONTEXT = REPO_ROOT / ".memory-bank/activeContext.md"
 PROJECT_BRIEF = REPO_ROOT / ".memory-bank/projectbrief.md"
+ROADMAP = REPO_ROOT / ".memory-bank/roadmap.md"
 
 MANAGED_FILES = [
     DIRECTORY_BUILD_PROPS,
@@ -40,6 +41,7 @@ MANAGED_FILES = [
     README,
     ACTIVE_CONTEXT,
     PROJECT_BRIEF,
+    ROADMAP,
 ]
 
 
@@ -169,6 +171,29 @@ def update_active_context(text: str, old_ver: str, new_ver: str) -> str:
     return text
 
 
+def changelog_version_anchor(version: str, release_date: str) -> str:
+    """Compute the GitHub Markdown heading anchor for `## [X.Y.Z] - YYYY-MM-DD`."""
+    raw = f"{version} - {release_date}".strip().lower()
+    return re.sub(r"[^a-z0-9 \-]", "", raw).replace(" ", "-")
+
+
+def update_roadmap(text: str, new_ver: str, release_date: str) -> str:
+    """Promote any `[Unreleased]` CHANGELOG links and range labels in roadmap.md to `v{new_ver}`."""
+    anchor = changelog_version_anchor(new_ver, release_date)
+    text = re.sub(
+        r"\[`?Unreleased`?\]\(\.\./CHANGELOG\.md#unreleased\)",
+        f"[`v{new_ver}`](../CHANGELOG.md#{anchor})",
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = re.sub(
+        r"([–-])Unreleased(\)\*)",
+        rf"\g<1>v{new_ver}\g<2>",
+        text,
+    )
+    return text
+
+
 def update_changelog(text: str, new_ver: str, release_date: str, allow_empty: bool) -> str:
     if re.search(rf"^## \[{re.escape(new_ver)}\]", text, flags=re.MULTILINE):
         raise RuntimeError(f"CHANGELOG.md already contains a section for [{new_ver}].")
@@ -281,8 +306,16 @@ def main(argv: list[str]) -> int:
             ),
         }
 
+        if ROADMAP.exists():
+            roadmap_old = ROADMAP.read_text(encoding="utf-8")
+            roadmap_new = update_roadmap(roadmap_old, new_ver, args.date)
+            if roadmap_new != roadmap_old:
+                updates[ROADMAP] = roadmap_new
+
+        changed_files = [path for path in MANAGED_FILES if path in updates]
+
         print(f"Version bump ({bump_kind}): {current_ver} -> {new_ver} (date: {args.date})")
-        for path in MANAGED_FILES:
+        for path in changed_files:
             rel = path.relative_to(REPO_ROOT)
             print(f"  - {rel}")
 
@@ -301,7 +334,7 @@ def main(argv: list[str]) -> int:
             print("Files updated (--no-commit specified; skipping git commit and tag).")
             return 0
 
-        rel_paths = [str(p.relative_to(REPO_ROOT)) for p in MANAGED_FILES]
+        rel_paths = [str(p.relative_to(REPO_ROOT)) for p in changed_files]
         run_git(["add", "--", *rel_paths])
         run_git(["commit", "-m", f"chore(release): bump version to {new_ver}"])
         print(f"Committed: chore(release): bump version to {new_ver}")
