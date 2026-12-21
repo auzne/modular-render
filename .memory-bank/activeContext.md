@@ -1,8 +1,8 @@
 # Active Context
 
 ## Current Stage
-**Phase 6 Completed (`v1.4.0` + `[Unreleased]`)**:
-- **`[Unreleased]` (Steps 6.10–6.12 — ready for next `minor` release `v1.5.0`)**:
+**Phase 6 Completed (`v1.5.0`)**:
+- **v1.5.0 (Steps 6.10–6.12 — ready for next `minor` release `v1.5.0`)**:
   - **Step 6.10**: Customizable Keyboard Shortcuts (`KeyBinding`, `ShortcutCatalog`, `KeyboardShortcutMap`, Settings **Keyboard Shortcuts** tab) & fuzzy **Command Palette** (`Ctrl+Shift+P`, `CommandPaletteOverlay`).
   - **Step 6.11**: Deterministic Particle / VFX Props (`ScenePropKind.ParticleEmitter`, `ParticleVfxEvaluator`, 5 studio presets, `MultiMeshInstance3D` + `.gdshader`, 3D export & Cycles parity).
   - **Step 6.12**: Pure-C# `.bvh` mocap parser/writer (`BvhMotionParser`, `BvhMotionWriter`, CMU/Bandai Namco bone aliases) + 3D pose-to-BVH solver (`WebcamPoseSolver`, `WebcamMocapBridge`, `WebcamMocapDialog`).

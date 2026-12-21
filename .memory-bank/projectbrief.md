@@ -15,4 +15,4 @@ An open-source 3D rendering and scene-creation studio featuring built-in CC0 mod
 - **Licensing**: Open source, non-commercial. **Code**: **GPL-3.0** (with explicit exception that user-created scenes and rendered outputs are not bound by GPL). **Built-in Assets**: **CC0 1.0 (Public Domain)** (`ASSETS_LICENSE.md`).
 
 ## Status
-**Phases 0–6 Complete (`v1.4.0`)** — Full post-1.0 studio with all planned Phase 6 milestones implemented (`Steps 6.10–6.12` ready in `[Unreleased]`). See [`.memory-bank/roadmap.md`](roadmap.md) for the milestone index & backlog, and [`CHANGELOG.md`](../CHANGELOG.md) for detailed release history.
+**Phases 0–6 Complete (`v1.5.0`)** — Full post-1.0 studio with all planned Phase 6 milestones implemented (`Steps 6.10–6.12` ready in `[Unreleased]`). See [`.memory-bank/roadmap.md`](roadmap.md) for the milestone index & backlog, and [`CHANGELOG.md`](../CHANGELOG.md) for detailed release history.

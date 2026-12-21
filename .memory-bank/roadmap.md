@@ -34,7 +34,7 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 - [x] **Step 5.3 — UI Improvements & Built-In Light Theme** → [`v0.21.0`](../CHANGELOG.md#0210---2026-12-15)
 - [x] **Step 5.4 — Starter Demo Decoupling & Built-In CC0 Content Polish** → [`v1.0.0`](../CHANGELOG.md#100---2026-12-15)
 
-### Phase 6: Post-1.0 Authoring Depth, Lighting, Polish & Productivity *(v1.1.0–Unreleased)*
+### Phase 6: Post-1.0 Authoring Depth, Lighting, Polish & Productivity *(v1.1.0–v1.5.0)*
 - [x] **Step 6.1 — Auto-Save & Crash Recovery** → [`v1.1.0`](../CHANGELOG.md#110---2026-12-15)
 - [x] **Step 6.2 — Timeline Beat Markers & Audio Waveform Rendering** → [`v1.1.0`](../CHANGELOG.md#110---2026-12-15)
 - [x] **Step 6.3 — Facial Expression, Eye Look-At & Blink Track** → [`v1.1.0`](../CHANGELOG.md#110---2026-12-15)
@@ -44,9 +44,9 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 - [x] **Step 6.7 — Multi-Shot / Batch Render Queue** → [`v1.3.0`](../CHANGELOG.md#130---2026-12-21)
 - [x] **Step 6.8 — Reusable Scene Prefabs & Shot Presets** → [`v1.4.0`](../CHANGELOG.md#140---2026-12-21)
 - [x] **Step 6.9 — Color Grading LUTs (`.cube`) & Environment Post-FX Curves** → [`v1.4.0`](../CHANGELOG.md#140---2026-12-21)
-- [x] **Step 6.10 — Customizable Keyboard Shortcuts & Command Palette (`Ctrl+Shift+P`)** → [`Unreleased`](../CHANGELOG.md#unreleased)
-- [x] **Step 6.11 — Deterministic Particle / VFX Props** → [`Unreleased`](../CHANGELOG.md#unreleased)
-- [x] **Step 6.12 — BVH Motion Capture & Webcam Pose-to-Clip Import** → [`Unreleased`](../CHANGELOG.md#unreleased)
+- [x] **Step 6.10 — Customizable Keyboard Shortcuts & Command Palette (`Ctrl+Shift+P`)** → [`v1.5.0`](../CHANGELOG.md#150---2026-12-21)
+- [x] **Step 6.11 — Deterministic Particle / VFX Props** → [`v1.5.0`](../CHANGELOG.md#150---2026-12-21)
+- [x] **Step 6.12 — BVH Motion Capture & Webcam Pose-to-Clip Import** → [`v1.5.0`](../CHANGELOG.md#150---2026-12-21)
 
 ## Backlog / Future Ideas
 - **AI Toolkit / MCP Server (`ModularRender.Mcp`)**: Model Context Protocol server & CLI/SDK built on `ModularRender.Core` so AI agents can inspect packs, author/edit `.mrender` scenes, run `TimelineCompiler` diagnostics, and invoke headless `--render` / `--export-3d`.

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-21
+
 ### Added
 - **Step 6.12 — BVH Motion Capture & Webcam Pose-to-Clip Import (`BvhMotionParser`, `BvhMotionWriter`, `WebcamPoseSolver`, `WebcamMocapBridge`, `HumanoidBoneMap`, `AssetDirectoryScanner`, `GltfHumanoidRigAdapter`, `GltfClipMetadataProvider`, `WebcamMocapDialog`, `MotionImportDialog`, `PackCreatorDialog`, `AssetBrowserPanel`, `MainWorkspace`, `en.json`, `pt-BR.json`, `BvhAndWebcamMocapTests`)**:
   - Added a zero-dependency pure-C# BioVision Hierarchy (**`.bvh`**) parser (`BvhMotionParser`) and writer (`BvhMotionWriter` with intrinsic ZXY Euler decomposition) supporting all 6 channel types (`X/Y/Zposition`, `X/Y/Zrotation`), arbitrary Euler rotation orders, automatic Z-up → Y-up conversion, automatic metric unit scaling (millimeters, centimeters, inches, CMU units, meters), frame-0 horizontal origin anchoring with standing hip-height calculation, and expanded `HumanoidBoneMap` aliases covering CMU Graphics Lab, Bandai Namco Research, SFU, Poser/BioVision, and Mixamo-converted rigs.
