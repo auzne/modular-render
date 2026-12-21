@@ -631,6 +631,24 @@ public partial class MainWorkspace
             shortcutActionId: ShortcutActionIds.ToggleSnapToMarkers,
             priority: 14);
 
+        // --- Deterministic Particle / VFX Emitters ---
+        var catVfx = Loc.T("palette.cat_vfx");
+        void AddVfxCommand(string idSuffix, ModularRender.Core.Physics.ParticleVfxPreset preset, string labelKey, string kw) =>
+            Add($"cmd.vfx.{idSuffix}", catVfx, Loc.Format("palette.add_vfx", Loc.T(labelKey)), () =>
+                {
+                    if (!RejectEditWhilePlaying())
+                        _sequencerPanel?.AddParticleEmitterProp(preset);
+                },
+                keywords: $"particle vfx emitter prop {kw}",
+                isEnabled: !_isPlaying,
+                priority: 13);
+
+        AddVfxCommand("rain", ModularRender.Core.Physics.ParticleVfxPreset.Rain, "particles.preset_rain", "rain storm weather drops");
+        AddVfxCommand("snow", ModularRender.Core.Physics.ParticleVfxPreset.Snow, "particles.preset_snow", "snow winter flakes weather");
+        AddVfxCommand("dust", ModularRender.Core.Physics.ParticleVfxPreset.DustMotes, "particles.preset_dust", "dust motes floating light shaft bokeh");
+        AddVfxCommand("sparks", ModularRender.Core.Physics.ParticleVfxPreset.Sparks, "particles.preset_sparks", "sparks embers fire glow bounce");
+        AddVfxCommand("fog", ModularRender.Core.Physics.ParticleVfxPreset.FogSmokeCards, "particles.preset_fog", "fog smoke mist cloud cards");
+
         // --- 3D Viewport & View ---
         Add("cmd.viewport.move", catViewport, Loc.T("shortcuts.action_viewport_move"), () => _viewportTransform?.BeginTransform(ViewportTransformController.TransformMode.Move),
             keywords: "grab move translate 3d viewport",

@@ -931,6 +931,20 @@ public sealed partial class TimelineSequencerPanel
         ApplySelection(new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: propId));
     }
 
+    public void AddParticleEmitterProp(ParticleVfxPreset preset)
+    {
+        if (_project is null)
+            return;
+
+        var propId = AllocateId("vfx");
+        var pos = preset == ParticleVfxPreset.Sparks
+            ? new SceneVec3(0f, 0.2f, 0f)
+            : new SceneVec3(0f, 0f, 0f);
+        var prop = SceneProp.CreateParticleEmitter(propId, preset, new SceneTransform(pos, yawDegrees: 0f, scale: 1.0f));
+        _history.Execute(new AddScenePropCommand(_project, prop), allowMerge: false);
+        ApplySelection(new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: propId));
+    }
+
     private void AddSyncGroupAtPlayhead() => AddSyncGroupAtTime(_playbackTime);
 
     private void AddSyncGroupAtTime(float timeSeconds)

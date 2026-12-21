@@ -748,6 +748,30 @@ public sealed class Scene3DExporter
 
                     objMeshes.Add(extracted);
                 }
+
+                if (binding.SourceProp?.Kind == ModularRender.Core.Interactions.ScenePropKind.ParticleEmitter)
+                {
+                    var ps = binding.SourceProp.ParticleEmitter ?? ParticleEmitterSettings.FromPreset(ParticleVfxPreset.DustMotes);
+                    var sampleTime = MathF.Max(ps.StartTimeSeconds, (schedule[0].TimeSeconds + schedule[^1].TimeSeconds) * 0.5f);
+                    var snapMi = ParticleVfxStageNode.BuildExportSnapshotMesh(ps, sampleTime, $"ParticleVfx_{binding.Id}");
+                    try
+                    {
+                        var extractedSnap = ExtractMeshAsset(
+                            snapMi,
+                            Transform3D.Identity,
+                            materialTable,
+                            blendCurves: null,
+                            includeSkinning: false,
+                            includeBlendShapes: false,
+                            includeTextures: false);
+                        if (extractedSnap is not null)
+                            objMeshes.Add(extractedSnap);
+                    }
+                    finally
+                    {
+                        snapMi.Free();
+                    }
+                }
             }
 
             exportedObjects.Add(new ExportObjectAsset
@@ -853,6 +877,15 @@ public sealed class Scene3DExporter
                 p.LiquidCache))
             .ToArray() ?? [];
 
+        var particleRefs = project?.Props
+            .Where(p => p.Visible && p.Kind == ModularRender.Core.Interactions.ScenePropKind.ParticleEmitter)
+            .Select(p => new ExportParticlePropRef(
+                p.PropId,
+                p.DisplayName,
+                p.Transform,
+                p.ParticleEmitter ?? ParticleEmitterSettings.FromPreset(ParticleVfxPreset.DustMotes)))
+            .ToArray() ?? [];
+
         var document = new SceneExportDocument
         {
             SceneName = sceneName,
@@ -871,7 +904,8 @@ public sealed class Scene3DExporter
             AudioTracks = audioRefs,
             CustomShaders = shaderRefs,
             LiquidProps = liquidRefs,
-            DeformableProps = deformableRefs
+            DeformableProps = deformableRefs,
+            ParticleProps = particleRefs
         };
 
         return (document, bindings);
@@ -1034,6 +1068,14 @@ public sealed class Scene3DExporter
 
                 var childMeshes = binding.SampledMeshes;
                 var usedObjMeshNames = new HashSet<string>(StringComparer.Ordinal);
+                if (binding.SourceProp?.Kind == ModularRender.Core.Interactions.ScenePropKind.ParticleEmitter)
+                {
+                    var ps = binding.SourceProp.ParticleEmitter ?? ParticleEmitterSettings.FromPreset(ParticleVfxPreset.DustMotes);
+                    var sampleTime = MathF.Max(ps.StartTimeSeconds, (document.StartTimeSeconds + document.EndTimeSeconds) * 0.5f);
+                    var snapName = MakeUniqueNodeName($"ParticleVfx_{binding.Id}", $"ParticleVfx_{o}", usedObjMeshNames);
+                    objNode.AddChild(ParticleVfxStageNode.BuildExportSnapshotMesh(ps, sampleTime, snapName));
+                }
+
                 for (var m = 0; m < childMeshes.Count; m++)
                 {
                     var origMi = childMeshes[m];

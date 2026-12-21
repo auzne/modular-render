@@ -413,6 +413,9 @@ public sealed partial class SequencerInspectorPanel
         _liquidCacheIorSpin.ValueChanged += _ => ApplyLiquidCacheFromUi();
         _propLiquidCacheBox.AddChild(MakeRow(Loc.T("sequencer_inspector.liquid_ior"), _liquidCacheIorSpin));
 
+        // --- Deterministic Particle / VFX Emitter Controls (Step 6.11) ---
+        BuildPropParticleVfxSection(_propBox);
+
         // --- Deterministic Object Deformation Controls (Step 5.2) ---
         _propDeformationBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
         _propBox.AddChild(_propDeformationBox);
@@ -877,7 +880,9 @@ public sealed partial class SequencerInspectorPanel
             _liquidCacheIorSpin.Value = lc.RefractionIor;
         }
 
-        var supportsDeform = prop.Kind is not (ScenePropKind.LiquidSurface or ScenePropKind.LiquidCache);
+        PopulatePropParticleVfxInspector(prop);
+
+        var supportsDeform = prop.Kind is not (ScenePropKind.LiquidSurface or ScenePropKind.LiquidCache or ScenePropKind.ParticleEmitter);
         _propDeformationBox.Visible = supportsDeform;
         if (supportsDeform)
         {
@@ -1116,7 +1121,7 @@ public sealed partial class SequencerInspectorPanel
             return;
 
         var existing = _project.TryGetProp(propId);
-        if (existing is null || existing.Kind is ScenePropKind.LiquidSurface or ScenePropKind.LiquidCache)
+        if (existing is null || existing.Kind is ScenePropKind.LiquidSurface or ScenePropKind.LiquidCache or ScenePropKind.ParticleEmitter)
             return;
 
         var cur = existing.Deformation;
@@ -1139,7 +1144,7 @@ public sealed partial class SequencerInspectorPanel
             return;
 
         var existing = _project.TryGetProp(propId);
-        if (existing is null || existing.Kind is ScenePropKind.LiquidSurface or ScenePropKind.LiquidCache)
+        if (existing is null || existing.Kind is ScenePropKind.LiquidSurface or ScenePropKind.LiquidCache or ScenePropKind.ParticleEmitter)
             return;
 
         var cur = existing.Deformation ?? ObjectDeformationSettings.FromPreset(ObjectDeformationPreset.PlushCouch, enabled: false);

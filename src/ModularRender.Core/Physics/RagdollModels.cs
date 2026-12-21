@@ -525,7 +525,8 @@ public static class ScenePropColliderExtractor
             }
             case ScenePropKind.LiquidSurface:
             case ScenePropKind.LiquidCache:
-                // Liquids are non-solid volumes; characters and ragdolls pass through them rather than colliding rigidly.
+            case ScenePropKind.ParticleEmitter:
+                // Liquids and particle VFX volumes are non-solid; characters and ragdolls pass through them cleanly.
                 break;
             default:
             {

@@ -691,6 +691,262 @@ public static partial class BlenderCyclesBridge
         sb.AppendLine("                    no.data.materials.clear()");
         sb.AppendLine("                    no.data.materials.append(lmat)");
         sb.AppendLine();
+        sb.AppendLine("""
+# Step 6.11: Deterministic per-frame animated Particle / VFX props in Cycles
+particle_props = sidecar.get('particle_props', [])
+mr_particle_runtimes = []
+if particle_props:
+    def _mr_hash01(seed_u, idx_u, ch_u):
+        h = (seed_u ^ ((idx_u * 0x9E3779B9) & 0xFFFFFFFF) ^ ((ch_u * 0x85EBCA6B) & 0xFFFFFFFF)) & 0xFFFFFFFF
+        h = (h ^ (h >> 16)) & 0xFFFFFFFF
+        h = (h * 0x7FEB352D) & 0xFFFFFFFF
+        h = (h ^ (h >> 15)) & 0xFFFFFFFF
+        h = (h * 0x846CA68B) & 0xFFFFFFFF
+        h = (h ^ (h >> 16)) & 0xFFFFFFFF
+        return (h & 0x00FFFFFF) / 16777216.0
+
+    def _mr_smoothstep(e0, e1, x):
+        if e1 <= e0:
+            return 1.0 if x >= e1 else 0.0
+        t = max(0.0, min(1.0, (x - e0) / (e1 - e0)))
+        return t * t * (3.0 - 2.0 * t)
+
+    def _mr_build_particle_material(mat_name, emission_strength, opacity, additive):
+        mat = bpy.data.materials.new(mat_name)
+        mat.use_nodes = True
+        nt = mat.node_tree
+        nt.nodes.clear()
+        out_n = nt.nodes.new('ShaderNodeOutputMaterial')
+        attr_n = nt.nodes.new('ShaderNodeAttribute')
+        attr_n.attribute_name = 'Col'
+        trans_n = nt.nodes.new('ShaderNodeBsdfTransparent')
+        em_n = nt.nodes.new('ShaderNodeEmission')
+        em_n.inputs['Strength'].default_value = max(0.25, 1.0 + float(emission_strength))
+        nt.links.new(attr_n.outputs['Color'], em_n.inputs['Color'])
+        if additive:
+            add_n = nt.nodes.new('ShaderNodeAddShader')
+            mul_n = nt.nodes.new('ShaderNodeMath')
+            mul_n.operation = 'MULTIPLY'
+            mul_n.inputs[1].default_value = max(0.05, min(1.0, float(opacity)))
+            nt.links.new(attr_n.outputs['Alpha'], mul_n.inputs[0])
+            mix_em = nt.nodes.new('ShaderNodeMixShader')
+            nt.links.new(mul_n.outputs['Value'], mix_em.inputs['Fac'])
+            nt.links.new(trans_n.outputs['BSDF'], mix_em.inputs[1])
+            nt.links.new(em_n.outputs['Emission'], mix_em.inputs[2])
+            nt.links.new(trans_n.outputs['BSDF'], add_n.inputs[0])
+            nt.links.new(mix_em.outputs['Shader'], add_n.inputs[1])
+            nt.links.new(add_n.outputs['Shader'], out_n.inputs['Surface'])
+        else:
+            mix_n = nt.nodes.new('ShaderNodeMixShader')
+            nt.links.new(attr_n.outputs['Alpha'], mix_n.inputs['Fac'])
+            nt.links.new(trans_n.outputs['BSDF'], mix_n.inputs[1])
+            nt.links.new(em_n.outputs['Emission'], mix_n.inputs[2])
+            nt.links.new(mix_n.outputs['Shader'], out_n.inputs['Surface'])
+        return mat
+
+    def _mr_update_particle_mesh(rt, t_sec):
+        ps = rt['settings']
+        mesh = rt['mesh']
+        count = max(1, min(2000, int(ps.get('particle_count', ps.get('ParticleCount', 180)))))
+        start_t = max(0.0, float(ps.get('start_time_seconds', ps.get('StartTimeSeconds', 0.0))))
+        end_t = ps.get('end_time_seconds', ps.get('EndTimeSeconds', None))
+        loop_on = bool(ps.get('loop', ps.get('Loop', True)))
+        prewarm = bool(ps.get('prewarm', ps.get('Prewarm', True)))
+        elapsed = t_sec - start_t
+        verts = []
+        faces = []
+        vcols = []
+        if elapsed >= 0.0:
+            seed_u = int(ps.get('seed', ps.get('Seed', 1337))) & 0xFFFFFFFF
+            base_life = max(0.05, float(ps.get('lifetime_seconds', ps.get('LifetimeSeconds', 4.5))))
+            life_rand = max(0.0, min(0.85, float(ps.get('lifetime_randomness', ps.get('LifetimeRandomness', 0.35)))))
+            size_base = max(0.002, float(ps.get('particle_size', ps.get('ParticleSize', 0.055))))
+            size_rand = max(0.0, min(0.9, float(ps.get('size_randomness', ps.get('SizeRandomness', 0.45)))))
+            s_scale = float(ps.get('start_scale', ps.get('StartScale', 0.7)))
+            e_scale = float(ps.get('end_scale', ps.get('EndScale', 1.1)))
+            stretch = max(0.2, float(ps.get('stretch_factor', ps.get('StretchFactor', 1.0))))
+            opacity = max(0.0, min(1.0, float(ps.get('opacity', ps.get('Opacity', 0.75)))))
+            fade_in_f = float(ps.get('fade_in_fraction', ps.get('FadeInFraction', 0.2)))
+            fade_out_f = float(ps.get('fade_out_fraction', ps.get('FadeOutFraction', 0.25)))
+            em_sz = ps.get('emitter_size', ps.get('EmitterSize', {})) or {}
+            ex = max(0.02, float(em_sz.get('x', em_sz.get('X', 4.0))))
+            ey = max(0.02, float(em_sz.get('y', em_sz.get('Y', 2.6))))
+            ez = max(0.02, float(em_sz.get('z', em_sz.get('Z', 4.0))))
+            bv = ps.get('base_velocity', ps.get('BaseVelocity', {})) or {}
+            bvx = float(bv.get('x', bv.get('X', 0.0)))
+            bvy = float(bv.get('y', bv.get('Y', 0.08)))
+            bvz = float(bv.get('z', bv.get('Z', 0.0)))
+            spread = max(0.0, float(ps.get('velocity_spread', ps.get('VelocitySpread', 0.16))))
+            grav = float(ps.get('gravity', ps.get('Gravity', 0.0)))
+            wd = ps.get('wind', ps.get('Wind', {})) or {}
+            ax = float(wd.get('x', wd.get('X', 0.0)))
+            ay = grav + float(wd.get('y', wd.get('Y', 0.0)))
+            az = float(wd.get('z', wd.get('Z', 0.0)))
+            turb_s = max(0.0, float(ps.get('turbulence_strength', ps.get('TurbulenceStrength', 0.2))))
+            turb_f = max(0.05, float(ps.get('turbulence_frequency', ps.get('TurbulenceFrequency', 0.85))))
+            floor_col = bool(ps.get('floor_collision', ps.get('FloorCollision', False)))
+            floor_bnc = bool(ps.get('floor_bounce', ps.get('FloorBounce', False)))
+            floor_y = float(ps.get('floor_y', ps.get('FloorY', 0.0)))
+            rest = max(0.0, min(0.95, float(ps.get('bounce_restitution', ps.get('BounceRestitution', 0.4)))))
+            shape_str = str(ps.get('emitter_shape', ps.get('EmitterShape', 'box_volume'))).lower()
+            rshape_str = str(ps.get('render_shape', ps.get('RenderShape', 'soft_circle'))).lower()
+            is_streak = 'streak' in rshape_str
+            sc = ps.get('start_color', ps.get('StartColor', {})) or {}
+            ec = ps.get('end_color', ps.get('EndColor', {})) or {}
+            sc_rgba = (float(sc.get('r', sc.get('R', 1.0))), float(sc.get('g', sc.get('G', 1.0))), float(sc.get('b', sc.get('B', 1.0))), float(sc.get('a', sc.get('A', 1.0))))
+            ec_rgba = (float(ec.get('r', ec.get('R', 1.0))), float(ec.get('g', ec.get('G', 1.0))), float(ec.get('b', ec.get('B', 1.0))), float(ec.get('a', ec.get('A', 0.5))))
+            for i in range(count):
+                phase = ((i + _mr_hash01(seed_u, i, 0)) / count) % 1.0
+                life = max(0.05, base_life * (1.0 + (_mr_hash01(seed_u, i, 1) * 2.0 - 1.0) * life_rand))
+                if loop_on:
+                    shifted = elapsed + phase * life if prewarm else elapsed - phase * life
+                    if shifted < 0.0:
+                        continue
+                    cyc_i = int(math.floor(shifted / life))
+                    age = shifted - cyc_i * life
+                    cyc = (cyc_i + 1024) & 0xFFFFFFFF
+                    if end_t is not None and (t_sec - age) > float(end_t) + 1e-4:
+                        continue
+                else:
+                    spawn_t = start_t + (0.0 if prewarm else phase * min(life * 0.5, 1.5))
+                    if end_t is not None and spawn_t > float(end_t) + 1e-4:
+                        continue
+                    age = t_sec - spawn_t
+                    if age < 0.0 or age > life:
+                        continue
+                    cyc = 0
+                u = max(0.0, min(1.0, age / life))
+                r0 = _mr_hash01(seed_u, i, cyc * 17 + 3)
+                r1 = _mr_hash01(seed_u, i, cyc * 17 + 4)
+                r2 = _mr_hash01(seed_u, i, cyc * 17 + 5)
+                r3 = _mr_hash01(seed_u, i, cyc * 17 + 6)
+                r4 = _mr_hash01(seed_u, i, cyc * 17 + 7)
+                r5 = _mr_hash01(seed_u, i, cyc * 17 + 8)
+                r6 = _mr_hash01(seed_u, i, cyc * 17 + 9)
+                r7 = _mr_hash01(seed_u, i, cyc * 17 + 10)
+                if 'sphere' in shape_str:
+                    zu = r0 * 2.0 - 1.0
+                    th = r1 * math.tau
+                    rr = math.sqrt(max(0.0, 1.0 - zu * zu))
+                    rs = (max(0.0, min(1.0, r2))) ** (1.0 / 3.0)
+                    px, py, pz = rr * math.cos(th) * (ex * 0.5) * rs, (ey * 0.5) + zu * (ey * 0.5) * rs, rr * math.sin(th) * (ez * 0.5) * rs
+                elif 'cone' in shape_str:
+                    ang = r0 * math.tau
+                    rad = math.sqrt(max(0.0, min(1.0, r1)))
+                    px, py, pz = math.cos(ang) * (ex * 0.5) * rad, r2 * (ey * 0.4), math.sin(ang) * (ez * 0.5) * rad
+                else:
+                    px, py, pz = (r0 - 0.5) * ex, r1 * ey, (r2 - 0.5) * ez
+                if 'cone' in shape_str:
+                    ang = r3 * math.tau
+                    rad = math.sqrt(max(0.0, min(1.0, r4))) * spread
+                    vx, vy, vz = bvx + math.cos(ang) * rad, bvy * (0.65 + 0.70 * r5), bvz + math.sin(ang) * rad
+                else:
+                    zu = r3 * 2.0 - 1.0
+                    th = r4 * math.tau
+                    rr = math.sqrt(max(0.0, 1.0 - zu * zu))
+                    sp = spread * (0.35 + 0.65 * r5)
+                    vx, vy, vz = bvx + rr * math.cos(th) * sp, bvy + zu * sp, bvz + rr * math.sin(th) * sp
+                x = px + vx * age + 0.5 * ax * age * age
+                y = py + vy * age + 0.5 * ay * age * age
+                z = pz + vz * age + 0.5 * az * age * age
+                cvx, cvy, cvz = vx + ax * age, vy + ay * age, vz + az * age
+                if turb_s > 1e-5:
+                    wt = turb_f * math.tau * age
+                    ramp = min(1.0, age / 0.25)
+                    x += math.sin(wt + r6 * math.tau) * turb_s * ramp
+                    y += math.cos(wt * 0.83 + r7 * math.tau) * (turb_s * 0.45) * ramp
+                    z += math.cos(wt * 0.91 + (r6 + r7) * math.pi) * turb_s * ramp
+                if floor_col and y < floor_y:
+                    if not floor_bnc or rest <= 0.01:
+                        continue
+                    y = floor_y + abs(floor_y - y) * rest
+                    cvy = abs(cvy) * rest
+                fi = _mr_smoothstep(0.0, fade_in_f, u) if fade_in_f > 1e-4 else 1.0
+                fo = 1.0 - _mr_smoothstep(1.0 - fade_out_f, 1.0, u) if fade_out_f > 1e-4 else 1.0
+                cr = sc_rgba[0] + (ec_rgba[0] - sc_rgba[0]) * u
+                cg = sc_rgba[1] + (ec_rgba[1] - sc_rgba[1]) * u
+                cb = sc_rgba[2] + (ec_rgba[2] - sc_rgba[2]) * u
+                ca = max(0.0, min(1.0, (sc_rgba[3] + (ec_rgba[3] - sc_rgba[3]) * u) * fi * fo * opacity))
+                if ca <= 0.004:
+                    continue
+                sz = max(0.002, size_base * (1.0 + (r6 * 2.0 - 1.0) * size_rand) * (s_scale + (e_scale - s_scale) * u))
+                hw = sz * 0.5
+                hh = max(hw, sz * stretch * 0.5) if is_streak else hw
+                bx, by, bz = x, -z, y
+                if is_streak:
+                    ux, uy, uz = cvx, -cvz, cvy
+                    ulen = math.sqrt(ux * ux + uy * uy + uz * uz)
+                    if ulen > 1e-5:
+                        ux, uy, uz = ux / ulen, uy / ulen, uz / ulen
+                    else:
+                        ux, uy, uz = 0.0, 0.0, 1.0
+                    ref = (1.0, 0.0, 0.0) if abs(ux) < 0.9 else (0.0, 1.0, 0.0)
+                    rx = ref[1] * uz - ref[2] * uy
+                    ry = ref[2] * ux - ref[0] * uz
+                    rz = ref[0] * uy - ref[1] * ux
+                    rlen = math.sqrt(rx * rx + ry * ry + rz * rz) or 1.0
+                    rx, ry, rz = rx / rlen, ry / rlen, rz / rlen
+                    fx = uy * rz - uz * ry
+                    fy = uz * rx - ux * rz
+                    fz = ux * ry - uy * rx
+                else:
+                    rx, ry, rz = 1.0, 0.0, 0.0
+                    fx, fy, fz = 0.0, 1.0, 0.0
+                    ux, uy, uz = 0.0, 0.0, 1.0
+                for ax_r in ((rx, ry, rz), (fx, fy, fz)):
+                    bidx = len(verts)
+                    verts.append((bx - ax_r[0] * hw - ux * hh, by - ax_r[1] * hw - uy * hh, bz - ax_r[2] * hw - uz * hh))
+                    verts.append((bx + ax_r[0] * hw - ux * hh, by + ax_r[1] * hw - uy * hh, bz + ax_r[2] * hw - uz * hh))
+                    verts.append((bx + ax_r[0] * hw + ux * hh, by + ax_r[1] * hw + uy * hh, bz + ax_r[2] * hw + uz * hh))
+                    verts.append((bx - ax_r[0] * hw + ux * hh, by - ax_r[1] * hw + uy * hh, bz - ax_r[2] * hw + uz * hh))
+                    faces.append((bidx, bidx + 1, bidx + 2, bidx + 3))
+                    vcols.extend(((cr, cg, cb, ca),) * 4)
+        mesh.clear_geometry()
+        if verts:
+            mesh.from_pydata(verts, [], faces)
+            mesh.update()
+            col_attr = mesh.color_attributes.get('Col') or mesh.color_attributes.new(name='Col', type='FLOAT_COLOR', domain='CORNER')
+            for idx_c, rgba in enumerate(vcols):
+                if idx_c < len(col_attr.data):
+                    col_attr.data[idx_c].color = rgba
+
+    for pp in particle_props:
+        pp_id = str(pp.get('PropId', pp.get('prop_id', 'vfx')))
+        pp_name = str(pp.get('Name', pp.get('name', 'Particles')))
+        ps = pp.get('Settings') or pp.get('settings') or {}
+        parent_obj = next((o for o in bpy.data.objects if pp_name.lower() in o.name.lower()), None)
+        for snap_o in list(bpy.data.objects):
+            if snap_o.type == 'MESH' and f'particlevfx_{pp_id}'.lower() in snap_o.name.lower():
+                snap_o.hide_render = True
+                snap_o.hide_viewport = True
+        pmesh = bpy.data.meshes.new(f'MR_ParticlesMesh_{pp_id}')
+        pobj = bpy.data.objects.new(f'MR_Particles_{pp_id}', pmesh)
+        scene.collection.objects.link(pobj)
+        if parent_obj is not None:
+            pobj.parent = parent_obj
+        else:
+            tr = pp.get('Transform') or pp.get('transform') or {}
+            pos_d = tr.get('position') or tr.get('Position') or {}
+            pobj.location = (float(pos_d.get('x', pos_d.get('X', 0.0))), -float(pos_d.get('z', pos_d.get('Z', 0.0))), float(pos_d.get('y', pos_d.get('Y', 0.0))))
+        pmat = _mr_build_particle_material(
+            f'MR_ParticlesMat_{pp_id}',
+            ps.get('emission_strength', ps.get('EmissionStrength', 1.0)),
+            ps.get('opacity', ps.get('Opacity', 0.75)),
+            bool(ps.get('additive_blend', ps.get('AdditiveBlend', False))))
+        pmesh.materials.append(pmat)
+        rt = {'obj': pobj, 'mesh': pmesh, 'settings': ps}
+        mr_particle_runtimes.append(rt)
+        _mr_update_particle_mesh(rt, float(sidecar.get('start_time_seconds', 0.0)))
+
+    def _mr_on_frame_particles(scn, depsgraph=None):
+        t_cur = float(sidecar.get('start_time_seconds', 0.0)) + ((scn.frame_current - base_frame) / max(1.0, float(fps)))
+        for rt in mr_particle_runtimes:
+            _mr_update_particle_mesh(rt, t_cur)
+
+    bpy.app.handlers.frame_change_pre.append(_mr_on_frame_particles)
+    bpy.app.handlers.render_pre.append(_mr_on_frame_particles)
+""");
+        sb.AppendLine();
         sb.AppendLine("# Apply Clay Mannequin material override cleanly if that Lookbook preset is active");
         sb.AppendLine("if active_preset == 'claymannequin':");
         sb.AppendLine("    clay_mat = bpy.data.materials.new('MR_ClayMannequin')");
@@ -700,7 +956,7 @@ public static partial class BlenderCyclesBridge
         sb.AppendLine("        bsdf.inputs['Base Color'].default_value = (0.76, 0.74, 0.71, 1.0)");
         sb.AppendLine("        bsdf.inputs['Roughness'].default_value = 0.82");
         sb.AppendLine("    for obj in bpy.data.objects:");
-        sb.AppendLine("        if obj.type == 'MESH' and obj.name != 'ReferenceFloor':");
+        sb.AppendLine("        if obj.type == 'MESH' and obj.name != 'ReferenceFloor' and not obj.name.startswith('MR_Particles_'):");
         sb.AppendLine("            obj.data.materials.clear()");
         sb.AppendLine("            obj.data.materials.append(clay_mat)");
         sb.AppendLine();

@@ -164,7 +164,44 @@ public sealed class PropStageController
             {
                 EvaluateLiquidCacheAtTime(rp, _lastLiquidTimeSeconds);
             }
+            else if (rp.Prop.Kind == ScenePropKind.ParticleEmitter && rp.ParticleStageNode is not null)
+            {
+                var ps = rp.Prop.ParticleEmitter ?? ParticleEmitterSettings.FromPreset(ParticleVfxPreset.DustMotes);
+                rp.ParticleStageNode.EvaluateAtTime(ps, _lastLiquidTimeSeconds, rp.Prop.Visible);
+            }
         }
+    }
+
+    /// <summary>
+    /// Deterministically evaluates all <see cref="ScenePropKind.ParticleEmitter"/> VFX props at
+    /// explicit timeline timestamp <paramref name="timeSeconds"/>.
+    /// </summary>
+    public void ApplyParticleState(float timeSeconds)
+    {
+        var safeTime = float.IsFinite(timeSeconds) ? timeSeconds : 0f;
+        _lastLiquidTimeSeconds = safeTime;
+        foreach (var rp in _props.Values)
+        {
+            if (rp.Prop.Kind == ScenePropKind.ParticleEmitter && rp.ParticleStageNode is not null)
+            {
+                var ps = rp.Prop.ParticleEmitter ?? ParticleEmitterSettings.FromPreset(ParticleVfxPreset.DustMotes);
+                rp.ParticleStageNode.EvaluateAtTime(ps, safeTime, rp.Prop.Visible);
+            }
+        }
+    }
+
+    public bool TryGetParticleActiveCount(string propId, out int activeCount)
+    {
+        activeCount = 0;
+        if (!_props.TryGetValue(propId, out var rp) ||
+            rp.Prop.Kind != ScenePropKind.ParticleEmitter ||
+            rp.ParticleStageNode is null)
+        {
+            return false;
+        }
+
+        activeCount = rp.ParticleStageNode.LastActiveParticleCount;
+        return true;
     }
 
     /// <summary>
@@ -182,7 +219,7 @@ public sealed class PropStageController
         foreach (var (propId, rp) in _props)
         {
             if (rp.DeformationController is null ||
-                rp.Prop.Kind is ScenePropKind.LiquidSurface or ScenePropKind.LiquidCache)
+                rp.Prop.Kind is ScenePropKind.LiquidSurface or ScenePropKind.LiquidCache or ScenePropKind.ParticleEmitter)
             {
                 continue;
             }
@@ -234,6 +271,17 @@ public sealed class PropStageController
         worldBounds = default;
         if (!_props.TryGetValue(propId, out var rp) || !rp.Prop.Visible)
             return false;
+
+        if (rp.Prop.Kind == ScenePropKind.ParticleEmitter)
+        {
+            var ps = rp.Prop.ParticleEmitter ?? ParticleEmitterSettings.FromPreset(ParticleVfxPreset.DustMotes);
+            var (min, max) = ParticleVfxEvaluator.ComputeEmitterLocalBounds(ps);
+            var localAabb = new Aabb(
+                new Vector3(min.X, min.Y, min.Z),
+                new Vector3(max.X - min.X, max.Y - min.Y, max.Z - min.Z));
+            worldBounds = rp.RootNode.GlobalTransform * localAabb;
+            return true;
+        }
 
         return ViewportMeshPickHelper.TryComputeWorldBounds(rp.MeshRoot, out worldBounds);
     }
@@ -350,6 +398,18 @@ public sealed class PropStageController
             previewMat.SetShaderParameter("u_time", 1.25f);
             BuildLiquidSurfaceGeometry(meshRoot, previewMat, ls with { WidthMeters = 1.6f, DepthMeters = 1.6f, MeshSubdivisions = 40 });
         }
+        else if (prop.Kind == ScenePropKind.ParticleEmitter)
+        {
+            var ps = prop.ParticleEmitter ?? ParticleEmitterSettings.FromPreset(ParticleVfxPreset.DustMotes);
+            var previewSettings = ps with
+            {
+                EmitterSize = new SceneVec3(1.6f, 1.4f, 1.6f),
+                ParticleCount = Math.Min(ps.ParticleCount, 180),
+                Prewarm = true
+            };
+            var stageNode = new ParticleVfxStageNode(meshRoot, previewSettings);
+            stageNode.EvaluateAtTime(previewSettings, 1.6f, propVisible: true);
+        }
         else
         {
             BuildPropGeometry(meshRoot, mat, prop);
@@ -436,6 +496,7 @@ public sealed class PropStageController
         AnimationPlayer? liquidAnimPlayer = null;
         string? liquidAnimName = null;
         float liquidAnimDuration = 0f;
+        ParticleVfxStageNode? particleStageNode = null;
 
         if (prop.Kind == ScenePropKind.LiquidSurface)
         {
@@ -481,6 +542,11 @@ public sealed class PropStageController
             }
             // Note: GlbFrameSequence frames are loaded lazily & LRU-cached in EvaluateLiquidCacheAtTime().
         }
+        else if (prop.Kind == ScenePropKind.ParticleEmitter)
+        {
+            var ps = prop.ParticleEmitter ?? ParticleEmitterSettings.FromPreset(ParticleVfxPreset.DustMotes);
+            particleStageNode = new ParticleVfxStageNode(meshRoot, ps);
+        }
         else
         {
             BuildPropGeometry(meshRoot, mat, prop, msg => LoadWarning?.Invoke(msg));
@@ -498,7 +564,8 @@ public sealed class PropStageController
             LiquidAnimationPlayer = liquidAnimPlayer,
             LiquidAnimationName = liquidAnimName,
             LiquidAnimationDuration = liquidAnimDuration,
-            DeformationController = prop.Kind is ScenePropKind.LiquidSurface or ScenePropKind.LiquidCache
+            ParticleStageNode = particleStageNode,
+            DeformationController = prop.Kind is ScenePropKind.LiquidSurface or ScenePropKind.LiquidCache or ScenePropKind.ParticleEmitter
                 ? null
                 : new ObjectDeformationController(root, meshRoot)
         };
@@ -915,6 +982,13 @@ public sealed class PropStageController
 
     private static void PopulateAnchorGizmos(Node3D gizmoRoot, SceneProp prop, StandardMaterial3D gizmoMaterial)
     {
+        if (prop.Kind == ScenePropKind.ParticleEmitter)
+        {
+            var ps = prop.ParticleEmitter ?? ParticleEmitterSettings.FromPreset(ParticleVfxPreset.DustMotes);
+            ParticleVfxStageNode.BuildEmitterVolumeGizmo(gizmoRoot, ps, ps.StartColor);
+            return;
+        }
+
         foreach (var anchor in prop.Anchors)
         {
             var anchorNode = new Node3D
@@ -1218,5 +1292,8 @@ public sealed class PropStageController
 
         // Deterministic Object Deformation runtime state (Step 5.2)
         public ObjectDeformationController? DeformationController { get; set; }
+
+        // Deterministic Particle / VFX runtime state (Step 6.11)
+        public ParticleVfxStageNode? ParticleStageNode { get; set; }
     }
 }

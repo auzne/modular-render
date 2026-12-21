@@ -458,6 +458,11 @@ public partial class MainWorkspace
         _assetBrowserPanel.ImportCharacterModelRequested += () => _characterImportDialog?.OpenDialog();
         _assetBrowserPanel.ImportCharacterFolderRequested += () => PromptImportDirectory(DirectoryImportScope.Characters);
         _assetBrowserPanel.AddPropRequested += AddScenePropFromBrowser;
+        _assetBrowserPanel.AddParticleEmitterRequested += preset =>
+        {
+            if (!RejectEditWhilePlaying())
+                _sequencerPanel?.AddParticleEmitterProp(preset);
+        };
         _assetBrowserPanel.ImportPropModelRequested += PromptImportCustomProp;
         _assetBrowserPanel.ImportSceneryModelRequested += PromptImportScenery;
         _assetBrowserPanel.ImportPropFolderRequested += () => PromptImportDirectory(DirectoryImportScope.PropsAndScenery);
@@ -592,6 +597,10 @@ public partial class MainWorkspace
         _sequencerPanel.InspectorPanel.PropDeformationStatusProvider = id =>
             _propStage is not null && _propStage.TryGetDeformationStatus(id, out var status)
                 ? status
+                : null;
+        _sequencerPanel.InspectorPanel.ParticleActiveCountProvider = id =>
+            _propStage is not null && _propStage.TryGetParticleActiveCount(id, out var activeCnt)
+                ? activeCnt
                 : null;
         _sequencerPanel.ImportLiquidCacheRequested += PromptImportLiquidCache;
         _sequencerPanel.InspectorPanel.ReplaceLiquidCacheFileRequested += PromptReplaceLiquidCacheFile;

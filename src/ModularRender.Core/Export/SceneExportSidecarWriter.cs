@@ -72,6 +72,9 @@ public sealed record SceneExportSidecarManifest
     [JsonPropertyName("deformable_props")]
     public IReadOnlyList<ExportDeformablePropRef> DeformableProps { get; init; } = [];
 
+    [JsonPropertyName("particle_props")]
+    public IReadOnlyList<ExportParticlePropRef> ParticleProps { get; init; } = [];
+
     [JsonPropertyName("post_fx_frames")]
     public IReadOnlyList<SidecarPostFxFrame> PostFxFrames { get; init; } = [];
 }
@@ -225,6 +228,7 @@ public static class SceneExportSidecarWriter
             CustomShaders = document.CustomShaders,
             LiquidProps = document.LiquidProps,
             DeformableProps = document.DeformableProps,
+            ParticleProps = document.ParticleProps,
             PostFxFrames = document.PostFxFrames
                 .Select((pf, idx) => new SidecarPostFxFrame(
                     idx,

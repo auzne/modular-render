@@ -213,9 +213,21 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         propPopup.AddItem(Loc.T("timeline.prop_liquid_surface"), (int)ScenePropKind.LiquidSurface);
         propPopup.AddItem(Loc.T("timeline.prop_import_liquid_cache"), (int)ScenePropKind.LiquidCache);
         propPopup.AddSeparator();
+        propPopup.AddItem(Loc.T("timeline.prop_vfx_rain"), 1000 + (int)ParticleVfxPreset.Rain);
+        propPopup.AddItem(Loc.T("timeline.prop_vfx_snow"), 1000 + (int)ParticleVfxPreset.Snow);
+        propPopup.AddItem(Loc.T("timeline.prop_vfx_dust"), 1000 + (int)ParticleVfxPreset.DustMotes);
+        propPopup.AddItem(Loc.T("timeline.prop_vfx_sparks"), 1000 + (int)ParticleVfxPreset.Sparks);
+        propPopup.AddItem(Loc.T("timeline.prop_vfx_fog"), 1000 + (int)ParticleVfxPreset.FogSmokeCards);
+        propPopup.AddSeparator();
         propPopup.AddItem(Loc.T("timeline.prop_import_custom"), (int)ScenePropKind.CustomMesh);
         propPopup.IdPressed += id =>
         {
+            if (id >= 1000)
+            {
+                AddParticleEmitterProp((ParticleVfxPreset)(id - 1000));
+                return;
+            }
+
             var kind = (ScenePropKind)id;
             if (kind == ScenePropKind.CustomMesh)
                 ImportPropRequested?.Invoke();

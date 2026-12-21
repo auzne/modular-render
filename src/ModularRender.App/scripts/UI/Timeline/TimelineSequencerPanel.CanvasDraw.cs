@@ -352,6 +352,42 @@ public sealed partial class TimelineSequencerPanel
         private void DrawPropSummaryLane(Font? font, SceneProp prop, float yTop, float totalWidth)
         {
             var palette = WorkspaceThemeManager.CurrentPalette;
+            if (prop.Kind == ScenePropKind.ParticleEmitter)
+            {
+                var ps = prop.ParticleEmitter ?? ParticleEmitterSettings.FromPreset(ParticleVfxPreset.DustMotes);
+                var xStart = MathF.Max(0f, ps.StartTimeSeconds * _pixelsPerSecond);
+                var xEnd = ps.EndTimeSeconds is float endT
+                    ? MathF.Min(totalWidth, MathF.Max(xStart + 8f, endT * _pixelsPerSecond))
+                    : totalWidth;
+                var spanRect = new Rect2(xStart, yTop + 6f, MathF.Max(6f, xEnd - xStart), TrackRowHeight - 12f);
+                var barFill = prop.Visible
+                    ? new Color(ps.StartColor.R * 0.65f, ps.StartColor.G * 0.65f, ps.StartColor.B * 0.65f, 0.42f)
+                    : new Color(palette.SurfaceElevated.R, palette.SurfaceElevated.G, palette.SurfaceElevated.B, 0.25f);
+                var barBorder = prop.Visible
+                    ? new Color(ps.StartColor.R, ps.StartColor.G, ps.StartColor.B, 0.78f)
+                    : palette.BorderSubtle;
+                DrawRect(spanRect, barFill);
+                DrawRect(spanRect, barBorder, filled: false, width: 1.2f);
+
+                if (font is not null)
+                {
+                    var rangeStr = ps.EndTimeSeconds is float endSec
+                        ? $"{ps.StartTimeSeconds:0.0}s–{endSec:0.0}s"
+                        : $"{ps.StartTimeSeconds:0.0}s–∞";
+                    var summary = $"VFX {ps.Preset} · {ps.ParticleCount}p · {rangeStr} · Seed {ps.Seed}";
+                    DrawString(
+                        font,
+                        new Vector2(xStart + 8f, yTop + 24f),
+                        summary,
+                        HorizontalAlignment.Left,
+                        MathF.Max(20f, spanRect.Size.X - 14f),
+                        11,
+                        palette.TextPrimary);
+                }
+
+                return;
+            }
+
             var rect = new Rect2(0, yTop + 8f, totalWidth, TrackRowHeight - 16f);
             var fill = prop.Visible
                 ? new Color(prop.Color.R * 0.55f, prop.Color.G * 0.55f, prop.Color.B * 0.55f, 0.35f)

@@ -502,6 +502,16 @@ public sealed record ExportDeformablePropRef(
     int BakedMorphClusterCount);
 
 /// <summary>
+/// Deterministic particle / VFX emitter prop metadata recorded in Step 4.5 / Step 6.11 sidecars
+/// so headless Blender Cycles can render frame-accurate animated particles matching Godot playback.
+/// </summary>
+public sealed record ExportParticlePropRef(
+    string PropId,
+    string Name,
+    SceneTransform Transform,
+    ParticleEmitterSettings Settings);
+
+/// <summary>
 /// Complete engine-agnostic 3D scene &amp; baked animation snapshot shared across OpenUSD, Binary FBX, and Step 4.5 sidecars.
 /// </summary>
 public sealed record SceneExportDocument
@@ -523,6 +533,7 @@ public sealed record SceneExportDocument
     public IReadOnlyList<ExportCustomShaderRef> CustomShaders { get; init; } = [];
     public IReadOnlyList<ExportLiquidPropRef> LiquidProps { get; init; } = [];
     public IReadOnlyList<ExportDeformablePropRef> DeformableProps { get; init; } = [];
+    public IReadOnlyList<ExportParticlePropRef> ParticleProps { get; init; } = [];
 
     public int FrameCount => FrameTimes.Length;
 }

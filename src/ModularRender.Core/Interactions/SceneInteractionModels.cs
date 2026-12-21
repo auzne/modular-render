@@ -42,7 +42,10 @@ public enum ScenePropKind
     LiquidSurface,
 
     [JsonStringEnumMemberName("liquid_cache")]
-    LiquidCache
+    LiquidCache,
+
+    [JsonStringEnumMemberName("particle_emitter")]
+    ParticleEmitter
 }
 
 /// <summary>
@@ -181,6 +184,13 @@ public sealed record SceneProp
     /// </summary>
     [JsonPropertyName("liquid_cache")]
     public LiquidCacheSettings? LiquidCache { get; init; }
+
+    /// <summary>
+    /// Deterministic timeline-driven particle / VFX emitter settings (Step 6.11: rain, snow, dust motes,
+    /// sparks, fog/smoke cards) when <see cref="Kind"/> is <see cref="ScenePropKind.ParticleEmitter"/>.
+    /// </summary>
+    [JsonPropertyName("particle_emitter")]
+    public ParticleEmitterSettings? ParticleEmitter { get; init; }
 
     /// <summary>
     /// Optional deterministic contact-zone / vertex-displacement deformation settings (Step 5.2)
@@ -372,6 +382,7 @@ public sealed record SceneProp
             },
             ScenePropKind.LiquidSurface => CreateLiquidSurface(propId, LiquidSurfacePreset.ClearPool, transform, displayName),
             ScenePropKind.LiquidCache => CreateLiquidCache(propId, string.Empty, transform, displayName),
+            ScenePropKind.ParticleEmitter => CreateParticleEmitter(propId, ParticleVfxPreset.DustMotes, transform, displayName),
             _ => new SceneProp
             {
                 PropId = propId,
@@ -390,6 +401,33 @@ public sealed record SceneProp
                     }
                 ]
             }
+        };
+    }
+
+    public static SceneProp CreateParticleEmitter(
+        string propId,
+        ParticleVfxPreset preset,
+        SceneTransform transform,
+        string? displayName = null)
+    {
+        var settings = ParticleEmitterSettings.FromPreset(preset);
+        var defaultName = preset switch
+        {
+            ParticleVfxPreset.Rain => "Rain VFX",
+            ParticleVfxPreset.Snow => "Snow VFX",
+            ParticleVfxPreset.Sparks => "Sparks VFX",
+            ParticleVfxPreset.FogSmokeCards => "Fog / Smoke VFX",
+            _ => "Dust Motes VFX"
+        };
+
+        return new SceneProp
+        {
+            PropId = propId,
+            DisplayName = displayName ?? defaultName,
+            Kind = ScenePropKind.ParticleEmitter,
+            Transform = transform,
+            Color = settings.StartColor,
+            ParticleEmitter = settings
         };
     }
 
@@ -464,6 +502,8 @@ public sealed record SceneProp
             errors.AddRange(LiquidSurface.Validate());
         if (Kind == ScenePropKind.LiquidCache && LiquidCache is not null)
             errors.AddRange(LiquidCache.Validate());
+        if (Kind == ScenePropKind.ParticleEmitter && ParticleEmitter is not null)
+            errors.AddRange(ParticleEmitter.Validate(PropId));
         if (Deformation is not null)
             errors.AddRange(Deformation.Validate(PropId));
 

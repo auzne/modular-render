@@ -277,6 +277,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     public event Action? ImportCharacterModelRequested;
     public event Action? ImportCharacterFolderRequested;
     public event Action<ScenePropKind>? AddPropRequested;
+    public event Action<ModularRender.Core.Physics.ParticleVfxPreset>? AddParticleEmitterRequested;
     public event Action? ImportPropModelRequested;
     public event Action? ImportSceneryModelRequested;
     public event Action? ImportPropFolderRequested;
@@ -1128,6 +1129,58 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
             _listBox.AddChild(card);
         }
+
+        (ModularRender.Core.Physics.ParticleVfxPreset Preset, string Name, string Desc)[] vfxPresets =
+        [
+            (ModularRender.Core.Physics.ParticleVfxPreset.Rain, Loc.T("particles.preset_rain"), Loc.T("particles.browser_desc_rain")),
+            (ModularRender.Core.Physics.ParticleVfxPreset.Snow, Loc.T("particles.preset_snow"), Loc.T("particles.browser_desc_snow")),
+            (ModularRender.Core.Physics.ParticleVfxPreset.DustMotes, Loc.T("particles.preset_dust"), Loc.T("particles.browser_desc_dust")),
+            (ModularRender.Core.Physics.ParticleVfxPreset.Sparks, Loc.T("particles.preset_sparks"), Loc.T("particles.browser_desc_sparks")),
+            (ModularRender.Core.Physics.ParticleVfxPreset.FogSmokeCards, Loc.T("particles.preset_fog"), Loc.T("particles.browser_desc_fog"))
+        ];
+
+        foreach (var (preset, name, desc) in vfxPresets)
+        {
+            if (!string.IsNullOrEmpty(query) &&
+                !name.Contains(query, StringComparison.OrdinalIgnoreCase) &&
+                !desc.Contains(query, StringComparison.OrdinalIgnoreCase) &&
+                !"particle vfx emitter".Contains(query, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var capturedPreset = preset;
+            var card = CreateCardShell();
+            card.GuiInput += @event =>
+            {
+                if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
+                {
+                    PreviewParticleEmitter(capturedPreset, name);
+                    card.AcceptEvent();
+                }
+            };
+
+            var vbox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Pass };
+            card.AddChild(vbox);
+
+            var top = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Pass };
+            vbox.AddChild(top);
+            top.AddChild(new Label { Text = name, SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
+
+            var addBtn = new Button { Text = Loc.T("browser.add_prop") };
+            addBtn.Pressed += () => AddParticleEmitterRequested?.Invoke(capturedPreset);
+            top.AddChild(addBtn);
+
+            vbox.AddChild(new Label
+            {
+                Text = desc,
+                AutowrapMode = TextServer.AutowrapMode.WordSmart,
+                ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel,
+                MouseFilter = MouseFilterEnum.Ignore
+            });
+
+            _listBox.AddChild(card);
+        }
     }
 
     private void PopulatePacksList(string query)
@@ -1780,6 +1833,23 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
         var previewHeight = Math.Clamp(localBounds.Size.Y * normScale, 0.35f, 1.8f);
         SetPreviewFraming(distance: 2.35f, targetY: previewHeight * 0.5f, heightY: (previewHeight * 0.5f) + 0.45f);
+    }
+
+    private void PreviewParticleEmitter(ModularRender.Core.Physics.ParticleVfxPreset preset, string displayName)
+    {
+        _selectedItemId = $"vfx:{preset}";
+        _previewCaption.Text = Loc.Format("browser.preview_prop_preset", displayName);
+        if (_isHeadless)
+            return;
+
+        ClearPreviewRig();
+        ClearPreviewProp();
+
+        var prop = SceneProp.CreateParticleEmitter("preview_vfx", preset, SceneTransform.Identity, displayName);
+        var holder = PropStageController.BuildPropPreviewNode(prop);
+        _previewStageRoot.AddChild(holder);
+        _previewPropNode = holder;
+        SetPreviewFraming(distance: 2.9f, targetY: 0.72f, heightY: 1.25f);
     }
 
     private void PreviewProp(ScenePropKind kind, string displayName)
