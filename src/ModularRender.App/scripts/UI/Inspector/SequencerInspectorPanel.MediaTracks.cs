@@ -90,6 +90,7 @@ public sealed partial class SequencerInspectorPanel
     private SpinBox _camDollyLookXSpin = null!;
     private SpinBox _camDollyLookYSpin = null!;
     private SpinBox _camDollyLookZSpin = null!;
+    private Button _saveShotPresetBtn = null!;
     private Button _deleteShotBtn = null!;
     private readonly List<string?> _camCharTrackIds = [];
 
@@ -283,6 +284,18 @@ public sealed partial class SequencerInspectorPanel
         _camDollyLookPtBox.AddChild(MakeRow("Look Z", _camDollyLookZSpin));
         _camDollyBox.AddChild(_camDollyLookPtBox);
         _camBox.AddChild(_camDollyBox);
+
+        _saveShotPresetBtn = new Button
+        {
+            Text = Loc.T("sequencer_inspector.save_shot_preset"),
+            TooltipText = Loc.T("sequencer_inspector.save_shot_preset_tooltip")
+        };
+        _saveShotPresetBtn.Pressed += () =>
+        {
+            if (_project is not null && _selection.ItemId is string shotId)
+                SaveCameraShotPresetRequested?.Invoke(shotId);
+        };
+        _camBox.AddChild(_saveShotPresetBtn);
 
         _deleteShotBtn = new Button { Text = Loc.T("sequencer_inspector.delete_cam_shot") };
         _deleteShotBtn.Pressed += () =>

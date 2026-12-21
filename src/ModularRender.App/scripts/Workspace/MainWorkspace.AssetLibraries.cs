@@ -1128,4 +1128,247 @@ public partial class MainWorkspace
                 }
             });
     }
+
+    // --- Reusable Scene Prefabs & Shot Presets (Step 6.8) ---
+
+    private void OpenSaveScenePrefabDialog(
+        ScenePrefabKind initialKind,
+        string? preferredShotId = null,
+        string? preferredCharacterTrackId = null)
+    {
+        _saveScenePrefabDialog?.OpenForProject(
+            _project,
+            initialKind,
+            preferredShotId: preferredShotId,
+            preferredCharacterTrackId: preferredCharacterTrackId ?? _activeCharacterTrackId);
+    }
+
+    private void OnScenePrefabSavedToLibrary(ScenePrefabDocument doc)
+    {
+        if (_userScenePrefabLibrary is null)
+            return;
+
+        try
+        {
+            var saved = _userScenePrefabLibrary.Upsert(doc);
+            _assetBrowserPanel?.Refresh();
+            _assetBrowserPanel?.SelectPrefabsTab();
+            var msg = Loc.Format("prefabs.status_saved", saved.Name);
+            SetStatus(msg, isError: false);
+            _notificationsPanel?.Push(NotificationLevel.Success, Loc.T("prefabs.notif_title"), msg);
+        }
+        catch (Exception ex)
+        {
+            SetStatus(Loc.Format("prefabs.status_save_failed", ex.Message), isError: true);
+        }
+    }
+
+    private void OnScenePrefabExportedToFile(ScenePrefabDocument doc, string outputPath)
+    {
+        try
+        {
+            doc.SaveToFile(outputPath);
+            var msg = Loc.Format("prefabs.status_exported", doc.Name, Path.GetFileName(outputPath));
+            SetStatus(msg, isError: false);
+            _notificationsPanel?.Push(
+                NotificationLevel.Success,
+                Loc.T("prefabs.notif_title"),
+                msg,
+                revealPath: Path.GetDirectoryName(outputPath));
+        }
+        catch (Exception ex)
+        {
+            SetStatus(Loc.Format("prefabs.status_export_failed", ex.Message), isError: true);
+        }
+    }
+
+    private void ApplyScenePrefab(ScenePrefabDocument prefab, ScenePrefabApplyMode mode)
+    {
+        if (RejectEditWhilePlaying())
+            return;
+
+        try
+        {
+            var plan = ScenePrefabApplier.BuildApplyPlan(
+                _project,
+                prefab,
+                new ScenePrefabApplyOptions
+                {
+                    Mode = mode,
+                    PlayheadTimeSeconds = _playbackTime,
+                    ActiveCharacterTrackId = _activeCharacterTrackId,
+                    FallbackCharacterAssetPath = "characters/humanoid_mannequin.glb",
+                    FallbackCharacterPackId = "builtin_starter"
+                });
+
+            if (plan.PrimaryCharacterTrackId is string charId)
+                _activeCharacterTrackId = charId;
+
+            _commandHistory.Execute(plan.Command, allowMerge: false);
+
+            // Sync active graph & timeline selection cleanly to the applied item
+            if (plan.PrimaryCharacterTrackId is string selCharId)
+            {
+                SwitchActiveGraph(selCharId, null);
+                _sequencerPanel?.SelectItem(new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: selCharId));
+            }
+            else if (plan.PrimaryShotId is string selShotId)
+            {
+                _pilotFreeOrbit = false;
+                UpdateCameraModeButton();
+                _sequencerPanel?.SetCameraFollowToggleVisual(true);
+                _sequencerPanel?.SelectItem(new SequencerSelection(SequencerSelectionKind.CameraShot, ItemId: selShotId));
+            }
+            else if (plan.PrimaryPropId is string selPropId)
+            {
+                _sequencerPanel?.SelectItem(new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: selPropId));
+            }
+            else if (plan.PrimaryLightId is string selLightId)
+            {
+                _sequencerPanel?.SelectItem(new SequencerSelection(SequencerSelectionKind.SceneLight, ItemId: selLightId));
+            }
+
+            if (plan.EnvironmentUpdated)
+                UpdateLookbookToolbarVisuals(_project.EnvironmentTrack.DefaultPreset);
+
+            var msg = Loc.Format("prefabs.status_applied", prefab.Name, prefab.BuildContentsSummary());
+            SetStatus(msg, isError: false);
+            _notificationsPanel?.Push(NotificationLevel.Success, Loc.T("prefabs.notif_title"), msg);
+        }
+        catch (Exception ex)
+        {
+            SetStatus(Loc.Format("prefabs.status_apply_failed", prefab.Name, ex.Message), isError: true);
+        }
+    }
+
+    private void PromptImportScenePrefab()
+    {
+        if (_importPrefabFileDialog is null)
+        {
+            _importPrefabFileDialog = new FileDialog
+            {
+                Title = Loc.T("prefabs.import_file_title"),
+                FileMode = FileDialog.FileModeEnum.OpenFile,
+                Access = FileDialog.AccessEnum.Filesystem,
+                UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
+                Exclusive = true,
+                Transient = true,
+                Filters = [$"*{ScenePrefabDocument.FileExtension} ; Modular Render Scene Prefabs"],
+                Size = new Vector2I(740, 480)
+            };
+            _importPrefabFileDialog.FileSelected += ImportScenePrefabFromFile;
+            AddChild(_importPrefabFileDialog);
+        }
+        else
+        {
+            _importPrefabFileDialog.UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true);
+        }
+
+        _importPrefabFileDialog.PopupCentered();
+    }
+
+    private void ImportScenePrefabFromFile(string filePath)
+    {
+        if (_userScenePrefabLibrary is null || string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+            return;
+
+        try
+        {
+            var imported = _userScenePrefabLibrary.ImportFromFile(filePath);
+            _assetBrowserPanel?.Refresh();
+            _assetBrowserPanel?.SelectPrefabsTab();
+            var msg = Loc.Format("prefabs.status_imported", imported.Name, Path.GetFileName(filePath));
+            SetStatus(msg, isError: false);
+            _notificationsPanel?.Push(NotificationLevel.Success, Loc.T("prefabs.notif_title"), msg);
+        }
+        catch (Exception ex)
+        {
+            SetStatus(Loc.Format("prefabs.status_import_failed", Path.GetFileName(filePath), ex.Message), isError: true);
+        }
+    }
+
+    private void PromptExportScenePrefab(ScenePrefabDocument prefab)
+    {
+        _pendingExportPrefab = prefab;
+        if (_exportPrefabFileDialog is null)
+        {
+            _exportPrefabFileDialog = new FileDialog
+            {
+                Title = Loc.T("prefabs.export_file_title"),
+                FileMode = FileDialog.FileModeEnum.SaveFile,
+                Access = FileDialog.AccessEnum.Filesystem,
+                UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
+                Exclusive = true,
+                Transient = true,
+                Filters = [$"*{ScenePrefabDocument.FileExtension} ; Modular Render Scene Prefabs"],
+                Size = new Vector2I(740, 480)
+            };
+            _exportPrefabFileDialog.FileSelected += path =>
+            {
+                if (_pendingExportPrefab is null)
+                    return;
+                var target = _pendingExportPrefab;
+                _pendingExportPrefab = null;
+                var normalized = path.EndsWith(ScenePrefabDocument.FileExtension, StringComparison.OrdinalIgnoreCase)
+                    ? path
+                    : $"{path}{ScenePrefabDocument.FileExtension}";
+                OnScenePrefabExportedToFile(target, normalized);
+            };
+            AddChild(_exportPrefabFileDialog);
+        }
+        else
+        {
+            _exportPrefabFileDialog.UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true);
+        }
+
+        var invalid = Path.GetInvalidFileNameChars();
+        var stemChars = prefab.Name.Trim().Select(c => Array.IndexOf(invalid, c) >= 0 || char.IsWhiteSpace(c) ? '_' : c).ToArray();
+        var stem = new string(stemChars).Trim('_');
+        _exportPrefabFileDialog.CurrentFile = (string.IsNullOrWhiteSpace(stem) ? "scene_prefab" : stem.ToLowerInvariant()) + ScenePrefabDocument.FileExtension;
+        _exportPrefabFileDialog.PopupCentered();
+    }
+
+    private void PromptRenameScenePrefab(ScenePrefabDocument prefab)
+    {
+        if (prefab.IsBuiltIn || _userScenePrefabLibrary is null)
+            return;
+
+        PromptTextDialog(
+            Loc.T("prefabs.rename_title"),
+            Loc.T("prefabs.rename_prompt"),
+            prefab.Name,
+            newName =>
+            {
+                if (_userScenePrefabLibrary.Rename(prefab.PrefabId, newName))
+                {
+                    _assetBrowserPanel?.Refresh();
+                    SetStatus(Loc.Format("prefabs.status_renamed", newName.Trim()), isError: false);
+                }
+            });
+    }
+
+    private void DuplicateScenePrefab(ScenePrefabDocument prefab)
+    {
+        if (_userScenePrefabLibrary is null)
+            return;
+
+        var copy = _userScenePrefabLibrary.Duplicate(prefab.PrefabId);
+        if (copy is not null)
+        {
+            _assetBrowserPanel?.Refresh();
+            SetStatus(Loc.Format("prefabs.status_duplicated", copy.Name), isError: false);
+        }
+    }
+
+    private void RemoveScenePrefab(ScenePrefabDocument prefab)
+    {
+        if (prefab.IsBuiltIn || _userScenePrefabLibrary is null)
+            return;
+
+        if (_userScenePrefabLibrary.Remove(prefab.PrefabId))
+        {
+            _assetBrowserPanel?.Refresh();
+            SetStatus(Loc.Format("prefabs.status_removed", prefab.Name), isError: false);
+        }
+    }
 }

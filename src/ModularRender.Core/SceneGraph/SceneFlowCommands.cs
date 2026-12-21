@@ -403,3 +403,37 @@ public sealed class ExpandBridgeCommand : IEditCommand
         _graph.AddLink(_originalLink);
     }
 }
+
+public sealed class ReplaceGraphSnapshotCommand : IEditCommand
+{
+    private readonly SceneFlowGraph _graph;
+    private readonly SceneFlowGraphSnapshot _newSnapshot;
+    private readonly string _description;
+    private SceneFlowGraphSnapshot? _previousSnapshot;
+
+    public ReplaceGraphSnapshotCommand(
+        SceneFlowGraph graph,
+        SceneFlowGraphSnapshot newSnapshot,
+        string? description = null)
+    {
+        _graph = graph ?? throw new ArgumentNullException(nameof(graph));
+        _newSnapshot = newSnapshot ?? throw new ArgumentNullException(nameof(newSnapshot));
+        _description = string.IsNullOrWhiteSpace(description)
+            ? $"Replace graph '{graph.GraphId}'"
+            : description.Trim();
+    }
+
+    public string Description => _description;
+
+    public void Execute()
+    {
+        var prev = _graph.ReplaceContentsFromSnapshot(_newSnapshot);
+        _previousSnapshot ??= prev;
+    }
+
+    public void Undo()
+    {
+        if (_previousSnapshot is not null)
+            _graph.ReplaceContentsFromSnapshot(_previousSnapshot);
+    }
+}

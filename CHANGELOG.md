@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Step 6.8 — Reusable Scene Prefabs & Shot Presets (`ScenePrefabModels`, `BuiltInScenePrefabs`, `UserScenePrefabLibrary`, `ScenePrefabApplier`, `SceneFlowGraph`, `SceneFlowCommands`, `SaveScenePrefabDialog`, `AssetBrowserPanel`, `SequencerInspectorPanel`, `MainWorkspace`, `en.json`, `pt-BR.json`, `ScenePrefabsTests`)**:
+  - Added pure-C# portable `.mrprefab.json` models (`ScenePrefabDocument`, `SceneLayoutPrefabPayload`, `ShotPresetPrefabPayload`, `CharacterPosePrefabPayload`) covering reusable **Scene Layout Bundles** (Environment/Lookbook + HDRI skybox, Custom Lights, Camera Shots, Props, Sceneries, Environment Shaders), **Camera Shot Presets** (Director Assist, Manual Keyframes, or 3D Dolly/Crane Path with optional Lookbook mood cue & lights), and **Character Pose Presets** (Scene Flow Graph/animation, facial expression/auto-blink/eye look-at, optional transform, hidden mesh parts, and physics settings).
+  - Added `SceneFlowGraph.ReplaceContentsFromSnapshot(...)` and reversible `ReplaceGraphSnapshotCommand` plus `ScenePrefabApplier` capturing prefabs from any `SceneProject` (including current 3D Viewport Camera fallback) and executing atomic single-step Undo/Redo `CompositeCommand` plans across **Merge**, **Replace Matching Sections**, **Insert at Playhead**, **Replace Camera Track**, **Apply to Active Character**, and **Spawn New Character** modes with collision-free ID allocation and automatic camera target remapping.
+  - Shipped **13 curated built-in Studio Prefabs** (`BuiltInScenePrefabs`: 5 Scene Layouts, 4 Shot Presets, 4 Character Pose Presets) alongside persistent cross-session storage (`UserScenePrefabLibrary` in `<config>/scene_prefabs.json`) with Rename, Duplicate, Export `.mrprefab.json`, Import, and window drag-and-drop support.
+  - Added a dedicated **Prefabs** tab to `AssetBrowserPanel` (kind filter pills, live 3D turntable previews for Pose & Layout prefabs, 1-click Apply/Replace/Insert/Spawn buttons, right-click management), the interactive **`SaveScenePrefabDialog`** (`File → Save Scene Prefab / Preset...` + **Save as Shot Preset...** / **Save as Pose Preset...** buttons in the Camera & Character Inspectors), 100% `en`/`pt-BR` localization parity, and 6 new unit tests (`ScenePrefabsTests`, `233` tests passing).
+
 ## [1.3.0] - 2026-12-21
 
 ### Added

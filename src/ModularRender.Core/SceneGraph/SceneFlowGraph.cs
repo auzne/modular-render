@@ -176,6 +176,48 @@ public sealed class SceneFlowGraph
         Links = _links.Values.OrderBy(l => l.LinkId, StringComparer.Ordinal).ToArray()
     };
 
+    /// <summary>
+    /// Atomically replaces all nodes, links, and the entry node of this graph from
+    /// <paramref name="snapshot"/> (keeping <see cref="GraphId"/> unchanged) and returns
+    /// the prior snapshot for reversible Undo/Redo.
+    /// </summary>
+    public SceneFlowGraphSnapshot ReplaceContentsFromSnapshot(SceneFlowGraphSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        var previous = ToSnapshot();
+        _nodes.Clear();
+        _links.Clear();
+        EntryNodeId = null;
+
+        try
+        {
+            foreach (var node in snapshot.Nodes)
+                AddNode(node);
+
+            foreach (var link in snapshot.Links)
+                AddLink(link);
+
+            if (snapshot.EntryNodeId is not null && _nodes.ContainsKey(snapshot.EntryNodeId))
+                SetEntryNode(snapshot.EntryNodeId);
+        }
+        catch
+        {
+            _nodes.Clear();
+            _links.Clear();
+            EntryNodeId = null;
+            foreach (var node in previous.Nodes)
+                AddNode(node);
+            foreach (var link in previous.Links)
+                AddLink(link);
+            if (previous.EntryNodeId is not null && _nodes.ContainsKey(previous.EntryNodeId))
+                SetEntryNode(previous.EntryNodeId);
+            throw;
+        }
+
+        return previous;
+    }
+
     public static SceneFlowGraph FromSnapshot(SceneFlowGraphSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);

@@ -88,6 +88,10 @@ public partial class MainWorkspace : Control
     private CharacterImportDialog? _characterImportDialog;
     private BoneRemapperDialog? _boneRemapperDialog;
     private MotionImportDialog? _motionImportDialog;
+    private SaveScenePrefabDialog? _saveScenePrefabDialog;
+    private FileDialog? _importPrefabFileDialog;
+    private FileDialog? _exportPrefabFileDialog;
+    private ScenePrefabDocument? _pendingExportPrefab;
     private NodeInspectorPanel? _inspectorPanel;
     private TimelineSequencerPanel? _sequencerPanel;
     private DiagnosticsDockPanel? _diagnosticsPanel;
@@ -99,6 +103,7 @@ public partial class MainWorkspace : Control
     private UserPropLibrary? _userPropLibrary;
     private UserPackLibrary? _userPackLibrary;
     private UserMotionLibrary? _userMotionLibrary;
+    private UserScenePrefabLibrary? _userScenePrefabLibrary;
     private AppSettingsStore? _appSettingsStore;
     private SubViewport? _sceneViewport;
     private ProjectLauncherOverlay? _launcherOverlay;

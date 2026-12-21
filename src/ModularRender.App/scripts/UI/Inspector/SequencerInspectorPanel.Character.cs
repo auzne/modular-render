@@ -92,6 +92,7 @@ public sealed partial class SequencerInspectorPanel
     private Button _addCharStateCueBtn = null!;
     private Button _addCharRagdollSpanBtn = null!;
     private Button _addCharLayerBtn = null!;
+    private Button _saveCharPosePresetBtn = null!;
     private Button _removeCharBtn = null!;
 
     // Character-to-Character Contact Physics section (Step 4.1)
@@ -850,6 +851,18 @@ public sealed partial class SequencerInspectorPanel
                 AddTimelineLayerRequested?.Invoke(tid);
         };
         _charBox.AddChild(_addCharLayerBtn);
+
+        _saveCharPosePresetBtn = new Button
+        {
+            Text = Loc.T("sequencer_inspector.save_pose_preset"),
+            TooltipText = Loc.T("sequencer_inspector.save_pose_preset_tooltip")
+        };
+        _saveCharPosePresetBtn.Pressed += () =>
+        {
+            if (_selection.TrackId is string tid)
+                SaveCharacterPosePresetRequested?.Invoke(tid);
+        };
+        _charBox.AddChild(_saveCharPosePresetBtn);
 
         _removeCharBtn = new Button { Text = Loc.T("sequencer_inspector.remove_char_track") };
         _removeCharBtn.Pressed += () =>

@@ -227,6 +227,7 @@ public partial class MainWorkspace
         _recentProjects = new RecentProjectsStore(ResolveConfigFilePath("recent_projects.json"));
         _userCharacterLibrary = new UserCharacterLibrary(ResolveConfigFilePath("imported_characters.json"));
         _userPropLibrary = new UserPropLibrary(ResolveConfigFilePath("imported_props.json"));
+        _userScenePrefabLibrary = new UserScenePrefabLibrary(ResolveConfigFilePath("scene_prefabs.json"));
 
         _sceneRenderer = new DeterministicSceneRenderer(
             this,
@@ -333,8 +334,15 @@ public partial class MainWorkspace
             window.FilesDropped += files =>
             {
                 var dirs = files.Where(Directory.Exists).ToArray();
+                var prefabFiles = files.Where(f => File.Exists(f) && ScenePrefabDocument.IsPrefabFilePath(f)).ToArray();
                 var mmdMotions = files.Where(f => File.Exists(f) && MmdMotionParser.IsMmdMotionOrPosePath(f)).ToArray();
-                var remaining = files.Where(f => !Directory.Exists(f) && !MmdMotionParser.IsMmdMotionOrPosePath(f)).ToArray();
+                var remaining = files.Where(f => !Directory.Exists(f) && !MmdMotionParser.IsMmdMotionOrPosePath(f) && !ScenePrefabDocument.IsPrefabFilePath(f)).ToArray();
+
+                if (prefabFiles.Length > 0)
+                {
+                    foreach (var pf in prefabFiles)
+                        ImportScenePrefabFromFile(pf);
+                }
 
                 if (dirs.Length == 1)
                 {
@@ -429,7 +437,8 @@ public partial class MainWorkspace
             _userPropLibrary,
             _userPackLibrary,
             _builtinPackIds,
-            _userMotionLibrary);
+            _userMotionLibrary,
+            _userScenePrefabLibrary);
         _assetBrowserPanel.ApplyCharacterToActiveRequested += ApplyCharacterModelToActiveTrack;
         _assetBrowserPanel.SpawnCharacterTrackRequested += asset => SpawnNewCharacterTrack(asset);
         _assetBrowserPanel.ApplyImportedCharacterRequested += record => ApplyImportedCharacterToActiveTrack(ToImportedSpec(record));
@@ -460,6 +469,13 @@ public partial class MainWorkspace
         _assetBrowserPanel.ImportPackRequested += () => _packageController?.PromptImportPack();
         _assetBrowserPanel.ImportPackFolderRequested += () => PromptImportDirectory(DirectoryImportScope.AnimationsAndPacks);
         _assetBrowserPanel.ImportMmdMotionRequested += PromptImportMmdMotion;
+        _assetBrowserPanel.ApplyScenePrefabRequested += ApplyScenePrefab;
+        _assetBrowserPanel.SaveScenePrefabRequested += () => OpenSaveScenePrefabDialog(ScenePrefabKind.SceneLayout);
+        _assetBrowserPanel.ImportScenePrefabRequested += PromptImportScenePrefab;
+        _assetBrowserPanel.ExportScenePrefabRequested += PromptExportScenePrefab;
+        _assetBrowserPanel.RenameScenePrefabRequested += PromptRenameScenePrefab;
+        _assetBrowserPanel.DuplicateScenePrefabRequested += DuplicateScenePrefab;
+        _assetBrowserPanel.RemoveScenePrefabRequested += RemoveScenePrefab;
         _graphController.SelectionChanged += _ => _assetBrowserPanel?.Refresh();
 
         _packCreatorDialog = new PackCreatorDialog(
@@ -497,6 +513,23 @@ public partial class MainWorkspace
         _motionImportDialog.MotionImported += OnMotionImportedFromTrimmer;
         AddChild(_motionImportDialog);
 
+        _saveScenePrefabDialog = new SaveScenePrefabDialog(
+            captureViewportCamera: () =>
+            {
+                var (pos, target, fov) = CaptureViewportCameraState();
+                return new CameraKeyframe
+                {
+                    LocalTimeSeconds = 0f,
+                    Position = pos,
+                    LookAtTarget = target,
+                    FovDegrees = fov
+                };
+            },
+            useNativeFileDialogs: () => _appSettingsStore?.Current.UseNativeFileDialogs ?? true);
+        _saveScenePrefabDialog.PrefabSavedToLibrary += OnScenePrefabSavedToLibrary;
+        _saveScenePrefabDialog.PrefabExportedToFile += OnScenePrefabExportedToFile;
+        AddChild(_saveScenePrefabDialog);
+
         _inspectorPanel = new NodeInspectorPanel(_animationLibrary, _graphController);
         _sequencerPanel = new TimelineSequencerPanel(
             _animationLibrary,
@@ -514,6 +547,10 @@ public partial class MainWorkspace
             _pathSplineViewport?.SetSelectedWaypoint(ownerKind, ownerId, pathId, wpIdx);
         };
         _sequencerPanel.InspectorPanel.RemapCharacterBonesRequested += PromptRemapCharacterTrackBones;
+        _sequencerPanel.InspectorPanel.SaveCameraShotPresetRequested += shotId =>
+            OpenSaveScenePrefabDialog(ScenePrefabKind.ShotPreset, preferredShotId: shotId);
+        _sequencerPanel.InspectorPanel.SaveCharacterPosePresetRequested += trackId =>
+            OpenSaveScenePrefabDialog(ScenePrefabKind.CharacterPosePreset, preferredCharacterTrackId: trackId);
         if (_pathSplineViewport is not null)
         {
             _pathSplineViewport.WaypointSelected += (ownerKind, ownerId, pathId, wpIdx) =>
@@ -911,6 +948,9 @@ public partial class MainWorkspace
         filePopup.AddItem(Loc.T("menu.file.import_mmd_motion"), 14);
         filePopup.AddItem(Loc.T("menu.file.import_folder"), 15);
         filePopup.AddSeparator();
+        filePopup.AddItem(Loc.T("menu.file.save_prefab"), 20);
+        filePopup.AddItem(Loc.T("menu.file.import_prefab"), 21);
+        filePopup.AddSeparator();
         filePopup.AddItem(Loc.T("menu.file.export"), 6);
         filePopup.AddItem(Loc.T("menu.file.export_cycles"), 17);
         filePopup.AddItem(Loc.T("menu.file.batch_render_queue"), 19);
@@ -981,6 +1021,12 @@ public partial class MainWorkspace
                     break;
                 case 19:
                     _batchRenderQueueDialog?.OpenDialog();
+                    break;
+                case 20:
+                    OpenSaveScenePrefabDialog(ScenePrefabKind.SceneLayout);
+                    break;
+                case 21:
+                    PromptImportScenePrefab();
                     break;
             }
         };

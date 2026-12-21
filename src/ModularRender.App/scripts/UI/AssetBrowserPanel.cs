@@ -30,7 +30,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         Animations = 0,
         Characters = 1,
         Props = 2,
-        Packs = 3
+        Packs = 3,
+        Prefabs = 4
     }
 
     private readonly CoreAnimationLibrary _library;
@@ -44,6 +45,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     private readonly UserPropLibrary? _userProps;
     private readonly UserPackLibrary? _userPacks;
     private readonly UserMotionLibrary? _userMotions;
+    private readonly UserScenePrefabLibrary? _userPrefabs;
     private readonly IReadOnlySet<string>? _builtinPackIds;
     private readonly PopupMenu _assetContextMenu;
     private readonly Dictionary<int, Action> _assetContextActions = [];
@@ -52,6 +54,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     private readonly Button _tabCharsBtn;
     private readonly Button _tabPropsBtn;
     private readonly Button _tabPacksBtn;
+    private readonly Button _tabPrefabsBtn;
     private readonly LineEdit _searchInput;
     private readonly OptionButton _packFilterOption;
     private readonly VBoxContainer _listBox;
@@ -61,6 +64,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     private readonly Camera3D _previewCamera;
 
     private BrowserCategory _activeCategory = BrowserCategory.Animations;
+    private ScenePrefabKind? _selectedPrefabKindFilter;
     private string _selectedPackFilter = string.Empty;
     private string? _selectedItemId;
     public IReadOnlyList<string> ActiveCharacterBodyTypes { get; set; } = [];
@@ -92,7 +96,8 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         UserPropLibrary? userProps = null,
         UserPackLibrary? userPacks = null,
         IReadOnlySet<string>? builtinPackIds = null,
-        UserMotionLibrary? userMotions = null)
+        UserMotionLibrary? userMotions = null,
+        UserScenePrefabLibrary? userPrefabs = null)
     {
         _library = library ?? throw new ArgumentNullException(nameof(library));
         _rigAdapter = rigAdapter ?? throw new ArgumentNullException(nameof(rigAdapter));
@@ -105,6 +110,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         _userProps = userProps;
         _userPacks = userPacks;
         _userMotions = userMotions;
+        _userPrefabs = userPrefabs;
         _builtinPackIds = builtinPackIds;
         _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
 
@@ -133,16 +139,19 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         _tabAnimsBtn = new Button { Text = Loc.T("browser.tab_animations"), ToggleMode = true, ButtonPressed = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _tabCharsBtn = new Button { Text = Loc.T("browser.tab_characters"), ToggleMode = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _tabPropsBtn = new Button { Text = Loc.T("browser.tab_props"), ToggleMode = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _tabPrefabsBtn = new Button { Text = Loc.T("browser.tab_prefabs"), ToggleMode = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _tabPacksBtn = new Button { Text = Loc.T("browser.tab_packs"), ToggleMode = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
 
         _tabAnimsBtn.Pressed += () => SetCategory(BrowserCategory.Animations);
         _tabCharsBtn.Pressed += () => SetCategory(BrowserCategory.Characters);
         _tabPropsBtn.Pressed += () => SetCategory(BrowserCategory.Props);
+        _tabPrefabsBtn.Pressed += () => SetCategory(BrowserCategory.Prefabs);
         _tabPacksBtn.Pressed += () => SetCategory(BrowserCategory.Packs);
 
         tabsRow.AddChild(_tabAnimsBtn);
         tabsRow.AddChild(_tabCharsBtn);
         tabsRow.AddChild(_tabPropsBtn);
+        tabsRow.AddChild(_tabPrefabsBtn);
         tabsRow.AddChild(_tabPacksBtn);
 
         // 2. Search & Pack filter bar (stacked full-width rows so pack names remain readable at all dock widths)
@@ -287,6 +296,15 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     public event Action? ImportPackRequested;
     public event Action? ImportPackFolderRequested;
     public event Action? ImportMmdMotionRequested;
+    public event Action<ScenePrefabDocument, ScenePrefabApplyMode>? ApplyScenePrefabRequested;
+    public event Action? SaveScenePrefabRequested;
+    public event Action? ImportScenePrefabRequested;
+    public event Action<ScenePrefabDocument>? ExportScenePrefabRequested;
+    public event Action<ScenePrefabDocument>? RenameScenePrefabRequested;
+    public event Action<ScenePrefabDocument>? DuplicateScenePrefabRequested;
+    public event Action<ScenePrefabDocument>? RemoveScenePrefabRequested;
+
+    public void SelectPrefabsTab() => SetCategory(BrowserCategory.Prefabs);
 
     public void SetPreviewMsaa(Godot.Viewport.Msaa msaa)
     {
@@ -377,7 +395,9 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         _tabAnimsBtn.ButtonPressed = category == BrowserCategory.Animations;
         _tabCharsBtn.ButtonPressed = category == BrowserCategory.Characters;
         _tabPropsBtn.ButtonPressed = category == BrowserCategory.Props;
+        _tabPrefabsBtn.ButtonPressed = category == BrowserCategory.Prefabs;
         _tabPacksBtn.ButtonPressed = category == BrowserCategory.Packs;
+        _packFilterOption.Visible = category != BrowserCategory.Prefabs;
         RebuildAssetList();
     }
 
@@ -423,6 +443,9 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 break;
             case BrowserCategory.Props:
                 PopulatePropsList(query);
+                break;
+            case BrowserCategory.Prefabs:
+                PopulatePrefabsList(query);
                 break;
             case BrowserCategory.Packs:
                 PopulatePacksList(query);
@@ -1290,6 +1313,329 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 _listBox.AddChild(card);
             }
         }
+    }
+
+    private void PopulatePrefabsList(string query)
+    {
+        var actionsRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        actionsRow.AddThemeConstantOverride("separation", 4);
+
+        var saveBtn = new Button
+        {
+            Text = Loc.T("browser.save_prefab_btn"),
+            TooltipText = Loc.T("browser.save_prefab_tooltip"),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        saveBtn.Pressed += () => SaveScenePrefabRequested?.Invoke();
+        actionsRow.AddChild(saveBtn);
+
+        var importBtn = new Button
+        {
+            Text = Loc.T("browser.import_prefab_btn"),
+            TooltipText = Loc.T("browser.import_prefab_tooltip"),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        importBtn.Pressed += () => ImportScenePrefabRequested?.Invoke();
+        actionsRow.AddChild(importBtn);
+        _listBox.AddChild(actionsRow);
+
+        var filterRow = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        AddPrefabKindFilterButton(filterRow, null, Loc.T("browser.prefab_filter_all"));
+        AddPrefabKindFilterButton(filterRow, ScenePrefabKind.SceneLayout, Loc.T("browser.prefab_filter_layouts"));
+        AddPrefabKindFilterButton(filterRow, ScenePrefabKind.ShotPreset, Loc.T("browser.prefab_filter_shots"));
+        AddPrefabKindFilterButton(filterRow, ScenePrefabKind.CharacterPosePreset, Loc.T("browser.prefab_filter_poses"));
+        _listBox.AddChild(filterRow);
+
+        var shownAny = false;
+
+        // 1. User-saved prefabs
+        if (_userPrefabs is not null && _userPrefabs.Entries.Count > 0)
+        {
+            var matchingUser = _userPrefabs.Entries
+                .Where(p => MatchesPrefabFilter(p, query))
+                .ToArray();
+
+            if (matchingUser.Length > 0)
+            {
+                shownAny = true;
+                _listBox.AddChild(new Label
+                {
+                    Text = Loc.Format("browser.user_prefabs_header", matchingUser.Length),
+                    ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
+                });
+
+                foreach (var prefab in matchingUser)
+                    _listBox.AddChild(CreatePrefabCard(prefab));
+            }
+        }
+
+        // 2. Built-in studio prefabs
+        var matchingBuiltins = BuiltInScenePrefabs.All
+            .Where(p => MatchesPrefabFilter(p, query))
+            .ToArray();
+
+        if (matchingBuiltins.Length > 0)
+        {
+            shownAny = true;
+            _listBox.AddChild(new Label
+            {
+                Text = Loc.Format("browser.builtin_prefabs_header", matchingBuiltins.Length),
+                ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
+            });
+
+            foreach (var prefab in matchingBuiltins)
+                _listBox.AddChild(CreatePrefabCard(prefab));
+        }
+
+        if (!shownAny)
+        {
+            _listBox.AddChild(new Label
+            {
+                Text = Loc.T("browser.no_matches"),
+                ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel
+            });
+        }
+    }
+
+    private void AddPrefabKindFilterButton(Control parent, ScenePrefabKind? kind, string label)
+    {
+        var btn = new Button
+        {
+            Text = label,
+            ToggleMode = true,
+            ButtonPressed = _selectedPrefabKindFilter == kind,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        btn.Pressed += () =>
+        {
+            _selectedPrefabKindFilter = kind;
+            RebuildAssetList();
+        };
+        parent.AddChild(btn);
+    }
+
+    private bool MatchesPrefabFilter(ScenePrefabDocument prefab, string query)
+    {
+        if (_selectedPrefabKindFilter is ScenePrefabKind requiredKind && prefab.Kind != requiredKind)
+            return false;
+
+        if (string.IsNullOrEmpty(query))
+            return true;
+
+        return prefab.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+               (prefab.Description?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+               (prefab.Category?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+               prefab.Tags.Any(t => t.Contains(query, StringComparison.OrdinalIgnoreCase)) ||
+               prefab.BuildContentsSummary().Contains(query, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private PanelContainer CreatePrefabCard(ScenePrefabDocument prefab)
+    {
+        var captured = prefab;
+        var card = CreateCardShell();
+        card.TooltipText = string.IsNullOrWhiteSpace(prefab.Description)
+            ? prefab.BuildContentsSummary()
+            : $"{prefab.Description}\n\n{prefab.BuildContentsSummary()}";
+
+        card.GuiInput += @event =>
+        {
+            if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
+            {
+                PreviewScenePrefab(captured);
+                card.AcceptEvent();
+            }
+            else if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
+            {
+                ShowPrefabContextMenu(captured);
+                card.AcceptEvent();
+            }
+        };
+
+        var vbox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        vbox.AddThemeConstantOverride("separation", 3);
+        card.AddChild(vbox);
+
+        var top = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        top.AddThemeConstantOverride("separation", 4);
+        vbox.AddChild(top);
+
+        var kindTag = prefab.Kind switch
+        {
+            ScenePrefabKind.SceneLayout => Loc.T("browser.prefab_badge_layout"),
+            ScenePrefabKind.ShotPreset => Loc.T("browser.prefab_badge_shot"),
+            _ => Loc.T("browser.prefab_badge_pose")
+        };
+
+        top.AddChild(new Label
+        {
+            Text = $"[{kindTag}] {prefab.Name}",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        });
+
+        switch (prefab.Kind)
+        {
+            case ScenePrefabKind.SceneLayout:
+            {
+                var mergeBtn = new Button
+                {
+                    Text = Loc.T("browser.prefab_apply_btn"),
+                    TooltipText = Loc.T("browser.prefab_apply_layout_tooltip")
+                };
+                mergeBtn.Pressed += () => ApplyScenePrefabRequested?.Invoke(captured, ScenePrefabApplyMode.Merge);
+                top.AddChild(mergeBtn);
+
+                var replaceBtn = new Button
+                {
+                    Text = Loc.T("browser.prefab_replace_btn"),
+                    TooltipText = Loc.T("browser.prefab_replace_layout_tooltip")
+                };
+                replaceBtn.Pressed += () => ApplyScenePrefabRequested?.Invoke(captured, ScenePrefabApplyMode.ReplaceMatchingSections);
+                top.AddChild(replaceBtn);
+                break;
+            }
+            case ScenePrefabKind.ShotPreset:
+            {
+                var insertBtn = new Button
+                {
+                    Text = Loc.T("browser.prefab_insert_shot_btn"),
+                    TooltipText = Loc.T("browser.prefab_insert_shot_tooltip")
+                };
+                insertBtn.Pressed += () => ApplyScenePrefabRequested?.Invoke(captured, ScenePrefabApplyMode.InsertAtPlayhead);
+                top.AddChild(insertBtn);
+
+                var replaceBtn = new Button
+                {
+                    Text = Loc.T("browser.prefab_replace_btn"),
+                    TooltipText = Loc.T("browser.prefab_replace_shot_tooltip")
+                };
+                replaceBtn.Pressed += () => ApplyScenePrefabRequested?.Invoke(captured, ScenePrefabApplyMode.ReplaceCameraTrack);
+                top.AddChild(replaceBtn);
+                break;
+            }
+            case ScenePrefabKind.CharacterPosePreset:
+            {
+                var applyBtn = new Button
+                {
+                    Text = Loc.T("browser.prefab_apply_btn"),
+                    TooltipText = Loc.T("browser.prefab_apply_pose_tooltip")
+                };
+                applyBtn.Pressed += () => ApplyScenePrefabRequested?.Invoke(captured, ScenePrefabApplyMode.ApplyToActiveCharacter);
+                top.AddChild(applyBtn);
+
+                var spawnBtn = new Button
+                {
+                    Text = Loc.T("browser.prefab_spawn_pose_btn"),
+                    TooltipText = Loc.T("browser.prefab_spawn_pose_tooltip")
+                };
+                spawnBtn.Pressed += () => ApplyScenePrefabRequested?.Invoke(captured, ScenePrefabApplyMode.SpawnNewCharacter);
+                top.AddChild(spawnBtn);
+                break;
+            }
+        }
+
+        if (!prefab.IsBuiltIn)
+        {
+            var removeBtn = new Button
+            {
+                Text = "x",
+                TooltipText = Loc.T("browser.remove_prefab_tooltip")
+            };
+            removeBtn.Pressed += () => RemoveScenePrefabRequested?.Invoke(captured);
+            top.AddChild(removeBtn);
+        }
+
+        var metaParts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(prefab.Category))
+            metaParts.Add(prefab.Category);
+        metaParts.Add(prefab.BuildContentsSummary());
+        vbox.AddChild(new Label
+        {
+            Text = string.Join(" • ", metaParts),
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
+        });
+
+        return card;
+    }
+
+    private void ShowPrefabContextMenu(ScenePrefabDocument prefab)
+    {
+        _assetContextMenu.Clear();
+        _assetContextActions.Clear();
+
+        if (!prefab.IsBuiltIn)
+        {
+            _assetContextMenu.AddItem(Loc.T("browser.ctx_rename"), 1);
+            _assetContextActions[1] = () => RenameScenePrefabRequested?.Invoke(prefab);
+        }
+
+        _assetContextMenu.AddItem(Loc.T("browser.ctx_duplicate_prefab"), 2);
+        _assetContextActions[2] = () => DuplicateScenePrefabRequested?.Invoke(prefab);
+
+        _assetContextMenu.AddItem(Loc.T("browser.ctx_export_prefab"), 3);
+        _assetContextActions[3] = () => ExportScenePrefabRequested?.Invoke(prefab);
+
+        if (!prefab.IsBuiltIn)
+        {
+            _assetContextMenu.AddSeparator();
+            _assetContextMenu.AddItem(Loc.T("browser.ctx_remove"), 4);
+            _assetContextActions[4] = () => RemoveScenePrefabRequested?.Invoke(prefab);
+        }
+
+        WorkspaceContextMenuHelper.ShowAtCursor(_assetContextMenu, this);
+    }
+
+    private void PreviewScenePrefab(ScenePrefabDocument prefab)
+    {
+        _selectedItemId = prefab.PrefabId;
+        _previewCaption.Text = Loc.Format("browser.preview_prefab", prefab.Name, prefab.BuildContentsSummary());
+        if (_isHeadless)
+            return;
+
+        if (prefab.Kind == ScenePrefabKind.CharacterPosePreset &&
+            prefab.CharacterPose?.PrimaryAnimationId is string animId &&
+            _library.TryGetAnimation(animId, out var anim) &&
+            anim is not null)
+        {
+            PreviewAnimation(anim);
+            _previewCaption.Text = Loc.Format("browser.preview_prefab", prefab.Name, prefab.BuildContentsSummary());
+            return;
+        }
+
+        if (prefab.Kind == ScenePrefabKind.SceneLayout &&
+            prefab.SceneLayout is { IncludeProps: true, Props.Count: > 0 } layout)
+        {
+            var firstProp = layout.Props[0];
+            if (firstProp.Kind == ScenePropKind.CustomMesh &&
+                !string.IsNullOrWhiteSpace(firstProp.CustomAssetPath) &&
+                File.Exists(firstProp.CustomAssetPath))
+            {
+                PreviewImportedProp(new ImportedPropRecord
+                {
+                    Id = firstProp.PropId,
+                    DisplayName = firstProp.DisplayName,
+                    FilePath = firstProp.CustomAssetPath
+                });
+            }
+            else if (firstProp.Kind != ScenePropKind.LiquidCache)
+            {
+                PreviewProp(firstProp.Kind, firstProp.DisplayName);
+            }
+            else
+            {
+                ClearPreviewRig();
+                ClearPreviewProp();
+            }
+
+            _previewCaption.Text = Loc.Format("browser.preview_prefab", prefab.Name, prefab.BuildContentsSummary());
+            return;
+        }
+
+        ClearPreviewRig();
+        ClearPreviewProp();
     }
 
     private void PreviewAnimation(ModularAnimation anim)
