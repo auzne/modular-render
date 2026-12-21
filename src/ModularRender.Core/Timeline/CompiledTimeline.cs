@@ -5,6 +5,7 @@ using ModularRender.Core.Abstractions;
 using ModularRender.Core.Animations;
 using ModularRender.Core.Audio;
 using ModularRender.Core.Compiler;
+using ModularRender.Core.Export;
 using ModularRender.Core.Graph;
 using ModularRender.Core.Interactions;
 using ModularRender.Core.Packs;
@@ -632,7 +633,8 @@ public sealed record CompiledTimeline
     public TimelineEvaluationSample Evaluate(
         float timeSeconds,
         IReadOnlyDictionary<string, CharacterBoneAnchors>? liveBoneAnchors = null,
-        ILipSyncDataProvider? lipSyncProvider = null)
+        ILipSyncDataProvider? lipSyncProvider = null,
+        CameraRenderOverride? cameraOverride = null)
     {
         var clampedTime = TotalDuration > 0f ? Math.Clamp(timeSeconds, 0f, TotalDuration) : 0f;
         var frameIndex = (int)MathF.Floor((clampedTime * FrameRate) + 1e-4f);
@@ -696,7 +698,7 @@ public sealed record CompiledTimeline
         // post-sync world continuity, and hand Contact IK handoff).
         var activeSyncPairs = ApplyMultiCharacterSyncAt(clampedTime, charList, charById, propsById);
 
-        var camera = EvaluateCameraAt(clampedTime, charList, charById, liveBoneAnchors, propsById);
+        var camera = EvaluateCameraAt(clampedTime, charList, charById, liveBoneAnchors, propsById, cameraOverride);
         var environment = EvaluateEnvironmentAt(clampedTime);
 
         var evaluatedLights = new List<EvaluatedSceneLightState>(Lights.Count);
@@ -1131,9 +1133,53 @@ public sealed record CompiledTimeline
         List<EvaluatedCharacterState> charList,
         Dictionary<string, EvaluatedCharacterState> charById,
         IReadOnlyDictionary<string, CharacterBoneAnchors>? liveBoneAnchors,
-        IReadOnlyDictionary<string, SceneProp>? propsById)
+        IReadOnlyDictionary<string, SceneProp>? propsById,
+        CameraRenderOverride? cameraOverride = null)
     {
-        var activeShot = SelectActiveCameraShot(timeSeconds);
+        if (cameraOverride is { HasOverride: true })
+        {
+            if (cameraOverride.FixedPosition is SceneVec3 fixedPos && cameraOverride.FixedTarget is SceneVec3 fixedTarget)
+            {
+                return new EvaluatedCameraState
+                {
+                    IsTrackEnabled = true,
+                    HasActiveShot = true,
+                    ActiveShotId = "override_fixed_camera",
+                    Preset = DirectorShotPreset.ManualKeyframes,
+                    Position = fixedPos,
+                    LookAtTarget = fixedTarget,
+                    FovDegrees = cameraOverride.FixedFovDegrees ?? 50f
+                };
+            }
+        }
+
+        CameraShot? activeShot = null;
+        var forceTrackEnabled = false;
+        if (cameraOverride is { HasOverride: true })
+        {
+            if (!string.IsNullOrWhiteSpace(cameraOverride.ShotId))
+            {
+                activeShot = CameraTrack.Shots.FirstOrDefault(
+                    s => string.Equals(s.ShotId, cameraOverride.ShotId, StringComparison.Ordinal));
+                if (activeShot is not null)
+                    forceTrackEnabled = true;
+            }
+            else if (cameraOverride.DirectorPreset is DirectorShotPreset preset)
+            {
+                activeShot = new CameraShot
+                {
+                    ShotId = $"override_{preset}",
+                    Label = CameraShot.GetPresetDisplayName(preset),
+                    StartTime = 0f,
+                    DurationSeconds = MathF.Max(0.1f, TotalDuration),
+                    Preset = preset,
+                    TargetCharacterTrackId = cameraOverride.TargetCharacterTrackId
+                };
+                forceTrackEnabled = true;
+            }
+        }
+
+        activeShot ??= SelectActiveCameraShot(timeSeconds);
         if (activeShot is null)
         {
             return new EvaluatedCameraState
@@ -1167,7 +1213,7 @@ public sealed record CompiledTimeline
             timeSeconds,
             targetAnchors,
             historicalSampler,
-            isTrackEnabled: CameraTrack.Enabled,
+            isTrackEnabled: forceTrackEnabled || CameraTrack.Enabled,
             discontinuityBoundaryTime: discontinuityBoundaryTime);
     }
 

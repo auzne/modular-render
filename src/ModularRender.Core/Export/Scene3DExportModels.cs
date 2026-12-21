@@ -109,6 +109,11 @@ public sealed record Scene3DExportSettings
     public LookbookPresetId? LookbookOverride { get; init; }
 
     /// <summary>
+    /// Optional camera shot/preset/pose override applied during scene sampling (used by Step 6.7 Batch Render Queue).
+    /// </summary>
+    public CameraRenderOverride? CameraOverride { get; init; }
+
+    /// <summary>
     /// Optional path to a Blender executable used when <see cref="Backend"/> is <see cref="Scene3DExportBackend.BlenderCli"/>.
     /// </summary>
     public string? BlenderExecutablePath { get; init; }

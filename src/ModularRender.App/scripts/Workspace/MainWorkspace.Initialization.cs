@@ -7,6 +7,7 @@ using ModularRender.App.Rigging;
 using ModularRender.App.UI;
 using ModularRender.App.Viewport;
 using ModularRender.Core.Audio;
+using ModularRender.Core.Export;
 using ModularRender.Core.Graph;
 using ModularRender.Core.Packaging;
 using ModularRender.Core.Packs;
@@ -265,6 +266,18 @@ public partial class MainWorkspace
             OnExportRenderFinished,
             _cyclesRenderer);
         _exportDialog.EnableSettingsPersistence(ResolveConfigFilePath("export_settings.json"));
+        _exportDialog.AddToBatchQueueRequested += settings =>
+        {
+            var job = new BatchRenderJob
+            {
+                JobId = $"job_{Guid.NewGuid():N}"[..16],
+                Name = string.IsNullOrWhiteSpace(_project.Name) ? "Render Job" : _project.Name,
+                Enabled = true,
+                SourceKind = BatchRenderJobSourceKind.CurrentProject,
+                Settings = settings
+            };
+            _batchRenderQueueDialog?.AddJobAndOpen(job);
+        };
         AddChild(_exportDialog);
         _export3DDialog = new Export3DSceneDialog(
             _scene3DExporter,
@@ -283,6 +296,27 @@ public partial class MainWorkspace
             _builtinPackIds,
             getCurrentProject: () => _project,
             getSelectedAnimation: GetSelectedNodeAnimation);
+
+        _batchRenderRunner = new BatchRenderQueueRunner(
+            _sceneRenderer,
+            _cyclesRenderer,
+            () => _compiledTimeline,
+            path => _packageController.OpenProjectFromPath(path),
+            CaptureWorkspaceSnapshotForBatch,
+            RestoreWorkspaceSnapshotAfterBatch,
+            () => _appSettingsStore?.Current.FfmpegExecutablePath,
+            () => _appSettingsStore?.Current.BlenderExecutablePath);
+        _batchRenderQueueDialog = new BatchRenderQueueDialog(
+            _batchRenderRunner,
+            () => _project,
+            () => _compiledTimeline,
+            CaptureViewportCameraState,
+            () => _exportDialog.BuildCurrentSettingsSnapshot(),
+            SetStatus,
+            () => ApplyPlaybackTime(_playbackTime),
+            isRendering => _isRenderingExport = isRendering,
+            OnBatchRenderFinished);
+        AddChild(_batchRenderQueueDialog);
         _packageController.StatusReported += OnPackageStatusReported;
         _packageController.LibraryPacksUpdated += OnLibraryPacksUpdated;
         _packageController.PackArchiveImported += RememberImportedPackArchive;
@@ -879,6 +913,7 @@ public partial class MainWorkspace
         filePopup.AddSeparator();
         filePopup.AddItem(Loc.T("menu.file.export"), 6);
         filePopup.AddItem(Loc.T("menu.file.export_cycles"), 17);
+        filePopup.AddItem(Loc.T("menu.file.batch_render_queue"), 19);
         filePopup.AddItem(Loc.T("menu.file.export_3d"), 16);
         filePopup.AddSeparator();
         filePopup.AddItem(Loc.T("menu.file.settings"), 11);
@@ -943,6 +978,9 @@ public partial class MainWorkspace
                     break;
                 case 18:
                     PromptImportLiquidCache();
+                    break;
+                case 19:
+                    _batchRenderQueueDialog?.OpenDialog();
                     break;
             }
         };
@@ -1685,6 +1723,7 @@ public partial class MainWorkspace
 
         _exportDialog?.ApplyAppSettings(settings);
         _export3DDialog?.ApplyAppSettings(settings);
+        _batchRenderQueueDialog?.ApplyAppSettings(settings);
         Loc.SetLocale(settings.LocaleCode);
 
         if (!string.Equals(WorkspaceThemeManager.CurrentThemeId, settings.ThemeId, StringComparison.OrdinalIgnoreCase))

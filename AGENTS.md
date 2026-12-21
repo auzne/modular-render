@@ -22,12 +22,13 @@ Use the `.memory-bank/` directory in this repository to record and recall projec
 8. Compatibility policy (`v1.0.0+`): enforce backward compatibility across `.mrender` projects, `.mrpack`/`.mranim` animation packs, settings, and CLI contracts within the same MAJOR version by default (MAJOR version bumps such as `v1.x` → `v2.0.0` do not need to remain compatible with earlier major versions); whenever a proposed change would break compatibility, explicitly alert the user and ask for confirmation before proceeding.
 
 ## Model Selection Guidance (Advise-Only, Token-Conscious)
-Do not automatically escalate subagent model tiers on your own. Always use **`Gemini 4 Neon (High)`** by default for all normal engineering work, including multi-file features, full batches, steps, and phases. Only recommend switching to **`Gemini 4 Carbon`** (via `/model`) for **singular, narrowly-scoped specific tasks** that genuinely require the extra reasoning/processing:
+Do not automatically escalate subagent model tiers on your own. Recommend switching models (via `/model`) based on the task complexity:
 
-- **Default Model — `Gemini 4 Neon (High)`**: Always use for general development—features, UI/state synchronization, packaging/serialization, refactoring, unit tests, documentation, typical bug fixes, and whole batches/steps/phases.
-- **`Gemini 4 Carbon` (`Medium` or `High`) — Singular Specific Sub-Tasks Only**: Recommend **only** for one small, isolated, high-complexity sub-task where `Neon (High)` is genuinely likely to struggle (e.g., a single novel 3D math/IK/SpringBone solver function, one isolated subtle concurrency/timing bug, or one specific C++ GDExtension / native codec bridge routine). **Never** suggest `Carbon` for a whole batch, step, or phase.
+- **`Gemini Helium` (`Medium` or `High`)**: Use for straightforward, low-complexity work such as documentation/changelog updates, small config tweaks, minor text or formatting edits, simple single-file fixes, and routine lookups or summaries.
+- **`Gemini Neon` (`High`) (Default)**: Use for general development—multi-file features, UI/state synchronization, packaging/serialization, refactoring, unit tests, typical and moderately complex bug fixes, and whole batches/steps/phases.
+- **`Gemini Carbon` (`Medium` or `High`) — Singular Specific Sub-Tasks Only**: Recommend **only** for one small, isolated, high-complexity sub-task where `Neon` is genuinely likely to struggle (e.g., a single novel 3D math/IK/SpringBone solver function, one isolated subtle concurrency/timing bug, or one specific C++ GDExtension / native codec bridge routine). **Never** suggest `Carbon` for a whole batch, step, or phase.
 
 ### When to Advise
-1. Always stay on **`Gemini 4 Neon (High)`** unless a single specific sub-task truly requires `Gemini 4 Carbon`; when advising, name the exact narrow sub-task and **effort level (`Medium` or `High`)** before writing code for it.
-2. Avoid repeating the recommendation once the user is already on the requested model or has chosen to stay on `Neon (High)`.
-3. Immediately after that single `Carbon`-level sub-task finishes, remind the user to switch back to **`Gemini 4 Neon (High)`** before continuing to the next task.
+1. Recommend the tier that fits the upcoming task (`Helium` for simpler tasks, `Neon` as the default for usual and complex work, `Carbon` only for a narrow sub-task that genuinely needs extra processing power); when advising a switch, name the task and **effort level (`Medium` or `High`)** before writing code for it.
+2. Avoid repeating the recommendation once the user is already on the requested model or has chosen to stay on their current model.
+3. Immediately after a single `Carbon`-level sub-task finishes, remind the user to switch back to **`Gemini Neon` (`High`)** (or **`Gemini Helium`** if the next task is simple) before continuing.

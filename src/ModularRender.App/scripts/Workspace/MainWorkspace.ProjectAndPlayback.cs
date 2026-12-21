@@ -43,6 +43,68 @@ public partial class MainWorkspace
             isError ? "PKG_ERR" : "PKG");
     }
 
+    private sealed record BatchWorkspaceSnapshot(
+        string ProjectJson,
+        string? CurrentProjectPath,
+        bool WasDirty,
+        float PlaybackTime);
+
+    private object CaptureWorkspaceSnapshotForBatch()
+    {
+        return new BatchWorkspaceSnapshot(
+            _project.ToJson(),
+            _packageController?.CurrentProjectPath,
+            _isProjectDirty,
+            _playbackTime);
+    }
+
+    private void RestoreWorkspaceSnapshotAfterBatch(object? rawSnapshot)
+    {
+        if (rawSnapshot is not BatchWorkspaceSnapshot snap)
+            return;
+
+        try
+        {
+            var restored = SceneProject.FromJson(snap.ProjectJson);
+            LoadSceneProject(restored, emitStartupLogs: false);
+            if (!string.IsNullOrWhiteSpace(snap.CurrentProjectPath))
+                _packageController?.SetCurrentProjectPath(snap.CurrentProjectPath);
+            else
+                _packageController?.ClearCurrentProjectPath();
+            _isProjectDirty = snap.WasDirty;
+            _playbackTime = snap.PlaybackTime;
+            ApplyPlaybackTime(_playbackTime);
+            UpdateWindowTitle();
+        }
+        catch (Exception ex)
+        {
+            GD.PushWarning($"Failed to restore workspace after batch render: {ex.Message}");
+        }
+    }
+
+    private void OnBatchRenderFinished(BatchRenderRunSummary summary)
+    {
+        var msg = Loc.Format(
+            "batch_queue.finished_summary",
+            summary.SucceededCount,
+            summary.TotalEnabledJobs,
+            summary.FailedCount,
+            summary.CancelledCount + summary.SkippedCount,
+            $"{summary.TotalElapsedSeconds:0.1}");
+
+        var level = summary.FailedCount > 0
+            ? NotificationLevel.Error
+            : summary.CancelledCount > 0
+                ? NotificationLevel.Warning
+                : NotificationLevel.Success;
+
+        _notificationsPanel?.Push(
+            level,
+            Loc.T("batch_queue.title"),
+            msg,
+            revealPath: summary.FirstOutputDirectory);
+    }
+
     private void OnExportRenderFinished(RenderJobResult result)
     {
         if (result.Succeeded)
@@ -1189,6 +1251,77 @@ public partial class MainWorkspace
         var sidecarSuffix = !string.IsNullOrWhiteSpace(result.SidecarPath) ? $" (+ sidecar: {result.SidecarPath})" : string.Empty;
         GD.Print($"CLI 3D export complete: {result.FramesExported} frame(s) in {result.ElapsedSeconds:0.00}s -> {result.OutputPath}{sidecarSuffix}");
         GetTree().Quit(0);
+    }
+
+    private async void RunCliBatchRenderAndQuit(CliBatchRenderParseResult parsed)
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        if (!parsed.IsValid || parsed.Request is null)
+        {
+            foreach (var err in parsed.Errors)
+                GD.PushError($"CLI --render-batch argument error: {err}");
+            GetTree().Quit(2);
+            return;
+        }
+
+        if (_batchRenderRunner is null)
+        {
+            GD.PushError("CLI --render-batch aborted: batch render runner failed to initialize.");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var req = parsed.Request;
+        if (!File.Exists(req.QueueFilePath))
+        {
+            GD.PushError($"CLI --render-batch failed: queue file not found '{req.QueueFilePath}'.");
+            GetTree().Quit(1);
+            return;
+        }
+
+        BatchRenderQueueDocument doc;
+        try
+        {
+            doc = BatchRenderQueueDocument.LoadFromFile(req.QueueFilePath);
+        }
+        catch (Exception ex)
+        {
+            GD.PushError($"CLI --render-batch failed to parse queue '{req.QueueFilePath}': {ex.Message}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var jobs = doc.Jobs.Select(j =>
+        {
+            var s = j.Settings;
+            if (!string.IsNullOrWhiteSpace(req.FfmpegExecutablePath))
+                s = s with { FfmpegExecutablePath = req.FfmpegExecutablePath };
+            if (!string.IsNullOrWhiteSpace(req.BlenderExecutablePath) && s.RenderEngine == RenderEngineKind.BlenderCycles)
+            {
+                var c = s.CyclesSettings ?? new CyclesRenderSettings();
+                s = s with { CyclesSettings = c with { BlenderExecutablePath = req.BlenderExecutablePath } };
+            }
+
+            return j with { Settings = s };
+        }).ToArray();
+
+        var stopOnError = req.StopOnErrorOverride ?? doc.StopOnError;
+        GD.Print($"CLI batch render starting: '{req.QueueFilePath}' ({jobs.Count(j => j.Enabled)} enabled job(s), stopOnError={stopOnError}).");
+
+        var summary = await _batchRenderRunner.RunAsync(
+            jobs,
+            stopOnError,
+            onProgress: p =>
+            {
+                if (p.JobStatus != BatchRenderJobStatus.Running || p.JobPercent <= 1.0 || p.JobPercent >= 99.9)
+                    GD.Print($"CLI batch [{p.ActiveEnabledOrder}/{p.TotalEnabledJobs}] {p.JobName}: {p.JobStatus} — {p.Message}");
+            });
+
+        GD.Print(
+            $"CLI batch render complete: {summary.SucceededCount}/{summary.TotalEnabledJobs} succeeded, " +
+            $"{summary.FailedCount} failed, {summary.CancelledCount + summary.SkippedCount} skipped/cancelled in {summary.TotalElapsedSeconds:0.2}s.");
+        GetTree().Quit(summary.FailedCount > 0 ? 1 : 0);
     }
 
     private SceneProject CreateEmptySceneProject()

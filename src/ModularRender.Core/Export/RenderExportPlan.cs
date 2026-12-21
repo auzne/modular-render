@@ -39,6 +39,52 @@ public readonly record struct RenderFrameStep(
     float TimeSeconds);
 
 /// <summary>
+/// Optional camera angle override for single or batch renders: locks rendering to a specific
+/// <see cref="CameraShot"/> ID, a synthesized <see cref="DirectorShotPreset"/> angle, or a
+/// fixed world camera pose (captured from the 3D Viewport).
+/// </summary>
+public sealed record CameraRenderOverride
+{
+    [JsonPropertyName("shot_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ShotId { get; init; }
+
+    [JsonPropertyName("director_preset")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DirectorShotPreset? DirectorPreset { get; init; }
+
+    [JsonPropertyName("target_character_track_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TargetCharacterTrackId { get; init; }
+
+    [JsonPropertyName("fixed_position")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SceneVec3? FixedPosition { get; init; }
+
+    [JsonPropertyName("fixed_target")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SceneVec3? FixedTarget { get; init; }
+
+    [JsonPropertyName("fixed_fov_degrees")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public float? FixedFovDegrees { get; init; }
+
+    [JsonIgnore]
+    public bool HasOverride =>
+        !string.IsNullOrWhiteSpace(ShotId) ||
+        DirectorPreset.HasValue ||
+        (FixedPosition.HasValue && FixedTarget.HasValue);
+
+    public IReadOnlyList<string> Validate()
+    {
+        var errors = new List<string>();
+        if (FixedFovDegrees is float fov && (!float.IsFinite(fov) || fov < 5f || fov > 150f))
+            errors.Add("CameraOverride FixedFovDegrees must be in [5, 150].");
+        return errors;
+    }
+}
+
+/// <summary>
 /// Configuration describing a deterministic image-sequence or video render job.
 /// </summary>
 public sealed record RenderExportSettings
@@ -51,6 +97,8 @@ public sealed record RenderExportSettings
     public float StartTimeSeconds { get; init; }
     public float? EndTimeSeconds { get; init; }
     public LookbookPresetId? LookbookOverride { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CameraRenderOverride? CameraOverride { get; init; }
     public string? VideoCodec { get; init; }
     public int Crf { get; init; } = 18;
     public string? AudioInputPath { get; init; }
@@ -145,6 +193,8 @@ public sealed record RenderExportSettings
             errors.Add($"Unsupported RenderEngine '{RenderEngine}'.");
         if (RenderEngine == RenderEngineKind.BlenderCycles && CyclesSettings is not null)
             errors.AddRange(CyclesSettings.Validate());
+        if (CameraOverride is not null)
+            errors.AddRange(CameraOverride.Validate());
         return errors;
     }
 

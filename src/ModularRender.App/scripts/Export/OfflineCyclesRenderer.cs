@@ -146,6 +146,7 @@ public sealed class OfflineCyclesRenderer
                 EmbedTextures = true,
                 WriteSidecarManifest = true,
                 LookbookOverride = settings.LookbookOverride,
+                CameraOverride = settings.CameraOverride,
                 BlenderExecutablePath = blenderPath
             };
 

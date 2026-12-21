@@ -277,7 +277,7 @@ public sealed class DeterministicSceneRenderer
                 _propStage?.ApplyEvaluatedTransforms(pass1);
                 _sceneryStage?.ApplyEvaluatedTransforms(pass1);
                 var liveAnchors = _characterStage.ApplyCharacterStates(pass1);
-                var sample = timeline.Evaluate(step.TimeSeconds, liveAnchors);
+                var sample = timeline.Evaluate(step.TimeSeconds, liveAnchors, cameraOverride: settings.CameraOverride);
 
                 var envState = settings.LookbookOverride is LookbookPresetId presetOverride
                     ? EvaluatedEnvironmentState.FromPreset(presetOverride)

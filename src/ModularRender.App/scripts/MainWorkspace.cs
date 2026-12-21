@@ -123,6 +123,8 @@ public partial class MainWorkspace : Control
     private DeterministicSceneRenderer? _sceneRenderer;
     private OfflineCyclesRenderer? _cyclesRenderer;
     private ExportRenderDialog? _exportDialog;
+    private BatchRenderQueueRunner? _batchRenderRunner;
+    private BatchRenderQueueDialog? _batchRenderQueueDialog;
     private Scene3DExporter? _scene3DExporter;
     private Export3DSceneDialog? _export3DDialog;
 
@@ -203,8 +205,9 @@ public partial class MainWorkspace : Control
 
         string[] cliArgs = [.. OS.GetCmdlineUserArgs(), .. OS.GetCmdlineArgs()];
         var parsedCli = CliRenderArguments.Parse(cliArgs);
+        var parsedCliBatch = CliBatchRenderArguments.Parse(cliArgs);
         var parsedCliExport3D = CliExport3DArguments.Parse(cliArgs);
-        var isCliBatchMode = parsedCli.IsRenderCommand || parsedCliExport3D.IsExport3DCommand;
+        var isCliBatchMode = parsedCli.IsRenderCommand || parsedCliBatch.IsBatchRenderCommand || parsedCliExport3D.IsExport3DCommand;
         _isCliBatchMode = isCliBatchMode;
 
         if (!_isHeadless && !isCliBatchMode)
@@ -214,7 +217,12 @@ public partial class MainWorkspace : Control
             _appVersion,
             showStartupLauncher: !isCliBatchMode && !_isHeadless && appSettings.ShowLauncherOnStartup);
 
-        if (parsedCliExport3D.IsExport3DCommand)
+        if (parsedCliBatch.IsBatchRenderCommand)
+        {
+            _isPlaying = false;
+            RunCliBatchRenderAndQuit(parsedCliBatch);
+        }
+        else if (parsedCliExport3D.IsExport3DCommand)
         {
             _isPlaying = false;
             RunCliExport3DAndQuit(parsedCliExport3D);

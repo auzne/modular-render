@@ -65,6 +65,7 @@ public sealed partial class ExportRenderDialog : Window
 
     private readonly ProgressBar _progressBar;
     private readonly Label _progressLabel;
+    private readonly Button _addToQueueButton;
     private readonly Button _renderButton;
     private readonly Button _cancelButton;
     private readonly Button _closeButton;
@@ -516,16 +517,65 @@ public sealed partial class ExportRenderDialog : Window
         _footerBox.AddChild(_progressLabel);
 
         var buttonsRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End };
+        _addToQueueButton = new Button
+        {
+            Text = Loc.T("batch_queue.add_from_export_btn"),
+            TooltipText = Loc.T("batch_queue.add_from_export_tooltip")
+        };
+        _addToQueueButton.Pressed += OnAddToQueuePressed;
         _renderButton = new Button { Text = Loc.T("export.start_render") };
         _renderButton.Pressed += OnStartRenderPressed;
         _cancelButton = new Button { Text = Loc.T("export.cancel_render"), Disabled = true };
         _cancelButton.Pressed += () => _renderCts?.Cancel();
         _closeButton = new Button { Text = Loc.T("common.close") };
         _closeButton.Pressed += OnCloseRequested;
+        buttonsRow.AddChild(_addToQueueButton);
         buttonsRow.AddChild(_renderButton);
         buttonsRow.AddChild(_cancelButton);
         buttonsRow.AddChild(_closeButton);
         _footerBox.AddChild(buttonsRow);
+    }
+
+    public event Action<RenderExportSettings>? AddToBatchQueueRequested;
+
+    public RenderExportSettings BuildCurrentSettingsSnapshot()
+    {
+        var engine = GetSelectedEngine();
+        var (kind, codec) = GetSelectedFormat();
+        LookbookPresetId? lookbookOverride = _lookbookOverrideOption.Selected > 0
+            ? (LookbookPresetId)(_lookbookOverrideOption.GetSelectedId() - 1)
+            : null;
+
+        return new RenderExportSettings
+        {
+            OutputPath = _outputPathEdit.Text.Trim(),
+            OutputKind = kind,
+            Width = (int)_widthSpin.Value,
+            Height = (int)_heightSpin.Value,
+            FramesPerSecond = (int)_fpsSpin.Value,
+            Crf = (int)_crfSpin.Value,
+            StartTimeSeconds = (float)_startSpin.Value,
+            EndTimeSeconds = (float)_endSpin.Value,
+            LookbookOverride = lookbookOverride,
+            VideoCodec = codec,
+            FfmpegExecutablePath = _configuredFfmpegPath,
+            EncoderBackend = GetSelectedEncoderBackend(),
+            UseAsyncPipeline = _useAsyncPipeline,
+            AsyncQueueCapacity = _asyncQueueCapacity,
+            RenderEngine = engine,
+            CyclesSettings = engine == RenderEngineKind.BlenderCycles ? BuildCyclesSettingsFromUi() : null
+        };
+    }
+
+    private void OnAddToQueuePressed()
+    {
+        if (_renderCts is not null)
+            return;
+
+        TrySavePersistedSettings();
+        var snapshot = BuildCurrentSettingsSnapshot();
+        Hide();
+        AddToBatchQueueRequested?.Invoke(snapshot);
     }
 
     /// <summary>
@@ -1494,6 +1544,7 @@ public sealed partial class ExportRenderDialog : Window
     private void SetBusy(bool busy)
     {
         var isVideo = GetSelectedFormat().Kind is RenderOutputKind.Mp4Video or RenderOutputKind.WebMVideo or RenderOutputKind.MkvVideo;
+        _addToQueueButton.Disabled = busy;
         _renderButton.Disabled = busy;
         _cancelButton.Disabled = !busy;
         _closeButton.Disabled = busy;
