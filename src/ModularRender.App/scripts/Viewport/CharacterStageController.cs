@@ -9,6 +9,7 @@ using ModularRender.App.Rigging;
 using ModularRender.Core.Abstractions;
 using ModularRender.Core.Packs;
 using ModularRender.Core.Physics;
+using ModularRender.Core.Rigging;
 using ModularRender.Core.Timeline;
 using NumVector3 = System.Numerics.Vector3;
 
@@ -183,9 +184,11 @@ public sealed class CharacterStageController
         {
             var track = compiledChar.Track;
             var modelPath = ResolveCharacterModelPath(track);
+            var boneOverridesKey = BoneRemapperAnalyzer.ComputeOverridesFingerprint(track.BoneMappingOverrides);
 
             if (!_actors.TryGetValue(track.TrackId, out var actor) ||
-                !string.Equals(actor.ModelPath, modelPath, StringComparison.Ordinal))
+                !string.Equals(actor.ModelPath, modelPath, StringComparison.Ordinal) ||
+                !string.Equals(actor.BoneMappingOverridesKey, boneOverridesKey, StringComparison.Ordinal))
             {
                 if (actor is not null)
                 {
@@ -194,7 +197,7 @@ public sealed class CharacterStageController
                     actor.Rig.RootNode.QueueFree();
                 }
 
-                var rig = _rigAdapter.LoadCharacter(modelPath);
+                var rig = _rigAdapter.LoadCharacter(modelPath, track.BoneMappingOverrides);
                 rig.RootNode.Name = $"Actor_{track.TrackId}";
                 _sceneParent.AddChild(rig.RootNode);
 
@@ -221,6 +224,7 @@ public sealed class CharacterStageController
                 actor = new RuntimeActor(
                     track.TrackId,
                     modelPath,
+                    boneOverridesKey,
                     rig,
                     player,
                     springAdapter,
@@ -1822,6 +1826,7 @@ public sealed class CharacterStageController
         public RuntimeActor(
             string trackId,
             string modelPath,
+            string boneMappingOverridesKey,
             LoadedCharacterRig rig,
             CompiledTrackPlayer player,
             GodotSpringBoneSkeletonAdapter springSkeletonAdapter,
@@ -1841,6 +1846,7 @@ public sealed class CharacterStageController
         {
             TrackId = trackId;
             ModelPath = modelPath;
+            BoneMappingOverridesKey = boneMappingOverridesKey;
             Rig = rig;
             Player = player;
             SpringSkeletonAdapter = springSkeletonAdapter;
@@ -1867,6 +1873,7 @@ public sealed class CharacterStageController
 
         public string TrackId { get; }
         public string ModelPath { get; }
+        public string BoneMappingOverridesKey { get; }
         public LoadedCharacterRig Rig { get; }
         public CompiledTrackPlayer Player { get; }
         public GodotSpringBoneSkeletonAdapter SpringSkeletonAdapter { get; }

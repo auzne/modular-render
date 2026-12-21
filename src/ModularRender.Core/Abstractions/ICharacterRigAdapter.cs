@@ -692,16 +692,24 @@ public static class HumanoidBoneMap
     }
 
     /// <summary>
+    /// Sentinel value stored in a user bone-mapping override dictionary to explicitly clear an
+    /// auto-detected bone assignment without mapping it to another skeleton bone.
+    /// </summary>
+    public const string UnmappedBoneSentinel = "";
+
+    /// <summary>
     /// Builds a validated <see cref="RigBoneMapping"/> from a list of raw skeleton bone names,
-    /// applying optional authoritative overrides (such as VRM <c>humanoid.humanBones</c>) first
-    /// before falling back to heuristic alias matching for any remaining bones.
+    /// applying optional authoritative overrides (such as VRM <c>humanoid.humanBones</c>) and
+    /// highest-priority user remapping overrides (<paramref name="userOverrides"/>) before falling
+    /// back to heuristic alias matching for any remaining bones.
     /// </summary>
     public static RigBoneMapping BuildMapping(
         string characterName,
         string sourcePath,
         string formatName,
         IEnumerable<string> skeletonBoneNames,
-        IReadOnlyDictionary<HumanoidBone, string>? authoritativeOverrides = null)
+        IReadOnlyDictionary<HumanoidBone, string>? authoritativeOverrides = null,
+        IReadOnlyDictionary<HumanoidBone, string>? userOverrides = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(characterName);
         ArgumentNullException.ThrowIfNull(sourcePath);
@@ -717,23 +725,58 @@ public static class HumanoidBoneMap
         }
 
         var mapped = new Dictionary<HumanoidBone, string>();
+        var explicitlyUnmapped = new HashSet<HumanoidBone>();
+        var userClaimedSkeletonBones = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        // 1. User overrides take highest precedence (including explicit unmap via empty string).
+        if (userOverrides is not null)
+        {
+            foreach (var (canonical, declaredBoneName) in userOverrides)
+            {
+                if (string.IsNullOrWhiteSpace(declaredBoneName))
+                {
+                    explicitlyUnmapped.Add(canonical);
+                    continue;
+                }
+
+                if (skeletonBoneLookup.TryGetValue(declaredBoneName.Trim(), out var exactSkeletonName))
+                {
+                    mapped[canonical] = exactSkeletonName;
+                    userClaimedSkeletonBones.Add(exactSkeletonName);
+                }
+            }
+        }
+
+        // 2. Format-authoritative overrides (e.g., VRM humanBones, MMD English fallback) fill remaining slots.
         if (authoritativeOverrides is not null)
         {
             foreach (var (canonical, declaredBoneName) in authoritativeOverrides)
             {
+                if (explicitlyUnmapped.Contains(canonical) || mapped.ContainsKey(canonical))
+                    continue;
                 if (string.IsNullOrWhiteSpace(declaredBoneName))
                     continue;
 
-                if (skeletonBoneLookup.TryGetValue(declaredBoneName, out var exactSkeletonName))
+                if (skeletonBoneLookup.TryGetValue(declaredBoneName, out var exactSkeletonName) &&
+                    !userClaimedSkeletonBones.Contains(exactSkeletonName))
+                {
                     mapped[canonical] = exactSkeletonName;
+                }
             }
         }
 
+        // 3. Heuristic alias matching fills any remaining slots (skipping user-overridden slots and user-claimed raw bones).
         foreach (var rawBone in allBones)
         {
+            if (userClaimedSkeletonBones.Contains(rawBone))
+                continue;
+
             if (TryMatchBoneName(rawBone, out var canonical))
             {
+                if (explicitlyUnmapped.Contains(canonical))
+                    continue;
+                if (userOverrides is not null && userOverrides.ContainsKey(canonical))
+                    continue;
                 if (authoritativeOverrides is not null && authoritativeOverrides.ContainsKey(canonical) && mapped.ContainsKey(canonical))
                     continue;
 
@@ -772,4 +815,9 @@ public interface ICharacterRigAdapter
     IReadOnlyList<string> SupportedExtensions { get; }
     bool CanLoad(string filePath);
     RigBoneMapping InspectRig(string filePath);
+
+    RigBoneMapping InspectRig(
+        string filePath,
+        IReadOnlyDictionary<HumanoidBone, string>? boneMappingOverrides)
+        => InspectRig(filePath);
 }

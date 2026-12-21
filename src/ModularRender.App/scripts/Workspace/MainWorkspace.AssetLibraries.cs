@@ -39,7 +39,7 @@ public partial class MainWorkspace
     }
 
     private static CharacterImportDialog.ImportedCharacterSpec ToImportedSpec(ImportedCharacterRecord record)
-        => new(record.FilePath, record.DisplayName, record.Scale, record.BodyTypes, record.FormatLabel);
+        => new(record.FilePath, record.DisplayName, record.Scale, record.BodyTypes, record.FormatLabel, record.BoneMappingOverrides);
 
     private void RememberImportedCharacter(CharacterImportDialog.ImportedCharacterSpec spec)
     {
@@ -48,7 +48,8 @@ public partial class MainWorkspace
             spec.DisplayName,
             spec.Scale,
             spec.BodyTypes,
-            spec.FormatLabel);
+            spec.FormatLabel,
+            spec.BoneMappingOverrides);
         _assetBrowserPanel?.Refresh();
     }
 
@@ -82,6 +83,7 @@ public partial class MainWorkspace
             PackId = null,
             CharacterAssetPath = spec.FilePath,
             BodyTypes = spec.BodyTypes,
+            BoneMappingOverrides = spec.BoneMappingOverrides,
             InitialTransform = existing.InitialTransform with { Scale = spec.Scale }
         };
 
@@ -125,6 +127,7 @@ public partial class MainWorkspace
             PackId = null,
             CharacterAssetPath = spec.FilePath,
             BodyTypes = spec.BodyTypes,
+            BoneMappingOverrides = spec.BoneMappingOverrides,
             StartOffsetSeconds = MathF.Round(_playbackTime, 2),
             InitialTransform = new SceneTransform(pos, yawDegrees: yaw, scale: spec.Scale),
             TintColor = tint
@@ -584,25 +587,38 @@ public partial class MainWorkspace
             var virtualRelPath = $"clips/{rec.AnimationId}{ext}";
             _assetResolver.RegisterVirtualFile(UserMmdMotionsPackId, virtualRelPath, rec.FilePath);
 
+            var groupId = !string.IsNullOrWhiteSpace(rec.GroupId)
+                ? rec.GroupId
+                : (rec.IsPose ? "mmd_pose" : (ext is ".vmd" ? "mmd_motion" : "custom_motion"));
+            var clipName = !string.IsNullOrWhiteSpace(rec.ClipName)
+                ? rec.ClipName
+                : Path.GetFileNameWithoutExtension(rec.FilePath);
+            var neutralPoints = rec.NeutralPoints is { Count: > 0 } ? rec.NeutralPoints : [0.0f];
+            var tags = new List<string> { ext.TrimStart('.'), "imported" };
+            if (ext is ".vpd" or ".vmd")
+                tags.Add("mmd");
+
             animations.Add(new ModularAnimation
             {
                 SchemaVersion = 1,
                 PackId = UserMmdMotionsPackId,
-                GroupId = rec.IsPose ? "mmd_pose" : "mmd_motion",
+                GroupId = groupId,
                 AnimationId = rec.AnimationId,
                 DisplayName = rec.DisplayName,
-                Loop = rec.IsPose,
-                MotionMode = MotionMode.InPlace,
+                Loop = rec.Loop ?? rec.IsPose,
+                MotionMode = rec.MotionMode ?? MotionMode.InPlace,
                 Main = new AnimationClipRef(
                     virtualRelPath,
-                    Path.GetFileNameWithoutExtension(rec.FilePath),
-                    MathF.Max(0.1f, rec.DurationSeconds)),
-                NeutralPoints = [0.0f],
+                    clipName,
+                    MathF.Max(0.05f, rec.DurationSeconds),
+                    TrimStartSeconds: rec.TrimStartSeconds,
+                    TrimEndSeconds: rec.TrimEndSeconds),
+                NeutralPoints = neutralPoints,
                 DefaultBlendSeconds = 0.18f,
-                ParentGroups = ["idle", "locomotion", "emote", "mmd_pose", "mmd_motion"],
+                ParentGroups = ["idle", "locomotion", "emote", "mmd_pose", "mmd_motion", "custom_motion"],
                 EntryStance = "any",
                 ExitStance = "any",
-                Tags = [rec.IsPose ? "vpd" : "vmd", "mmd"]
+                Tags = tags
             });
         }
 
@@ -628,6 +644,12 @@ public partial class MainWorkspace
 
     private void PromptImportMmdMotion()
     {
+        if (_motionImportDialog is not null)
+        {
+            _motionImportDialog.OpenForNewImport();
+            return;
+        }
+
         if (_mmdMotionFileDialog is null)
         {
             _mmdMotionFileDialog = new FileDialog
@@ -701,6 +723,122 @@ public partial class MainWorkspace
             error = $"Failed to parse MMD pose/motion '{Path.GetFileName(filePath)}': {ex.Message}";
             return false;
         }
+    }
+
+    private void PromptTrimImportedMotion(ImportedMotionRecord record)
+    {
+        _motionImportDialog?.OpenForEditRecord(record);
+    }
+
+    private void OnMotionImportedFromTrimmer(MotionImportDialog.ImportedMotionSpec spec)
+    {
+        if (_userMotionLibrary is null)
+            return;
+
+        _gltfRigAdapter.InvalidateClipCache(spec.FilePath);
+        var saved = _userMotionLibrary.Upsert(
+            filePath: spec.FilePath,
+            displayName: spec.DisplayName,
+            isPose: spec.IsPose,
+            durationSeconds: spec.EffectiveDurationSeconds,
+            formatLabel: spec.FormatLabel,
+            clipName: spec.ClipName,
+            sourceDurationSeconds: spec.SourceDurationSeconds,
+            trimStartSeconds: spec.TrimStartSeconds,
+            trimEndSeconds: spec.TrimEndSeconds,
+            loop: spec.Loop,
+            neutralPoints: spec.NeutralPoints,
+            groupId: spec.GroupId,
+            motionMode: spec.MotionMode,
+            existingRecordId: spec.ExistingRecordId);
+
+        SyncUserMotionsPackIntoLibrary();
+        RebuildCompatibilityGraphAndRefresh();
+
+        if (spec.AddToGraphImmediately && _graphController is not null)
+        {
+            var animId = $"{UserMmdMotionsPackId}/{saved.GroupId ?? (saved.IsPose ? "mmd_pose" : "custom_motion")}:{saved.AnimationId}";
+            if (_animationLibrary.TryGetAnimation(animId, out _))
+                _graphController.AddAnimationNode(animId, connectFromSelected: _graphController.SelectedNodeId is not null);
+        }
+
+        SetStatus(Loc.Format("clip_trimmer.saved_status", saved.FormatLabel, saved.DisplayName, $"{saved.DurationSeconds:0.00}"), isError: false);
+    }
+
+    private void PromptRemapCharacterTrackBones(string trackId)
+    {
+        if (RejectEditWhilePlaying() || _boneRemapperDialog is null || _characterStage is null)
+            return;
+
+        if (_project.TryGetCharacterTrack(trackId) is not CharacterTrack track)
+            return;
+
+        var modelPath = _characterStage.ResolveCharacterModelPath(track);
+        var ok = _boneRemapperDialog.OpenForModel(
+            track.DisplayName,
+            modelPath,
+            track.BoneMappingOverrides,
+            onApply: newOverrides =>
+            {
+                if (_project.TryGetCharacterTrack(trackId) is not CharacterTrack current)
+                    return;
+
+                var updated = current with { BoneMappingOverrides = newOverrides };
+                _commandHistory.Execute(new UpdateCharacterTrackCommand(_project, updated), allowMerge: false);
+                var count = newOverrides?.Count ?? 0;
+                SetStatus(
+                    count > 0
+                        ? Loc.Format("bone_remap.applied_track_status", current.DisplayName, count)
+                        : Loc.Format("bone_remap.reset_track_status", current.DisplayName),
+                    isError: false);
+            },
+            out var err);
+
+        if (!ok && !string.IsNullOrWhiteSpace(err))
+            SetStatus(err, isError: true);
+    }
+
+    private void PromptRemapImportedCharacter(ImportedCharacterRecord record)
+    {
+        if (_boneRemapperDialog is null)
+            return;
+
+        var ok = _boneRemapperDialog.OpenForModel(
+            record.DisplayName,
+            record.FilePath,
+            record.BoneMappingOverrides,
+            onApply: newOverrides =>
+            {
+                var updatedRec = _userCharacterLibrary?.UpdateBoneMappingOverrides(record.Id, newOverrides);
+                if (updatedRec is null)
+                    return;
+
+                // Propagate updated overrides to any scene character track referencing this exact custom model path.
+                var sceneUpdated = false;
+                foreach (var track in _project.CharacterTracks.ToArray())
+                {
+                    if (string.Equals(track.CharacterAssetPath, updatedRec.FilePath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _project.UpdateCharacterTrack(track with { BoneMappingOverrides = newOverrides });
+                        sceneUpdated = true;
+                    }
+                }
+
+                if (sceneUpdated)
+                    RebuildAndSyncAll(emitStartupLogs: false);
+
+                _assetBrowserPanel?.Refresh();
+                var count = newOverrides?.Count ?? 0;
+                SetStatus(
+                    count > 0
+                        ? Loc.Format("bone_remap.applied_library_status", updatedRec.DisplayName, count)
+                        : Loc.Format("bone_remap.reset_library_status", updatedRec.DisplayName),
+                    isError: false);
+            },
+            out var err);
+
+        if (!ok && !string.IsNullOrWhiteSpace(err))
+            SetStatus(err, isError: true);
     }
 
     private void PromptRenameImportedCharacter(ImportedCharacterRecord record)

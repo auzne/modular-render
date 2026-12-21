@@ -43,17 +43,27 @@ public sealed class CompositeCharacterRigAdapter : IGodotCharacterRigAdapter
     public bool CanLoad(string filePath) => ResolveAdapter(filePath) is not null;
 
     public RigBoneMapping InspectRig(string filePath)
+        => InspectRig(filePath, boneMappingOverrides: null);
+
+    public RigBoneMapping InspectRig(
+        string filePath,
+        IReadOnlyDictionary<HumanoidBone, string>? boneMappingOverrides)
     {
         var adapter = ResolveAdapter(filePath)
             ?? throw new NotSupportedException($"Unsupported character rig format for '{filePath}'.");
-        return adapter.InspectRig(filePath);
+        return adapter.InspectRig(filePath, boneMappingOverrides);
     }
 
     public LoadedCharacterRig LoadCharacter(string filePath)
+        => LoadCharacter(filePath, boneMappingOverrides: null);
+
+    public LoadedCharacterRig LoadCharacter(
+        string filePath,
+        IReadOnlyDictionary<HumanoidBone, string>? boneMappingOverrides)
     {
         var adapter = ResolveAdapter(filePath)
             ?? throw new NotSupportedException($"Unsupported character rig format for '{filePath}'.");
-        return adapter.LoadCharacter(filePath);
+        return adapter.LoadCharacter(filePath, boneMappingOverrides);
     }
 
     public Animation? LoadAndRetargetClip(

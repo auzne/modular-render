@@ -5,6 +5,7 @@ using System.Linq;
 using Godot;
 using ModularRender.App.Viewport;
 using ModularRender.Core.Abstractions;
+using ModularRender.Core.Animations;
 using ModularRender.Core.Physics;
 using ModularRender.Core.Rigging;
 using NumQuaternion = System.Numerics.Quaternion;
@@ -35,6 +36,11 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
     }
 
     public RigBoneMapping InspectRig(string filePath)
+        => InspectRig(filePath, boneMappingOverrides: null);
+
+    public RigBoneMapping InspectRig(
+        string filePath,
+        IReadOnlyDictionary<HumanoidBone, string>? boneMappingOverrides)
     {
         VrmMetadataParser.TryParseFile(filePath, out var vrmMeta);
         var sceneRoot = LoadGltfScene(filePath);
@@ -44,7 +50,7 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
                 ?? throw new InvalidDataException($"No Skeleton3D found in glTF file '{filePath}'.");
 
             var charName = !string.IsNullOrWhiteSpace(vrmMeta?.Title) ? vrmMeta.Title! : sceneRoot.Name.ToString();
-            return BuildBoneMapping(charName, filePath, skeleton, vrmMeta);
+            return BuildBoneMapping(charName, filePath, skeleton, vrmMeta, boneMappingOverrides);
         }
         finally
         {
@@ -53,6 +59,11 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
     }
 
     public LoadedCharacterRig LoadCharacter(string filePath)
+        => LoadCharacter(filePath, boneMappingOverrides: null);
+
+    public LoadedCharacterRig LoadCharacter(
+        string filePath,
+        IReadOnlyDictionary<HumanoidBone, string>? boneMappingOverrides)
     {
         VrmMetadataParser.TryParseFile(filePath, out var vrmMeta);
         var sceneRoot = LoadGltfScene(filePath);
@@ -62,7 +73,7 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
             ?? throw new InvalidDataException($"No Skeleton3D found in character file '{filePath}'.");
 
         var charName = !string.IsNullOrWhiteSpace(vrmMeta?.Title) ? vrmMeta.Title! : rootNode.Name.ToString();
-        var mapping = BuildBoneMapping(charName, filePath, skeleton, vrmMeta);
+        var mapping = BuildBoneMapping(charName, filePath, skeleton, vrmMeta, boneMappingOverrides);
         var profile = new SkeletonProfileHumanoid();
         var boneMap = new BoneMap { Profile = profile };
 
@@ -141,13 +152,65 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
     }
 
     /// <summary>
+    /// Lists all animation clips and their raw durations (seconds) stored in a <c>.glb</c>, <c>.gltf</c>,
+    /// <c>.fbx</c>, <c>.vmd</c>, or <c>.vpd</c> motion file.
+    /// </summary>
+    public IReadOnlyList<(string ClipName, float DurationSeconds)> ListClipSummaries(string clipFilePath)
+    {
+        if (string.IsNullOrWhiteSpace(clipFilePath) || !File.Exists(clipFilePath))
+            return [];
+
+        var bundle = GetOrLoadRawClipBundle(clipFilePath);
+        return bundle.Clips
+            .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(kv => (kv.Key, MathF.Max(0.05f, (float)kv.Value.Length)))
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Samples a uniform canonical humanoid pose sequence from <paramref name="clipFilePath"/> /
+    /// <paramref name="clipName"/> for deterministic motion energy, loop slicing, and neutral-point analysis.
+    /// </summary>
+    public IReadOnlyList<ClipPoseFrame> SampleClipPoseSequence(
+        string clipFilePath,
+        string clipName,
+        float sampleFps = 20f)
+    {
+        if (string.IsNullOrWhiteSpace(clipFilePath) || !File.Exists(clipFilePath))
+            return [];
+
+        var bundle = GetOrLoadRawClipBundle(clipFilePath);
+        if (!TrySelectClip(bundle.Clips, clipName, out var clip) || clip is null)
+            return [];
+
+        var length = MathF.Max(0f, (float)clip.Length);
+        if (length <= 1e-4f)
+            return [];
+
+        var clampedFps = Math.Clamp(sampleFps, 5f, 60f);
+        var stepCount = Math.Clamp((int)MathF.Ceiling(length * clampedFps), 2, 480);
+        var frames = new List<ClipPoseFrame>(stepCount + 1);
+        for (var i = 0; i <= stepCount; i++)
+        {
+            var t = (length * i) / stepCount;
+            var pose = SampleCanonicalPoseFromClip(clip, bundle, t);
+            frames.Add(new ClipPoseFrame(t, pose));
+        }
+
+        return frames;
+    }
+
+    /// <summary>
     /// Samples a rig-independent canonical <see cref="ModularRender.Core.Graph.BoundaryPoseSnapshot"/>
-    /// from <paramref name="clipFilePath"/> / <paramref name="clipName"/> at <paramref name="normalizedTime"/> in [0, 1].
+    /// from <paramref name="clipFilePath"/> / <paramref name="clipName"/> at <paramref name="normalizedTime"/> in [0, 1],
+    /// optionally scoped to <c>[trimStartSeconds, trimEndSeconds]</c>.
     /// </summary>
     public ModularRender.Core.Graph.BoundaryPoseSnapshot? SampleCanonicalBoundaryPose(
         string clipFilePath,
         string clipName,
-        float normalizedTime)
+        float normalizedTime,
+        float? trimStartSeconds = null,
+        float? trimEndSeconds = null)
     {
         if (string.IsNullOrWhiteSpace(clipFilePath) || !File.Exists(clipFilePath))
             return null;
@@ -156,7 +219,42 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
         if (!TrySelectClip(bundle.Clips, clipName, out var clip) || clip is null)
             return null;
 
-        var sampleTime = Math.Clamp(normalizedTime, 0f, 1f) * MathF.Max(0f, (float)clip.Length);
+        var rawLength = MathF.Max(0f, (float)clip.Length);
+        var start = trimStartSeconds is float ts && float.IsFinite(ts) && ts > 0f
+            ? Math.Clamp(ts, 0f, rawLength)
+            : 0f;
+        var end = trimEndSeconds is float te && float.IsFinite(te) && te > start
+            ? Math.Clamp(te, start, rawLength)
+            : rawLength;
+        var sampleTime = start + (Math.Clamp(normalizedTime, 0f, 1f) * MathF.Max(0f, end - start));
+
+        return SampleCanonicalPoseFromClip(clip, bundle, sampleTime);
+    }
+
+    /// <summary>
+    /// Samples a rig-independent canonical pose at an explicit raw timestamp <paramref name="sampleTimeSeconds"/>.
+    /// </summary>
+    public ModularRender.Core.Graph.BoundaryPoseSnapshot? SampleCanonicalPoseAtTime(
+        string clipFilePath,
+        string clipName,
+        float sampleTimeSeconds)
+    {
+        if (string.IsNullOrWhiteSpace(clipFilePath) || !File.Exists(clipFilePath))
+            return null;
+
+        var bundle = GetOrLoadRawClipBundle(clipFilePath);
+        if (!TrySelectClip(bundle.Clips, clipName, out var clip) || clip is null)
+            return null;
+
+        var rawLength = MathF.Max(0f, (float)clip.Length);
+        return SampleCanonicalPoseFromClip(clip, bundle, Math.Clamp(sampleTimeSeconds, 0f, rawLength));
+    }
+
+    private static ModularRender.Core.Graph.BoundaryPoseSnapshot SampleCanonicalPoseFromClip(
+        Animation clip,
+        RawClipBundle bundle,
+        float sampleTime)
+    {
         var rotations = new Dictionary<HumanoidBone, NumQuaternion>();
         float? normalizedHipsHeight = null;
 
@@ -730,7 +828,8 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
         string characterName,
         string filePath,
         Skeleton3D skeleton,
-        VrmDocumentMetadata? vrmMeta)
+        VrmDocumentMetadata? vrmMeta,
+        IReadOnlyDictionary<HumanoidBone, string>? userBoneMappingOverrides = null)
     {
         var boneCount = skeleton.GetBoneCount();
         var boneNames = new string[boneCount];
@@ -749,7 +848,8 @@ public sealed class GltfHumanoidRigAdapter : IGodotCharacterRigAdapter
             filePath,
             formatLabel,
             boneNames,
-            vrmMeta?.AuthoritativeHumanoidBones);
+            vrmMeta?.AuthoritativeHumanoidBones,
+            userBoneMappingOverrides);
 
         if (vrmMeta is null)
             return mapping;

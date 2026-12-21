@@ -244,6 +244,7 @@ public static class SceneGraphCompiler
                     Role = ClipRole.Enter,
                     Clip = anim.Enter,
                     ClipRawDurationSeconds = enterRawDuration,
+                    ClipTrimStartSeconds = anim.Enter.EffectiveTrimStartSeconds,
                     StartTime = enterStart,
                     EndTime = enterEnd,
                     Speed = parameters.Speed,
@@ -343,6 +344,7 @@ public static class SceneGraphCompiler
                 Role = ClipRole.Main,
                 Clip = anim.Main,
                 ClipRawDurationSeconds = mainRawDuration,
+                ClipTrimStartSeconds = anim.Main.EffectiveTrimStartSeconds,
                 StartTime = mainStart,
                 EndTime = mainEnd,
                 Speed = parameters.Speed,
@@ -413,6 +415,7 @@ public static class SceneGraphCompiler
                         Role = role,
                         Clip = exitClip,
                         ClipRawDurationSeconds = exitRawDuration,
+                        ClipTrimStartSeconds = exitClip.EffectiveTrimStartSeconds,
                         StartTime = exitStart,
                         EndTime = exitEnd,
                         Speed = parameters.Speed,
@@ -761,7 +764,8 @@ public static class SceneGraphCompiler
                 ClipRawDurationSeconds: ovDuration,
                 AffectedBodyParts: ovMask,
                 Loop: ov.Loop,
-                Speed: ov.Speed);
+                Speed: ov.Speed,
+                ClipTrimStartSeconds: ov.Clip.EffectiveTrimStartSeconds);
 
             mainList.Add(compiled);
             if (ov.ApplyToTransitions)

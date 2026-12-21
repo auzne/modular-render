@@ -11,9 +11,9 @@ namespace ModularRender.App.UI;
 
 /// <summary>
 /// Modal wizard for importing custom rigged 3D character models (<c>.glb</c>, <c>.gltf</c>, <c>.vrm</c>,
-/// and native MMD <c>.pmx</c>/<c>.pmd</c>) with live <see cref="RigBoneMapping"/> inspection
-/// (including 30-bone fingers, toes, VRM metadata, MMD physics/morphs, and Japanese MMD bone names),
-/// user-defined <c>body_types</c>, scale configuration, and 1-click Apply or Spawn.
+/// <c>.fbx</c>, and native MMD <c>.pmx</c>/<c>.pmd</c>) with live <see cref="RigBoneMapping"/> inspection,
+/// an integrated Step 6.6 <see cref="VisualBoneRemapperPanel"/> for non-standard rigs,
+/// user-defined <c>body_types</c>, scale configuration, and 1-click Save, Apply, or Spawn.
 /// </summary>
 public sealed partial class CharacterImportDialog : Window
 {
@@ -22,7 +22,8 @@ public sealed partial class CharacterImportDialog : Window
         string DisplayName,
         float Scale,
         IReadOnlyList<string> BodyTypes,
-        string? FormatLabel = null);
+        string? FormatLabel = null,
+        IReadOnlyDictionary<HumanoidBone, string>? BoneMappingOverrides = null);
 
     private enum ImportSubmitAction
     {
@@ -37,7 +38,10 @@ public sealed partial class CharacterImportDialog : Window
     private readonly LineEdit _displayNameEdit;
     private readonly SpinBox _scaleSpin;
     private readonly LineEdit _bodyTypesEdit;
+    private readonly TabContainer _tabs;
     private readonly RichTextLabel _rigReportLabel;
+    private readonly Button _openRemapperTabBtn;
+    private readonly VisualBoneRemapperPanel _boneRemapperPanel;
     private readonly Button _doneBtn;
     private readonly Button _applyActiveBtn;
     private readonly Button _spawnNewBtn;
@@ -45,14 +49,15 @@ public sealed partial class CharacterImportDialog : Window
 
     private string? _inspectedPath;
     private RigBoneMapping? _lastMapping;
+    private IReadOnlyDictionary<HumanoidBone, string>? _boneOverrides;
 
     public CharacterImportDialog(IGodotCharacterRigAdapter rigAdapter)
     {
         _rigAdapter = rigAdapter ?? throw new ArgumentNullException(nameof(rigAdapter));
 
         Title = Loc.T("char_import.title");
-        Size = new Vector2I(700, 540);
-        MinSize = new Vector2I(560, 440);
+        Size = new Vector2I(840, 640);
+        MinSize = new Vector2I(680, 500);
         Exclusive = true;
         Transient = true;
         Visible = false;
@@ -132,11 +137,38 @@ public sealed partial class CharacterImportDialog : Window
         };
         grid.AddChild(_bodyTypesEdit);
 
-        root.AddChild(new Label
+        _tabs = new TabContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
+        };
+        root.AddChild(_tabs);
+
+        // Tab 0: Rig Inspection Summary
+        var inspectionTab = new VBoxContainer
+        {
+            Name = Loc.T("char_import.tab_inspection"),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
+        };
+        inspectionTab.AddThemeConstantOverride("separation", 6);
+        _tabs.AddChild(inspectionTab);
+
+        var inspectHeader = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        inspectHeader.AddChild(new Label
         {
             Text = Loc.T("char_import.rig_inspection"),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
         });
+        _openRemapperTabBtn = new Button
+        {
+            Text = Loc.T("bone_remap.open_tab_btn"),
+            Disabled = true
+        };
+        _openRemapperTabBtn.Pressed += () => _tabs.CurrentTab = 1;
+        inspectHeader.AddChild(_openRemapperTabBtn);
+        inspectionTab.AddChild(inspectHeader);
 
         _rigReportLabel = new RichTextLabel
         {
@@ -146,7 +178,20 @@ public sealed partial class CharacterImportDialog : Window
             SizeFlagsVertical = Control.SizeFlags.ExpandFill,
             Text = Loc.T("char_import.rig_prompt")
         };
-        root.AddChild(_rigReportLabel);
+        inspectionTab.AddChild(_rigReportLabel);
+
+        // Tab 1: Visual Bone Remapper
+        _boneRemapperPanel = new VisualBoneRemapperPanel
+        {
+            Name = Loc.T("char_import.tab_bone_remap")
+        };
+        _boneRemapperPanel.MappingChanged += (effectiveMapping, overrides) =>
+        {
+            _lastMapping = effectiveMapping;
+            _boneOverrides = overrides;
+            UpdateRigReportText(effectiveMapping, overrides);
+        };
+        _tabs.AddChild(_boneRemapperPanel);
 
         var buttonsRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         buttonsRow.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
@@ -215,20 +260,25 @@ public sealed partial class CharacterImportDialog : Window
                 ],
                 Size = new Vector2I(780, 520)
             };
-            _fileDialog.FileSelected += InspectSelectedFile;
+            _fileDialog.FileSelected += path => InspectSelectedFile(path, initialOverrides: null);
             AddChild(_fileDialog);
         }
 
         _fileDialog.PopupCentered();
     }
 
-    private void InspectSelectedFile(string path)
+    private void InspectSelectedFile(
+        string path,
+        IReadOnlyDictionary<HumanoidBone, string>? initialOverrides)
     {
         _inspectedPath = null;
         _lastMapping = null;
+        _boneOverrides = null;
         _doneBtn.Disabled = true;
         _applyActiveBtn.Disabled = true;
         _spawnNewBtn.Disabled = true;
+        _openRemapperTabBtn.Disabled = true;
+        _boneRemapperPanel.ClearRig();
 
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {
@@ -246,67 +296,90 @@ public sealed partial class CharacterImportDialog : Window
 
         try
         {
-            var mapping = _rigAdapter.InspectRig(fullPath);
+            var autoMapping = _rigAdapter.InspectRig(fullPath, boneMappingOverrides: null);
+            var effectiveMapping = initialOverrides is { Count: > 0 }
+                ? _rigAdapter.InspectRig(fullPath, initialOverrides)
+                : autoMapping;
+
             _inspectedPath = fullPath;
-            _lastMapping = mapping;
+            _lastMapping = effectiveMapping;
+            _boneOverrides = initialOverrides;
             _doneBtn.Disabled = false;
             _applyActiveBtn.Disabled = false;
             _spawnNewBtn.Disabled = false;
+            _openRemapperTabBtn.Disabled = false;
 
-            if (mapping.IsValidHumanoid && string.IsNullOrWhiteSpace(_bodyTypesEdit.Text))
+            if (effectiveMapping.IsValidHumanoid && string.IsNullOrWhiteSpace(_bodyTypesEdit.Text))
                 _bodyTypesEdit.Text = "humanoid";
 
-            var fingerCount = mapping.MappedBones.Keys.Count(b => b >= HumanoidBone.LeftThumbMetacarpal);
-            var toeCount = (mapping.MappedBones.ContainsKey(HumanoidBone.LeftToes) ? 1 : 0) +
-                           (mapping.MappedBones.ContainsKey(HumanoidBone.RightToes) ? 1 : 0);
+            _boneRemapperPanel.LoadRig(
+                autoMapping,
+                initialOverrides,
+                overrides => _rigAdapter.InspectRig(fullPath, overrides));
 
-            var statusColor = mapping.IsValidHumanoid ? "#6de89c" : "#f5c451";
-            var statusHeader = mapping.IsValidHumanoid
-                ? Loc.T("char_import.valid_humanoid")
-                : Loc.T("char_import.partial_rig");
-
-            var lines = new List<string>
-            {
-                $"[b][color={statusColor}]{statusHeader}[/color][/b]",
-                Loc.Format("char_import.rig_summary", mapping.FormatName, mapping.AllSkeletonBones.Count, mapping.MappedBones.Count, fingerCount, toeCount)
-            };
-
-            if (!string.IsNullOrWhiteSpace(mapping.VrmVersionLabel))
-            {
-                var isMmd = mapping.VrmVersionLabel.StartsWith("MMD", StringComparison.OrdinalIgnoreCase);
-                var authorSuffix = !string.IsNullOrWhiteSpace(mapping.ModelAuthor)
-                    ? Loc.Format("char_import.author_suffix", mapping.ModelAuthor)
-                    : string.Empty;
-                var morphLabel = isMmd ? Loc.T("char_import.morphs_mmd") : Loc.T("char_import.morphs_vrm");
-                var matLabel = isMmd ? Loc.T("char_import.materials_mmd") : Loc.T("char_import.materials_vrm");
-                lines.Add(Loc.Format(
-                    "char_import.features_line",
-                    mapping.VrmVersionLabel,
-                    morphLabel,
-                    mapping.ExpressionPresetCount,
-                    matLabel,
-                    mapping.MToonMaterialCount,
-                    mapping.SpringChainCount,
-                    mapping.SpringColliderCount,
-                    authorSuffix));
-            }
-
-            if (mapping.UnmappedRequiredBones.Count > 0)
-            {
-                lines.Add(Loc.Format("char_import.unmapped_bones", string.Join(", ", mapping.UnmappedRequiredBones)));
-                lines.Add(Loc.T("char_import.non_humanoid_note"));
-            }
-            else
-            {
-                lines.Add(Loc.T("char_import.ready_note"));
-            }
-
-            _rigReportLabel.Text = string.Join("\n", lines);
+            UpdateRigReportText(effectiveMapping, initialOverrides);
         }
         catch (Exception ex)
         {
             _rigReportLabel.Text = Loc.Format("char_import.inspect_failed", ex.Message);
         }
+    }
+
+    private void UpdateRigReportText(
+        RigBoneMapping mapping,
+        IReadOnlyDictionary<HumanoidBone, string>? overrides)
+    {
+        var fingerCount = mapping.MappedBones.Keys.Count(b => b >= HumanoidBone.LeftThumbMetacarpal);
+        var toeCount = (mapping.MappedBones.ContainsKey(HumanoidBone.LeftToes) ? 1 : 0) +
+                       (mapping.MappedBones.ContainsKey(HumanoidBone.RightToes) ? 1 : 0);
+
+        var statusColor = mapping.IsValidHumanoid ? "#6de89c" : "#f5c451";
+        var statusHeader = mapping.IsValidHumanoid
+            ? Loc.T("char_import.valid_humanoid")
+            : Loc.T("char_import.partial_rig");
+
+        var lines = new List<string>
+        {
+            $"[b][color={statusColor}]{statusHeader}[/color][/b]",
+            Loc.Format("char_import.rig_summary", mapping.FormatName, mapping.AllSkeletonBones.Count, mapping.MappedBones.Count, fingerCount, toeCount)
+        };
+
+        if (overrides is { Count: > 0 })
+        {
+            lines.Add(Loc.Format("bone_remap.overrides_active_line", overrides.Count));
+        }
+
+        if (!string.IsNullOrWhiteSpace(mapping.VrmVersionLabel))
+        {
+            var isMmd = mapping.VrmVersionLabel.StartsWith("MMD", StringComparison.OrdinalIgnoreCase);
+            var authorSuffix = !string.IsNullOrWhiteSpace(mapping.ModelAuthor)
+                ? Loc.Format("char_import.author_suffix", mapping.ModelAuthor)
+                : string.Empty;
+            var morphLabel = isMmd ? Loc.T("char_import.morphs_mmd") : Loc.T("char_import.morphs_vrm");
+            var matLabel = isMmd ? Loc.T("char_import.materials_mmd") : Loc.T("char_import.materials_vrm");
+            lines.Add(Loc.Format(
+                "char_import.features_line",
+                mapping.VrmVersionLabel,
+                morphLabel,
+                mapping.ExpressionPresetCount,
+                matLabel,
+                mapping.MToonMaterialCount,
+                mapping.SpringChainCount,
+                mapping.SpringColliderCount,
+                authorSuffix));
+        }
+
+        if (mapping.UnmappedRequiredBones.Count > 0)
+        {
+            lines.Add(Loc.Format("char_import.unmapped_bones", string.Join(", ", mapping.UnmappedRequiredBones)));
+            lines.Add(Loc.T("char_import.non_humanoid_note"));
+        }
+        else
+        {
+            lines.Add(Loc.T("char_import.ready_note"));
+        }
+
+        _rigReportLabel.Text = string.Join("\n", lines);
     }
 
     private void SubmitImport(ImportSubmitAction action)
@@ -322,8 +395,9 @@ public sealed partial class CharacterImportDialog : Window
         var formatLabel = !string.IsNullOrWhiteSpace(_lastMapping.VrmVersionLabel)
             ? _lastMapping.VrmVersionLabel
             : _lastMapping.FormatName;
+        var overrides = _boneRemapperPanel.GetNormalizedOverrides();
 
-        var spec = new ImportedCharacterSpec(_inspectedPath, name, scale, bodyTypes, formatLabel);
+        var spec = new ImportedCharacterSpec(_inspectedPath, name, scale, bodyTypes, formatLabel, overrides);
         Hide();
 
         switch (action)

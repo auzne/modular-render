@@ -55,7 +55,8 @@ public sealed record CompiledClipOverride(
     float ClipRawDurationSeconds,
     BodyPartMask AffectedBodyParts,
     bool Loop = true,
-    float Speed = 1.0f)
+    float Speed = 1.0f,
+    float ClipTrimStartSeconds = 0f)
 {
     /// <summary>
     /// Deterministically evaluates the local clip timestamp for this override at <paramref name="trackTimeSeconds"/>.
@@ -63,7 +64,7 @@ public sealed record CompiledClipOverride(
     public float EvaluateClipTime(float segmentStartTime, float segmentSpeed, float trackTimeSeconds)
     {
         if (ClipRawDurationSeconds <= 0f)
-            return 0f;
+            return ClipTrimStartSeconds;
 
         var elapsed = MathF.Max(0f, trackTimeSeconds - segmentStartTime);
         var rawSeconds = elapsed * segmentSpeed * Speed;
@@ -72,10 +73,10 @@ public sealed record CompiledClipOverride(
             var wrapped = rawSeconds % ClipRawDurationSeconds;
             if (wrapped < 0f)
                 wrapped += ClipRawDurationSeconds;
-            return wrapped >= ClipRawDurationSeconds ? 0f : wrapped;
+            return ClipTrimStartSeconds + (wrapped >= ClipRawDurationSeconds ? 0f : wrapped);
         }
 
-        return Math.Clamp(rawSeconds, 0f, ClipRawDurationSeconds);
+        return ClipTrimStartSeconds + Math.Clamp(rawSeconds, 0f, ClipRawDurationSeconds);
     }
 }
 
@@ -96,6 +97,7 @@ public sealed record CompiledSegment
     public required ClipRole Role { get; init; }
     public required AnimationClipRef Clip { get; init; }
     public required float ClipRawDurationSeconds { get; init; }
+    public float ClipTrimStartSeconds { get; init; }
     public required float StartTime { get; init; }
     public required float EndTime { get; init; }
     public required float Speed { get; init; }
@@ -116,9 +118,10 @@ public sealed record CompiledSegment
     public float Duration => EndTime - StartTime;
 
     /// <summary>
-    /// Deterministically evaluates the local clip timestamp (in seconds) at an explicit track time <paramref name="trackTimeSeconds"/>.
+    /// Deterministically evaluates the local clip offset in <c>[0, ClipRawDurationSeconds]</c>
+    /// relative to <see cref="ClipTrimStartSeconds"/> at <paramref name="trackTimeSeconds"/>.
     /// </summary>
-    public float EvaluateClipTime(float trackTimeSeconds)
+    public float EvaluateTrimmedLocalTime(float trackTimeSeconds)
     {
         if (ClipRawDurationSeconds <= 0f)
             return 0f;
@@ -144,11 +147,20 @@ public sealed record CompiledSegment
         return Math.Clamp(rawSeconds, 0f, ClipRawDurationSeconds);
     }
 
+    /// <summary>
+    /// Deterministically evaluates the source asset clip timestamp (in seconds, including
+    /// <see cref="ClipTrimStartSeconds"/>) at an explicit track time <paramref name="trackTimeSeconds"/>.
+    /// </summary>
+    public float EvaluateClipTime(float trackTimeSeconds)
+    {
+        return ClipTrimStartSeconds + EvaluateTrimmedLocalTime(trackTimeSeconds);
+    }
+
     public float EvaluateNormalizedClipTime(float trackTimeSeconds)
     {
         return ClipRawDurationSeconds <= 0f
             ? 0f
-            : Math.Clamp(EvaluateClipTime(trackTimeSeconds) / ClipRawDurationSeconds, 0f, 1f);
+            : Math.Clamp(EvaluateTrimmedLocalTime(trackTimeSeconds) / ClipRawDurationSeconds, 0f, 1f);
     }
 }
 
@@ -300,9 +312,7 @@ public sealed record CompiledTrack
     private static SegmentSample CreateSegmentSample(CompiledSegment segment, float trackTime, float weight)
     {
         var clipTime = segment.EvaluateClipTime(trackTime);
-        var normalized = segment.ClipRawDurationSeconds <= 0f
-            ? 0f
-            : Math.Clamp(clipTime / segment.ClipRawDurationSeconds, 0f, 1f);
+        var normalized = segment.EvaluateNormalizedClipTime(trackTime);
 
         return new SegmentSample(segment, clipTime, normalized, weight);
     }

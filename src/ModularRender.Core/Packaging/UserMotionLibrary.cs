@@ -1,13 +1,18 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using ModularRender.Core.Animations;
 
 namespace ModularRender.Core.Packaging;
 
 /// <summary>
-/// Persisted user-workspace record for a standalone imported MMD pose (<c>.vpd</c>) or motion (<c>.vmd</c>)
-/// file registered directly into the workspace animation library across sessions.
+/// Persisted user-workspace record for a standalone imported motion or pose file
+/// (<c>.glb</c>, <c>.gltf</c>, <c>.fbx</c>, <c>.vmd</c>, <c>.vpd</c>) registered directly
+/// into the workspace animation library across sessions, with optional clip trim range and
+/// auto-detected/user-authored neutral points.
 /// </summary>
 public sealed record ImportedMotionRecord
 {
@@ -18,6 +23,31 @@ public sealed record ImportedMotionRecord
     public required string FormatLabel { get; init; }
     public bool IsPose { get; init; }
     public float DurationSeconds { get; init; } = 1.0f;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ClipName { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public float? SourceDurationSeconds { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public float? TrimStartSeconds { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public float? TrimEndSeconds { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Loop { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<float>? NeutralPoints { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GroupId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MotionMode? MotionMode { get; init; }
+
     public DateTime ImportedUtc { get; init; }
 }
 
@@ -52,7 +82,16 @@ public sealed class UserMotionLibrary
         string displayName,
         bool isPose,
         float durationSeconds = 1.0f,
-        string? formatLabel = null)
+        string? formatLabel = null,
+        string? clipName = null,
+        float? sourceDurationSeconds = null,
+        float? trimStartSeconds = null,
+        float? trimEndSeconds = null,
+        bool? loop = null,
+        IReadOnlyList<float>? neutralPoints = null,
+        string? groupId = null,
+        MotionMode? motionMode = null,
+        string? existingRecordId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
 
@@ -63,9 +102,22 @@ public sealed class UserMotionLibrary
         var resolvedFormat = string.IsNullOrWhiteSpace(formatLabel)
             ? Path.GetExtension(fullPath).TrimStart('.').ToUpperInvariant()
             : formatLabel.Trim();
-        var safeDuration = float.IsFinite(durationSeconds) && durationSeconds > 0.05f ? durationSeconds : 1.0f;
+        var cleanClipName = string.IsNullOrWhiteSpace(clipName) ? null : clipName.Trim();
+        var cleanTrimStart = trimStartSeconds is float ts && float.IsFinite(ts) && ts > 1e-4f ? ts : (float?)null;
+        var cleanTrimEnd = trimEndSeconds is float te && float.IsFinite(te) && te > (cleanTrimStart ?? 0f) + 1e-4f ? te : (float?)null;
+        var cleanSourceDur = sourceDurationSeconds is float sd && float.IsFinite(sd) && sd > 0.05f ? sd : (float?)null;
+        var safeDuration = cleanTrimEnd.HasValue
+            ? MathF.Max(0.05f, cleanTrimEnd.Value - (cleanTrimStart ?? 0f))
+            : (float.IsFinite(durationSeconds) && durationSeconds > 0.05f ? durationSeconds : 1.0f);
+        var cleanNeutrals = NormalizeNeutralPoints(neutralPoints);
+        var cleanGroupId = SanitizeGroupId(groupId);
 
-        var existingIdx = _entries.FindIndex(e => string.Equals(e.FilePath, fullPath, StringComparison.OrdinalIgnoreCase));
+        var existingIdx = !string.IsNullOrWhiteSpace(existingRecordId)
+            ? _entries.FindIndex(e => string.Equals(e.Id, existingRecordId, StringComparison.Ordinal))
+            : _entries.FindIndex(e =>
+                string.Equals(e.FilePath, fullPath, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(e.ClipName ?? string.Empty, cleanClipName ?? string.Empty, StringComparison.OrdinalIgnoreCase));
+
         var stableId = existingIdx >= 0
             ? _entries[existingIdx].Id
             : $"imported_motion_{Guid.NewGuid():N}";
@@ -85,6 +137,14 @@ public sealed class UserMotionLibrary
             FormatLabel = string.IsNullOrWhiteSpace(resolvedFormat) ? (isPose ? "VPD" : "VMD") : resolvedFormat,
             IsPose = isPose,
             DurationSeconds = safeDuration,
+            ClipName = cleanClipName,
+            SourceDurationSeconds = cleanSourceDur,
+            TrimStartSeconds = cleanTrimStart,
+            TrimEndSeconds = cleanTrimEnd,
+            Loop = loop,
+            NeutralPoints = cleanNeutrals,
+            GroupId = cleanGroupId,
+            MotionMode = motionMode,
             ImportedUtc = DateTime.UtcNow
         };
 
@@ -94,6 +154,40 @@ public sealed class UserMotionLibrary
 
         Save();
         return record;
+    }
+
+    private static IReadOnlyList<float>? NormalizeNeutralPoints(IReadOnlyList<float>? points)
+    {
+        if (points is null || points.Count == 0)
+            return null;
+
+        var clean = points
+            .Where(float.IsFinite)
+            .Select(p => MathF.Round(Math.Clamp(p, 0f, 1f), 3))
+            .Distinct()
+            .OrderBy(p => p)
+            .ToArray();
+
+        return clean.Length == 0 ? null : clean;
+    }
+
+    private static string? SanitizeGroupId(string? groupId)
+    {
+        if (string.IsNullOrWhiteSpace(groupId))
+            return null;
+
+        var trimmed = groupId.Trim().ToLowerInvariant();
+        var chars = new List<char>(trimmed.Length);
+        foreach (var ch in trimmed)
+        {
+            if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-')
+                chars.Add(ch);
+            else if (chars.Count > 0 && chars[^1] != '_')
+                chars.Add('_');
+        }
+
+        var clean = new string(chars.ToArray()).Trim('_');
+        return string.IsNullOrWhiteSpace(clean) ? null : clean;
     }
 
     public bool Rename(string id, string newDisplayName)
@@ -233,7 +327,8 @@ public sealed class UserMotionLibrary
             {
                 if (string.IsNullOrWhiteSpace(entry.FilePath))
                     continue;
-                if (!seen.Add(entry.FilePath))
+                var dedupKey = $"{entry.FilePath}|{entry.ClipName ?? string.Empty}";
+                if (!seen.Add(dedupKey))
                     continue;
 
                 var id = string.IsNullOrWhiteSpace(entry.Id) ? $"imported_motion_{Guid.NewGuid():N}" : entry.Id;

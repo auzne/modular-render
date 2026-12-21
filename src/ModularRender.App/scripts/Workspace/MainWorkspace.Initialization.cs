@@ -400,6 +400,7 @@ public partial class MainWorkspace
         _assetBrowserPanel.SpawnCharacterTrackRequested += asset => SpawnNewCharacterTrack(asset);
         _assetBrowserPanel.ApplyImportedCharacterRequested += record => ApplyImportedCharacterToActiveTrack(ToImportedSpec(record));
         _assetBrowserPanel.SpawnImportedCharacterRequested += record => SpawnImportedCharacterTrack(ToImportedSpec(record));
+        _assetBrowserPanel.RemapImportedCharacterRequested += PromptRemapImportedCharacter;
         _assetBrowserPanel.RenameImportedCharacterRequested += PromptRenameImportedCharacter;
         _assetBrowserPanel.LocateImportedCharacterRequested += PromptLocateImportedCharacter;
         _assetBrowserPanel.RemoveImportedCharacterRequested += RemoveImportedCharacterFromLibrary;
@@ -417,6 +418,7 @@ public partial class MainWorkspace
         _assetBrowserPanel.RenameImportedPackRequested += PromptRenameImportedPack;
         _assetBrowserPanel.LocateImportedPackRequested += PromptLocateImportedPack;
         _assetBrowserPanel.RemoveImportedPackRequested += RemoveImportedPackFromLibrary;
+        _assetBrowserPanel.TrimImportedMotionRequested += PromptTrimImportedMotion;
         _assetBrowserPanel.RenameImportedMotionRequested += PromptRenameImportedMotion;
         _assetBrowserPanel.LocateImportedMotionRequested += PromptLocateImportedMotion;
         _assetBrowserPanel.RemoveImportedMotionRequested += RemoveImportedMotionFromLibrary;
@@ -442,6 +444,10 @@ public partial class MainWorkspace
             else if (!string.IsNullOrWhiteSpace(err))
                 OnPackageStatusReported(err, isError: true);
         };
+        _packCreatorDialog.OpenClipTrimmerRequested += (filePath, clipName, trimStart, trimEnd, loop, neutrals, onApply) =>
+        {
+            _motionImportDialog?.OpenForPackCreator(filePath, clipName, trimStart, trimEnd, loop, neutrals, onApply);
+        };
         AddChild(_packCreatorDialog);
 
         _characterImportDialog = new CharacterImportDialog(_rigAdapter);
@@ -449,6 +455,13 @@ public partial class MainWorkspace
         _characterImportDialog.ApplyToActiveRequested += ApplyImportedCharacterToActiveTrack;
         _characterImportDialog.SpawnNewCharacterRequested += SpawnImportedCharacterTrack;
         AddChild(_characterImportDialog);
+
+        _boneRemapperDialog = new BoneRemapperDialog(_rigAdapter);
+        AddChild(_boneRemapperDialog);
+
+        _motionImportDialog = new MotionImportDialog(_gltfRigAdapter, humanoidPath);
+        _motionImportDialog.MotionImported += OnMotionImportedFromTrimmer;
+        AddChild(_motionImportDialog);
 
         _inspectorPanel = new NodeInspectorPanel(_animationLibrary, _graphController);
         _sequencerPanel = new TimelineSequencerPanel(
@@ -466,6 +479,7 @@ public partial class MainWorkspace
         {
             _pathSplineViewport?.SetSelectedWaypoint(ownerKind, ownerId, pathId, wpIdx);
         };
+        _sequencerPanel.InspectorPanel.RemapCharacterBonesRequested += PromptRemapCharacterTrackBones;
         if (_pathSplineViewport is not null)
         {
             _pathSplineViewport.WaypointSelected += (ownerKind, ownerId, pathId, wpIdx) =>

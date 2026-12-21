@@ -17,6 +17,7 @@ public sealed partial class SequencerInspectorPanel
     private VBoxContainer _charBox = null!;
     private LineEdit _charNameEdit = null!;
     private LineEdit _charBodyTypesEdit = null!;
+    private Button _charRemapBonesBtn = null!;
     private SpinBox _charWeightSpin = null!;
     private SpinBox _charOffsetSpin = null!;
     private SpinBox _charPosXSpin = null!;
@@ -171,6 +172,19 @@ public sealed partial class SequencerInspectorPanel
         _charBodyTypesEdit.TextSubmitted += _ => ApplyCharacterFromUi();
         _charBodyTypesEdit.FocusExited += ApplyCharacterFromUi;
         _charBox.AddChild(MakeRow(Loc.T("sequencer_inspector.field_body_types"), _charBodyTypesEdit));
+
+        _charRemapBonesBtn = new Button
+        {
+            Text = Loc.T("bone_remap.inspector_btn"),
+            TooltipText = Loc.T("bone_remap.inspector_btn_tooltip"),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _charRemapBonesBtn.Pressed += () =>
+        {
+            if (_project is not null && _selection.TrackId is string tid)
+                RemapCharacterBonesRequested?.Invoke(tid);
+        };
+        _charBox.AddChild(MakeRow(Loc.T("bone_remap.inspector_label"), _charRemapBonesBtn));
 
         _charWeightSpin = new SpinBox
         {
@@ -954,6 +968,10 @@ public sealed partial class SequencerInspectorPanel
 
         _charNameEdit.Text = track.DisplayName;
         _charBodyTypesEdit.Text = BodyTypeCompatibility.FormatCsv(track.BodyTypes);
+        var overrideCount = track.BoneMappingOverrides?.Count ?? 0;
+        _charRemapBonesBtn.Text = overrideCount > 0
+            ? Loc.Format("bone_remap.inspector_btn_count", overrideCount)
+            : Loc.T("bone_remap.inspector_btn");
         _charWeightSpin.Value = track.GetEffectiveWeightKg();
         _charOffsetSpin.Value = track.StartOffsetSeconds;
         _charPosXSpin.Value = liveTransform.Position.X;

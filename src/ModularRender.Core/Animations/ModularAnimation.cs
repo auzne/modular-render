@@ -450,6 +450,17 @@ public sealed record ModularAnimation
 
         if (clipRef.DurationSeconds is float duration && (!float.IsFinite(duration) || duration <= 0f))
             errors.Add($"{fieldName} clip duration_seconds must be a finite value > 0 when specified.");
+
+        if (clipRef.TrimStartSeconds is float trimStart && (!float.IsFinite(trimStart) || trimStart < 0f))
+            errors.Add($"{fieldName} clip trim_start_seconds must be a finite value >= 0 when specified.");
+
+        if (clipRef.TrimEndSeconds is float trimEnd)
+        {
+            if (!float.IsFinite(trimEnd) || trimEnd <= 0f)
+                errors.Add($"{fieldName} clip trim_end_seconds must be a finite value > 0 when specified.");
+            else if (trimEnd <= clipRef.EffectiveTrimStartSeconds)
+                errors.Add($"{fieldName} clip trim_end_seconds ({trimEnd}) must be greater than trim_start_seconds ({clipRef.EffectiveTrimStartSeconds}).");
+        }
     }
 
     internal static void ValidateIdentifier(string? value, string fieldName, List<string> errors)

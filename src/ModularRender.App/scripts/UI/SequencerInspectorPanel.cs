@@ -159,6 +159,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     public event Action? ReloadCustomShadersRequested;
     public event Action<string>? ReplaceLiquidCacheFileRequested;
     public event Action<string>? BakeAlembicLiquidPreviewRequested;
+    public event Action<string>? RemapCharacterBonesRequested;
 
     public Func<string, SecondaryMotionActorStatus?>? SecondaryMotionStatusProvider { get; set; }
     public Func<TimelineEvaluationSample?>? EvaluationSampleProvider { get; set; }

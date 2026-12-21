@@ -315,6 +315,14 @@ public sealed record CharacterTrack
     public IReadOnlyList<string> BodyTypes { get; init; } = [];
 
     /// <summary>
+    /// Optional user-defined humanoid bone-mapping overrides (canonical <see cref="HumanoidBone"/> -&gt;
+    /// raw skeleton bone name, or empty string to explicitly unmap) for non-standard glTF/FBX/VRM/PMX rigs.
+    /// </summary>
+    [JsonPropertyName("bone_mapping_overrides")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<HumanoidBone, string>? BoneMappingOverrides { get; init; }
+
+    /// <summary>
     /// Optional explicit physical character weight in kilograms (used by Step 5.2 Deterministic Object
     /// Deformation to scale couch/bed/cushion indentation depth). When omitted, falls back to
     /// <see cref="ContactPhysics"/> <c>MassKg</c> (default <c>70</c> kg).

@@ -261,6 +261,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     public event Action<PackCharacterAsset>? SpawnCharacterTrackRequested;
     public event Action<ImportedCharacterRecord>? ApplyImportedCharacterRequested;
     public event Action<ImportedCharacterRecord>? SpawnImportedCharacterRequested;
+    public event Action<ImportedCharacterRecord>? RemapImportedCharacterRequested;
     public event Action<ImportedCharacterRecord>? RenameImportedCharacterRequested;
     public event Action<ImportedCharacterRecord>? LocateImportedCharacterRequested;
     public event Action<ImportedCharacterRecord>? RemoveImportedCharacterRequested;
@@ -278,6 +279,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     public event Action<ImportedPackRecord>? RenameImportedPackRequested;
     public event Action<ImportedPackRecord>? LocateImportedPackRequested;
     public event Action<ImportedPackRecord>? RemoveImportedPackRequested;
+    public event Action<ImportedMotionRecord>? TrimImportedMotionRequested;
     public event Action<ImportedMotionRecord>? RenameImportedMotionRequested;
     public event Action<ImportedMotionRecord>? LocateImportedMotionRequested;
     public event Action<ImportedMotionRecord>? RemoveImportedMotionRequested;
@@ -610,7 +612,9 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 card.RightClickAction = () => ShowImportedAssetContextMenu(
                     onRename: () => RenameImportedMotionRequested?.Invoke(capturedMotion),
                     onLocate: () => LocateImportedMotionRequested?.Invoke(capturedMotion),
-                    onRemove: () => RemoveImportedMotionRequested?.Invoke(capturedMotion));
+                    onRemove: () => RemoveImportedMotionRequested?.Invoke(capturedMotion),
+                    extraLabel: Loc.T("browser.ctx_trim_motion"),
+                    onExtra: () => TrimImportedMotionRequested?.Invoke(capturedMotion));
             }
 
             var partsSuffix = anim.AffectedBodyParts != BodyPartMask.FullBody
@@ -743,7 +747,9 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                         ShowImportedAssetContextMenu(
                             onRename: () => RenameImportedCharacterRequested?.Invoke(captured),
                             onLocate: () => LocateImportedCharacterRequested?.Invoke(captured),
-                            onRemove: () => RemoveImportedCharacterRequested?.Invoke(captured));
+                            onRemove: () => RemoveImportedCharacterRequested?.Invoke(captured),
+                            extraLabel: fileExists ? Loc.T("browser.ctx_remap_bones") : null,
+                            onExtra: fileExists ? () => RemapImportedCharacterRequested?.Invoke(captured) : null);
                         card.AcceptEvent();
                     }
                 };
@@ -809,9 +815,12 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                     ? Path.GetExtension(record.FilePath).TrimStart('.').ToUpperInvariant()
                     : record.FormatLabel;
                 var scalePart = MathF.Abs(record.Scale - 1.0f) > 0.005f ? $"  •  {record.Scale:0.00}x" : string.Empty;
+                var remapPart = record.BoneMappingOverrides is { Count: > 0 }
+                    ? $"  •  {Loc.Format("bone_remap.card_badge", record.BoneMappingOverrides.Count)}"
+                    : string.Empty;
                 var detailLabel = new Label
                 {
-                    Text = $"{formatPart}{scalePart}  •  {Path.GetFileName(record.FilePath)}",
+                    Text = $"{formatPart}{scalePart}{remapPart}  •  {Path.GetFileName(record.FilePath)}",
                     ClipText = true,
                     TooltipText = record.FilePath,
                     ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel,
@@ -1607,10 +1616,22 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         return card;
     }
 
-    private void ShowImportedAssetContextMenu(Action onRename, Action onLocate, Action onRemove)
+    private void ShowImportedAssetContextMenu(
+        Action onRename,
+        Action onLocate,
+        Action onRemove,
+        string? extraLabel = null,
+        Action? onExtra = null)
     {
         _assetContextMenu.Clear();
         _assetContextActions.Clear();
+
+        if (!string.IsNullOrWhiteSpace(extraLabel) && onExtra is not null)
+        {
+            _assetContextMenu.AddItem(extraLabel, 10);
+            _assetContextActions[10] = onExtra;
+            _assetContextMenu.AddSeparator();
+        }
 
         _assetContextMenu.AddItem(Loc.T("browser.ctx_rename"), 1);
         _assetContextActions[1] = onRename;

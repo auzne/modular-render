@@ -86,6 +86,8 @@ public partial class MainWorkspace : Control
     private AssetBrowserPanel? _assetBrowserPanel;
     private PackCreatorDialog? _packCreatorDialog;
     private CharacterImportDialog? _characterImportDialog;
+    private BoneRemapperDialog? _boneRemapperDialog;
+    private MotionImportDialog? _motionImportDialog;
     private NodeInspectorPanel? _inspectorPanel;
     private TimelineSequencerPanel? _sequencerPanel;
     private DiagnosticsDockPanel? _diagnosticsPanel;

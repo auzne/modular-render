@@ -138,6 +138,11 @@ public interface IGodotCharacterRigAdapter : ICharacterRigAdapter
 {
     LoadedCharacterRig LoadCharacter(string filePath);
 
+    LoadedCharacterRig LoadCharacter(
+        string filePath,
+        IReadOnlyDictionary<HumanoidBone, string>? boneMappingOverrides)
+        => LoadCharacter(filePath);
+
     Animation? LoadAndRetargetClip(
         string clipFilePath,
         string clipName,

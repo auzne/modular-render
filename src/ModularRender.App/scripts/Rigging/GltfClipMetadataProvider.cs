@@ -3,6 +3,7 @@ using System.IO;
 using ModularRender.Core.Abstractions;
 using ModularRender.Core.Animations;
 using ModularRender.Core.Packs;
+using ModularRender.Core.Rigging;
 
 namespace ModularRender.App.Rigging;
 
@@ -35,7 +36,7 @@ public sealed class GltfClipMetadataProvider : IClipMetadataProvider
 
         if (!_assetResolver.TryResolveFilePath(packId, clipRef.File, out var resolvedPath) ||
             !File.Exists(resolvedPath) ||
-            !_adapter.CanLoad(resolvedPath))
+            (!_adapter.CanLoad(resolvedPath) && !MmdMotionParser.IsMmdMotionOrPosePath(resolvedPath)))
         {
             durationSeconds = 0f;
             return false;

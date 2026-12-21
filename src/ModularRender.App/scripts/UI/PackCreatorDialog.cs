@@ -41,6 +41,8 @@ public sealed partial class PackCreatorDialog : Window
         public float RootVelocityMps { get; set; }
         public string MainFile { get; set; } = "clips/stand_relaxed.glb";
         public string MainClip { get; set; } = "StandRelaxed";
+        public float? MainTrimStartSeconds { get; set; }
+        public float? MainTrimEndSeconds { get; set; }
         public string EnterFile { get; set; } = string.Empty;
         public string EnterClip { get; set; } = string.Empty;
         public string ExitFile { get; set; } = string.Empty;
@@ -93,6 +95,7 @@ public sealed partial class PackCreatorDialog : Window
     private readonly LineEdit _entryStanceEdit;
     private readonly LineEdit _exitStanceEdit;
     private readonly LineEdit _neutralPointsEdit;
+    private readonly Label _mainTrimBadgeLabel;
     private readonly SpinBox _blendSpin;
     private readonly LineEdit _tagsEdit;
     private readonly LineEdit _compatibleBodyTypesEdit;
@@ -297,6 +300,26 @@ public sealed partial class PackCreatorDialog : Window
         animGrid.AddChild(_rootVelSpin);
 
         (_mainFileEdit, _mainClipEdit) = AddClipRows(animGrid, Loc.T("pack_creator.main_clip"), browseTag: "main");
+
+        animGrid.AddChild(new Label { Text = Loc.T("pack_creator.main_trim_label") });
+        var mainTrimRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        mainTrimRow.AddThemeConstantOverride("separation", 6);
+        _mainTrimBadgeLabel = new Label
+        {
+            Text = Loc.T("pack_creator.trim_full_clip"),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
+        };
+        mainTrimRow.AddChild(_mainTrimBadgeLabel);
+        var trimSliceBtn = new Button
+        {
+            Text = Loc.T("pack_creator.trim_slice_btn"),
+            TooltipText = Loc.T("pack_creator.trim_slice_tooltip")
+        };
+        trimSliceBtn.Pressed += RequestTrimMainClip;
+        mainTrimRow.AddChild(trimSliceBtn);
+        animGrid.AddChild(mainTrimRow);
+
         (_enterFileEdit, _enterClipEdit) = AddClipRows(animGrid, Loc.T("pack_creator.enter_clip_opt"), browseTag: "enter");
         (_exitFileEdit, _exitClipEdit) = AddClipRows(animGrid, Loc.T("pack_creator.exit_clip_opt"), browseTag: "exit");
 
@@ -370,6 +393,7 @@ public sealed partial class PackCreatorDialog : Window
 
     public event Action<string>? PackExportedAndRequestedImport;
     public event Action<string, bool>? StatusReported;
+    public event Action<string, string?, float?, float?, bool, IReadOnlyList<float>, Action<MotionImportDialog.ImportedMotionSpec>>? OpenClipTrimmerRequested;
 
     public void OpenCreator()
     {
@@ -461,6 +485,8 @@ public sealed partial class PackCreatorDialog : Window
                 RootVelocityMps = anim.RootVelocityMetersPerSecond ?? 0f,
                 MainFile = anim.Main?.File ?? string.Empty,
                 MainClip = anim.Main?.Clip ?? string.Empty,
+                MainTrimStartSeconds = anim.Main?.TrimStartSeconds,
+                MainTrimEndSeconds = anim.Main?.TrimEndSeconds,
                 EnterFile = anim.Enter?.File ?? string.Empty,
                 EnterClip = anim.Enter?.Clip ?? string.Empty,
                 ExitFile = anim.Exit?.File ?? string.Empty,
@@ -568,6 +594,8 @@ public sealed partial class PackCreatorDialog : Window
             RootVelocityMps = src.RootVelocityMps,
             MainFile = src.MainFile,
             MainClip = src.MainClip,
+            MainTrimStartSeconds = src.MainTrimStartSeconds,
+            MainTrimEndSeconds = src.MainTrimEndSeconds,
             EnterFile = src.EnterFile,
             EnterClip = src.EnterClip,
             ExitFile = src.ExitFile,
@@ -655,6 +683,7 @@ public sealed partial class PackCreatorDialog : Window
         _rootVelSpin.Value = d.RootVelocityMps;
         _mainFileEdit.Text = d.MainFile;
         _mainClipEdit.Text = d.MainClip;
+        UpdateMainTrimBadge(d);
         _enterFileEdit.Text = d.EnterFile;
         _enterClipEdit.Text = d.EnterClip;
         _exitFileEdit.Text = d.ExitFile;
@@ -1157,7 +1186,14 @@ public sealed partial class PackCreatorDialog : Window
             var isDerived = !string.IsNullOrWhiteSpace(d.InheritsFrom);
             var hasMain = !string.IsNullOrWhiteSpace(d.MainFile) || !string.IsNullOrWhiteSpace(d.MainClip);
             var mainRef = (!isDerived || hasMain)
-                ? new AnimationClipRef(NormalizeAndCollectClipFile(d.MainFile, d.SourcePackId), d.MainClip)
+                ? new AnimationClipRef(
+                    NormalizeAndCollectClipFile(d.MainFile, d.SourcePackId),
+                    d.MainClip,
+                    DurationSeconds: d.MainTrimEndSeconds.HasValue
+                        ? MathF.Max(0.05f, d.MainTrimEndSeconds.Value - (d.MainTrimStartSeconds ?? 0f))
+                        : null,
+                    TrimStartSeconds: d.MainTrimStartSeconds,
+                    TrimEndSeconds: d.MainTrimEndSeconds)
                 : null;
             var enterRef = !string.IsNullOrWhiteSpace(d.EnterFile) && !string.IsNullOrWhiteSpace(d.EnterClip)
                 ? new AnimationClipRef(NormalizeAndCollectClipFile(d.EnterFile, d.SourcePackId), d.EnterClip)
@@ -1441,6 +1477,76 @@ public sealed partial class PackCreatorDialog : Window
         return (fileEdit, clipEdit);
     }
 
+    private void UpdateMainTrimBadge(DraftAnimation d)
+    {
+        if (d.MainTrimStartSeconds.HasValue || d.MainTrimEndSeconds.HasValue)
+        {
+            var start = d.MainTrimStartSeconds ?? 0f;
+            var endText = d.MainTrimEndSeconds is float e ? $"{e:0.00}s" : Loc.T("pack_creator.trim_end_auto");
+            _mainTrimBadgeLabel.Text = Loc.Format("pack_creator.trim_range_badge", $"{start:0.00}s", endText);
+        }
+        else
+        {
+            _mainTrimBadgeLabel.Text = Loc.T("pack_creator.trim_full_clip");
+        }
+    }
+
+    private void RequestTrimMainClip()
+    {
+        if (_selectedAnimIndex < 0 || _selectedAnimIndex >= _draftAnims.Count)
+            return;
+
+        ApplyUiToSelectedDraft();
+        var d = _draftAnims[_selectedAnimIndex];
+
+        string? resolvedPath = null;
+        if (!string.IsNullOrWhiteSpace(d.MainFile))
+        {
+            if (File.Exists(d.MainFile))
+                resolvedPath = Path.GetFullPath(d.MainFile);
+            else if (!string.IsNullOrWhiteSpace(d.SourcePackId) &&
+                     _assetResolver.TryResolveFilePath(d.SourcePackId, d.MainFile, out var packPath) &&
+                     File.Exists(packPath))
+                resolvedPath = packPath;
+        }
+
+        if (string.IsNullOrWhiteSpace(resolvedPath))
+        {
+            StatusReported?.Invoke(Loc.T("pack_creator.trim_select_file_first"), true);
+            return;
+        }
+
+        var currentNeutrals = ParseNeutralPoints(d.NeutralPointsCsv);
+        OpenClipTrimmerRequested?.Invoke(
+            resolvedPath,
+            d.MainClip,
+            d.MainTrimStartSeconds,
+            d.MainTrimEndSeconds,
+            d.Loop,
+            currentNeutrals.Count > 0 ? currentNeutrals : [0.0f],
+            spec =>
+            {
+                if (_selectedAnimIndex < 0 || _selectedAnimIndex >= _draftAnims.Count)
+                    return;
+
+                var target = _draftAnims[_selectedAnimIndex];
+                target.MainClip = spec.ClipName;
+                target.MainTrimStartSeconds = spec.TrimStartSeconds;
+                target.MainTrimEndSeconds = spec.TrimEndSeconds;
+                target.Loop = spec.Loop;
+                target.NeutralPointsCsv = string.Join(", ", spec.NeutralPoints.Select(p => p.ToString("0.###", CultureInfo.InvariantCulture)));
+
+                _suppressUiEvents = true;
+                _mainClipEdit.Text = target.MainClip;
+                _animLoopCheck.ButtonPressed = target.Loop;
+                _neutralPointsEdit.Text = target.NeutralPointsCsv;
+                _suppressUiEvents = false;
+
+                UpdateMainTrimBadge(target);
+                RunValidationAndDisplay();
+            });
+    }
+
     private void BrowseClipGlb(string targetTag)
     {
         OpenFileDialog(
@@ -1467,6 +1573,12 @@ public sealed partial class PackCreatorDialog : Window
                     case "main":
                         _mainFileEdit.Text = selectedPath;
                         _mainClipEdit.Text = detectedClipName;
+                        if (_selectedAnimIndex >= 0 && _selectedAnimIndex < _draftAnims.Count)
+                        {
+                            _draftAnims[_selectedAnimIndex].MainTrimStartSeconds = null;
+                            _draftAnims[_selectedAnimIndex].MainTrimEndSeconds = null;
+                            UpdateMainTrimBadge(_draftAnims[_selectedAnimIndex]);
+                        }
                         break;
                     case "enter":
                         _enterFileEdit.Text = selectedPath;

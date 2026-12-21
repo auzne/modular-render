@@ -209,14 +209,14 @@ public sealed class GltfPoseContinuityProvider : IPoseContinuityProvider
         {
             var enterPath = resolveClipPath(anim.Enter.SourcePackId ?? anim.PackId, anim.Enter.File);
             if (enterPath is not null)
-                entryPose = _rigAdapter.SampleCanonicalBoundaryPose(enterPath, anim.Enter.Clip, 0f);
+                entryPose = _rigAdapter.SampleCanonicalBoundaryPose(enterPath, anim.Enter.Clip, 0f, anim.Enter.TrimStartSeconds, anim.Enter.TrimEndSeconds);
         }
 
         if (entryPose is null && anim.Main is not null)
         {
             var mainPath = resolveClipPath(anim.Main.SourcePackId ?? anim.PackId, anim.Main.File);
             if (mainPath is not null)
-                entryPose = _rigAdapter.SampleCanonicalBoundaryPose(mainPath, anim.Main.Clip, entryNeutral);
+                entryPose = _rigAdapter.SampleCanonicalBoundaryPose(mainPath, anim.Main.Clip, entryNeutral, anim.Main.TrimStartSeconds, anim.Main.TrimEndSeconds);
         }
 
         BoundaryPoseSnapshot? exitPose = null;
@@ -224,21 +224,21 @@ public sealed class GltfPoseContinuityProvider : IPoseContinuityProvider
         {
             var exitPath = resolveClipPath(anim.Exit.SourcePackId ?? anim.PackId, anim.Exit.File);
             if (exitPath is not null)
-                exitPose = _rigAdapter.SampleCanonicalBoundaryPose(exitPath, anim.Exit.Clip, 1f);
+                exitPose = _rigAdapter.SampleCanonicalBoundaryPose(exitPath, anim.Exit.Clip, 1f, anim.Exit.TrimStartSeconds, anim.Exit.TrimEndSeconds);
         }
         else if (anim.Enter is not null)
         {
             // ModularAnimation convention: omitted exit clip plays enter in reverse -> ends at enter t=0.
             var enterPath = resolveClipPath(anim.Enter.SourcePackId ?? anim.PackId, anim.Enter.File);
             if (enterPath is not null)
-                exitPose = _rigAdapter.SampleCanonicalBoundaryPose(enterPath, anim.Enter.Clip, 0f);
+                exitPose = _rigAdapter.SampleCanonicalBoundaryPose(enterPath, anim.Enter.Clip, 0f, anim.Enter.TrimStartSeconds, anim.Enter.TrimEndSeconds);
         }
 
         if (exitPose is null && anim.Main is not null)
         {
             var mainPath = resolveClipPath(anim.Main.SourcePackId ?? anim.PackId, anim.Main.File);
             if (mainPath is not null)
-                exitPose = _rigAdapter.SampleCanonicalBoundaryPose(mainPath, anim.Main.Clip, anim.Loop ? exitNeutral : 1f);
+                exitPose = _rigAdapter.SampleCanonicalBoundaryPose(mainPath, anim.Main.Clip, anim.Loop ? exitNeutral : 1f, anim.Main.TrimStartSeconds, anim.Main.TrimEndSeconds);
         }
 
         if (entryPose is null || exitPose is null)

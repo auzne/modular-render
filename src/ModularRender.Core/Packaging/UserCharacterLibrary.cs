@@ -3,12 +3,15 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using ModularRender.Core.Abstractions;
+using ModularRender.Core.Rigging;
 
 namespace ModularRender.Core.Packaging;
 
 /// <summary>
 /// Persisted user-workspace record for a custom character model (<c>.glb</c>, <c>.gltf</c>,
-/// <c>.vrm</c>, <c>.pmx</c>, <c>.pmd</c>) imported into the Asset Browser.
+/// <c>.vrm</c>, <c>.fbx</c>, <c>.pmx</c>, <c>.pmd</c>) imported into the Asset Browser.
 /// </summary>
 public sealed record ImportedCharacterRecord
 {
@@ -18,6 +21,10 @@ public sealed record ImportedCharacterRecord
     public float Scale { get; init; } = 1.0f;
     public IReadOnlyList<string> BodyTypes { get; init; } = [];
     public string? FormatLabel { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<HumanoidBone, string>? BoneMappingOverrides { get; init; }
+
     public DateTime ImportedUtc { get; init; }
 }
 
@@ -52,7 +59,8 @@ public sealed class UserCharacterLibrary
         string displayName,
         float scale = 1.0f,
         IReadOnlyList<string>? bodyTypes = null,
-        string? formatLabel = null)
+        string? formatLabel = null,
+        IReadOnlyDictionary<HumanoidBone, string>? boneMappingOverrides = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
 
@@ -69,6 +77,9 @@ public sealed class UserCharacterLibrary
         var stableId = existingIdx >= 0
             ? _entries[existingIdx].Id
             : $"imported_char_{Guid.NewGuid():N}";
+        var resolvedOverrides = boneMappingOverrides is not null
+            ? BoneRemapperAnalyzer.NormalizeOverrides(boneMappingOverrides)
+            : (existingIdx >= 0 ? _entries[existingIdx].BoneMappingOverrides : null);
 
         if (existingIdx >= 0)
             _entries.RemoveAt(existingIdx);
@@ -81,6 +92,7 @@ public sealed class UserCharacterLibrary
             Scale = clampedScale,
             BodyTypes = cleanBodyTypes,
             FormatLabel = string.IsNullOrWhiteSpace(formatLabel) ? null : formatLabel.Trim(),
+            BoneMappingOverrides = resolvedOverrides,
             ImportedUtc = DateTime.UtcNow
         };
 
@@ -90,6 +102,39 @@ public sealed class UserCharacterLibrary
 
         Save();
         return record;
+    }
+
+    public ImportedCharacterRecord? UpdateBoneMappingOverrides(
+        string idOrPath,
+        IReadOnlyDictionary<HumanoidBone, string>? boneMappingOverrides)
+    {
+        if (string.IsNullOrWhiteSpace(idOrPath))
+            return null;
+
+        string? fullPath = null;
+        try
+        {
+            fullPath = Path.GetFullPath(idOrPath);
+        }
+        catch (Exception)
+        {
+            // Match by ID only when not a valid path.
+        }
+
+        var idx = _entries.FindIndex(e =>
+            string.Equals(e.Id, idOrPath, StringComparison.Ordinal) ||
+            string.Equals(e.FilePath, idOrPath, StringComparison.OrdinalIgnoreCase) ||
+            (fullPath is not null && string.Equals(e.FilePath, fullPath, StringComparison.OrdinalIgnoreCase)));
+        if (idx < 0)
+            return null;
+
+        var updated = _entries[idx] with
+        {
+            BoneMappingOverrides = BoneRemapperAnalyzer.NormalizeOverrides(boneMappingOverrides)
+        };
+        _entries[idx] = updated;
+        Save();
+        return updated;
     }
 
     public bool Rename(string id, string newDisplayName)

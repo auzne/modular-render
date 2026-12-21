@@ -32,6 +32,29 @@ public static class ClipMetadataProviderExtensions
         AnimationClipRef clipRef,
         out float durationSeconds)
     {
+        if (clipRef.TrimEndSeconds is float trimEnd && float.IsFinite(trimEnd) && trimEnd > clipRef.EffectiveTrimStartSeconds)
+        {
+            // When an explicit trim window is set, clamp against cached/resolved raw duration if available.
+            if (provider is not null &&
+                provider.TryGetDurationSeconds(packId, clipRef, out var rawFromProvider) &&
+                float.IsFinite(rawFromProvider) &&
+                rawFromProvider > 0f &&
+                clipRef.ComputeEffectiveDuration(rawFromProvider) is float clampedSpan)
+            {
+                durationSeconds = clampedSpan;
+                return true;
+            }
+
+            if (clipRef.DurationSeconds is float cachedTrimDur && float.IsFinite(cachedTrimDur) && cachedTrimDur > 0f)
+            {
+                durationSeconds = cachedTrimDur;
+                return true;
+            }
+
+            durationSeconds = trimEnd - clipRef.EffectiveTrimStartSeconds;
+            return true;
+        }
+
         if (clipRef.DurationSeconds is float cached && float.IsFinite(cached) && cached > 0f)
         {
             durationSeconds = cached;
@@ -43,8 +66,12 @@ public static class ClipMetadataProviderExtensions
             float.IsFinite(resolved) &&
             resolved > 0f)
         {
-            durationSeconds = resolved;
-            return true;
+            var effective = clipRef.ComputeEffectiveDuration(resolved);
+            if (effective is float eff && eff > 0f)
+            {
+                durationSeconds = eff;
+                return true;
+            }
         }
 
         durationSeconds = 0f;

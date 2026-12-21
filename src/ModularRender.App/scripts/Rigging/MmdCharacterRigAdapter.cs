@@ -32,6 +32,11 @@ public sealed class MmdCharacterRigAdapter : IGodotCharacterRigAdapter
     public bool CanLoad(string filePath) => MmdBinaryParser.IsMmdFilePath(filePath);
 
     public RigBoneMapping InspectRig(string filePath)
+        => InspectRig(filePath, boneMappingOverrides: null);
+
+    public RigBoneMapping InspectRig(
+        string filePath,
+        IReadOnlyDictionary<HumanoidBone, string>? boneMappingOverrides)
     {
         var doc = MmdBinaryParser.ParseFile(filePath);
         var uniqueBoneNames = BuildUniqueBoneNames(doc.Bones);
@@ -47,7 +52,8 @@ public sealed class MmdCharacterRigAdapter : IGodotCharacterRigAdapter
             filePath,
             formatLabel,
             uniqueBoneNames,
-            englishFallbacks);
+            englishFallbacks,
+            boneMappingOverrides);
 
         return mapping with
         {
@@ -60,6 +66,11 @@ public sealed class MmdCharacterRigAdapter : IGodotCharacterRigAdapter
     }
 
     public LoadedCharacterRig LoadCharacter(string filePath)
+        => LoadCharacter(filePath, boneMappingOverrides: null);
+
+    public LoadedCharacterRig LoadCharacter(
+        string filePath,
+        IReadOnlyDictionary<HumanoidBone, string>? boneMappingOverrides)
     {
         var doc = MmdBinaryParser.ParseFile(filePath);
         var baseDir = Path.GetDirectoryName(Path.GetFullPath(filePath)) ?? string.Empty;
@@ -127,7 +138,8 @@ public sealed class MmdCharacterRigAdapter : IGodotCharacterRigAdapter
             filePath,
             formatLabel,
             uniqueBoneNames,
-            englishFallbacks) with
+            englishFallbacks,
+            boneMappingOverrides) with
         {
             VrmVersionLabel = formatLabel,
             ExpressionPresetCount = doc.VertexMorphs.Count,
