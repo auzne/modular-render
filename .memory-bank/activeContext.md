@@ -1,7 +1,7 @@
 # Active Context
 
 ## Current Stage
-**Phase 6 In Progress — Steps 6.1–6.9 Completed (`v1.3.0` + `[Unreleased]`)**:
+**Phase 6 In Progress — Steps 6.1–6.9 Completed (`v1.4.0`)**:
 - **Step 6.9 — Color Grading LUTs (`.cube`) & Environment Post-FX Curves (`ColorGradingLut`, `PostFxModels`, `EnvironmentTrack`, `EnvironmentCue`, `CompiledTimeline`, `SceneProject`, `TimelineCommands`, `ProjectPackager`, `ProjectFileInventory`, `SceneExportSidecarWriter`, `Scene3DExporter`, `BlenderCyclesBridge`, `PostFxViewportController`, `LookbookViewportController`, `DeterministicSceneRenderer`, `SequencerInspectorPanel.PostFx`, `TimelineSequencerPanel`, `MainWorkspace`, `en.json`, `pt-BR.json`, `ColorGradingAndPostFxTests`)**:
   - Added pure-C# `.cube` 1D/3D LUT parser (`CubeLutParser`) + 6 built-in film LUTs (`BuiltInLutCatalog`), GPU trilinear 3D LUT + cinema vignette viewport/export pass (`PostFxViewportController`), backward-compatible `EnvironmentPostFxSettings` & sparse `PostFxKeyframe` curves (`PostFxCurveEvaluator`) for Exposure, Bloom, Vignette, DOF, and LUT Intensity across shots, `.mrender` `assets/luts/` bundling/remapping, `*.mrscene.json` `post_fx_frames` + Cycles exposure/bloom/vignette compositor hooks, interactive multi-channel curve sparkline Inspector, and draggable Timeline Environment keyframe diamonds (`238` unit tests passing, 100% `en`/`pt-BR` parity).
 - **Step 6.8 — Reusable Scene Prefabs & Shot Presets (`ScenePrefabModels`, `BuiltInScenePrefabs`, `UserScenePrefabLibrary`, `ScenePrefabApplier`, `SceneFlowGraph`, `SceneFlowCommands`, `SaveScenePrefabDialog`, `AssetBrowserPanel`, `SequencerInspectorPanel`, `MainWorkspace`, `en.json`, `pt-BR.json`, `ScenePrefabsTests`)**:

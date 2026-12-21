@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-21
+
 ### Added
 - **Step 6.9 — Color Grading LUTs (`.cube`) & Environment Post-FX Curves (`ColorGradingLut`, `PostFxModels`, `EnvironmentTrack`, `EnvironmentCue`, `CompiledTimeline`, `SceneProject`, `TimelineCommands`, `ProjectPackager`, `ProjectFileInventory`, `SceneExportSidecarWriter`, `Scene3DExporter`, `BlenderCyclesBridge`, `PostFxViewportController`, `LookbookViewportController`, `DeterministicSceneRenderer`, `SequencerInspectorPanel.PostFx`, `TimelineSequencerPanel`, `MainWorkspace`, `en.json`, `pt-BR.json`, `ColorGradingAndPostFxTests`)**:
   - Added pure-C# Adobe / DaVinci Resolve **`.cube` 1D & 3D LUT parser** (`CubeLutParser`, `CubeLutDocument` with `TITLE`/`DOMAIN_MIN`/`DOMAIN_MAX`, exact trilinear CPU sampling, and 2D horizontal-slice RGBA8 atlas baking) plus **6 built-in analytical film LUT presets** (`BuiltInLutCatalog`: *Teal & Orange Cinema*, *Kodak Warm Film 2383*, *Fuji Cool Anime*, *Bleach Bypass Silver*, *Vintage Warm Sepia*, *Cyberpunk Neon Pop*).
