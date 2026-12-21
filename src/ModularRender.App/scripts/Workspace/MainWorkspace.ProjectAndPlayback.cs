@@ -15,6 +15,7 @@ using ModularRender.Core.Packaging;
 using ModularRender.Core.Physics;
 using ModularRender.Core.Rigging;
 using ModularRender.Core.SceneGraph;
+using ModularRender.Core.Settings;
 using ModularRender.Core.Timeline;
 
 namespace ModularRender.App;
@@ -1029,20 +1030,26 @@ public partial class MainWorkspace
         if (_undoButton is not null)
         {
             _undoButton.Disabled = _isPlaying || !_commandHistory.CanUndo;
+            var undoHint = FormatShortcutHint(ShortcutActionIds.Undo);
             _undoButton.TooltipText = _isPlaying
-                ? "Pause playback to Undo"
+                ? Loc.T("workspace.playback_edit_locked")
                 : _commandHistory.CanUndo
-                    ? Loc.Format("menu.edit.undo_tooltip", _commandHistory.UndoDescription)
+                    ? (string.IsNullOrEmpty(undoHint)
+                        ? Loc.Format("menu.edit.undo_tooltip_plain", _commandHistory.UndoDescription)
+                        : Loc.Format("menu.edit.undo_tooltip", _commandHistory.UndoDescription, undoHint))
                     : Loc.T("menu.edit.nothing_to_undo");
         }
 
         if (_redoButton is not null)
         {
             _redoButton.Disabled = _isPlaying || !_commandHistory.CanRedo;
+            var redoHint = FormatShortcutHint(ShortcutActionIds.Redo);
             _redoButton.TooltipText = _isPlaying
-                ? "Pause playback to Redo"
+                ? Loc.T("workspace.playback_edit_locked")
                 : _commandHistory.CanRedo
-                    ? Loc.Format("menu.edit.redo_tooltip", _commandHistory.RedoDescription)
+                    ? (string.IsNullOrEmpty(redoHint)
+                        ? Loc.Format("menu.edit.redo_tooltip_plain", _commandHistory.RedoDescription)
+                        : Loc.Format("menu.edit.redo_tooltip", _commandHistory.RedoDescription, redoHint))
                     : Loc.T("menu.edit.nothing_to_redo");
         }
     }

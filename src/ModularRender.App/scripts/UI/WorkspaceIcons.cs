@@ -50,7 +50,8 @@ public enum WorkspaceIconKind
     WindowRestore,
     WindowClose,
     FullscreenEnter,
-    FullscreenExit
+    FullscreenExit,
+    CommandPalette
 }
 
 /// <summary>
@@ -266,6 +267,11 @@ public static class WorkspaceIcons
                 $"<polyline points=\"9.8,2.5 9.8,6.2 13.5,6.2\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>" +
                 $"<polyline points=\"13.5,9.8 9.8,9.8 9.8,13.5\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>" +
                 $"<polyline points=\"2.5,9.8 6.2,9.8 6.2,13.5\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
+
+            WorkspaceIconKind.CommandPalette =>
+                $"<rect x=\"1.8\" y=\"2.4\" width=\"12.4\" height=\"11.2\" rx=\"2.2\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.35\"/>" +
+                $"<polyline points=\"4.5,5.8 7.2,8.1 4.5,10.4\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>" +
+                $"<line x1=\"8.3\" y1=\"10.4\" x2=\"11.6\" y2=\"10.4\" stroke=\"{color}\" stroke-width=\"1.5\" stroke-linecap=\"round\"/>",
 
             _ => string.Empty
         };

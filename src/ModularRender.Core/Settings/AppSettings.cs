@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -130,6 +131,12 @@ public sealed record AppSettings
     public string LocaleCode { get; init; } = "en";
     public string ThemeId { get; init; } = DefaultThemeId;
 
+    /// <summary>
+    /// User-customized keyboard shortcut overrides keyed by <see cref="ShortcutActionIds"/>
+    /// (canonical chord string, or empty string when explicitly unbound).
+    /// </summary>
+    public KeyBindingOverrides KeyBindings { get; init; } = new();
+
     // --- Export & Tools ---
     public string? FfmpegExecutablePath { get; init; }
     public string? BlenderExecutablePath { get; init; }
@@ -167,6 +174,7 @@ public sealed record AppSettings
         var normalizedProjectFps = Math.Clamp(DefaultProjectFps, 1, 120);
         var normalizedLocale = string.IsNullOrWhiteSpace(LocaleCode) ? "en" : LocaleCode.Trim();
         var normalizedThemeId = NormalizeThemeId(ThemeId);
+        var normalizedKeyBindings = KeyboardShortcutMap.NormalizeOverrides(KeyBindings);
         var normalizedFfmpeg = string.IsNullOrWhiteSpace(FfmpegExecutablePath) ? null : FfmpegExecutablePath.Trim();
         var normalizedBlender = string.IsNullOrWhiteSpace(BlenderExecutablePath) ? null : BlenderExecutablePath.Trim();
         var normalizedExportDir = string.IsNullOrWhiteSpace(DefaultExportDirectory) ? null : DefaultExportDirectory.Trim();
@@ -198,6 +206,7 @@ public sealed record AppSettings
             AutoSaveMaxBackups = autoSaveMaxBackups,
             LocaleCode = normalizedLocale,
             ThemeId = normalizedThemeId,
+            KeyBindings = normalizedKeyBindings,
             FfmpegExecutablePath = normalizedFfmpeg,
             BlenderExecutablePath = normalizedBlender,
             DefaultProjectFps = normalizedProjectFps,

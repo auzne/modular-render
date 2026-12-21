@@ -68,12 +68,14 @@ public sealed partial class AppSettingsOverlay : Control
     private readonly Button _graphicsTabBtn;
     private readonly Button _workspaceTabBtn;
     private readonly Button _exportTabBtn;
+    private readonly Button _shortcutsTabBtn;
     private readonly Button[] _categoryButtons;
     private readonly string[] _categoryBaseNames;
     private readonly ScrollContainer _rightScroll;
     private readonly Control _graphicsPage;
     private readonly Control _workspacePage;
     private readonly Control _exportPage;
+    private readonly Control _shortcutsPage;
     private readonly Control[] _pages;
     private readonly PanelContainer _noResultsPanel;
     private readonly Label _noResultsLabel;
@@ -291,18 +293,22 @@ public sealed partial class AppSettingsOverlay : Control
         [
             Loc.T("settings.cat_graphics"),
             Loc.T("settings.cat_workspace"),
-            Loc.T("settings.cat_export")
+            Loc.T("settings.cat_export"),
+            Loc.T("settings.cat_shortcuts")
         ];
         _graphicsTabBtn = CreateCategoryButton(_categoryBaseNames[0]);
         _workspaceTabBtn = CreateCategoryButton(_categoryBaseNames[1]);
         _exportTabBtn = CreateCategoryButton(_categoryBaseNames[2]);
-        _categoryButtons = [_graphicsTabBtn, _workspaceTabBtn, _exportTabBtn];
+        _shortcutsTabBtn = CreateCategoryButton(_categoryBaseNames[3]);
+        _categoryButtons = [_graphicsTabBtn, _workspaceTabBtn, _exportTabBtn, _shortcutsTabBtn];
         _graphicsTabBtn.Pressed += () => OnCategoryTabClicked(0);
         _workspaceTabBtn.Pressed += () => OnCategoryTabClicked(1);
         _exportTabBtn.Pressed += () => OnCategoryTabClicked(2);
+        _shortcutsTabBtn.Pressed += () => OnCategoryTabClicked(ShortcutsCategoryIndex);
         sidebarVBox.AddChild(_graphicsTabBtn);
         sidebarVBox.AddChild(_workspaceTabBtn);
         sidebarVBox.AddChild(_exportTabBtn);
+        sidebarVBox.AddChild(_shortcutsTabBtn);
 
         sidebarVBox.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
 
@@ -854,7 +860,8 @@ public sealed partial class AppSettingsOverlay : Control
             exportDirRow,
             "default export output folder directory path");
 
-        _pages = [_graphicsPage, _workspacePage, _exportPage];
+        _shortcutsPage = BuildShortcutsPage(pagesHost);
+        _pages = [_graphicsPage, _workspacePage, _exportPage, _shortcutsPage];
 
         // Empty-search-result card
         _noResultsPanel = new PanelContainer
@@ -980,9 +987,13 @@ public sealed partial class AppSettingsOverlay : Control
     public event Action<AppSettings>? SettingsChanged;
     public event Action? RestartRequested;
 
-    public void ShowSettings()
+    public void ShowSettings(int? initialCategoryIndex = null)
     {
+        CancelShortcutCapture();
+        ClearPendingConflict();
         _searchEdit.Text = string.Empty;
+        if (initialCategoryIndex is int catIdx)
+            _activeCategory = Math.Clamp(catIdx, 0, _pages.Length - 1);
         ApplySearchFilter();
         _rightScroll.ScrollVertical = 0;
         SyncUiFromSettings(_store.Current);
@@ -997,11 +1008,14 @@ public sealed partial class AppSettingsOverlay : Control
 
     public void HideSettings()
     {
+        CancelShortcutCapture();
+        ClearPendingConflict();
         Visible = false;
     }
 
     public void FocusSearchInput()
     {
+        CancelShortcutCapture();
         _searchEdit.GrabFocus();
         _searchEdit.SelectAll();
     }
@@ -1022,6 +1036,7 @@ public sealed partial class AppSettingsOverlay : Control
 
     private void OnCategoryTabClicked(int index)
     {
+        CancelShortcutCapture();
         if (!string.IsNullOrWhiteSpace(_searchEdit.Text))
             _searchEdit.Text = string.Empty;
 
@@ -1041,6 +1056,7 @@ public sealed partial class AppSettingsOverlay : Control
         foreach (var entry in _settingEntries)
             entry.RowControl.Visible = true;
 
+        SetShortcutGroupHeadersVisible(true);
         _noResultsPanel.Visible = false;
         _searchCountLabel.Visible = false;
         _rightScroll.ScrollVertical = 0;
@@ -1055,6 +1071,7 @@ public sealed partial class AppSettingsOverlay : Control
             return;
         }
 
+        SetShortcutGroupHeadersVisible(false);
         var tokens = query.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var perCategoryCounts = new int[_pages.Length];
         var totalMatches = 0;
@@ -1209,6 +1226,7 @@ public sealed partial class AppSettingsOverlay : Control
             UpdateRestartBanner(settings.GraphicsBackend, settings.LocaleCode);
             UpdateFfmpegStatusLabel(settings.FfmpegExecutablePath);
             UpdateBlenderStatusLabel(settings.BlenderExecutablePath);
+            SyncShortcutsUiFromSettings(settings);
         }
         finally
         {
@@ -1255,6 +1273,7 @@ public sealed partial class AppSettingsOverlay : Control
             MaxUndoHistoryDepth = _maxUndoOption.GetSelectedId(),
             LocaleCode = selectedLocale,
             ThemeId = selectedTheme,
+            KeyBindings = new KeyBindingOverrides(_store.Current.KeyBindings),
             FfmpegExecutablePath = _ffmpegPathEdit.Text.Trim(),
             BlenderExecutablePath = _blenderPathEdit.Text.Trim(),
             DefaultProjectFps = _defaultProjectFpsOption.GetSelectedId(),
@@ -1284,6 +1303,8 @@ public sealed partial class AppSettingsOverlay : Control
 
     private void OnResetDefaultsPressed()
     {
+        CancelShortcutCapture();
+        ClearPendingConflict();
         var previousLocale = _store.Current.LocaleCode;
         var saved = _store.ResetToDefaults();
         SyncUiFromSettings(saved);

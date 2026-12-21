@@ -40,9 +40,13 @@ public partial class MainWorkspace
         var referenceFloor = GetNode<MeshInstance3D>("RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport/ReferenceFloor");
         var sceneNodeGraph = GetNode<GraphEdit>("RootVBox/MainVSplit/TopHSplit/NodeGraph");
         var nodeGraph = new SceneFlowGraphEdit { Name = "NodeGraph" };
+        nodeGraph.ShortcutMapProvider = () => _shortcuts;
 
         // 1. Setup 3D Orbit + Director Camera Rig & Lookbook Studio Controller
-        _orbitCamera = new OrbitCameraRig(camera);
+        _orbitCamera = new OrbitCameraRig(camera)
+        {
+            ShortcutMapProvider = () => _shortcuts
+        };
         _orbitCamera.ManualInteractionStarted += () =>
         {
             if (!_pilotFreeOrbit)
@@ -212,6 +216,7 @@ public partial class MainWorkspace
             reportStatus: SetStatus,
             getPlayheadTime: () => _playbackTime,
             lightStage: _lightStage);
+        _viewportTransform.ShortcutMapProvider = () => _shortcuts;
         _pathSplineViewport = new PathSplineViewportController(
             viewportContainer,
             sceneViewport,
@@ -831,6 +836,12 @@ public partial class MainWorkspace
             _launcherOverlay.AddChild(_windowChrome.CreateOverlayChromeStrip());
         AddChild(_launcherOverlay);
 
+        // 8b. Fuzzy-search Command Palette overlay (Ctrl+Shift+P by default)
+        _commandPalette = new CommandPaletteOverlay();
+        _commandPalette.OpenShortcutsSettingsRequested += () =>
+            _settingsOverlay?.ShowSettings(AppSettingsOverlay.ShortcutsCategoryIndex);
+        AddChild(_commandPalette);
+
         // 9. Software-wide Settings overlay (mounted above launcher & workspace)
         if (_appSettingsStore is not null)
         {
@@ -937,31 +948,9 @@ public partial class MainWorkspace
             Flat = false,
             CustomMinimumSize = new Vector2(46f, 0f)
         };
+        _fileMenuButton = fileMenu;
         var filePopup = fileMenu.GetPopup();
-        filePopup.AddItem(Loc.T("menu.file.project_launcher"), 7);
-        filePopup.AddItem(Loc.T("menu.file.new_empty"), 8);
-        filePopup.AddItem(Loc.T("menu.file.rename_scene"), 13);
-        filePopup.AddSeparator();
-        filePopup.AddItem(Loc.T("menu.file.save"), 1);
-        filePopup.AddItem(Loc.T("menu.file.save_as"), 2);
-        filePopup.AddItem(Loc.T("menu.file.save_self_contained"), 3);
-        filePopup.AddItem(Loc.T("menu.file.open"), 4);
-        filePopup.AddItem(Loc.T("menu.file.import_character"), 10);
-        filePopup.AddItem(Loc.T("menu.file.import_prop"), 12);
-        filePopup.AddItem(Loc.T("menu.file.import_liquid_cache"), 18);
-        filePopup.AddItem(Loc.T("menu.file.import_scenery"), 9);
-        filePopup.AddItem(Loc.T("menu.file.import_mmd_motion"), 14);
-        filePopup.AddItem(Loc.T("menu.file.import_folder"), 15);
-        filePopup.AddSeparator();
-        filePopup.AddItem(Loc.T("menu.file.save_prefab"), 20);
-        filePopup.AddItem(Loc.T("menu.file.import_prefab"), 21);
-        filePopup.AddSeparator();
-        filePopup.AddItem(Loc.T("menu.file.export"), 6);
-        filePopup.AddItem(Loc.T("menu.file.export_cycles"), 17);
-        filePopup.AddItem(Loc.T("menu.file.batch_render_queue"), 19);
-        filePopup.AddItem(Loc.T("menu.file.export_3d"), 16);
-        filePopup.AddSeparator();
-        filePopup.AddItem(Loc.T("menu.file.settings"), 11);
+        RefreshFileMenuItems();
         filePopup.IdPressed += id =>
         {
             switch (id)
@@ -986,13 +975,7 @@ public partial class MainWorkspace
                     _launcherOverlay?.ShowLauncher(canReturnToWorkspace: _hasActiveUserSession);
                     break;
                 case 8:
-                    ConfirmDiscardUnsavedChanges(() =>
-                    {
-                        _packageController?.ClearCurrentProjectPath();
-                        ResetAutoSaveTracking(clearCurrentSessionFiles: true, deleteAdoptedRecovery: true);
-                        LoadSceneProject(CreateEmptySceneProject(), emitStartupLogs: false);
-                        _hasActiveUserSession = true;
-                    });
+                    StartNewEmptyProjectWithConfirm();
                     break;
                 case 9:
                     PromptImportScenery();
@@ -1112,6 +1095,17 @@ public partial class MainWorkspace
         };
         _settingsButton.Pressed += () => _settingsOverlay?.ShowSettings();
         row.AddChild(_settingsButton);
+
+        _commandPaletteButton = new Button
+        {
+            Text = string.Empty,
+            ThemeTypeVariation = WorkspaceThemeVariations.ToolbarButton,
+            Icon = WorkspaceIcons.Get(WorkspaceIconKind.CommandPalette, palette.TextPrimary, 14),
+            CustomMinimumSize = new Vector2(28f, 0f),
+            TooltipText = Loc.Format("menu.palette.tooltip", FormatShortcutHint(ShortcutActionIds.CommandPalette))
+        };
+        _commandPaletteButton.Pressed += () => OpenCommandPalette();
+        row.AddChild(_commandPaletteButton);
 
         // Instant Stylized <-> Real-Time PBR toggle + 5 1-Click Lookbook Studio Presets (wide layout)
         _lookbookStrip = new HBoxContainer { MouseFilter = MouseFilterEnum.Pass };
@@ -1289,6 +1283,9 @@ public partial class MainWorkspace
         var popup = _viewMenuButton.GetPopup();
         popup.Clear();
 
+        popup.AddItem(GodotKeyBindingHelper.AppendMenuShortcut(Loc.T("menu.view.command_palette"), _shortcuts, ShortcutActionIds.CommandPalette), 106);
+        popup.AddSeparator();
+
         var panels = _dockHost.Panels;
         for (var i = 0; i < panels.Count; i++)
         {
@@ -1304,16 +1301,16 @@ public partial class MainWorkspace
         }
 
         popup.AddSeparator();
-        popup.AddCheckItem(Loc.T("menu.view.show_path_splines"), 104);
+        popup.AddCheckItem(GodotKeyBindingHelper.AppendMenuShortcut(Loc.T("menu.view.show_path_splines"), _shortcuts, ShortcutActionIds.TogglePathSplines), 104);
         popup.SetItemChecked(popup.ItemCount - 1, _pathSplineViewport?.Enabled ?? true);
-        popup.AddCheckItem(Loc.T("menu.view.show_light_gizmos"), 105);
+        popup.AddCheckItem(GodotKeyBindingHelper.AppendMenuShortcut(Loc.T("menu.view.show_light_gizmos"), _shortcuts, ShortcutActionIds.ToggleLightGizmos), 105);
         popup.SetItemChecked(popup.ItemCount - 1, _lightStage?.ShowLightGizmos ?? true);
-        popup.AddCheckItem(Loc.T("menu.view.fullscreen_viewer"), 103);
+        popup.AddCheckItem(GodotKeyBindingHelper.AppendMenuShortcut(Loc.T("menu.view.fullscreen_viewer"), _shortcuts, ShortcutActionIds.ToggleFullscreen), 103);
         popup.SetItemChecked(popup.ItemCount - 1, _isViewportFullscreen);
         popup.AddSeparator();
-        popup.AddItem(Loc.T("menu.view.retract_all"), 100);
+        popup.AddItem(GodotKeyBindingHelper.AppendMenuShortcut(Loc.T("menu.view.retract_all"), _shortcuts, ShortcutActionIds.RetractAllPanels), 100);
         popup.AddItem(Loc.T("menu.view.pin_all"), 101);
-        popup.AddItem(Loc.T("menu.view.reset_layout"), 102);
+        popup.AddItem(GodotKeyBindingHelper.AppendMenuShortcut(Loc.T("menu.view.reset_layout"), _shortcuts, ShortcutActionIds.ResetDockLayout), 102);
 
         popup.AddSeparator();
         var activeTheme = WorkspaceThemeManager.CurrentPalette;
@@ -1342,19 +1339,13 @@ public partial class MainWorkspace
                 ToggleViewportFullscreen();
                 return;
             case 104:
-                if (_pathSplineViewport is not null)
-                {
-                    _pathSplineViewport.Enabled = !_pathSplineViewport.Enabled;
-                    _pathSplineViewport.UpdateVisuals(_playbackTime);
-                    RefreshViewMenuItems();
-                }
+                TogglePathSplinesVisibility();
                 return;
             case 105:
-                if (_lightStage is not null)
-                {
-                    _lightStage.ShowLightGizmos = !_lightStage.ShowLightGizmos;
-                    RefreshViewMenuItems();
-                }
+                ToggleLightGizmosVisibility();
+                return;
+            case 106:
+                OpenCommandPalette();
                 return;
         }
 
@@ -1573,6 +1564,8 @@ public partial class MainWorkspace
             _redoButton.Icon = WorkspaceIcons.Get(WorkspaceIconKind.Redo, palette.TextPrimary, 14);
         if (_settingsButton is not null)
             _settingsButton.Icon = WorkspaceIcons.Get(WorkspaceIconKind.Settings, palette.TextPrimary, 14);
+        if (_commandPaletteButton is not null)
+            _commandPaletteButton.Icon = WorkspaceIcons.Get(WorkspaceIconKind.CommandPalette, palette.TextPrimary, 14);
         if (_restartButton is not null)
             _restartButton.Icon = WorkspaceIcons.Get(WorkspaceIconKind.Restart, palette.TextPrimary, 14);
         if (_cameraModeButton is not null)
@@ -1775,6 +1768,8 @@ public partial class MainWorkspace
         _exportDialog?.ApplyAppSettings(settings);
         _export3DDialog?.ApplyAppSettings(settings);
         _batchRenderQueueDialog?.ApplyAppSettings(settings);
+        _shortcuts = new KeyboardShortcutMap(settings.KeyBindings);
+        RefreshShortcutHints();
         Loc.SetLocale(settings.LocaleCode);
 
         if (!string.Equals(WorkspaceThemeManager.CurrentThemeId, settings.ThemeId, StringComparison.OrdinalIgnoreCase))

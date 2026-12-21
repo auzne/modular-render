@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Step 6.10 — Customizable Keyboard Shortcuts & Command Palette (`Ctrl+Shift+P`) (`KeyboardShortcuts`, `CommandPaletteMatcher`, `AppSettings`, `GodotKeyBindingHelper`, `CommandPaletteOverlay`, `AppSettingsOverlay.Shortcuts`, `WorkspaceIcons`, `MainWorkspace`, `MainWorkspace.CommandPalette`, `OrbitCameraRig`, `ViewportTransformController`, `SceneFlowGraphEdit`, `en.json`, `pt-BR.json`, `KeyboardShortcutsAndCommandPaletteTests`)**:
+  - Added pure-C# `KeyBinding`, `ShortcutCatalog` (43 rebindable actions across General & Workspace, File & Export, Edit, Playback & Camera, Timeline & Markers, 3D Viewport & View, and Scene Flow Graph), `KeyboardShortcutMap` (with scope-aware overlap conflict detection and canonical override normalization), and backward-compatible `AppSettings.KeyBindings` (`KeyBindingOverrides`) persistence.
+  - Built pure-C# `CommandPaletteMatcher` (supporting multi-token cross-field queries, compact subsequence fuzzy matching, shortcut lookup, and bounded MRU recency boosting via `CommandPaletteHistory`) and the theme-aware **`CommandPaletteOverlay`** (`Ctrl+Shift+P`, TopBar quick button, and `View → Command Palette...`) providing instant keyboard-driven access to menu actions, docks, Appearance Themes, Lookbook Studio Presets, built-in Film LUTs (undoable), and Built-In + User Scene Prefabs with live rebound shortcut badges.
+  - Added a dedicated **Keyboard Shortcuts** tab in `AppSettingsOverlay` (`AppSettingsOverlay.Shortcuts`) integrated into Settings cross-category search (`Ctrl+F`), featuring live key-chord recording (`Esc` cancel), inline conflict resolution (**Reassign & Unbind Conflict** / **Keep Both** / **Cancel**), per-action Clear & Reset buttons, and **Reset All Shortcuts**.
+  - Routed workspace, `OrbitCameraRig`, `ViewportTransformController`, and `SceneFlowGraphEdit` hotkeys through `KeyboardShortcutMap`, updated File/View menus and Undo/Redo/Settings tooltips with dynamic shortcut labels, maintained 100% `en`/`pt-BR` localization parity, and added 5 new unit tests (`KeyboardShortcutsAndCommandPaletteTests`, `243` tests passing).
+
 ## [1.4.0] - 2026-12-21
 
 ### Added

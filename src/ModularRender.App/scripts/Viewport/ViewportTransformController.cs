@@ -251,9 +251,11 @@ public sealed class ViewportTransformController
         return false;
     }
 
+    public Func<ModularRender.Core.Settings.KeyboardShortcutMap>? ShortcutMapProvider { get; set; }
+
     /// <summary>
-    /// Handles Blender-style hotkeys (<c>G</c> Move, <c>R</c> Rotate, <c>X/Y/Z</c> axis locks,
-    /// numeric entry, <c>Enter</c> confirm, <c>Esc</c> cancel).
+    /// Handles Blender-style hotkeys (rebindable Move/Rotate/Scale triggers, plus <c>X/Y/Z</c> axis locks,
+    /// numeric entry, <c>Enter</c> confirm, <c>Esc</c> cancel while active).
     /// </summary>
     public bool HandleKeyInput(InputEventKey keyEvent)
     {
@@ -263,16 +265,18 @@ public sealed class ViewportTransformController
         if (IsActive)
             return HandleActiveModalKey(keyEvent);
 
-        if (keyEvent.IsCommandOrControlPressed() || keyEvent.AltPressed)
+        if (!GodotKeyBindingHelper.TryFromKeyEvent(keyEvent, out var chord))
             return false;
 
-        if (keyEvent.Keycode == Key.G)
+        var shortcuts = ShortcutMapProvider?.Invoke() ?? ModularRender.Core.Settings.KeyboardShortcutMap.Default;
+
+        if (shortcuts.Matches(ModularRender.Core.Settings.ShortcutActionIds.ViewportMove, chord))
             return BeginTransform(TransformMode.Move);
 
-        if (keyEvent.Keycode == Key.R)
+        if (shortcuts.Matches(ModularRender.Core.Settings.ShortcutActionIds.ViewportRotate, chord))
             return BeginTransform(TransformMode.Rotate);
 
-        if (keyEvent.Keycode == Key.S)
+        if (shortcuts.Matches(ModularRender.Core.Settings.ShortcutActionIds.ViewportScale, chord))
             return BeginTransform(TransformMode.Scale);
 
         return false;

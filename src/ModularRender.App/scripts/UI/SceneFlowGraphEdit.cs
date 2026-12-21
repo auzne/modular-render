@@ -446,6 +446,8 @@ public sealed partial class SceneFlowGraphEdit : Control
         }
     }
 
+    public Func<ModularRender.Core.Settings.KeyboardShortcutMap>? ShortcutMapProvider { get; set; }
+
     private void HandleKeyInput(InputEventKey keyEvent)
     {
         if (keyEvent.Keycode is Key.Delete or Key.Backspace)
@@ -460,31 +462,35 @@ public sealed partial class SceneFlowGraphEdit : Control
             return;
         }
 
-        if (!keyEvent.IsCommandOrControlPressed())
+        if (!GodotKeyBindingHelper.TryFromKeyEvent(keyEvent, out var chord))
             return;
 
-        switch (keyEvent.Keycode)
+        var shortcuts = ShortcutMapProvider?.Invoke() ?? ModularRender.Core.Settings.KeyboardShortcutMap.Default;
+
+        if (shortcuts.Matches(ModularRender.Core.Settings.ShortcutActionIds.GraphCopy, chord))
         {
-            case Key.C:
-                CopyRequested?.Invoke();
-                AcceptEvent();
-                break;
-            case Key.X:
-                CutRequested?.Invoke();
-                AcceptEvent();
-                break;
-            case Key.V:
-                PasteRequested?.Invoke();
-                AcceptEvent();
-                break;
-            case Key.D:
-                DuplicateRequested?.Invoke();
-                AcceptEvent();
-                break;
-            case Key.A:
-                SelectAllRequested?.Invoke();
-                AcceptEvent();
-                break;
+            CopyRequested?.Invoke();
+            AcceptEvent();
+        }
+        else if (shortcuts.Matches(ModularRender.Core.Settings.ShortcutActionIds.GraphCut, chord))
+        {
+            CutRequested?.Invoke();
+            AcceptEvent();
+        }
+        else if (shortcuts.Matches(ModularRender.Core.Settings.ShortcutActionIds.GraphPaste, chord))
+        {
+            PasteRequested?.Invoke();
+            AcceptEvent();
+        }
+        else if (shortcuts.Matches(ModularRender.Core.Settings.ShortcutActionIds.GraphDuplicate, chord))
+        {
+            DuplicateRequested?.Invoke();
+            AcceptEvent();
+        }
+        else if (shortcuts.Matches(ModularRender.Core.Settings.ShortcutActionIds.GraphSelectAll, chord))
+        {
+            SelectAllRequested?.Invoke();
+            AcceptEvent();
         }
     }
 

@@ -106,9 +106,11 @@ public partial class MainWorkspace : Control
     private UserMotionLibrary? _userMotionLibrary;
     private UserScenePrefabLibrary? _userScenePrefabLibrary;
     private AppSettingsStore? _appSettingsStore;
+    private KeyboardShortcutMap _shortcuts = KeyboardShortcutMap.Default;
     private SubViewport? _sceneViewport;
     private ProjectLauncherOverlay? _launcherOverlay;
     private AppSettingsOverlay? _settingsOverlay;
+    private CommandPaletteOverlay? _commandPalette;
     private WindowChromeController? _windowChrome;
     private PanelContainer? _topBar;
     private PanelContainer? _transportPanel;
@@ -121,6 +123,7 @@ public partial class MainWorkspace : Control
     private VSeparator? _topBarTitleSeparator;
     private HBoxContainer? _lookbookStrip;
     private MenuButton? _lookbookCompactMenu;
+    private MenuButton? _fileMenuButton;
     private MenuButton? _viewMenuButton;
     private bool _compactTopBarButtons;
     private bool _compactTransportControls;
@@ -148,6 +151,7 @@ public partial class MainWorkspace : Control
     private Button? _undoButton;
     private Button? _redoButton;
     private Button? _settingsButton;
+    private Button? _commandPaletteButton;
     private Button? _tierFlipButton;
     private Label? _statusLabel;
     private bool _lastStatusWasError;
@@ -300,6 +304,12 @@ public partial class MainWorkspace : Control
 
         if (_settingsOverlay is { Visible: true })
         {
+            if (_settingsOverlay.TryHandleShortcutCaptureKey(keyEvent))
+            {
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+
             if (keyEvent.IsCommandOrControlPressed() && keyEvent.Keycode == Key.F)
             {
                 _settingsOverlay.FocusSearchInput();
@@ -311,6 +321,22 @@ public partial class MainWorkspace : Control
                     _settingsOverlay.HideSettings();
                 GetViewport().SetInputAsHandled();
             }
+
+            return;
+        }
+
+        if (_commandPalette is { Visible: true })
+        {
+            if (GodotKeyBindingHelper.TryFromKeyEvent(keyEvent, out var paletteChord) &&
+                _shortcuts.Matches(ShortcutActionIds.CommandPalette, paletteChord))
+            {
+                _commandPalette.HidePalette();
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+
+            if (_commandPalette.HandleKeyInput(keyEvent))
+                GetViewport().SetInputAsHandled();
 
             return;
         }
@@ -330,176 +356,18 @@ public partial class MainWorkspace : Control
             return;
         }
 
-        if (keyEvent.Keycode == Key.F11)
-        {
-            ToggleViewportFullscreen();
+        if (TryDispatchWorkspaceShortcut(keyEvent))
             GetViewport().SetInputAsHandled();
-            return;
-        }
-
-        if (_isViewportFullscreen && keyEvent.Keycode == Key.Escape)
-        {
-            SetViewportFullscreen(false);
-            GetViewport().SetInputAsHandled();
-            return;
-        }
-
-        if (keyEvent.IsCommandOrControlPressed())
-        {
-            if (keyEvent.Keycode == Key.Z && keyEvent.ShiftPressed)
-            {
-                if (!RejectEditWhilePlaying())
-                    _graphController?.Redo();
-                GetViewport().SetInputAsHandled();
-                return;
-            }
-
-            if (keyEvent.Keycode == Key.Z)
-            {
-                if (!RejectEditWhilePlaying())
-                    _graphController?.Undo();
-                GetViewport().SetInputAsHandled();
-                return;
-            }
-
-            if (keyEvent.Keycode == Key.Y)
-            {
-                if (!RejectEditWhilePlaying())
-                    _graphController?.Redo();
-                GetViewport().SetInputAsHandled();
-                return;
-            }
-
-            if (keyEvent.Keycode == Key.S && keyEvent.ShiftPressed)
-            {
-                _packageController?.PromptSaveProject(ProjectBundleMode.SelfContainedBundleAll);
-                GetViewport().SetInputAsHandled();
-                return;
-            }
-
-            if (keyEvent.Keycode == Key.S)
-            {
-                _packageController?.QuickSaveOrPrompt();
-                GetViewport().SetInputAsHandled();
-                return;
-            }
-
-            if (keyEvent.Keycode == Key.O)
-            {
-                ConfirmDiscardUnsavedChanges(() => _packageController?.PromptOpenProject());
-                GetViewport().SetInputAsHandled();
-                return;
-            }
-
-            if (keyEvent.Keycode == Key.E)
-            {
-                _exportDialog?.OpenWithTimeline(_compiledTimeline);
-                GetViewport().SetInputAsHandled();
-                return;
-            }
-
-            if (keyEvent.Keycode == Key.Comma)
-            {
-                _settingsOverlay?.ShowSettings();
-                GetViewport().SetInputAsHandled();
-                return;
-            }
-
-            if (GetViewport().GuiGetFocusOwner() is not (LineEdit or TextEdit))
-            {
-                if (keyEvent.Keycode == Key.X && _graphController?.CutSelectedNodes() == true)
-                {
-                    GetViewport().SetInputAsHandled();
-                    return;
-                }
-
-                if (keyEvent.Keycode == Key.C && _graphController?.CopySelectedNodes() == true)
-                {
-                    GetViewport().SetInputAsHandled();
-                    return;
-                }
-
-                if (keyEvent.Keycode == Key.V && _graphController?.PasteNodes() == true)
-                {
-                    GetViewport().SetInputAsHandled();
-                    return;
-                }
-
-                if (keyEvent.Keycode == Key.D && _graphController?.DuplicateSelectedNodes() == true)
-                {
-                    GetViewport().SetInputAsHandled();
-                    return;
-                }
-
-                if (keyEvent.Keycode == Key.A && _graphController is not null)
-                {
-                    _graphController.SelectAllNodes();
-                    GetViewport().SetInputAsHandled();
-                    return;
-                }
-            }
-
-            return;
-        }
-
-        if (keyEvent.AltPressed || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
-            return;
-
-        if (keyEvent.Keycode == Key.Space)
-        {
-            TogglePlayPause();
-            GetViewport().SetInputAsHandled();
-        }
-        else if (_isViewportFullscreen && keyEvent.Keycode == Key.H)
-        {
-            ToggleFullscreenTransportControls();
-            GetViewport().SetInputAsHandled();
-        }
-        else if (keyEvent.Keycode == Key.C)
-        {
-            ToggleViewportCameraPilot();
-            GetViewport().SetInputAsHandled();
-        }
-        else if (keyEvent.Keycode == Key.O && _ghostsCheck is not null)
-        {
-            _ghostsCheck.ButtonPressed = !_ghostsCheck.ButtonPressed;
-            GetViewport().SetInputAsHandled();
-        }
-        else if (keyEvent.Keycode == Key.M)
-        {
-            if (!RejectEditWhilePlaying())
-                _sequencerPanel?.AddMarkerAtPlayhead();
-            GetViewport().SetInputAsHandled();
-        }
-        else if (keyEvent.Keycode == Key.Bracketleft && _sequencerPanel?.JumpToRelativeMarker(previous: true) == true)
-        {
-            GetViewport().SetInputAsHandled();
-        }
-        else if (keyEvent.Keycode == Key.Bracketright && _sequencerPanel?.JumpToRelativeMarker(previous: false) == true)
-        {
-            GetViewport().SetInputAsHandled();
-        }
-        else if (keyEvent.Keycode == Key.F2 && !RejectEditWhilePlaying() && _sequencerPanel?.BeginRenameSelectedItem() == true)
-        {
-            GetViewport().SetInputAsHandled();
-        }
-        else if ((keyEvent.Keycode is Key.Delete or Key.Backspace) &&
-                 _sequencerPanel?.HasFocusWithin() == true)
-        {
-            if (!RejectEditWhilePlaying())
-                _sequencerPanel.DeleteSelectedItem();
-            GetViewport().SetInputAsHandled();
-        }
-        else if (_viewportTransform?.HandleKeyInput(keyEvent) == true)
-        {
-            GetViewport().SetInputAsHandled();
-        }
     }
 
     private bool IsModalUiActive()
     {
-        if (_launcherOverlay is { Visible: true } || _settingsOverlay is { Visible: true })
+        if (_launcherOverlay is { Visible: true } ||
+            _settingsOverlay is { Visible: true } ||
+            _commandPalette is { Visible: true })
+        {
             return true;
+        }
 
         return HasVisibleModalWindow(this);
     }

@@ -109,6 +109,8 @@ public sealed class OrbitCameraRig
         _yawRadians = Mathf.Atan2(offset.X, offset.Z);
     }
 
+    public Func<ModularRender.Core.Settings.KeyboardShortcutMap>? ShortcutMapProvider { get; set; }
+
     public void HandleViewportGuiInput(InputEvent @event)
     {
         switch (@event)
@@ -121,9 +123,16 @@ public sealed class OrbitCameraRig
                 HandleMouseMotion(mouseMotion);
                 break;
 
-            case InputEventKey { Pressed: true, Echo: false, Keycode: Key.F }:
-                ManualInteractionStarted?.Invoke();
-                ResetView();
+            case InputEventKey { Pressed: true, Echo: false } keyEvent:
+                if (ModularRender.App.UI.GodotKeyBindingHelper.TryFromKeyEvent(keyEvent, out var chord))
+                {
+                    var shortcuts = ShortcutMapProvider?.Invoke() ?? ModularRender.Core.Settings.KeyboardShortcutMap.Default;
+                    if (shortcuts.Matches(ModularRender.Core.Settings.ShortcutActionIds.ViewportResetOrbit, chord))
+                    {
+                        ManualInteractionStarted?.Invoke();
+                        ResetView();
+                    }
+                }
                 break;
         }
     }
