@@ -381,6 +381,7 @@ public sealed class Scene3DExporter
         for (var l = 0; l < customLights.Count; l++)
             customLightFrames[l] = new ExportLightFrameSample[frameCount];
 
+        var postFxFrames = new ExportPostFxFrameSample[frameCount];
         EvaluatedEnvironmentState? capturedEnv = null;
 
         // Evaluate frame 0..N-1 deterministically.
@@ -407,6 +408,15 @@ public sealed class Scene3DExporter
             _propStage?.ApplyLiquidState(sample.TimeSeconds, liveAnchors);
             _propStage?.ApplyDeformationState(sample, _characterStage.LatestDeformationContacts);
             capturedEnv ??= envState;
+            postFxFrames[f] = new ExportPostFxFrameSample(
+                step.TimeSeconds,
+                envState.Exposure,
+                envState.GlowIntensity,
+                envState.BloomThreshold,
+                envState.VignetteIntensity,
+                envState.VignetteSoftness,
+                envState.DofBlurAmount,
+                envState.LutIntensity);
 
             // Sample characters (root transform, all bone local TRS poses, all blendshape weights)
             for (var a = 0; a < bindings.Actors.Count; a++)
@@ -473,14 +483,16 @@ public sealed class Scene3DExporter
             if (settings.IncludeCamera)
             {
                 var camXform = ToExportTransform(_sourceCamera.GlobalTransform);
+                var resolvedDofEnabled = envState.DofEnabledOverride ?? sample.Camera.DepthOfFieldEnabled;
+                var resolvedFocusDist = envState.DofFocusDistanceOverride ?? sample.Camera.FocusDistance;
                 cameraFrames[f] = new ExportCameraFrameSample(
                     camXform.Position,
                     camXform.Rotation,
                     _sourceCamera.Fov,
                     _sourceCamera.Near,
                     _sourceCamera.Far,
-                    sample.Camera.DepthOfFieldEnabled,
-                    sample.Camera.FocusDistance);
+                    resolvedDofEnabled,
+                    resolvedFocusDist);
             }
 
             // Sample 3-point lights + placeable custom lights (Point / Spot / Area)
@@ -797,7 +809,13 @@ public sealed class Scene3DExporter
                 UseToonShading = capturedEnv.UseToonShading,
                 CustomSkyboxPath = capturedEnv.CustomSkyboxPath,
                 CustomSkyboxRotationDegrees = capturedEnv.CustomSkyboxRotationDegrees,
-                CustomSkyboxEnergy = capturedEnv.CustomSkyboxEnergy
+                CustomSkyboxEnergy = capturedEnv.CustomSkyboxEnergy,
+                BloomThreshold = capturedEnv.BloomThreshold,
+                VignetteIntensity = capturedEnv.VignetteIntensity,
+                VignetteSoftness = capturedEnv.VignetteSoftness,
+                LutPreset = capturedEnv.LutPreset,
+                LutFilePath = capturedEnv.LutFilePath,
+                LutIntensity = capturedEnv.LutIntensity
             }
             : new ExportEnvironmentMetadata();
 
@@ -849,6 +867,7 @@ public sealed class Scene3DExporter
             Camera = settings.IncludeCamera ? new ExportCameraTrack { Name = "MainCamera", Frames = cameraFrames } : null,
             Lights = lights,
             Environment = envMeta,
+            PostFxFrames = postFxFrames,
             AudioTracks = audioRefs,
             CustomShaders = shaderRefs,
             LiquidProps = liquidRefs,

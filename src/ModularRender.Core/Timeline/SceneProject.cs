@@ -592,6 +592,59 @@ public sealed class SceneProject
         return previous;
     }
 
+    // --- Environment Post-FX Keyframes (Step 6.9) ---
+
+    public PostFxKeyframe? TryGetPostFxKeyframe(string keyframeId)
+    {
+        var kfs = EnvironmentTrack.PostFx?.Keyframes;
+        return kfs?.FirstOrDefault(k => string.Equals(k.KeyframeId, keyframeId, StringComparison.Ordinal));
+    }
+
+    public void AddPostFxKeyframe(PostFxKeyframe keyframe)
+    {
+        ArgumentNullException.ThrowIfNull(keyframe);
+        ArgumentException.ThrowIfNullOrWhiteSpace(keyframe.KeyframeId);
+
+        var postFx = EnvironmentTrack.PostFx ?? new EnvironmentPostFxSettings();
+        if (postFx.Keyframes.Any(k => string.Equals(k.KeyframeId, keyframe.KeyframeId, StringComparison.Ordinal)))
+            throw new InvalidOperationException($"PostFxKeyframe '{keyframe.KeyframeId}' already exists.");
+
+        var normalized = keyframe with { TimeSeconds = MathF.Round(MathF.Max(0f, keyframe.TimeSeconds), 3) };
+        var updated = PostFxCurveEvaluator.OrderKeyframes(postFx.Keyframes.Append(normalized).ToArray());
+        EnvironmentTrack = EnvironmentTrack with { PostFx = postFx with { Keyframes = updated } };
+    }
+
+    public PostFxKeyframe UpdatePostFxKeyframe(PostFxKeyframe updatedKeyframe)
+    {
+        ArgumentNullException.ThrowIfNull(updatedKeyframe);
+        ArgumentException.ThrowIfNullOrWhiteSpace(updatedKeyframe.KeyframeId);
+
+        var postFx = EnvironmentTrack.PostFx ?? new EnvironmentPostFxSettings();
+        var previous = postFx.Keyframes.FirstOrDefault(k => string.Equals(k.KeyframeId, updatedKeyframe.KeyframeId, StringComparison.Ordinal))
+            ?? throw new KeyNotFoundException($"PostFxKeyframe '{updatedKeyframe.KeyframeId}' does not exist.");
+
+        var normalized = updatedKeyframe with { TimeSeconds = MathF.Round(MathF.Max(0f, updatedKeyframe.TimeSeconds), 3) };
+        var updated = PostFxCurveEvaluator.OrderKeyframes(
+            postFx.Keyframes.Select(k => string.Equals(k.KeyframeId, updatedKeyframe.KeyframeId, StringComparison.Ordinal) ? normalized : k).ToArray());
+        EnvironmentTrack = EnvironmentTrack with { PostFx = postFx with { Keyframes = updated } };
+        return previous;
+    }
+
+    public PostFxKeyframe RemovePostFxKeyframe(string keyframeId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(keyframeId);
+
+        var postFx = EnvironmentTrack.PostFx ?? new EnvironmentPostFxSettings();
+        var existing = postFx.Keyframes.FirstOrDefault(k => string.Equals(k.KeyframeId, keyframeId, StringComparison.Ordinal))
+            ?? throw new KeyNotFoundException($"PostFxKeyframe '{keyframeId}' does not exist.");
+
+        var updated = postFx.Keyframes
+            .Where(k => !string.Equals(k.KeyframeId, keyframeId, StringComparison.Ordinal))
+            .ToArray();
+        EnvironmentTrack = EnvironmentTrack with { PostFx = postFx with { Keyframes = updated } };
+        return existing;
+    }
+
     // --- Character State Cues (Timed Mesh Visibility & Physics Toggles) ---
 
     public CharacterStateCue? TryGetCharacterStateCue(string trackId, string cueId)

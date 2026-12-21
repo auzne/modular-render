@@ -774,6 +774,38 @@ public sealed record EnvironmentCue
     [JsonPropertyName("custom_skybox_energy_override")]
     public float? CustomSkyboxEnergyOverride { get; init; }
 
+    // --- Step 6.9 Color Grading LUT & Post-FX Overrides ---
+
+    [JsonPropertyName("bloom_intensity_override")]
+    public float? BloomIntensityOverride { get; init; }
+
+    [JsonPropertyName("bloom_threshold_override")]
+    public float? BloomThresholdOverride { get; init; }
+
+    [JsonPropertyName("vignette_intensity_override")]
+    public float? VignetteIntensityOverride { get; init; }
+
+    [JsonPropertyName("vignette_softness_override")]
+    public float? VignetteSoftnessOverride { get; init; }
+
+    [JsonPropertyName("dof_enabled_override")]
+    public bool? DofEnabledOverride { get; init; }
+
+    [JsonPropertyName("dof_blur_amount_override")]
+    public float? DofBlurAmountOverride { get; init; }
+
+    [JsonPropertyName("dof_focus_distance_override")]
+    public float? DofFocusDistanceOverride { get; init; }
+
+    [JsonPropertyName("lut_preset_override")]
+    public BuiltInLutPresetId? LutPresetOverride { get; init; }
+
+    [JsonPropertyName("lut_file_path_override")]
+    public string? LutFilePathOverride { get; init; }
+
+    [JsonPropertyName("lut_intensity_override")]
+    public float? LutIntensityOverride { get; init; }
+
     [JsonIgnore]
     public string EffectiveLabel => string.IsNullOrWhiteSpace(Label)
         ? LookbookPresetCatalog.Get(Preset).DisplayName
@@ -796,6 +828,20 @@ public sealed record EnvironmentCue
             errors.Add($"EnvironmentCue '{CueId}' custom_skybox_rotation_override must be finite.");
         if (CustomSkyboxEnergyOverride is float skyEn && (!float.IsFinite(skyEn) || skyEn < 0f || skyEn > 20f))
             errors.Add($"EnvironmentCue '{CueId}' custom_skybox_energy_override must be in [0, 20].");
+        if (BloomIntensityOverride is float bl && (!float.IsFinite(bl) || bl < 0f || bl > 4f))
+            errors.Add($"EnvironmentCue '{CueId}' bloom_intensity_override must be in [0, 4].");
+        if (BloomThresholdOverride is float bt && (!float.IsFinite(bt) || bt < 0f || bt > 6f))
+            errors.Add($"EnvironmentCue '{CueId}' bloom_threshold_override must be in [0, 6].");
+        if (VignetteIntensityOverride is float vi && (!float.IsFinite(vi) || vi < 0f || vi > 1f))
+            errors.Add($"EnvironmentCue '{CueId}' vignette_intensity_override must be in [0, 1].");
+        if (VignetteSoftnessOverride is float vs && (!float.IsFinite(vs) || vs < 0.05f || vs > 1f))
+            errors.Add($"EnvironmentCue '{CueId}' vignette_softness_override must be in [0.05, 1].");
+        if (DofBlurAmountOverride is float db && (!float.IsFinite(db) || db < 0f || db > 0.5f))
+            errors.Add($"EnvironmentCue '{CueId}' dof_blur_amount_override must be in [0, 0.5].");
+        if (DofFocusDistanceOverride is float df && (!float.IsFinite(df) || df < 0.2f || df > 200f))
+            errors.Add($"EnvironmentCue '{CueId}' dof_focus_distance_override must be in [0.2, 200].");
+        if (LutIntensityOverride is float li && (!float.IsFinite(li) || li < 0f || li > 1f))
+            errors.Add($"EnvironmentCue '{CueId}' lut_intensity_override must be in [0, 1].");
         return errors;
     }
 }
@@ -831,6 +877,13 @@ public sealed record EnvironmentTrack
     [JsonPropertyName("cues")]
     public IReadOnlyList<EnvironmentCue> Cues { get; init; } = [];
 
+    /// <summary>
+    /// Optional Color Grading LUT (<c>.cube</c> / built-in film LUTs) and keyframed Post-FX curve settings
+    /// (exposure, bloom, vignette, and depth-of-field across shots).
+    /// </summary>
+    [JsonPropertyName("post_fx")]
+    public EnvironmentPostFxSettings PostFx { get; init; } = new();
+
     public IReadOnlyList<string> Validate()
     {
         var errors = new List<string>();
@@ -838,6 +891,8 @@ public sealed record EnvironmentTrack
             errors.Add("EnvironmentTrack custom_skybox_rotation_degrees must be finite.");
         if (!float.IsFinite(CustomSkyboxEnergy) || CustomSkyboxEnergy < 0f || CustomSkyboxEnergy > 20f)
             errors.Add("EnvironmentTrack custom_skybox_energy must be in [0, 20].");
+        if (PostFx is not null)
+            errors.AddRange(PostFx.Validate());
         return errors;
     }
 }

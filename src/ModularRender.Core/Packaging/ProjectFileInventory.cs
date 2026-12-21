@@ -292,6 +292,36 @@ public static class ProjectFileInventory
             }
         }
 
+        // 4a-bis. Color Grading .cube LUTs (Step 6.9)
+        if (!string.IsNullOrWhiteSpace(project.EnvironmentTrack.PostFx?.LutFilePath))
+        {
+            var resolvedLut = ResolveAssetPath(null, project.EnvironmentTrack.PostFx.LutFilePath, assetResolver);
+            if (!string.IsNullOrWhiteSpace(resolvedLut))
+            {
+                AddEntry(
+                    ProjectFileCategory.Shaders,
+                    $"Color LUT ({Path.GetFileName(resolvedLut)})",
+                    resolvedLut,
+                    detail: "Color Grading .cube LUT");
+            }
+        }
+
+        foreach (var envCue in project.EnvironmentTrack.Cues)
+        {
+            if (string.IsNullOrWhiteSpace(envCue.LutFilePathOverride))
+                continue;
+
+            var resolvedCueLut = ResolveAssetPath(null, envCue.LutFilePathOverride, assetResolver);
+            if (!string.IsNullOrWhiteSpace(resolvedCueLut))
+            {
+                AddEntry(
+                    ProjectFileCategory.Shaders,
+                    $"Color LUT Cue '{envCue.EffectiveLabel}' ({Path.GetFileName(resolvedCueLut)})",
+                    resolvedCueLut,
+                    detail: "Color Grading .cube LUT (Cue Override)");
+            }
+        }
+
         // 4b. Custom .gdshader files and shader sampler2D textures
         foreach (var shader in project.CustomShaders)
         {

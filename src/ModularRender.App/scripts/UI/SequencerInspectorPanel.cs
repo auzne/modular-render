@@ -174,6 +174,12 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         if (_project is null || _playbackLock.IsLocked)
             return;
 
+        if (_selection.Kind == SequencerSelectionKind.EnvironmentDefault)
+        {
+            RefreshPostFxKeyframesUi();
+            return;
+        }
+
         if (_selection.Kind is not (SequencerSelectionKind.CharacterTrack or SequencerSelectionKind.SceneProp or SequencerSelectionKind.SceneScenery or SequencerSelectionKind.SceneLight))
             return;
 

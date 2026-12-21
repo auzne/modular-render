@@ -71,7 +71,21 @@ public sealed record SceneExportSidecarManifest
 
     [JsonPropertyName("deformable_props")]
     public IReadOnlyList<ExportDeformablePropRef> DeformableProps { get; init; } = [];
+
+    [JsonPropertyName("post_fx_frames")]
+    public IReadOnlyList<SidecarPostFxFrame> PostFxFrames { get; init; } = [];
 }
+
+public sealed record SidecarPostFxFrame(
+    [property: JsonPropertyName("frame")] int FrameIndex,
+    [property: JsonPropertyName("time")] float TimeSeconds,
+    [property: JsonPropertyName("exposure")] float Exposure,
+    [property: JsonPropertyName("bloom_intensity")] float BloomIntensity,
+    [property: JsonPropertyName("bloom_threshold")] float BloomThreshold,
+    [property: JsonPropertyName("vignette_intensity")] float VignetteIntensity,
+    [property: JsonPropertyName("vignette_softness")] float VignetteSoftness,
+    [property: JsonPropertyName("dof_blur_amount")] float DofBlurAmount,
+    [property: JsonPropertyName("lut_intensity")] float LutIntensity);
 
 public sealed record SidecarCharacterEntry(
     [property: JsonPropertyName("track_id")] string TrackId,
@@ -210,7 +224,19 @@ public static class SceneExportSidecarWriter
             AudioTracks = document.AudioTracks,
             CustomShaders = document.CustomShaders,
             LiquidProps = document.LiquidProps,
-            DeformableProps = document.DeformableProps
+            DeformableProps = document.DeformableProps,
+            PostFxFrames = document.PostFxFrames
+                .Select((pf, idx) => new SidecarPostFxFrame(
+                    idx,
+                    pf.TimeSeconds,
+                    pf.Exposure,
+                    pf.BloomIntensity,
+                    pf.BloomThreshold,
+                    pf.VignetteIntensity,
+                    pf.VignetteSoftness,
+                    pf.DofBlurAmount,
+                    pf.LutIntensity))
+                .ToArray()
         };
     }
 

@@ -441,6 +441,9 @@ public sealed partial class SequencerInspectorPanel
         AddChild(_envSkyboxFileDialog);
 
         _envBox.AddChild(new HSeparator());
+        BuildEnvironmentPostFxSection(_envBox);
+
+        _envBox.AddChild(new HSeparator());
         _envCustomShaders = new CustomShaderInspectorSection(_history, CustomShaderTargetKind.Environment);
         _envCustomShaders.ReloadShaderFilesRequested += () => ReloadCustomShadersRequested?.Invoke();
         _envCustomShaders.ShaderStatusProvider = id => CustomShaderStatusProvider?.Invoke(id);
@@ -702,6 +705,7 @@ public sealed partial class SequencerInspectorPanel
             _envSkyboxPathEdit.Text = _project.EnvironmentTrack.CustomSkyboxPath ?? string.Empty;
             _envSkyboxRotSpin.Value = _project.EnvironmentTrack.CustomSkyboxRotationDegrees;
             _envSkyboxEnergySpin.Value = _project.EnvironmentTrack.CustomSkyboxEnergy;
+            RefreshEnvironmentPostFxDefaultUi();
             _envCustomShaders.Bind(_project, "environment");
             return;
         }
@@ -744,6 +748,7 @@ public sealed partial class SequencerInspectorPanel
         _envSkyboxPathEdit.Text = cue.CustomSkyboxPathOverride ?? string.Empty;
         _envSkyboxRotSpin.Value = cue.CustomSkyboxRotationOverride ?? _project.EnvironmentTrack.CustomSkyboxRotationDegrees;
         _envSkyboxEnergySpin.Value = cue.CustomSkyboxEnergyOverride ?? _project.EnvironmentTrack.CustomSkyboxEnergy;
+        RefreshEnvironmentPostFxCueUi(cue);
         _envCustomShaders.Bind(_project, "environment");
     }
 
@@ -913,13 +918,15 @@ public sealed partial class SequencerInspectorPanel
         if (_selection.Kind == SequencerSelectionKind.EnvironmentDefault)
         {
             var curEnv = _project.EnvironmentTrack;
+            var nextPostFx = BuildUpdatedBasePostFxFromUi(curEnv.PostFx ?? new EnvironmentPostFxSettings());
             var nextEnv = curEnv with
             {
                 DefaultPreset = chosenPreset,
                 CustomSkyboxPath = skyPathVal,
                 CustomSkyboxEnabled = _envSkyboxEnabledCheck.ButtonPressed,
                 CustomSkyboxRotationDegrees = (float)_envSkyboxRotSpin.Value,
-                CustomSkyboxEnergy = MathF.Max(0f, (float)_envSkyboxEnergySpin.Value)
+                CustomSkyboxEnergy = MathF.Max(0f, (float)_envSkyboxEnergySpin.Value),
+                PostFx = nextPostFx
             };
             if (nextEnv != curEnv)
                 _history.Execute(new UpdateEnvironmentTrackCommand(_project, nextEnv));
@@ -949,6 +956,7 @@ public sealed partial class SequencerInspectorPanel
             CustomSkyboxRotationOverride = MathF.Abs(rotSpinVal - _project.EnvironmentTrack.CustomSkyboxRotationDegrees) > 1e-3f || skyPathVal is not null ? rotSpinVal : null,
             CustomSkyboxEnergyOverride = MathF.Abs(energySpinVal - _project.EnvironmentTrack.CustomSkyboxEnergy) > 1e-3f || skyPathVal is not null ? energySpinVal : null
         };
+        updated = ApplyCuePostFxOverridesFromUi(updated);
 
         if (updated != existing)
             _history.Execute(new UpdateEnvironmentCueCommand(_project, updated));

@@ -135,8 +135,9 @@ public sealed class LookbookViewportController
 
         if (!_isHeadlessDisplay)
         {
-            _environment.GlowEnabled = state.GlowIntensity > 0.01f;
+            _environment.GlowEnabled = state.GlowIntensity > 0.005f;
             _environment.GlowIntensity = state.GlowIntensity;
+            _environment.GlowHdrThreshold = MathF.Max(0f, state.BloomThreshold);
             _environment.SsaoEnabled = state.AmbientOcclusionEnabled && state.ActiveTier == RenderTier.RealTimePbr;
         }
 
@@ -165,19 +166,21 @@ public sealed class LookbookViewportController
             ? BaseMaterial3D.SpecularModeEnum.Disabled
             : BaseMaterial3D.SpecularModeEnum.SchlickGgx;
 
-        // 4. Camera Depth-of-Field (active on PBR tier when shot enables DOF)
+        // 4. Camera Depth-of-Field (honors Post-FX DOF override curve or active PBR camera shot DOF)
+        var shotDofActive = cameraState.IsTrackEnabled &&
+                            cameraState.HasActiveShot &&
+                            cameraState.DepthOfFieldEnabled &&
+                            state.ActiveTier == RenderTier.RealTimePbr;
         var enableDof = !_isHeadlessDisplay &&
-                        cameraState.IsTrackEnabled &&
-                        cameraState.HasActiveShot &&
-                        cameraState.DepthOfFieldEnabled &&
-                        state.ActiveTier == RenderTier.RealTimePbr;
+                        (state.DofEnabledOverride ?? shotDofActive);
         _cameraAttributes.DofBlurFarEnabled = enableDof;
         _cameraAttributes.DofBlurNearEnabled = false;
         if (enableDof)
         {
-            _cameraAttributes.DofBlurFarDistance = MathF.Max(0.4f, cameraState.FocusDistance + 0.55f);
-            _cameraAttributes.DofBlurFarTransition = MathF.Max(0.8f, cameraState.FocusDistance * 0.75f);
-            _cameraAttributes.DofBlurAmount = 0.06f;
+            var focusDist = state.DofFocusDistanceOverride ?? cameraState.FocusDistance;
+            _cameraAttributes.DofBlurFarDistance = MathF.Max(0.35f, focusDist + 0.55f);
+            _cameraAttributes.DofBlurFarTransition = MathF.Max(0.4f, MathF.Min(state.DofTransitionMeters, focusDist * 0.9f + 0.8f));
+            _cameraAttributes.DofBlurAmount = Math.Clamp(state.DofBlurAmount, 0.001f, 0.5f);
         }
 
         // 5. Character Meshes (Stylized Toon + Ink Outlines / Clay vs. Real-Time PBR)

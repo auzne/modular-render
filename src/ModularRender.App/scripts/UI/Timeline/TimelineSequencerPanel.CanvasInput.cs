@@ -961,6 +961,23 @@ public sealed partial class TimelineSequencerPanel
             if (_project is null)
                 return;
 
+            // Hit-test Post-FX keyframe diamonds first so users can select & drag curves directly on the lane.
+            var postFxKfs = _project.EnvironmentTrack.PostFx?.Keyframes;
+            if (postFxKfs is { Count: > 0 })
+            {
+                for (var i = postFxKfs.Count - 1; i >= 0; i--)
+                {
+                    var kf = postFxKfs[i];
+                    var kx = kf.TimeSeconds * _pixelsPerSecond;
+                    if (MathF.Abs(mouseX - kx) <= 8f)
+                    {
+                        SelectionRequested?.Invoke(new SequencerSelection(SequencerSelectionKind.EnvironmentDefault, ItemId: kf.KeyframeId));
+                        _dragOp = new DragOperation(DragMode.MovePostFxKeyframe, string.Empty, kf.KeyframeId, mouseX, kf.TimeSeconds, 0f);
+                        return;
+                    }
+                }
+            }
+
             foreach (var cue in _project.EnvironmentTrack.Cues.Reverse())
             {
                 var cueStartPx = cue.StartTime * _pixelsPerSecond;
@@ -1208,6 +1225,19 @@ public sealed partial class TimelineSequencerPanel
                         var newStart = ApplyMarkerSnap(_dragOp.InitialStart + deltaSeconds);
                         if (MathF.Abs(newStart - cue.StartTime) > 0.005f)
                             _history.Execute(new UpdateEnvironmentCueCommand(_project, cue with { StartTime = newStart }));
+                    }
+
+                    break;
+                }
+
+                case DragMode.MovePostFxKeyframe:
+                {
+                    var kf = _project.TryGetPostFxKeyframe(_dragOp.ItemId);
+                    if (kf is not null)
+                    {
+                        var newTime = ApplyMarkerSnap(_dragOp.InitialStart + deltaSeconds);
+                        if (MathF.Abs(newTime - kf.TimeSeconds) > 0.005f)
+                            _history.Execute(new UpdatePostFxKeyframeCommand(_project, kf with { TimeSeconds = newTime }));
                     }
 
                     break;
@@ -1536,6 +1566,7 @@ public sealed partial class TimelineSequencerPanel
             MoveCameraShot,
             ResizeCameraShot,
             MoveEnvironmentCue,
+            MovePostFxKeyframe,
             MoveSceneLightCue,
             MoveCharacterStateCue,
             MoveCharacterExpressionCue,

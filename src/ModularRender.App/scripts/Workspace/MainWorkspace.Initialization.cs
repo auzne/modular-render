@@ -187,6 +187,8 @@ public partial class MainWorkspace
         _sceneryStage = new SceneryStageController(sceneViewport, _assetResolver, referenceFloor);
         _sceneryStage.LoadWarning += msg => SetStatus(msg, isError: true);
         _lightStage = new LightStageController(sceneViewport);
+        _postFxController = new PostFxViewportController(sceneViewport);
+        _postFxController.LutLoadWarning += msg => SetStatus(msg, isError: true);
         _customShaderStage = new CustomShaderStageController(sceneViewport);
         _characterStage.WorldColliderProvider = BuildRagdollWorldColliders;
         _selectionHighlight = new SelectionHighlightController(
@@ -243,7 +245,8 @@ public partial class MainWorkspace
             _customShaderStage,
             () => _project,
             _pathSplineViewport,
-            _lightStage);
+            _lightStage,
+            _postFxController);
         _scene3DExporter = new Scene3DExporter(
             this,
             camera,
@@ -574,6 +577,8 @@ public partial class MainWorkspace
         _sequencerPanel.WaveformProvider = _audioWaveformProvider;
         _sequencerPanel.StatusReported += SetStatus;
         _sequencerPanel.InspectorPanel.EvaluationSampleProvider = () => _lastEvaluationSample;
+        _sequencerPanel.InspectorPanel.PostFxStatusProvider = () =>
+            (_postFxController?.ActiveLutSummary, _postFxController?.ActiveLutError);
         _sequencerPanel.InspectorPanel.CustomShaderStatusProvider = id => _customShaderStage?.TryGetStatus(id);
         _sequencerPanel.InspectorPanel.LiquidCacheStatusProvider = id =>
             _propStage is not null && _propStage.TryGetLiquidCacheStatus(id, out var src, out var prev)

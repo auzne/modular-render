@@ -430,7 +430,26 @@ public sealed record ExportEnvironmentMetadata
     public string? CustomSkyboxPath { get; init; }
     public float CustomSkyboxRotationDegrees { get; init; }
     public float CustomSkyboxEnergy { get; init; } = 1.0f;
+    public float BloomThreshold { get; init; } = 0.95f;
+    public float VignetteIntensity { get; init; }
+    public float VignetteSoftness { get; init; } = 0.48f;
+    public BuiltInLutPresetId LutPreset { get; init; } = BuiltInLutPresetId.None;
+    public string? LutFilePath { get; init; }
+    public float LutIntensity { get; init; } = 1.0f;
 }
+
+/// <summary>
+/// Per-frame evaluated Post-FX curve sample recorded in Step 4.5 / Step 6.9 sidecar manifests.
+/// </summary>
+public sealed record ExportPostFxFrameSample(
+    float TimeSeconds,
+    float Exposure,
+    float BloomIntensity,
+    float BloomThreshold,
+    float VignetteIntensity,
+    float VignetteSoftness,
+    float DofBlurAmount,
+    float LutIntensity);
 
 /// <summary>
 /// Audio track reference recorded in Step 4.5 sidecar manifests.
@@ -499,6 +518,7 @@ public sealed record SceneExportDocument
     public ExportCameraTrack? Camera { get; init; }
     public IReadOnlyList<ExportLightTrack> Lights { get; init; } = [];
     public ExportEnvironmentMetadata Environment { get; init; } = new();
+    public IReadOnlyList<ExportPostFxFrameSample> PostFxFrames { get; init; } = [];
     public IReadOnlyList<ExportAudioTrackRef> AudioTracks { get; init; } = [];
     public IReadOnlyList<ExportCustomShaderRef> CustomShaders { get; init; } = [];
     public IReadOnlyList<ExportLiquidPropRef> LiquidProps { get; init; } = [];

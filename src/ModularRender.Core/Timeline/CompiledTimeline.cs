@@ -466,6 +466,19 @@ public sealed record EvaluatedEnvironmentState
     public float CustomSkyboxRotationDegrees { get; init; }
     public float CustomSkyboxEnergy { get; init; } = 1.0f;
 
+    // --- Step 6.9 Color Grading LUT & Post-FX Curves ---
+    public float BloomThreshold { get; init; } = 0.95f;
+    public float VignetteIntensity { get; init; }
+    public float VignetteSoftness { get; init; } = 0.48f;
+    public SceneColor VignetteColor { get; init; } = new(0.02f, 0.02f, 0.04f, 1.0f);
+    public bool? DofEnabledOverride { get; init; }
+    public float DofBlurAmount { get; init; } = 0.08f;
+    public float? DofFocusDistanceOverride { get; init; }
+    public float DofTransitionMeters { get; init; } = 2.5f;
+    public BuiltInLutPresetId LutPreset { get; init; } = BuiltInLutPresetId.None;
+    public string? LutFilePath { get; init; }
+    public float LutIntensity { get; init; } = 1.0f;
+
     public static EvaluatedEnvironmentState FromPreset(
         LookbookPresetId presetId,
         EnvironmentCue? cue = null,
@@ -480,6 +493,24 @@ public sealed record EvaluatedEnvironmentState
             : baseSkyboxPath;
         var resolvedSkyboxRot = cue?.CustomSkyboxRotationOverride ?? track?.CustomSkyboxRotationDegrees ?? 0f;
         var resolvedSkyboxEnergy = cue?.CustomSkyboxEnergyOverride ?? track?.CustomSkyboxEnergy ?? 1.0f;
+        var postFx = track?.PostFx;
+        var resolvedExposure = cue?.ExposureOverride ?? postFx?.ExposureOverride ?? def.Exposure;
+        var resolvedBloom = cue?.BloomIntensityOverride ?? postFx?.BloomIntensityOverride ?? def.GlowIntensity;
+        var resolvedBloomThreshold = cue?.BloomThresholdOverride ?? postFx?.BloomThreshold ?? 0.95f;
+        var resolvedVigIntensity = cue?.VignetteIntensityOverride ?? postFx?.VignetteIntensity ?? 0f;
+        var resolvedVigSoftness = cue?.VignetteSoftnessOverride ?? postFx?.VignetteSoftness ?? 0.48f;
+        var resolvedVigColor = postFx?.VignetteColor ?? new SceneColor(0.02f, 0.02f, 0.04f, 1.0f);
+        var resolvedDofEnabled = cue?.DofEnabledOverride ?? postFx?.DofEnabledOverride;
+        var resolvedDofBlur = cue?.DofBlurAmountOverride ?? postFx?.DofBlurAmount ?? 0.08f;
+        var resolvedDofFocus = cue?.DofFocusDistanceOverride ?? postFx?.DofFocusDistanceOverride;
+        var resolvedDofTrans = postFx?.DofTransitionMeters ?? 2.5f;
+        var resolvedLutPreset = cue?.LutPresetOverride ?? postFx?.LutPreset ?? BuiltInLutPresetId.None;
+        var resolvedLutPath = !string.IsNullOrWhiteSpace(cue?.LutFilePathOverride)
+            ? cue!.LutFilePathOverride
+            : postFx?.LutFilePath;
+        if (cue?.LutPresetOverride is BuiltInLutPresetId cueLutPreset && cueLutPreset != BuiltInLutPresetId.CustomCubeFile)
+            resolvedLutPath = null;
+        var resolvedLutIntensity = cue?.LutIntensityOverride ?? postFx?.LutIntensity ?? 1.0f;
 
         return new EvaluatedEnvironmentState
         {
@@ -508,14 +539,25 @@ public sealed record EvaluatedEnvironmentState
             UseToonShading = def.UseToonShading,
             OutlineThickness = def.OutlineThickness,
             OutlineColor = def.OutlineColor,
-            Exposure = cue?.ExposureOverride ?? def.Exposure,
+            Exposure = resolvedExposure,
             Saturation = def.Saturation,
             Contrast = def.Contrast,
-            GlowIntensity = def.GlowIntensity,
+            GlowIntensity = resolvedBloom,
             AmbientOcclusionEnabled = def.AmbientOcclusionEnabled,
             CustomSkyboxPath = resolvedSkyboxPath,
             CustomSkyboxRotationDegrees = resolvedSkyboxRot,
-            CustomSkyboxEnergy = resolvedSkyboxEnergy
+            CustomSkyboxEnergy = resolvedSkyboxEnergy,
+            BloomThreshold = resolvedBloomThreshold,
+            VignetteIntensity = resolvedVigIntensity,
+            VignetteSoftness = resolvedVigSoftness,
+            VignetteColor = resolvedVigColor,
+            DofEnabledOverride = resolvedDofEnabled,
+            DofBlurAmount = resolvedDofBlur,
+            DofFocusDistanceOverride = resolvedDofFocus,
+            DofTransitionMeters = resolvedDofTrans,
+            LutPreset = resolvedLutPreset,
+            LutFilePath = resolvedLutPath,
+            LutIntensity = resolvedLutIntensity
         };
     }
 
@@ -564,7 +606,24 @@ public sealed record EvaluatedEnvironmentState
             AmbientOcclusionEnabled = dominant.AmbientOcclusionEnabled,
             CustomSkyboxPath = dominant.CustomSkyboxPath,
             CustomSkyboxRotationDegrees = TimelineMath.LerpAngleDegrees(from.CustomSkyboxRotationDegrees, to.CustomSkyboxRotationDegrees, alpha),
-            CustomSkyboxEnergy = TimelineMath.LerpScalar(from.CustomSkyboxEnergy, to.CustomSkyboxEnergy, alpha)
+            CustomSkyboxEnergy = TimelineMath.LerpScalar(from.CustomSkyboxEnergy, to.CustomSkyboxEnergy, alpha),
+            BloomThreshold = TimelineMath.LerpScalar(from.BloomThreshold, to.BloomThreshold, alpha),
+            VignetteIntensity = TimelineMath.LerpScalar(from.VignetteIntensity, to.VignetteIntensity, alpha),
+            VignetteSoftness = TimelineMath.LerpScalar(from.VignetteSoftness, to.VignetteSoftness, alpha),
+            VignetteColor = SceneColor.Lerp(from.VignetteColor, to.VignetteColor, alpha),
+            DofEnabledOverride = dominant.DofEnabledOverride,
+            DofBlurAmount = TimelineMath.LerpScalar(from.DofBlurAmount, to.DofBlurAmount, alpha),
+            DofFocusDistanceOverride = (from.DofFocusDistanceOverride, to.DofFocusDistanceOverride) switch
+            {
+                (float a, float b) => TimelineMath.LerpScalar(a, b, alpha),
+                (float a, null) => snapToTarget ? null : a,
+                (null, float b) => snapToTarget ? b : null,
+                _ => null
+            },
+            DofTransitionMeters = TimelineMath.LerpScalar(from.DofTransitionMeters, to.DofTransitionMeters, alpha),
+            LutPreset = dominant.LutPreset,
+            LutFilePath = dominant.LutFilePath,
+            LutIntensity = TimelineMath.LerpScalar(from.LutIntensity, to.LutIntensity, alpha)
         };
     }
 }
@@ -1317,31 +1376,32 @@ public sealed record CompiledTimeline
     {
         var baseState = EvaluatedEnvironmentState.FromPreset(EnvironmentTrack.DefaultPreset, cue: null, track: EnvironmentTrack);
         var cues = EnvironmentTrack.Cues;
-        if (cues.Count == 0)
-            return baseState;
-
         var current = baseState;
-        for (var i = 0; i < cues.Count; i++)
-        {
-            var cue = cues[i];
-            if (timeSeconds < cue.StartTime)
-                break;
 
-            var target = EvaluatedEnvironmentState.FromPreset(cue.Preset, cue, EnvironmentTrack);
-            if (cue.TransitionDurationSeconds <= 1e-5f)
+        if (cues.Count > 0)
+        {
+            for (var i = 0; i < cues.Count; i++)
             {
-                current = target;
-            }
-            else
-            {
-                var blendProgress = Math.Clamp((timeSeconds - cue.StartTime) / cue.TransitionDurationSeconds, 0f, 1f);
-                current = blendProgress >= 1f
-                    ? target
-                    : EvaluatedEnvironmentState.Blend(current, target, TimelineMath.EvaluateCurve(KeyframeInterpolation.SmoothStep, blendProgress));
+                var cue = cues[i];
+                if (timeSeconds < cue.StartTime)
+                    break;
+
+                var target = EvaluatedEnvironmentState.FromPreset(cue.Preset, cue, EnvironmentTrack);
+                if (cue.TransitionDurationSeconds <= 1e-5f)
+                {
+                    current = target;
+                }
+                else
+                {
+                    var blendProgress = Math.Clamp((timeSeconds - cue.StartTime) / cue.TransitionDurationSeconds, 0f, 1f);
+                    current = blendProgress >= 1f
+                        ? target
+                        : EvaluatedEnvironmentState.Blend(current, target, TimelineMath.EvaluateCurve(KeyframeInterpolation.SmoothStep, blendProgress));
+                }
             }
         }
 
-        return current;
+        return PostFxCurveEvaluator.ApplyCurves(EnvironmentTrack, current, timeSeconds);
     }
 
     private List<EvaluatedAudioClipSample> EvaluateAudioAt(float timeSeconds)

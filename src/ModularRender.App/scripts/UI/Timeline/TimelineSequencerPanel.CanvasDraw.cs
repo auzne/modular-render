@@ -976,6 +976,31 @@ public sealed partial class TimelineSequencerPanel
                         palette.TextOnAccent);
                 }
             }
+
+            // Draw Post-FX keyframe diamonds along the bottom edge of the Environment lane (Step 6.9)
+            var postFxKfs = envTrack.PostFx?.Keyframes;
+            if (postFxKfs is { Count: > 0 })
+            {
+                var cy = yTop + TrackRowHeight - 8f;
+                for (var i = 0; i < postFxKfs.Count; i++)
+                {
+                    var kf = postFxKfs[i];
+                    var kx = kf.TimeSeconds * _pixelsPerSecond;
+                    var isSel = _selection.Kind == SequencerSelectionKind.EnvironmentDefault &&
+                                string.Equals(_selection.ItemId, kf.KeyframeId, StringComparison.Ordinal);
+                    var r = isSel ? 6.5f : 5.0f;
+                    var col = isSel ? palette.TimelineSelectionBorder : new Color(0.98f, 0.74f, 0.26f);
+                    Vector2[] pts =
+                    [
+                        new(kx, cy - r),
+                        new(kx + r, cy),
+                        new(kx, cy + r),
+                        new(kx - r, cy)
+                    ];
+                    DrawColoredPolygon(pts, col);
+                    DrawPolyline([pts[0], pts[1], pts[2], pts[3], pts[0]], palette.CanvasBackground, 1.0f);
+                }
+            }
         }
 
         private void DrawAudioLane(Font? font, AudioTrack audTrack, float yTop)

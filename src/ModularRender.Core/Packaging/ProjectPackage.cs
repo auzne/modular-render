@@ -457,10 +457,15 @@ public static class ProjectPackager
         if (!string.IsNullOrWhiteSpace(project.EnvironmentTrack.CustomSkyboxPath))
             TryEmbedExternalFile(project.EnvironmentTrack.CustomSkyboxPath, "skyboxes");
 
+        if (!string.IsNullOrWhiteSpace(project.EnvironmentTrack.PostFx?.LutFilePath))
+            TryEmbedExternalFile(project.EnvironmentTrack.PostFx.LutFilePath, "luts");
+
         foreach (var envCue in project.EnvironmentTrack.Cues)
         {
             if (!string.IsNullOrWhiteSpace(envCue.CustomSkyboxPathOverride))
                 TryEmbedExternalFile(envCue.CustomSkyboxPathOverride, "skyboxes");
+            if (!string.IsNullOrWhiteSpace(envCue.LutFilePathOverride))
+                TryEmbedExternalFile(envCue.LutFilePathOverride, "luts");
         }
 
         foreach (var shader in project.CustomShaders)
@@ -879,7 +884,7 @@ public static class ProjectPackager
             }
         }
 
-        // Remap custom .hdr/.exr skyboxes embedded inside the .mrender archive.
+        // Remap custom .hdr/.exr skyboxes and .cube LUTs embedded inside the .mrender archive.
         var envTrack = project.EnvironmentTrack;
         var envChanged = false;
         var remappedBaseSky = envTrack.CustomSkyboxPath;
@@ -891,18 +896,40 @@ public static class ProjectPackager
             envChanged = true;
         }
 
+        var remappedPostFx = envTrack.PostFx ?? new EnvironmentPostFxSettings();
+        if (!string.IsNullOrWhiteSpace(remappedPostFx.LutFilePath) &&
+            !File.Exists(remappedPostFx.LutFilePath) &&
+            extractedAssets.TryGetValue(remappedPostFx.LutFilePath, out var extractedLut))
+        {
+            remappedPostFx = remappedPostFx with { LutFilePath = extractedLut };
+            envChanged = true;
+        }
+
         EnvironmentCue[]? remappedEnvCues = null;
         if (envTrack.Cues is { Count: > 0 })
         {
             for (var i = 0; i < envTrack.Cues.Count; i++)
             {
                 var c = envTrack.Cues[i];
+                var updatedCue = c;
                 if (!string.IsNullOrWhiteSpace(c.CustomSkyboxPathOverride) &&
                     !File.Exists(c.CustomSkyboxPathOverride) &&
                     extractedAssets.TryGetValue(c.CustomSkyboxPathOverride, out var extractedCueSky))
                 {
+                    updatedCue = updatedCue with { CustomSkyboxPathOverride = extractedCueSky };
+                }
+
+                if (!string.IsNullOrWhiteSpace(c.LutFilePathOverride) &&
+                    !File.Exists(c.LutFilePathOverride) &&
+                    extractedAssets.TryGetValue(c.LutFilePathOverride, out var extractedCueLut))
+                {
+                    updatedCue = updatedCue with { LutFilePathOverride = extractedCueLut };
+                }
+
+                if (!ReferenceEquals(updatedCue, c))
+                {
                     remappedEnvCues ??= envTrack.Cues.ToArray();
-                    remappedEnvCues[i] = c with { CustomSkyboxPathOverride = extractedCueSky };
+                    remappedEnvCues[i] = updatedCue;
                     envChanged = true;
                 }
             }
@@ -913,6 +940,7 @@ public static class ProjectPackager
             project.SetEnvironmentTrack(envTrack with
             {
                 CustomSkyboxPath = remappedBaseSky,
+                PostFx = remappedPostFx,
                 Cues = remappedEnvCues ?? envTrack.Cues
             });
         }

@@ -1917,3 +1917,85 @@ public sealed class RemoveSceneLightCueCommand : IEditCommand
             _project.AddLightCue(_lightId, _removed);
     }
 }
+
+public sealed class AddPostFxKeyframeCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly PostFxKeyframe _keyframe;
+
+    public AddPostFxKeyframeCommand(SceneProject project, PostFxKeyframe keyframe)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _keyframe = keyframe ?? throw new ArgumentNullException(nameof(keyframe));
+    }
+
+    public string Description => $"Add Post-FX keyframe '{_keyframe.EffectiveLabel}'";
+
+    public void Execute() => _project.AddPostFxKeyframe(_keyframe);
+
+    public void Undo() => _project.RemovePostFxKeyframe(_keyframe.KeyframeId);
+}
+
+public sealed class UpdatePostFxKeyframeCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private PostFxKeyframe _updated;
+    private PostFxKeyframe? _previous;
+
+    public UpdatePostFxKeyframeCommand(SceneProject project, PostFxKeyframe updated)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _updated = updated ?? throw new ArgumentNullException(nameof(updated));
+    }
+
+    public string Description => $"Update Post-FX keyframe '{_updated.EffectiveLabel}'";
+
+    public void Execute()
+    {
+        var prev = _project.UpdatePostFxKeyframe(_updated);
+        _previous ??= prev;
+    }
+
+    public void Undo()
+    {
+        if (_previous is not null)
+            _project.UpdatePostFxKeyframe(_previous);
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is UpdatePostFxKeyframeCommand other &&
+            ReferenceEquals(_project, other._project) &&
+            string.Equals(_updated.KeyframeId, other._updated.KeyframeId, StringComparison.Ordinal))
+        {
+            _updated = other._updated;
+            return true;
+        }
+
+        return false;
+    }
+}
+
+public sealed class RemovePostFxKeyframeCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _keyframeId;
+    private PostFxKeyframe? _removed;
+
+    public RemovePostFxKeyframeCommand(SceneProject project, string keyframeId)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(keyframeId);
+        _keyframeId = keyframeId;
+    }
+
+    public string Description => $"Remove Post-FX keyframe '{_removed?.EffectiveLabel ?? _keyframeId}'";
+
+    public void Execute() => _removed = _project.RemovePostFxKeyframe(_keyframeId);
+
+    public void Undo()
+    {
+        if (_removed is not null)
+            _project.AddPostFxKeyframe(_removed);
+    }
+}

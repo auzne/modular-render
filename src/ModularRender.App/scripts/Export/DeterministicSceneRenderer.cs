@@ -56,6 +56,7 @@ public sealed class DeterministicSceneRenderer
     private readonly SelectionHighlightController? _selectionHighlight;
     private readonly PathSplineViewportController? _pathSplineViewport;
     private readonly LightStageController? _lightStage;
+    private readonly PostFxViewportController? _postFxController;
     private readonly CustomShaderStageController? _customShaderStage;
     private readonly Func<SceneProject>? _getProject;
 
@@ -73,7 +74,8 @@ public sealed class DeterministicSceneRenderer
         CustomShaderStageController? customShaderStage = null,
         Func<SceneProject>? getProject = null,
         PathSplineViewportController? pathSplineViewport = null,
-        LightStageController? lightStage = null)
+        LightStageController? lightStage = null,
+        PostFxViewportController? postFxController = null)
     {
         _hostNode = hostNode ?? throw new ArgumentNullException(nameof(hostNode));
         _sourceSceneViewport = sourceSceneViewport ?? throw new ArgumentNullException(nameof(sourceSceneViewport));
@@ -87,6 +89,7 @@ public sealed class DeterministicSceneRenderer
         _selectionHighlight = selectionHighlight;
         _pathSplineViewport = pathSplineViewport;
         _lightStage = lightStage;
+        _postFxController = postFxController;
         _customShaderStage = customShaderStage;
         _getProject = getProject;
     }
@@ -291,6 +294,11 @@ public sealed class DeterministicSceneRenderer
                 _propStage?.ApplyLookbookStyle(envState);
                 _propStage?.ApplyLiquidState(sample.TimeSeconds, liveAnchors);
                 _propStage?.ApplyDeformationState(sample, _characterStage.LatestDeformationContacts);
+                if (_postFxController is not null)
+                {
+                    _postFxController.Apply(envState);
+                    _postFxController.SyncToExternalViewport(captureViewport);
+                }
                 if (_customShaderStage is not null)
                 {
                     _customShaderStage.Apply(
