@@ -71,6 +71,7 @@ public sealed partial class AppSettingsOverlay : Control
     private readonly Button _exportTabBtn;
     private readonly Button _shortcutsTabBtn;
     private readonly Button _pluginsTabBtn;
+    private readonly Button _communityTabBtn;
     private readonly Button[] _categoryButtons;
     private readonly string[] _categoryBaseNames;
     private readonly ScrollContainer _rightScroll;
@@ -79,6 +80,7 @@ public sealed partial class AppSettingsOverlay : Control
     private readonly Control _exportPage;
     private readonly Control _shortcutsPage;
     private readonly Control _pluginsPage;
+    private readonly Control _communityPage;
     private readonly Control[] _pages;
     private readonly PanelContainer _noResultsPanel;
     private readonly Label _noResultsLabel;
@@ -301,24 +303,28 @@ public sealed partial class AppSettingsOverlay : Control
             Loc.T("settings.cat_workspace"),
             Loc.T("settings.cat_export"),
             Loc.T("settings.cat_shortcuts"),
-            Loc.T("settings.cat_plugins")
+            Loc.T("settings.cat_plugins"),
+            Loc.T("settings.cat_community")
         ];
         _graphicsTabBtn = CreateCategoryButton(_categoryBaseNames[0]);
         _workspaceTabBtn = CreateCategoryButton(_categoryBaseNames[1]);
         _exportTabBtn = CreateCategoryButton(_categoryBaseNames[2]);
         _shortcutsTabBtn = CreateCategoryButton(_categoryBaseNames[3]);
         _pluginsTabBtn = CreateCategoryButton(_categoryBaseNames[4]);
-        _categoryButtons = [_graphicsTabBtn, _workspaceTabBtn, _exportTabBtn, _shortcutsTabBtn, _pluginsTabBtn];
+        _communityTabBtn = CreateCategoryButton(_categoryBaseNames[5]);
+        _categoryButtons = [_graphicsTabBtn, _workspaceTabBtn, _exportTabBtn, _shortcutsTabBtn, _pluginsTabBtn, _communityTabBtn];
         _graphicsTabBtn.Pressed += () => OnCategoryTabClicked(0);
         _workspaceTabBtn.Pressed += () => OnCategoryTabClicked(1);
         _exportTabBtn.Pressed += () => OnCategoryTabClicked(2);
         _shortcutsTabBtn.Pressed += () => OnCategoryTabClicked(ShortcutsCategoryIndex);
         _pluginsTabBtn.Pressed += () => OnCategoryTabClicked(PluginsCategoryIndex);
+        _communityTabBtn.Pressed += () => OnCategoryTabClicked(CommunityCategoryIndex);
         sidebarVBox.AddChild(_graphicsTabBtn);
         sidebarVBox.AddChild(_workspaceTabBtn);
         sidebarVBox.AddChild(_exportTabBtn);
         sidebarVBox.AddChild(_shortcutsTabBtn);
         sidebarVBox.AddChild(_pluginsTabBtn);
+        sidebarVBox.AddChild(_communityTabBtn);
 
         sidebarVBox.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
 
@@ -962,7 +968,8 @@ public sealed partial class AppSettingsOverlay : Control
 
         _shortcutsPage = BuildShortcutsPage(pagesHost);
         _pluginsPage = BuildPluginsPage(pagesHost);
-        _pages = [_graphicsPage, _workspacePage, _exportPage, _shortcutsPage, _pluginsPage];
+        _communityPage = BuildCommunityPage(pagesHost);
+        _pages = [_graphicsPage, _workspacePage, _exportPage, _shortcutsPage, _pluginsPage, _communityPage];
 
         // Empty-search-result card
         _noResultsPanel = new PanelContainer

@@ -1,0 +1,604 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace ModularRender.Core.Marketplace;
+
+/// <summary>
+/// Pure-C# client for fetching, caching, searching, downloading, SHA-256 verifying,
+/// installing, updating, and uninstalling assets across one or more marketplace feeds.
+/// Supports both HTTPS feeds and local <c>file://</c> feeds for offline testing or mirrors.
+/// </summary>
+public sealed class MarketplaceCatalogClient : IDisposable
+{
+    public const long MaxIndexBytes = 10L * 1024 * 1024; // 10 MB
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
+    private readonly MarketplaceFeedStore _feedStore;
+    private readonly MarketplaceInstalledStore _installedStore;
+    private readonly string _cacheDirectory;
+    private readonly string _assetsDirectory;
+    private readonly HttpClient _httpClient;
+    private readonly bool _ownsHttpClient;
+
+    private readonly Dictionary<string, MarketplaceIndex> _loadedIndexes = new(StringComparer.OrdinalIgnoreCase);
+
+    public MarketplaceCatalogClient(
+        MarketplaceFeedStore feedStore,
+        MarketplaceInstalledStore installedStore,
+        string cacheDirectory,
+        string assetsDirectory,
+        HttpClient? httpClient = null)
+    {
+        _feedStore = feedStore ?? throw new ArgumentNullException(nameof(feedStore));
+        _installedStore = installedStore ?? throw new ArgumentNullException(nameof(installedStore));
+        ArgumentException.ThrowIfNullOrWhiteSpace(cacheDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(assetsDirectory);
+
+        _cacheDirectory = Path.GetFullPath(cacheDirectory);
+        _assetsDirectory = Path.GetFullPath(assetsDirectory);
+
+        if (httpClient is not null)
+        {
+            _httpClient = httpClient;
+            _ownsHttpClient = false;
+        }
+        else
+        {
+            _httpClient = new HttpClient
+            {
+                Timeout = TimeSpan.FromSeconds(25)
+            };
+            _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("ModularRender-Marketplace/1.0");
+            _ownsHttpClient = true;
+        }
+    }
+
+    public MarketplaceFeedStore FeedStore => _feedStore;
+    public MarketplaceInstalledStore InstalledStore => _installedStore;
+    public string CacheDirectory => _cacheDirectory;
+    public string AssetsDirectory => _assetsDirectory;
+
+    /// <summary>
+    /// Refreshes all enabled feeds (falling back to cached copies when a feed cannot be reached).
+    /// </summary>
+    public async Task<IReadOnlyList<MarketplaceFeedRefreshResult>> RefreshAllEnabledFeedsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var results = new List<MarketplaceFeedRefreshResult>();
+        var enabledIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var feed in _feedStore.Feeds)
+        {
+            if (!feed.Enabled)
+                continue;
+
+            enabledIds.Add(feed.Id);
+            var res = await RefreshFeedAsync(feed, cancellationToken).ConfigureAwait(false);
+            results.Add(res);
+        }
+
+        foreach (var key in _loadedIndexes.Keys.ToList())
+        {
+            if (!enabledIds.Contains(key))
+                _loadedIndexes.Remove(key);
+        }
+
+        return results;
+    }
+
+    public async Task<MarketplaceFeedRefreshResult> RefreshFeedAsync(
+        MarketplaceFeedConfig feed,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(feed);
+
+        if (!MarketplaceFeedStore.TryValidateFeedUrl(feed.IndexUrl, out var uri, out var urlError) || uri is null)
+        {
+            return new MarketplaceFeedRefreshResult
+            {
+                Feed = feed,
+                Success = false,
+                ErrorMessage = urlError ?? "Invalid feed URL."
+            };
+        }
+
+        try
+        {
+            var json = await ReadTextFromUriAsync(uri, MaxIndexBytes, cancellationToken).ConfigureAwait(false);
+            var index = ParseIndex(json);
+            _loadedIndexes[feed.Id] = index;
+            WriteCachedIndex(feed.Id, json);
+
+            return new MarketplaceFeedRefreshResult
+            {
+                Feed = feed,
+                Success = true,
+                FromCache = false,
+                Index = index
+            };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Fall back to cached index if available so offline browsing still works.
+            if (TryReadCachedIndex(feed.Id, out var cached) && cached is not null)
+            {
+                _loadedIndexes[feed.Id] = cached;
+                return new MarketplaceFeedRefreshResult
+                {
+                    Feed = feed,
+                    Success = false,
+                    FromCache = true,
+                    Index = cached,
+                    ErrorMessage = $"Loaded cached catalog ({ex.Message})."
+                };
+            }
+
+            return new MarketplaceFeedRefreshResult
+            {
+                Feed = feed,
+                Success = false,
+                FromCache = false,
+                ErrorMessage = ex.Message
+            };
+        }
+    }
+
+    /// <summary>
+    /// Loads any previously cached feed indexes from disk without touching the network.
+    /// </summary>
+    public void LoadCachedFeeds()
+    {
+        _loadedIndexes.Clear();
+        foreach (var feed in _feedStore.Feeds)
+        {
+            if (!feed.Enabled)
+                continue;
+            if (TryReadCachedIndex(feed.Id, out var cached) && cached is not null)
+                _loadedIndexes[feed.Id] = cached;
+        }
+    }
+
+    public void ClearCache()
+    {
+        _loadedIndexes.Clear();
+        try
+        {
+            if (Directory.Exists(_cacheDirectory))
+            {
+                foreach (var file in Directory.GetFiles(_cacheDirectory, "*.json"))
+                    File.Delete(file);
+            }
+        }
+        catch (Exception)
+        {
+            // Ignore cache cleanup errors.
+        }
+    }
+
+    /// <summary>
+    /// Searches across all loaded enabled feeds with optional category, feed, state, and free-text filters.
+    /// </summary>
+    public IReadOnlyList<MarketplaceCatalogEntry> Search(MarketplaceSearchQuery? query = null)
+    {
+        var results = new List<MarketplaceCatalogEntry>();
+        var terms = string.IsNullOrWhiteSpace(query?.Text)
+            ? []
+            : query.Text.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+        foreach (var feed in _feedStore.Feeds)
+        {
+            if (!feed.Enabled)
+                continue;
+
+            if (!string.IsNullOrWhiteSpace(query?.FeedId) &&
+                !string.Equals(feed.Id, query.FeedId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!_loadedIndexes.TryGetValue(feed.Id, out var index) || index.Items is null)
+                continue;
+
+            if (!Uri.TryCreate(feed.IndexUrl, UriKind.Absolute, out var feedUri))
+                continue;
+
+            foreach (var item in index.Items)
+            {
+                if (item is null || string.IsNullOrWhiteSpace(item.Id) || string.IsNullOrWhiteSpace(item.DownloadUrl))
+                    continue;
+                if (!item.TryGetCategory(out var category))
+                    continue;
+
+                if (query?.Category is MarketplaceCategory catFilter && category != catFilter)
+                    continue;
+
+                if (!TryResolveAssetUri(feedUri, item.DownloadUrl, out var downloadUri) || downloadUri is null)
+                    continue;
+
+                string? thumbUrl = null;
+                if (!string.IsNullOrWhiteSpace(item.ThumbnailUrl) &&
+                    TryResolveAssetUri(feedUri, item.ThumbnailUrl, out var thumbUri) &&
+                    thumbUri is not null)
+                {
+                    thumbUrl = thumbUri.AbsoluteUri;
+                }
+
+                var state = _installedStore.GetItemState(feed.Id, item, out var installed);
+                if (query?.StateFilter is MarketplaceItemState stateFilter && state != stateFilter)
+                    continue;
+
+                if (terms.Length > 0 && !MatchesSearchTerms(item, feed, terms))
+                    continue;
+
+                results.Add(new MarketplaceCatalogEntry
+                {
+                    Feed = feed,
+                    Item = item,
+                    Category = category,
+                    ResolvedDownloadUrl = downloadUri.AbsoluteUri,
+                    ResolvedThumbnailUrl = thumbUrl,
+                    Installed = installed,
+                    State = state
+                });
+            }
+        }
+
+        results.Sort((a, b) =>
+        {
+            var cmp = string.Compare(a.Item.Name, b.Item.Name, StringComparison.OrdinalIgnoreCase);
+            return cmp != 0 ? cmp : string.Compare(a.Item.Id, b.Item.Id, StringComparison.OrdinalIgnoreCase);
+        });
+        return results;
+    }
+
+    public async Task<MarketplaceInstallResult> DownloadAndInstallAsync(
+        MarketplaceCatalogEntry entry,
+        IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+
+        if (!MarketplaceFeedStore.TryValidateFeedUrl(entry.ResolvedDownloadUrl, out var downloadUri, out var urlError) ||
+            downloadUri is null)
+        {
+            return MarketplaceInstallResult.Fail(urlError ?? "Invalid download URL.");
+        }
+
+        var originalFileName = ExtractFileName(downloadUri, entry.Item);
+        if (string.IsNullOrWhiteSpace(originalFileName))
+            return MarketplaceInstallResult.Fail("Could not determine asset filename from download URL.");
+
+        Directory.CreateDirectory(_assetsDirectory);
+        var tempFile = Path.Combine(_assetsDirectory, $".download_{Guid.NewGuid():N}.tmp");
+
+        try
+        {
+            await DownloadToFileAsync(
+                downloadUri,
+                tempFile,
+                MarketplaceArchiveValidator.MaxDownloadBytes,
+                progress,
+                cancellationToken).ConfigureAwait(false);
+
+            var validationErrors = MarketplaceArchiveValidator.ValidateDownloadedFile(
+                tempFile,
+                originalFileName,
+                entry.Category,
+                entry.Item.Sha256);
+
+            if (validationErrors.Count > 0)
+            {
+                SafeDeleteFile(tempFile);
+                return MarketplaceInstallResult.Fail(string.Join(" ", validationErrors));
+            }
+
+            var targetDir = Path.Combine(
+                _assetsDirectory,
+                SanitizePathSegment(entry.Feed.Id),
+                CategoryFolderName(entry.Category));
+            Directory.CreateDirectory(targetDir);
+
+            var ext = MarketplaceArchiveValidator.GetEffectiveExtension(originalFileName);
+            var safeStem = SanitizePathSegment(entry.Item.Id.Replace('/', '_'));
+            var targetFile = Path.Combine(targetDir, $"{safeStem}{ext}");
+
+            // Remove old file if updating to a different extension/path.
+            if (entry.Installed is not null &&
+                !string.Equals(entry.Installed.LocalPath, targetFile, StringComparison.OrdinalIgnoreCase))
+            {
+                SafeDeleteFile(entry.Installed.LocalPath);
+            }
+
+            File.Move(tempFile, targetFile, overwrite: true);
+
+            var record = _installedStore.Upsert(new InstalledMarketplaceItemRecord
+            {
+                Id = entry.Item.Id,
+                FeedId = entry.Feed.Id,
+                Author = entry.Item.Author,
+                Category = entry.Category,
+                Name = entry.Item.Name,
+                InstalledVersion = entry.Item.Version,
+                Sha256 = entry.Item.Sha256,
+                LocalPath = targetFile,
+                SourceUrl = entry.ResolvedDownloadUrl
+            });
+
+            progress?.Report(1.0);
+            return MarketplaceInstallResult.Ok(record);
+        }
+        catch (OperationCanceledException)
+        {
+            SafeDeleteFile(tempFile);
+            return MarketplaceInstallResult.Fail("Download cancelled.");
+        }
+        catch (Exception ex)
+        {
+            SafeDeleteFile(tempFile);
+            return MarketplaceInstallResult.Fail($"Download failed: {ex.Message}");
+        }
+    }
+
+    public bool Uninstall(string feedId, string itemId, out InstalledMarketplaceItemRecord? removedRecord)
+    {
+        removedRecord = _installedStore.Find(feedId, itemId);
+        if (removedRecord is null)
+            return false;
+
+        SafeDeleteFile(removedRecord.LocalPath);
+        _installedStore.Remove(feedId, itemId);
+        return true;
+    }
+
+    public static bool TryResolveAssetUri(Uri feedIndexUri, string rawAssetUrl, out Uri? resolvedUri)
+    {
+        resolvedUri = null;
+        if (string.IsNullOrWhiteSpace(rawAssetUrl))
+            return false;
+
+        var trimmed = rawAssetUrl.Trim();
+        if (Uri.TryCreate(trimmed, UriKind.Absolute, out var absUri))
+        {
+            if (MarketplaceFeedStore.TryValidateFeedUrl(absUri.AbsoluteUri, out var validated, out _))
+            {
+                resolvedUri = validated;
+                return true;
+            }
+            return false;
+        }
+
+        if (Uri.TryCreate(feedIndexUri, trimmed, out var combined) &&
+            MarketplaceFeedStore.TryValidateFeedUrl(combined.AbsoluteUri, out var validatedCombined, out _))
+        {
+            resolvedUri = validatedCombined;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool MatchesSearchTerms(MarketplaceItem item, MarketplaceFeedConfig feed, string[] terms)
+    {
+        foreach (var term in terms)
+        {
+            var hit =
+                (item.Name?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (item.Author?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (item.Description?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (item.License?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (item.Format?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (feed.Name?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (item.Tags is not null && item.Tags.Any(t => t.Contains(term, StringComparison.OrdinalIgnoreCase))) ||
+                (item.BodyTypes is not null && item.BodyTypes.Any(b => b.Contains(term, StringComparison.OrdinalIgnoreCase)));
+            if (!hit)
+                return false;
+        }
+
+        return true;
+    }
+
+    private static MarketplaceIndex ParseIndex(string json)
+    {
+        var parsed = JsonSerializer.Deserialize<MarketplaceIndex>(json, JsonOptions)
+            ?? throw new InvalidDataException("Feed index JSON was empty.");
+        if (parsed.SchemaVersion < 1)
+            throw new InvalidDataException($"Unsupported feed schema_version '{parsed.SchemaVersion}'.");
+        return parsed;
+    }
+
+    private async Task<string> ReadTextFromUriAsync(Uri uri, long maxBytes, CancellationToken ct)
+    {
+        if (uri.IsFile)
+        {
+            var localPath = uri.LocalPath;
+            if (!File.Exists(localPath))
+                throw new FileNotFoundException($"Local feed file not found: {localPath}");
+            var info = new FileInfo(localPath);
+            if (info.Length > maxBytes)
+                throw new InvalidDataException($"Feed file exceeds {maxBytes / (1024 * 1024)} MB size limit.");
+            return await File.ReadAllTextAsync(localPath, Encoding.UTF8, ct).ConfigureAwait(false);
+        }
+
+        using var response = await _httpClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+
+        if (response.Content.Headers.ContentLength is long contentLen && contentLen > maxBytes)
+            throw new InvalidDataException($"Feed index exceeds {maxBytes / (1024 * 1024)} MB size limit.");
+
+        await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var ms = new MemoryStream();
+        var buffer = new byte[16384];
+        long total = 0;
+        int read;
+        while ((read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+        {
+            total += read;
+            if (total > maxBytes)
+                throw new InvalidDataException($"Feed index exceeds {maxBytes / (1024 * 1024)} MB size limit.");
+            ms.Write(buffer, 0, read);
+        }
+
+        return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
+    private async Task DownloadToFileAsync(
+        Uri uri,
+        string destinationFile,
+        long maxBytes,
+        IProgress<double>? progress,
+        CancellationToken ct)
+    {
+        if (uri.IsFile)
+        {
+            var localPath = uri.LocalPath;
+            if (!File.Exists(localPath))
+                throw new FileNotFoundException($"Local asset file not found: {localPath}");
+
+            var info = new FileInfo(localPath);
+            if (info.Length > maxBytes)
+                throw new InvalidDataException($"Asset exceeds {maxBytes / (1024 * 1024)} MB size limit.");
+
+            await using var src = File.OpenRead(localPath);
+            await using var dst = File.Create(destinationFile);
+            await CopyWithLimitAsync(src, dst, info.Length, maxBytes, progress, ct).ConfigureAwait(false);
+            return;
+        }
+
+        using var response = await _httpClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+
+        var expectedLength = response.Content.Headers.ContentLength;
+        if (expectedLength is long len && len > maxBytes)
+            throw new InvalidDataException($"Asset exceeds {maxBytes / (1024 * 1024)} MB size limit.");
+
+        await using var netStream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        await using var outStream = File.Create(destinationFile);
+        await CopyWithLimitAsync(netStream, outStream, expectedLength, maxBytes, progress, ct).ConfigureAwait(false);
+    }
+
+    private static async Task CopyWithLimitAsync(
+        Stream source,
+        Stream destination,
+        long? expectedLength,
+        long maxBytes,
+        IProgress<double>? progress,
+        CancellationToken ct)
+    {
+        var buffer = new byte[65536];
+        long total = 0;
+        int read;
+        while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+        {
+            total += read;
+            if (total > maxBytes)
+                throw new InvalidDataException($"Asset download exceeded {maxBytes / (1024 * 1024)} MB size limit.");
+
+            await destination.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+            if (expectedLength is long len && len > 0)
+                progress?.Report(Math.Clamp((double)total / len, 0.0, 0.99));
+        }
+    }
+
+    private string GetCacheFilePath(string feedId)
+        => Path.Combine(_cacheDirectory, $"{SanitizePathSegment(feedId)}.index.json");
+
+    private void WriteCachedIndex(string feedId, string json)
+    {
+        try
+        {
+            Directory.CreateDirectory(_cacheDirectory);
+            File.WriteAllText(GetCacheFilePath(feedId), json, Encoding.UTF8);
+        }
+        catch (Exception)
+        {
+            // Ignore cache write errors.
+        }
+    }
+
+    private bool TryReadCachedIndex(string feedId, out MarketplaceIndex? index)
+    {
+        index = null;
+        try
+        {
+            var path = GetCacheFilePath(feedId);
+            if (!File.Exists(path))
+                return false;
+            var json = File.ReadAllText(path, Encoding.UTF8);
+            index = ParseIndex(json);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static string ExtractFileName(Uri uri, MarketplaceItem item)
+    {
+        var fromUri = uri.IsFile
+            ? Path.GetFileName(uri.LocalPath)
+            : Path.GetFileName(Uri.UnescapeDataString(uri.AbsolutePath));
+
+        if (!string.IsNullOrWhiteSpace(fromUri) && fromUri.Contains('.'))
+            return fromUri;
+
+        if (!string.IsNullOrWhiteSpace(item.Format))
+            return $"asset.{item.Format.Trim().TrimStart('.')}";
+
+        return fromUri;
+    }
+
+    private static string CategoryFolderName(MarketplaceCategory category) => category switch
+    {
+        MarketplaceCategory.Pack => "packs",
+        MarketplaceCategory.Model => "models",
+        MarketplaceCategory.Scene => "scenes",
+        MarketplaceCategory.Animation => "animations",
+        _ => "packs"
+    };
+
+    private static string SanitizePathSegment(string value)
+    {
+        var sb = new StringBuilder(value.Length);
+        foreach (var ch in value)
+        {
+            if (char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_' or '.')
+                sb.Append(ch);
+            else
+                sb.Append('_');
+        }
+
+        var cleaned = sb.ToString().Trim('.', '_');
+        return string.IsNullOrEmpty(cleaned) ? "item" : cleaned;
+    }
+
+    private static void SafeDeleteFile(string path)
+    {
+        try
+        {
+            if (!string.IsNullOrEmpty(path) && File.Exists(path))
+                File.Delete(path);
+        }
+        catch (Exception)
+        {
+            // Ignore cleanup failures.
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_ownsHttpClient)
+            _httpClient.Dispose();
+    }
+}

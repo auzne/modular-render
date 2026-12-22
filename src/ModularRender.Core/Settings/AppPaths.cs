@@ -40,6 +40,16 @@ public static class AppPaths
 
     public static string GetPluginTrustFilePath() => GetConfigFilePath("plugin_trust.json");
 
+    public static string GetMarketplaceDirectory() => Path.Combine(GetConfigDirectory(), "marketplace");
+
+    public static string GetMarketplaceCacheDirectory() => Path.Combine(GetMarketplaceDirectory(), "cache");
+
+    public static string GetCommunityAssetsDirectory() => Path.Combine(GetMarketplaceDirectory(), "assets");
+
+    public static string GetMarketplaceFeedsFilePath() => GetConfigFilePath("marketplace_feeds.json");
+
+    public static string GetMarketplaceInstalledFilePath() => GetConfigFilePath("marketplace_installed.json");
+
     public static string GetAutoSaveDirectory() => Path.Combine(GetConfigDirectory(), "autosave");
 
     public static string ResolveConfigDirectory(

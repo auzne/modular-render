@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Community Pack Marketplace / Repository (`MarketplaceModels`, `MarketplaceFeedStore`, `MarketplaceInstalledStore`, `MarketplaceArchiveValidator`, `MarketplaceCatalogClient`, `AppPaths`, `CommunityMarketplaceDialog`, `AppSettingsOverlay.Community`, `AssetBrowserPanel`, `MainWorkspace`, `en.json`, `pt-BR.json`, `MarketplaceTests`)**:
+  - Added a pure-C# multi-feed marketplace client (`ModularRender.Core/Marketplace/`) supporting the optional official community repository (`auzne/modular-render-community`) plus arbitrary user-configured `https://` / `file://` feeds persisted in `<config>/marketplace_feeds.json` (zero mandatory startup network calls).
+  - Implemented client-side SHA-256 digest verification and archive/header safety validation (`MarketplaceArchiveValidator`) before atomic installation into `<config>/marketplace/assets/`, with persistent install & SemVer update tracking (`<config>/marketplace_installed.json`) and automatic registration into existing user libraries (`UserPackLibrary`, `UserCharacterLibrary`, `UserMotionLibrary`, `UserScenePrefabLibrary`, `RecentProjectsStore`).
+  - Added `CommunityMarketplaceDialog` (search, category/feed/status filters, detail inspection, progress bar, Install/Update/Open Scene/Uninstall), a new **Settings → Community** tab (`AppSettingsOverlay.Community`) for managing feeds and cache, Asset Browser & Command Palette entry points, full `en`/`pt-BR` localization parity, and `MarketplaceTests`.
+  - Scaffolded companion repository `modular-render-community` with pure-stdlib Linux CI validation (`validate_contribution.py`), sharded per-author `index.json` generation (`generate_index.py`), automated PR → `user/<username>` routing & squash-merge workflows, and GitHub Repository Ruleset templates (`protect-master`, `protect-user-branches`).
+
 ### Fixed
 - **Native GDExtension (`modular_render_native.gdextension`)**:
   - Set `reloadable = false` since `MrNativeRuntime` does not implement `recreate_instance_func`, eliminating Godot's `Extension marked as reloadable... Reloading disabled` error on Linux and Windows.

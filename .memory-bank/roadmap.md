@@ -58,5 +58,5 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 - [x] **Step 7.9 — AI Toolkit / MCP Server (`ModularRender.Mcp`)** → [`v1.8.0`](../CHANGELOG.md#180---2026-12-22)
 
 ## Backlog / Future Ideas
-- **Community Pack Marketplace / Repository**: Pack discovery, versioning, and checksum verification.
+- [x] **Community Pack Marketplace / Repository**: Multi-feed pack/model/scene/animation discovery, SemVer versioning, SHA-256 verification, and autonomous `modular-render-community` repository workflows → [`[Unreleased]`](../CHANGELOG.md#unreleased).
 - **Additional Community Translations**: Non-English JSON locale catalogs (`Resources/Locales/*.json` or external `locales/`).

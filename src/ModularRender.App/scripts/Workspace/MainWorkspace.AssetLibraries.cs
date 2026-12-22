@@ -6,6 +6,7 @@ using Godot;
 using ModularRender.App.UI;
 using ModularRender.Core.Animations;
 using ModularRender.Core.Interactions;
+using ModularRender.Core.Marketplace;
 using ModularRender.Core.Packaging;
 using ModularRender.Core.Packs;
 using ModularRender.Core.Physics;
@@ -1497,5 +1498,124 @@ public partial class MainWorkspace
             _assetBrowserPanel?.Refresh();
             SetStatus(Loc.Format("prefabs.status_removed", prefab.Name), isError: false);
         }
+    }
+
+    private void OpenCommunityMarketplace()
+    {
+        _communityMarketplaceDialog?.OpenMarketplace();
+    }
+
+    private void OnMarketplaceItemInstalled(InstalledMarketplaceItemRecord record)
+    {
+        if (string.IsNullOrWhiteSpace(record.LocalPath) || !File.Exists(record.LocalPath))
+            return;
+
+        switch (record.Category)
+        {
+            case MarketplaceCategory.Pack:
+            {
+                var loadResult = AnimationPackLoader.LoadFromArchive(record.LocalPath, verifyReferencedFiles: true);
+                if (loadResult.IsSuccess && loadResult.Manifest is not null)
+                {
+                    _animationLibrary.RegisterOrReplacePack(loadResult.Manifest);
+                    _assetResolver.RegisterArchivePack(loadResult.Manifest.PackId, record.LocalPath);
+                    RememberImportedPackArchive(record.LocalPath, loadResult.Manifest);
+                    RebuildCompatibilityGraphAndRefresh();
+                }
+                break;
+            }
+            case MarketplaceCategory.Model:
+            {
+                var ext = Path.GetExtension(record.LocalPath).TrimStart('.').ToUpperInvariant();
+                _userCharacterLibrary?.Upsert(
+                    record.LocalPath,
+                    record.Name,
+                    scale: 1.0f,
+                    bodyTypes: [],
+                    formatLabel: string.IsNullOrWhiteSpace(ext) ? "MODEL" : ext);
+                _assetBrowserPanel?.Refresh();
+                break;
+            }
+            case MarketplaceCategory.Animation:
+            {
+                if (record.LocalPath.EndsWith(".mranim", StringComparison.OrdinalIgnoreCase))
+                {
+                    var loadResult = AnimationPackLoader.LoadFromArchive(record.LocalPath, verifyReferencedFiles: true);
+                    if (loadResult.IsSuccess && loadResult.Manifest is not null)
+                    {
+                        _animationLibrary.RegisterOrReplacePack(loadResult.Manifest);
+                        _assetResolver.RegisterArchivePack(loadResult.Manifest.PackId, record.LocalPath);
+                        RememberImportedPackArchive(record.LocalPath, loadResult.Manifest);
+                        RebuildCompatibilityGraphAndRefresh();
+                    }
+                }
+                else if (TryImportMmdMotionFile(record.LocalPath, record.Name, out _, out _))
+                {
+                    SyncUserMotionsPackIntoLibrary();
+                    RebuildCompatibilityGraphAndRefresh();
+                }
+                break;
+            }
+            case MarketplaceCategory.Scene:
+            {
+                if (record.LocalPath.EndsWith(ScenePrefabDocument.FileExtension, StringComparison.OrdinalIgnoreCase))
+                    ImportScenePrefabFromFile(record.LocalPath);
+                else if (record.LocalPath.EndsWith(".mrender", StringComparison.OrdinalIgnoreCase))
+                    _recentProjects?.Record(record.Name, record.LocalPath);
+                break;
+            }
+        }
+
+        SetStatus(Loc.Format("marketplace.workspace_installed_status", record.Name, record.InstalledVersion), isError: false);
+    }
+
+    private void OnMarketplaceItemUninstalled(InstalledMarketplaceItemRecord record)
+    {
+        switch (record.Category)
+        {
+            case MarketplaceCategory.Pack:
+            case MarketplaceCategory.Animation when record.LocalPath.EndsWith(".mranim", StringComparison.OrdinalIgnoreCase):
+            {
+                if (_userPackLibrary is not null)
+                {
+                    var match = _userPackLibrary.Entries.FirstOrDefault(e =>
+                        string.Equals(e.FilePath, record.LocalPath, StringComparison.OrdinalIgnoreCase));
+                    if (match is not null)
+                        RemoveImportedPackFromLibrary(match);
+                }
+                break;
+            }
+            case MarketplaceCategory.Model:
+            {
+                if (_userCharacterLibrary?.Remove(record.LocalPath) == true)
+                    _assetBrowserPanel?.Refresh();
+                break;
+            }
+            case MarketplaceCategory.Animation:
+            {
+                if (_userMotionLibrary is not null)
+                {
+                    var match = _userMotionLibrary.Entries.FirstOrDefault(e =>
+                        string.Equals(e.FilePath, record.LocalPath, StringComparison.OrdinalIgnoreCase));
+                    if (match is not null && _userMotionLibrary.Remove(match.Id))
+                    {
+                        SyncUserMotionsPackIntoLibrary();
+                        RebuildCompatibilityGraphAndRefresh();
+                    }
+                }
+                break;
+            }
+        }
+
+        SetStatus(Loc.Format("marketplace.workspace_uninstalled_status", record.Name), isError: false);
+    }
+
+    private void OnMarketplaceOpenSceneRequested(InstalledMarketplaceItemRecord record)
+    {
+        if (string.IsNullOrWhiteSpace(record.LocalPath) || !File.Exists(record.LocalPath))
+            return;
+
+        _communityMarketplaceDialog?.Hide();
+        _packageController?.OpenProjectFromPath(record.LocalPath);
     }
 }

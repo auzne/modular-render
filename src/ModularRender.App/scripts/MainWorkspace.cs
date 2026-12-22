@@ -13,6 +13,7 @@ using ModularRender.Core.Audio;
 using ModularRender.Core.Commands;
 using ModularRender.Core.Export;
 using ModularRender.Core.Graph;
+using ModularRender.Core.Marketplace;
 using ModularRender.Core.Native;
 using ModularRender.Core.Packaging;
 using ModularRender.Core.Packs;
@@ -115,6 +116,8 @@ public partial class MainWorkspace : Control
     private AppSettingsOverlay? _settingsOverlay;
     private ThemeEditorDialog? _themeEditorDialog;
     private PluginManagerService? _pluginManager;
+    private MarketplaceCatalogClient? _marketplaceClient;
+    private CommunityMarketplaceDialog? _communityMarketplaceDialog;
     private CommandPaletteOverlay? _commandPalette;
     private WindowChromeController? _windowChrome;
     private PanelContainer? _topBar;

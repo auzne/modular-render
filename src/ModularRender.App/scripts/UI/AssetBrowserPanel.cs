@@ -154,6 +154,14 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         tabsRow.AddChild(_tabPrefabsBtn);
         tabsRow.AddChild(_tabPacksBtn);
 
+        var communityBtn = new Button
+        {
+            Text = Loc.T("browser.community_btn"),
+            TooltipText = Loc.T("browser.community_tooltip")
+        };
+        communityBtn.Pressed += () => OpenCommunityMarketplaceRequested?.Invoke();
+        tabsRow.AddChild(communityBtn);
+
         // 2. Search & Pack filter bar (stacked full-width rows so pack names remain readable at all dock widths)
         var filterCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         filterCol.AddThemeConstantOverride("separation", 4);
@@ -294,6 +302,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     public event Action<ImportedMotionRecord>? LocateImportedMotionRequested;
     public event Action<ImportedMotionRecord>? RemoveImportedMotionRequested;
     public event Action? OpenPackCreatorRequested;
+    public event Action? OpenCommunityMarketplaceRequested;
     public event Action? ImportPackRequested;
     public event Action? ImportPackFolderRequested;
     public event Action? ImportMmdMotionRequested;

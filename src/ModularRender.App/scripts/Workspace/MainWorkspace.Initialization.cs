@@ -10,6 +10,7 @@ using ModularRender.App.Viewport;
 using ModularRender.Core.Audio;
 using ModularRender.Core.Export;
 using ModularRender.Core.Graph;
+using ModularRender.Core.Marketplace;
 using ModularRender.Core.Packaging;
 using ModularRender.Core.Packs;
 using ModularRender.Core.Plugins;
@@ -489,6 +490,7 @@ public partial class MainWorkspace
         _assetBrowserPanel.LocateImportedMotionRequested += PromptLocateImportedMotion;
         _assetBrowserPanel.RemoveImportedMotionRequested += RemoveImportedMotionFromLibrary;
         _assetBrowserPanel.OpenPackCreatorRequested += () => _packCreatorDialog?.OpenCreator();
+        _assetBrowserPanel.OpenCommunityMarketplaceRequested += OpenCommunityMarketplace;
         _assetBrowserPanel.ImportPackRequested += () => _packageController?.PromptImportPack();
         _assetBrowserPanel.ImportPackFolderRequested += () => PromptImportDirectory(DirectoryImportScope.AnimationsAndPacks);
         _assetBrowserPanel.ImportMmdMotionRequested += PromptImportMmdMotion;
@@ -954,6 +956,31 @@ public partial class MainWorkspace
                 _settingsOverlay.BindPluginManager(_pluginManager);
                 _pluginManager.ReloadPlugins(emitNotifications: !_isHeadless && !_isCliBatchMode);
             }
+
+            // Initialize Community Pack Marketplace client (strictly optional — zero startup network requests).
+            var marketplaceFeedStore = new MarketplaceFeedStore(AppPaths.GetMarketplaceFeedsFilePath());
+            var marketplaceInstalledStore = new MarketplaceInstalledStore(AppPaths.GetMarketplaceInstalledFilePath());
+            _marketplaceClient = new MarketplaceCatalogClient(
+                marketplaceFeedStore,
+                marketplaceInstalledStore,
+                AppPaths.GetMarketplaceCacheDirectory(),
+                AppPaths.GetCommunityAssetsDirectory());
+
+            _communityMarketplaceDialog = new CommunityMarketplaceDialog(_marketplaceClient);
+            _communityMarketplaceDialog.ItemInstalled += OnMarketplaceItemInstalled;
+            _communityMarketplaceDialog.ItemUninstalled += OnMarketplaceItemUninstalled;
+            _communityMarketplaceDialog.OpenSceneRequested += OnMarketplaceOpenSceneRequested;
+            _communityMarketplaceDialog.ManageFeedsRequested += () =>
+            {
+                _communityMarketplaceDialog.Hide();
+                _settingsOverlay?.ShowSettings(AppSettingsOverlay.CommunityCategoryIndex);
+            };
+            AddChild(_communityMarketplaceDialog);
+
+            _settingsOverlay?.BindMarketplace(
+                _marketplaceClient,
+                OpenCommunityMarketplace,
+                onFeedsChanged: () => _communityMarketplaceDialog?.NotifyFeedsChanged());
 
             ApplyAppSettings(_appSettingsStore.Current);
             _loopPlayback = _appSettingsStore.Current.LoopPlaybackByDefault;

@@ -526,6 +526,10 @@ public partial class MainWorkspace
             keywords: "plugins reload refresh extensions", priority: 14);
 
         // --- Packs ---
+        Add("cmd.marketplace.open", catPacks, Loc.T("palette.open_community_marketplace"), OpenCommunityMarketplace,
+            keywords: "community marketplace repository browse download packs models scenes animations", priority: 22);
+        Add("cmd.marketplace.feeds", catPacks, Loc.T("palette.manage_community_feeds"), () => _settingsOverlay?.ShowSettings(AppSettingsOverlay.CommunityCategoryIndex),
+            keywords: "community marketplace feeds repositories url custom cache", priority: 18);
         Add("cmd.packs.creator", catPacks, Loc.T("shortcuts.action_pack_creator"), () => _packCreatorDialog?.OpenCreator(),
             keywords: "pack creator validator mrpack mranim", shortcutActionId: ShortcutActionIds.OpenPackCreator, priority: 16);
         Add("cmd.packs.import", catPacks, Loc.T("menu.packs.import"), () => _packageController?.PromptImportPack(),
