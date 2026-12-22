@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Capture the exported Linux binary smoke test output and assert `Native C++ GDExtension ready` and `ClassDB=True` so CD no longer passes silently on the managed C# fallback.
 - **CI/CD Godot Import Check (`.github/workflows/ci.yml`, `.github/workflows/cd.yml`)**:
   - Removed `|| true` from `godot --headless --import --quit` so any exit crash fails loudly instead of being masked.
+  - Pre-seed `.godot/extension_list.cfg` before the cold headless `--import --quit` to work around Godot 4.8's `EditorHelp::_gen_extensions_docs` teardown segfault (`godotengine/godot#111645`).
 
 ## [1.8.2] - 2026-12-22
 

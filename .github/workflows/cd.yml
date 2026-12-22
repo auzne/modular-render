@@ -258,6 +258,11 @@ jobs:
             sudo apt-get install -y --no-install-recommends libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
           fi
 
+          # Pre-seed extension_list.cfg so Godot 4.8 loads the GDExtension at startup
+          # instead of discovering it during first scan (avoids EditorHelp teardown segfault, godot#111645).
+          mkdir -p src/ModularRender.App/.godot
+          printf 'res://addons/modular_render_native/modular_render_native.gdextension\n' > src/ModularRender.App/.godot/extension_list.cfg
+
           "$GODOT_BIN" --headless --path src/ModularRender.App --import --quit
           "$GODOT_BIN" --headless --path src/ModularRender.App --export-release "Linux/X11" "${STAGE_DIR}/modular-render.x86_64"
 
