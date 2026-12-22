@@ -4,7 +4,7 @@
 - **Engine**: **Godot 4 (.NET)** (`Godot.NET.Sdk 4.8.0`) — standalone cross-platform desktop app (`x86_64` Linux/Windows, `arm64` macOS).
 - **Languages**:
   - **C# (`.NET 11`)**: Primary language across `ModularRender.Core` (pure C#, zero Godot dependencies, fast xUnit testing) and `ModularRender.App`. Uses `<ImplicitUsings>disable</ImplicitUsings>`, `<Nullable>enable</Nullable>`, and explicit sorted `using` directives (`System.*` first).
-  - **C++ (GDExtension)** (`src/native/`): Reserved for optional native/performance-critical modules.
+  - **C++20 (GDExtension)** (`src/native/`): CMake-built `modular_render_native` GDExtension using Godot 4.8's C GDExtension ABI (`gdextension_interface.h`) for the deterministic 3D WCSPH liquid solver and optional in-process `libav` video encoder (with automatic C# / FFmpeg CLI fallback).
   - **Avoid GDScript.**
 - **Localization**: Embedded UTF-8 JSON catalogs (`src/ModularRender.App/Resources/Locales/en.json` and `pt-BR.json`) + external `locales/*.json` discovery. Fallback-free (`Loc.T`/`Loc.Format` return `string.Empty` on missing keys); `LocalizationCatalogTests` enforces 100% `en` ↔ `pt-BR` key and placeholder parity.
 
@@ -15,7 +15,7 @@
 
 ## Rendering & Export Backends
 - **Real-Time / Stylized**: Godot 4 Forward+ (Vulkan, default) with optional OpenGL Compatibility (`gl_compatibility` via `override.cfg` + restart); instant runtime switching across Stylized and PBR Lookbook presets.
-- **Video & Image Export**: Parallel `PNG`/`EXR` via Godot `Image` + `AsyncFrameExportQueue<T>`; `MP4`/`WebM`/`MKV` via `IVideoEncoder` piping raw frames to **FFmpeg CLI** with 1-frame probed GPU hardware encoders (`NVENC`, `VA-API`, `AMF`, `QSV`, `VideoToolbox`) + software fallback.
+- **Video & Image Export**: Parallel `PNG`/`EXR` via Godot `Image` + `AsyncFrameExportQueue<T>`; `MP4`/`WebM`/`MKV` via `IVideoEncoder` supporting direct in-process C++ `libav` (`LibavNativeVideoEncoder` for software video exports when linked) and **FFmpeg CLI** piping (`FfmpegCliVideoEncoder`) with 1-frame probed GPU hardware encoders (`NVENC`, `VA-API`, `AMF`, `QSV`, `VideoToolbox`) + software fallback.
 - **3D Scene Export**: Native `.glb`/`.gltf` (`GltfDocument`), pure-C# OpenUSD `.usda`/`.usdz`, pure-C# Binary FBX 7.4, optional headless Blender CLI conversion, and `*.mrscene.json` sidecar manifests.
 - **Offline Path-Tracing**: Headless **Blender Cycles** bridge (`BlenderCyclesBridge` + `OfflineCyclesRenderer`) consuming exported `.glb` + `*.mrscene.json` with GPU auto-probing (OptiX/CUDA/HIP/oneAPI/Metal + CPU fallback), OIDN/OptiX denoising, AgX/Filmic color management, and FFmpeg video assembly.
 - **Headless CLI**: `--render`, `--render --engine cycles`, `--render-batch`, `--export-3d`.

@@ -80,13 +80,19 @@ Built-in plush props (**Couch**, **Bed**, and **Cushion**) — and custom props 
 
 ---
 
-## 6. Liquid Surfaces & Baked Liquid Caches
+## 6. Liquid Surfaces, 3D SPH Liquid Volumes & Baked Liquid Caches
 
-Modular Render supports two complementary liquid workflows:
+Modular Render supports three complementary liquid workflows:
 
 ### Procedural Liquid Surfaces (`LiquidSurface`)
 Fast, shader-driven water and magma surfaces evaluated purely from explicit time `t` and live character positions (zero drift on scrub):
 - **Presets**: `Clear Pool`, `Ocean Waves`, `Calm Pond`, `Stylized Anime Water`, `Lava / Magma`, or `Custom`.
+
+### Deterministic 3D SPH Liquid Volumes (`SphLiquidVolume` — Native C++ GDExtension)
+Interactive 3D fluid droplet simulations solved with Weakly-Compressible Smoothed Particle Hydrodynamics (WCSPH) inside a configurable bounding volume, accelerated by the compiled C++20 GDExtension (`modular_render_native`) with an automatic deterministic C# fallback:
+- **Presets**: `Dam Break Splash`, `Interactive Pool`, `Fountain Stream`, `Molten Magma`, or `Custom`.
+- **Controls**: Emitter mode (`Dam Break Block`, `Basin Pool`, `Continuous Fountain`), particle count (`32–4096`), domain size, viscosity, gravity, droplet radius, fluid/foam colors, and **Character Collision Splashing** so actors physically splash through the volume.
+- **Scrubbing**: Evaluates deterministically from explicit timeline time `t` and seed so forward/backward scrubbing stays identical.
 
 ### Imported Baked Liquid Caches (`LiquidCache`)
 Import pre-simulated fluid meshes from Blender Mantaflow, Houdini, or similar tools via **File → Import Baked Liquid Cache (.glb Sequence / .abc)...**:

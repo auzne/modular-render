@@ -107,6 +107,7 @@ public sealed record RenderExportSettings
     public VideoEncoderBackend EncoderBackend { get; init; } = VideoEncoderBackend.Auto;
     public bool UseAsyncPipeline { get; init; } = true;
     public int AsyncQueueCapacity { get; init; } = 6;
+    public bool PreferNativeLibavEncoder { get; init; } = true;
     public RenderEngineKind RenderEngine { get; init; } = RenderEngineKind.GodotRealTime;
     public CyclesRenderSettings? CyclesSettings { get; init; }
 

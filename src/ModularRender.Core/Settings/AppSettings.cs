@@ -167,6 +167,13 @@ public sealed record AppSettings
     /// </summary>
     public int AsyncExportQueueCapacity { get; init; } = 6;
 
+    /// <summary>
+    /// Uses the optional native C++ <c>libav</c> GDExtension encoder directly for supported software
+    /// video exports (eliminating FFmpeg subprocess piping overhead), automatically falling back to
+    /// FFmpeg CLI for audio muxing, GPU hardware encoders, or when <c>libav</c> is not linked.
+    /// </summary>
+    public bool PreferNativeLibavEncoder { get; init; } = true;
+
     public static AppSettings Defaults => new();
 
     public AppSettings Normalize()

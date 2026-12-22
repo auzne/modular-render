@@ -1,0 +1,14 @@
+[configuration]
+
+entry_symbol = "modular_render_native_init"
+compatibility_minimum = "4.4"
+reloadable = true
+
+[libraries]
+
+linux.debug.x86_64 = "res://addons/modular_render_native/bin/linux/libmodular_render_native.so"
+linux.release.x86_64 = "res://addons/modular_render_native/bin/linux/libmodular_render_native.so"
+windows.debug.x86_64 = "res://addons/modular_render_native/bin/windows/modular_render_native.dll"
+windows.release.x86_64 = "res://addons/modular_render_native/bin/windows/modular_render_native.dll"
+macos.debug = "res://addons/modular_render_native/bin/macos/libmodular_render_native.dylib"
+macos.release = "res://addons/modular_render_native/bin/macos/libmodular_render_native.dylib"

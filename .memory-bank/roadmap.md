@@ -53,10 +53,10 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 - [x] **Step 7.4 — Directional Locomotion / Animation Travel Direction (Up / Down / Slopes)** → [`v1.6.0`](../CHANGELOG.md#160---2026-12-21)
 - [x] **Step 7.5 — GitHub Wiki & Creator Documentation (`docs/` + Wiki Sync Workflow)**
 - [x] **Step 7.6 — User-Created Themes & High-Contrast Preset** → [`[Unreleased]`](../CHANGELOG.md#unreleased)
+- [x] **Step 7.7 — Native C++20 GDExtension Modules (SPH Liquid Solver & Native `libav` Video Encoder)** → [`[Unreleased]`](../CHANGELOG.md#unreleased)
 
 ## Backlog / Future Ideas
 - **User-Created Plugins (Opt-In Trust Model)**: Extensible plugin system allowing user-authored plugins to add custom windows/docks, inspector properties, and actions/functions, kept disabled by default until the user explicitly reviews and trusts each plugin to enable it.
 - **AI Toolkit / MCP Server (`ModularRender.Mcp`)**: Model Context Protocol server & CLI/SDK built on `ModularRender.Core` so AI agents can inspect packs, author/edit `.mrender` scenes, run `TimelineCompiler` diagnostics, and invoke headless `--render` / `--export-3d`.
-- **Native C++ GDExtension Modules (`src/native/`)**: Optional SPH/FLIP liquid solver or `libav` video encoder if/when needed.
 - **Community Pack Marketplace / Repository**: Pack discovery, versioning, and checksum verification.
 - **Additional Community Translations**: Non-English JSON locale catalogs (`Resources/Locales/*.json` or external `locales/`).

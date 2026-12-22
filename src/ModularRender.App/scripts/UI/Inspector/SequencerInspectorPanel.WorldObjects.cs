@@ -415,6 +415,7 @@ public sealed partial class SequencerInspectorPanel
 
         // --- Deterministic Particle / VFX Emitter Controls (Step 6.11) ---
         BuildPropParticleVfxSection(_propBox);
+        BuildPropSphLiquidSection(_propBox);
 
         // --- Deterministic Object Deformation Controls (Step 5.2) ---
         _propDeformationBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
@@ -881,8 +882,9 @@ public sealed partial class SequencerInspectorPanel
         }
 
         PopulatePropParticleVfxInspector(prop);
+        PopulatePropSphLiquidInspector(prop);
 
-        var supportsDeform = prop.Kind is not (ScenePropKind.LiquidSurface or ScenePropKind.LiquidCache or ScenePropKind.ParticleEmitter);
+        var supportsDeform = prop.Kind is not (ScenePropKind.LiquidSurface or ScenePropKind.LiquidCache or ScenePropKind.ParticleEmitter or ScenePropKind.SphLiquidVolume);
         _propDeformationBox.Visible = supportsDeform;
         if (supportsDeform)
         {

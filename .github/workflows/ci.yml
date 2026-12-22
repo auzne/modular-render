@@ -71,6 +71,21 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-nuget-
 
+      - name: Install native C++ libav dev headers (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
+
+      - name: Install native C++ libav dev headers (macOS)
+        if: matrix.os == 'macos-latest'
+        run: brew install pkg-config ffmpeg
+
+      - name: Build Native C++ GDExtension (Release)
+        run: |
+          cmake -S src/native -B src/native/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build src/native/build --config Release --parallel
+
       - name: Restore solution
         run: dotnet restore ModularRender.sln
 
@@ -92,6 +107,7 @@ jobs:
             src/ModularRender.Core/obj/**
             src/ModularRender.App/.godot/mono/temp/bin/Release/**
             src/ModularRender.App/.godot/mono/temp/obj/**
+            src/ModularRender.App/addons/modular_render_native/bin/**
 
   godot-headless-smoke:
     name: Godot Headless Smoke Test (Linux)
@@ -133,6 +149,13 @@ jobs:
           unzip -q "/tmp/${ZIP_NAME}" -d "$CACHE_DIR"
           rm -f "/tmp/${ZIP_NAME}"
 
+      - name: Install native C++ libav dev headers and build GDExtension (Linux)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
+          cmake -S src/native -B src/native/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build src/native/build --config Release --parallel
+
       - name: Build ModularRender.App and run headless smoke test
         run: |
           set -euo pipefail
@@ -158,9 +181,13 @@ jobs:
 
           dotnet build src/ModularRender.App/ModularRender.App.csproj --no-restore --configuration Debug
 
+          "$GODOT_BIN" --headless --path src/ModularRender.App --import --quit || true
+
           OUTPUT="$("$GODOT_BIN" --headless --path src/ModularRender.App --quit 2>&1)"
           echo "$OUTPUT"
           echo "$OUTPUT" | grep -Eq "Modular Render (v[0-9]+\.[0-9]+\.[0-9]+ )?initialized"
+          echo "$OUTPUT" | grep -q "Native C++ GDExtension ready"
+          echo "$OUTPUT" | grep -q "ClassDB=True"
           echo "$OUTPUT" | grep -q "valid humanoid: True"
           echo "$OUTPUT" | grep -q "SceneFlowGraph compiled:"
           echo "$OUTPUT" | grep -q "Timeline compiled:"

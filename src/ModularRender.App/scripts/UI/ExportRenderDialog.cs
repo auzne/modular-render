@@ -87,6 +87,7 @@ public sealed partial class ExportRenderDialog : Window
     private string? _defaultExportDirectory;
     private bool _useNativeFileDialogs = true;
     private bool _useAsyncPipeline = true;
+    private bool _preferNativeLibavEncoder = true;
     private int _asyncQueueCapacity = 6;
     private bool _hasSavedEncoderPreference;
     private VideoEncoderBackend _desiredEncoderBackend = VideoEncoderBackend.Auto;
@@ -562,6 +563,7 @@ public sealed partial class ExportRenderDialog : Window
             EncoderBackend = GetSelectedEncoderBackend(),
             UseAsyncPipeline = _useAsyncPipeline,
             AsyncQueueCapacity = _asyncQueueCapacity,
+            PreferNativeLibavEncoder = _preferNativeLibavEncoder,
             RenderEngine = engine,
             CyclesSettings = engine == RenderEngineKind.BlenderCycles ? BuildCyclesSettingsFromUi() : null
         };
@@ -596,6 +598,7 @@ public sealed partial class ExportRenderDialog : Window
         _useNativeFileDialogs = settings.UseNativeFileDialogs;
         _useAsyncPipeline = settings.AsyncExportPipeline;
         _asyncQueueCapacity = settings.AsyncExportQueueCapacity;
+        _preferNativeLibavEncoder = settings.PreferNativeLibavEncoder;
 
         var ffmpeg = FfmpegCliVideoEncoder.DiscoverFfmpegPath(_configuredFfmpegPath);
         if (FfmpegHardwareEncoders.TryGetCachedCapabilities(ffmpeg, out var cachedCaps))
@@ -1225,6 +1228,7 @@ public sealed partial class ExportRenderDialog : Window
             EncoderBackend = GetSelectedEncoderBackend(),
             UseAsyncPipeline = _useAsyncPipeline,
             AsyncQueueCapacity = _asyncQueueCapacity,
+            PreferNativeLibavEncoder = _preferNativeLibavEncoder,
             RenderEngine = engine,
             CyclesSettings = engine == RenderEngineKind.BlenderCycles ? BuildCyclesSettingsFromUi() : null
         };

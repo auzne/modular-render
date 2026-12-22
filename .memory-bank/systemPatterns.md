@@ -18,7 +18,7 @@ modular-render/
 │   ├── ModularRender.Core/       # Pure C# (.NET 11) domain library (zero Godot refs)
 │   ├── ModularRender.Core.Tests/ # xUnit suite (domain, parsers, solvers, packaging, locale parity)
 │   ├── ModularRender.App/        # Godot 4 (.NET) desktop app & Resources/Locales/{en,pt-BR}.json
-│   └── native/                   # Optional future C++ GDExtension modules
+│   └── native/                   # C++20 GDExtension library (3D SPH liquid solver & optional libav encoder)
 ├── assets/
 │   ├── builtin-packs/            # CC0 starter-humanoid & studio-expressive packs
 │   └── examples/                 # Portable demo archive (starter_demo.mrender)
@@ -28,11 +28,11 @@ modular-render/
 
 ## Core Subsystems (`src/ModularRender.Core/`)
 - **Animations & Graph (`Animations/`, `Graph/`, `Timeline/`)**: `ModularAnimation`, `AnimationInheritanceResolver`, `AnimationLibrary`, `CompatibilityGraph`, `AutoConnector` (shortest-path & seeded simple-path Random Bridge), `SceneFlowGraph`, `SceneGraphCompiler`, `TimelineCompiler`, `CompiledTimeline`, `DirectorAssistSolver`, `PathSplineEvaluator`, `FacialExpressionEvaluator`, `EyeLookAtSolver`, `SceneLightEvaluator`, `PostFxCurveEvaluator`, `ParticleVfxEvaluator`, `TransformCueEvaluator`, `PropSteeringSolver`, `ContactIkSolver`, `PoseContinuityEvaluator`, `ClipAnalysisSolver`, and `CommandHistory` commands.
-- **Physics (`Physics/`)**: Fixed-timestep deterministic solvers sharing `BakedBonePoseCache`—`SpringBoneSolver` (Verlet hair/cloth), `RagdollSolver` (XPBD articulated humanoid), `MultiCharacterContactSolver` (coupled multi-character Bump/ActiveRecoil/Knockdown), `SoftTissueSolver` & `SoftTissueRigDiscovery` (sub-stepped oscillator + boneless fallback), `ObjectDeformationSolver` & `ObjectDeformationShaderGenerator`, `LiquidShaderGenerator` & `BlenderAlembicBridge`, and `ScenePropColliderExtractor`.
+- **Physics (`Physics/`)**: Fixed-timestep deterministic solvers sharing `BakedBonePoseCache`—`SpringBoneSolver` (Verlet hair/cloth), `RagdollSolver` (XPBD articulated humanoid), `MultiCharacterContactSolver` (coupled multi-character Bump/ActiveRecoil/Knockdown), `SoftTissueSolver` & `SoftTissueRigDiscovery` (sub-stepped oscillator + boneless fallback), `ObjectDeformationSolver` & `ObjectDeformationShaderGenerator`, `LiquidShaderGenerator`, `SphLiquidSolverClient` (native C++ WCSPH + managed C# fallback), `BlenderAlembicBridge`, and `ScenePropColliderExtractor`.
 - **Rigging & Mocap (`Rigging/`, `Abstractions/`)**: `HumanoidBoneMap`, `HumanoidRetargetMath`, `BoneRemapperAnalyzer`, `VrmMetadataParser`, `MmdBinaryParser`, `MmdMotionParser` (`.vpd`/`.vmd`), `BvhMotionParser` & `BvhMotionWriter` (`.bvh`), `WebcamPoseSolver` (`OneEuroFilter3`, `.mrpose.json` → `.bvh`), and `WebcamMocapBridge` (optional Python/OpenCV/MediaPipe webcam/video capture).
 - **Audio, Shaders & Color (`Audio/`, `Shaders/`, `Color/`)**: `WavLipSyncAnalyzer`, `RhubarbLipSyncParser`, `AudioWaveformExtractor` (PCM buckets + beat/onset detection), `GdShaderUniformParser`, `BuiltInCustomShaderTemplates`, `CubeLutParser`, `BuiltInLutCatalog`.
 - **Packaging, Libraries & Settings (`Packs/`, `Packaging/`, `Prefabs/`, `Settings/`, `Localization/`)**: `AnimationPackLoader`, `ProjectPackager`, `ProjectFileInventory`, `AutoSaveManager`, `AssetDirectoryScanner`, `User*Library` stores, `ScenePrefabDocument`/`BuiltInScenePrefabs`/`ScenePrefabApplier`, `AppSettings`/`AppPaths`, `WorkspaceThemeModels`/`UserThemeLibrary` (built-in Dark/Light/High-Contrast + external `*.mrtheme.json`), `ShortcutCatalog`/`KeyboardShortcutMap`, `CommandPaletteMatcher`, `LocalizationCatalog`/`LocalizationRegistry`.
-- **Export & Render Bridges (`Export/`)**: `RenderExportSettings`, `FfmpegCliVideoEncoder`, `FfmpegHardwareEncoders`, `AsyncFrameExportQueue<T>`, `UsdSceneWriter`, `FbxBinarySceneWriter`, `SceneExportSidecarWriter`, `BlenderCliExporter`, `BlenderCyclesBridge`, `BatchRenderQueuePlanner`, and CLI argument parsers.
+- **Export, Native Interop & Render Bridges (`Export/`, `Native/`)**: `NativeModuleRuntime` (`modular_render_native` C ABI bridge), `LibavNativeVideoEncoder` (optional in-process C++ `libav` encoder), `RenderExportSettings`, `FfmpegCliVideoEncoder`, `FfmpegHardwareEncoders`, `AsyncFrameExportQueue<T>`, `UsdSceneWriter`, `FbxBinarySceneWriter`, `SceneExportSidecarWriter`, `BlenderCliExporter`, `BlenderCyclesBridge`, `BatchRenderQueuePlanner`, and CLI argument parsers.
 
 ## App Workspace Architecture (`src/ModularRender.App/scripts/`)
 - **Modular Partial Classes**:

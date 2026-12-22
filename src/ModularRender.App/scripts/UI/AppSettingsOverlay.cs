@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using Godot;
 using ModularRender.Core.Export;
+using ModularRender.Core.Native;
 using ModularRender.Core.Settings;
 using ModularRender.Core.Timeline;
 
@@ -120,6 +121,8 @@ public sealed partial class AppSettingsOverlay : Control
 
     // Export & Tools
     private readonly OptionButton _videoEncoderOption;
+    private readonly CheckBox _preferNativeLibavCheck;
+    private readonly Label _nativeModuleStatusLabel;
     private readonly CheckBox _asyncExportCheck;
     private readonly SpinBox _asyncQueueCapacitySpin;
     private readonly LineEdit _ffmpegPathEdit;
@@ -807,6 +810,28 @@ public sealed partial class AppSettingsOverlay : Control
             _videoEncoderOption,
             "video encoder gpu hardware nvenc vaapi amf qsv videotoolbox cpu h264 h265 mp4 webm");
 
+        var nativeBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        nativeBox.AddThemeConstantOverride("separation", 4);
+        _preferNativeLibavCheck = new CheckBox { Text = Loc.T("settings.native_libav_check") };
+        _preferNativeLibavCheck.Toggled += _ => CommitFromUi();
+        nativeBox.AddChild(_preferNativeLibavCheck);
+
+        _nativeModuleStatusLabel = new Label
+        {
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel
+        };
+        _nativeModuleStatusLabel.AddThemeFontSizeOverride("font_size", 12);
+        nativeBox.AddChild(_nativeModuleStatusLabel);
+
+        AddSettingRow(
+            exportBox,
+            categoryIndex: 2,
+            Loc.T("settings.native_module_label"),
+            Loc.T("settings.native_module_desc"),
+            nativeBox,
+            "native c++ gdextension libav avcodec sph fluid liquid solver video encoder");
+
         _defaultProjectFpsOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _defaultProjectFpsOption.AddItem(Loc.T("settings.project_fps_24"), 24);
         _defaultProjectFpsOption.AddItem(Loc.T("settings.project_fps_30"), 30);
@@ -1069,6 +1094,25 @@ public sealed partial class AppSettingsOverlay : Control
     {
         UpdateFfmpegStatusLabel(_ffmpegPathEdit.Text);
         UpdateBlenderStatusLabel(_blenderPathEdit.Text);
+        UpdateNativeModuleStatusLabel();
+    }
+
+    private void UpdateNativeModuleStatusLabel()
+    {
+        var palette = WorkspaceThemeManager.CurrentPalette;
+        var caps = NativeModuleRuntime.Capabilities;
+        if (caps.IsLoaded)
+        {
+            _nativeModuleStatusLabel.Text = caps.HasLibavEncoder
+                ? Loc.Format("settings.native_module_loaded_full", caps.LibavVersion)
+                : Loc.T("settings.native_module_loaded_sph_only");
+            WorkspaceThemeManager.SetLabelColor(_nativeModuleStatusLabel, palette.SeveritySuccess);
+        }
+        else
+        {
+            _nativeModuleStatusLabel.Text = Loc.T("settings.native_module_not_loaded");
+            WorkspaceThemeManager.SetLabelColor(_nativeModuleStatusLabel, palette.TextMuted);
+        }
     }
 
     public event Action<AppSettings>? SettingsChanged;
@@ -1385,6 +1429,7 @@ public sealed partial class AppSettingsOverlay : Control
             _localeOption.Selected = localeIdx >= 0 ? localeIdx : 0;
 
             _uncapExportFpsCheck.ButtonPressed = settings.UncapFpsDuringExport;
+            _preferNativeLibavCheck.ButtonPressed = settings.PreferNativeLibavEncoder;
             _asyncExportCheck.ButtonPressed = settings.AsyncExportPipeline;
             _asyncQueueCapacitySpin.Value = settings.AsyncExportQueueCapacity;
             _asyncQueueCapacitySpin.Editable = settings.AsyncExportPipeline;
@@ -1452,6 +1497,7 @@ public sealed partial class AppSettingsOverlay : Control
             DefaultProjectFps = _defaultProjectFpsOption.GetSelectedId(),
             DefaultExportDirectory = _defaultExportDirEdit.Text.Trim(),
             UncapFpsDuringExport = _uncapExportFpsCheck.ButtonPressed,
+            PreferNativeLibavEncoder = _preferNativeLibavCheck.ButtonPressed,
             AsyncExportPipeline = _asyncExportCheck.ButtonPressed,
             PreferredVideoEncoder = (VideoEncoderBackend)_videoEncoderOption.GetSelectedId(),
             AsyncExportQueueCapacity = (int)Math.Round(_asyncQueueCapacitySpin.Value)

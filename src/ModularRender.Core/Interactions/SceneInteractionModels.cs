@@ -45,7 +45,10 @@ public enum ScenePropKind
     LiquidCache,
 
     [JsonStringEnumMemberName("particle_emitter")]
-    ParticleEmitter
+    ParticleEmitter,
+
+    [JsonStringEnumMemberName("sph_liquid_volume")]
+    SphLiquidVolume
 }
 
 /// <summary>
@@ -191,6 +194,13 @@ public sealed record SceneProp
     /// </summary>
     [JsonPropertyName("particle_emitter")]
     public ParticleEmitterSettings? ParticleEmitter { get; init; }
+
+    /// <summary>
+    /// Deterministic 3D SPH liquid volume settings (backed by the native C++ GDExtension solver with
+    /// a pure-C# fallback) when <see cref="Kind"/> is <see cref="ScenePropKind.SphLiquidVolume"/>.
+    /// </summary>
+    [JsonPropertyName("sph_liquid")]
+    public SphLiquidSettings? SphLiquid { get; init; }
 
     /// <summary>
     /// Optional deterministic contact-zone / vertex-displacement deformation settings (Step 5.2)
@@ -383,6 +393,7 @@ public sealed record SceneProp
             ScenePropKind.LiquidSurface => CreateLiquidSurface(propId, LiquidSurfacePreset.ClearPool, transform, displayName),
             ScenePropKind.LiquidCache => CreateLiquidCache(propId, string.Empty, transform, displayName),
             ScenePropKind.ParticleEmitter => CreateParticleEmitter(propId, ParticleVfxPreset.DustMotes, transform, displayName),
+            ScenePropKind.SphLiquidVolume => CreateSphLiquidVolume(propId, SphLiquidPreset.DamBreakSplash, transform, displayName),
             _ => new SceneProp
             {
                 PropId = propId,
@@ -458,6 +469,32 @@ public sealed record SceneProp
         };
     }
 
+    public static SceneProp CreateSphLiquidVolume(
+        string propId,
+        SphLiquidPreset preset,
+        SceneTransform transform,
+        string? displayName = null)
+    {
+        var settings = SphLiquidSettings.FromPreset(preset);
+        var defaultName = preset switch
+        {
+            SphLiquidPreset.InteractivePool => "SPH Interactive Pool",
+            SphLiquidPreset.FountainStream => "SPH Fountain Stream",
+            SphLiquidPreset.MoltenMagma => "SPH Molten Magma",
+            _ => "SPH Liquid Splash"
+        };
+
+        return new SceneProp
+        {
+            PropId = propId,
+            DisplayName = displayName ?? defaultName,
+            Kind = ScenePropKind.SphLiquidVolume,
+            Transform = transform,
+            Color = settings.FluidColor,
+            SphLiquid = settings
+        };
+    }
+
     public static SceneProp CreateLiquidCache(
         string propId,
         string sourcePath,
@@ -504,6 +541,8 @@ public sealed record SceneProp
             errors.AddRange(LiquidCache.Validate());
         if (Kind == ScenePropKind.ParticleEmitter && ParticleEmitter is not null)
             errors.AddRange(ParticleEmitter.Validate(PropId));
+        if (Kind == ScenePropKind.SphLiquidVolume && SphLiquid is not null)
+            errors.AddRange(SphLiquid.Validate());
         if (Deformation is not null)
             errors.AddRange(Deformation.Validate(PropId));
 

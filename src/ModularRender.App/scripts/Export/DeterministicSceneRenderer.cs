@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Godot;
 using ModularRender.App.Viewport;
+using ModularRender.Core.Abstractions;
 using ModularRender.Core.Export;
 using ModularRender.Core.Timeline;
 
@@ -138,7 +139,7 @@ public sealed class DeterministicSceneRenderer
 
         SubViewport? captureViewport = null;
         Camera3D? captureCamera = null;
-        FfmpegCliVideoEncoder? videoEncoder = null;
+        IVideoEncoder? videoEncoder = null;
         AsyncFrameExportQueue<byte[]>? videoQueue = null;
         AsyncFrameExportQueue<(Image Image, string FramePath, bool IsExr)>? imageQueue = null;
         var usedDummyFallback = false;
@@ -187,9 +188,29 @@ public sealed class DeterministicSceneRenderer
                 }
 
                 var videoSettings = settings.ToVideoExportSettings(hwCaps);
-                videoEncoder = new FfmpegCliVideoEncoder(settings.FfmpegExecutablePath);
-                await videoEncoder.BeginAsync(videoSettings, cancellationToken);
-                resolvedCodec = videoEncoder.ResolvedVideoCodec ?? videoSettings.VideoCodec;
+                if (settings.PreferNativeLibavEncoder && LibavNativeVideoEncoder.IsAvailableFor(videoSettings))
+                {
+                    var nativeEncoder = new LibavNativeVideoEncoder();
+                    try
+                    {
+                        await nativeEncoder.BeginAsync(videoSettings, cancellationToken);
+                        videoEncoder = nativeEncoder;
+                        resolvedCodec = $"{nativeEncoder.ResolvedVideoCodec ?? videoSettings.VideoCodec} (native libav)";
+                    }
+                    catch (Exception)
+                    {
+                        await nativeEncoder.DisposeAsync();
+                        videoEncoder = null;
+                    }
+                }
+
+                if (videoEncoder is null)
+                {
+                    var cliEncoder = new FfmpegCliVideoEncoder(settings.FfmpegExecutablePath);
+                    await cliEncoder.BeginAsync(videoSettings, cancellationToken);
+                    videoEncoder = cliEncoder;
+                    resolvedCodec = cliEncoder.ResolvedVideoCodec ?? videoSettings.VideoCodec;
+                }
 
                 if (settings.UseAsyncPipeline)
                 {

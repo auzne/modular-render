@@ -252,6 +252,7 @@ public partial class MainWorkspace
         _viewportPropSubmenu.AddItem(Loc.T("timeline.prop_cushion"), (int)ScenePropKind.Cushion);
         _viewportPropSubmenu.AddSeparator();
         _viewportPropSubmenu.AddItem(Loc.T("timeline.prop_liquid_surface"), (int)ScenePropKind.LiquidSurface);
+        _viewportPropSubmenu.AddItem(Loc.T("timeline.prop_sph_liquid"), (int)ScenePropKind.SphLiquidVolume);
         _viewportPropSubmenu.AddItem(Loc.T("timeline.prop_import_liquid_cache"), ViewportCtxImportLiquidCacheId);
 
         if (_userPropLibrary is not null)

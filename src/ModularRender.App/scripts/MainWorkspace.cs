@@ -12,6 +12,7 @@ using ModularRender.Core.Audio;
 using ModularRender.Core.Commands;
 using ModularRender.Core.Export;
 using ModularRender.Core.Graph;
+using ModularRender.Core.Native;
 using ModularRender.Core.Packaging;
 using ModularRender.Core.Packs;
 using ModularRender.Core.Physics;
@@ -217,6 +218,13 @@ public partial class MainWorkspace : Control
 
         _appVersion = ProjectSettings.GetSetting("application/config/version", "1.6.0").AsString();
         GD.Print($"Modular Render v{_appVersion} initialized (ModularAnimation schema v{ModularAnimation.CurrentSchemaVersion}).");
+
+        var nativeCaps = NativeModuleRuntime.Initialize();
+        var gdExtLoaded = ClassDB.ClassExists("MrNativeRuntime");
+        if (nativeCaps.IsLoaded)
+            GD.Print($"Native C++ GDExtension ready ({nativeCaps.BuildInfo}, ClassDB={gdExtLoaded}).");
+        else
+            GD.Print($"Native C++ GDExtension not present; using managed C# SPH fallback & FFmpeg CLI (ClassDB={gdExtLoaded}).");
 
         string[] cliArgs = [.. OS.GetCmdlineUserArgs(), .. OS.GetCmdlineArgs()];
         var parsedCli = CliRenderArguments.Parse(cliArgs);

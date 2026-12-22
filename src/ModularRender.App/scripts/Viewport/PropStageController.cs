@@ -137,14 +137,16 @@ public sealed class PropStageController
         _lastActorAnchors = actorAnchors;
 
         var ripplePoints = new Godot.Collections.Array<Vector4>();
-        if (actorAnchors is not null)
+        List<Vector3>? actorPositions = null;
+        if (actorAnchors is not null && actorAnchors.Count > 0)
         {
+            actorPositions = new List<Vector3>(actorAnchors.Count);
             foreach (var anchor in actorAnchors.Values)
             {
-                if (ripplePoints.Count >= LiquidShaderGenerator.MaxRippleSources)
-                    break;
                 var p = anchor.WorldRootPosition;
-                ripplePoints.Add(new Vector4(p.X, p.Y, p.Z, 1.0f));
+                actorPositions.Add(new Vector3(p.X, p.Y, p.Z));
+                if (ripplePoints.Count < LiquidShaderGenerator.MaxRippleSources)
+                    ripplePoints.Add(new Vector4(p.X, p.Y, p.Z, 1.0f));
             }
         }
 
@@ -168,6 +170,10 @@ public sealed class PropStageController
             {
                 var ps = rp.Prop.ParticleEmitter ?? ParticleEmitterSettings.FromPreset(ParticleVfxPreset.DustMotes);
                 rp.ParticleStageNode.EvaluateAtTime(ps, _lastLiquidTimeSeconds, rp.Prop.Visible);
+            }
+            else if (rp.Prop.Kind == ScenePropKind.SphLiquidVolume && rp.SphLiquidStageNode is not null)
+            {
+                rp.SphLiquidStageNode.EvaluateAtTime(_lastLiquidTimeSeconds, actorPositions, rp.Prop.Visible);
             }
         }
     }
@@ -219,7 +225,7 @@ public sealed class PropStageController
         foreach (var (propId, rp) in _props)
         {
             if (rp.DeformationController is null ||
-                rp.Prop.Kind is ScenePropKind.LiquidSurface or ScenePropKind.LiquidCache or ScenePropKind.ParticleEmitter)
+                rp.Prop.Kind is ScenePropKind.LiquidSurface or ScenePropKind.LiquidCache or ScenePropKind.ParticleEmitter or ScenePropKind.SphLiquidVolume)
             {
                 continue;
             }
@@ -410,6 +416,20 @@ public sealed class PropStageController
             var stageNode = new ParticleVfxStageNode(meshRoot, previewSettings);
             stageNode.EvaluateAtTime(previewSettings, 1.6f, propVisible: true);
         }
+        else if (prop.Kind == ScenePropKind.SphLiquidVolume)
+        {
+            var sph = prop.SphLiquid ?? SphLiquidSettings.FromPreset(SphLiquidPreset.DamBreakSplash);
+            var previewSph = sph with
+            {
+                ParticleCount = Math.Min(sph.ParticleCount, 160),
+                DomainWidth = 1.6f,
+                DomainHeight = 1.3f,
+                DomainDepth = 1.4f,
+                ParticleRenderRadius = 0.085f
+            };
+            using var previewNode = new SphLiquidStageNode(meshRoot, previewSph);
+            previewNode.EvaluateAtTime(0.65f, actorWorldPositions: null, propVisible: true);
+        }
         else
         {
             BuildPropGeometry(meshRoot, mat, prop);
@@ -468,6 +488,8 @@ public sealed class PropStageController
         }
         rp.CachedLiquidFrames.Clear();
         rp.LiquidFrameLruOrder.Clear();
+        rp.SphLiquidStageNode?.Dispose();
+        rp.SphLiquidStageNode = null;
 
         if (GodotObject.IsInstanceValid(rp.RootNode))
         {
@@ -497,6 +519,7 @@ public sealed class PropStageController
         string? liquidAnimName = null;
         float liquidAnimDuration = 0f;
         ParticleVfxStageNode? particleStageNode = null;
+        SphLiquidStageNode? sphLiquidStageNode = null;
 
         if (prop.Kind == ScenePropKind.LiquidSurface)
         {
@@ -547,6 +570,11 @@ public sealed class PropStageController
             var ps = prop.ParticleEmitter ?? ParticleEmitterSettings.FromPreset(ParticleVfxPreset.DustMotes);
             particleStageNode = new ParticleVfxStageNode(meshRoot, ps);
         }
+        else if (prop.Kind == ScenePropKind.SphLiquidVolume)
+        {
+            var sph = prop.SphLiquid ?? SphLiquidSettings.FromPreset(SphLiquidPreset.DamBreakSplash);
+            sphLiquidStageNode = new SphLiquidStageNode(meshRoot, sph);
+        }
         else
         {
             BuildPropGeometry(meshRoot, mat, prop, msg => LoadWarning?.Invoke(msg));
@@ -565,7 +593,8 @@ public sealed class PropStageController
             LiquidAnimationName = liquidAnimName,
             LiquidAnimationDuration = liquidAnimDuration,
             ParticleStageNode = particleStageNode,
-            DeformationController = prop.Kind is ScenePropKind.LiquidSurface or ScenePropKind.LiquidCache or ScenePropKind.ParticleEmitter
+            SphLiquidStageNode = sphLiquidStageNode,
+            DeformationController = prop.Kind is ScenePropKind.LiquidSurface or ScenePropKind.LiquidCache or ScenePropKind.ParticleEmitter or ScenePropKind.SphLiquidVolume
                 ? null
                 : new ObjectDeformationController(root, meshRoot)
         };
@@ -914,6 +943,11 @@ public sealed class PropStageController
                 runtime.BuiltLiquidDepth = ls.DepthMeters;
                 runtime.BuiltLiquidSubdivisions = ls.MeshSubdivisions;
             }
+        }
+        else if (prop.Kind == ScenePropKind.SphLiquidVolume && runtime.SphLiquidStageNode is not null)
+        {
+            var sph = prop.SphLiquid ?? SphLiquidSettings.FromPreset(SphLiquidPreset.DamBreakSplash);
+            runtime.SphLiquidStageNode.UpdateSettings(sph);
         }
         else if (prop.Kind == ScenePropKind.LiquidCache)
         {
@@ -1295,5 +1329,8 @@ public sealed class PropStageController
 
         // Deterministic Particle / VFX runtime state (Step 6.11)
         public ParticleVfxStageNode? ParticleStageNode { get; set; }
+
+        // Deterministic 3D SPH Liquid Volume runtime state (Native C++ GDExtension / managed fallback)
+        public SphLiquidStageNode? SphLiquidStageNode { get; set; }
     }
 }
