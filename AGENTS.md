@@ -22,6 +22,7 @@ Use `.memory-bank/` to recall project decisions, architecture, specifications, a
 6. Use `./tools/bump_version.py <major|minor|patch|X.Y.Z>` to bump versions across `Directory.Build.props`, `project.godot`, C# fallbacks, `README.md`, `CHANGELOG.md`, and `.memory-bank/`, and create an annotated git tag automatically. Git is configured to push tags automatically, so do not suggest pushing tags separately.
 7. In GitHub Actions workflows, prefer official `actions/*` or verified-creator actions; ask confirmation before using an unverified-creator action.
 8. Compatibility policy (`v1.0.0+`): maintain backward compatibility across `.mrender` projects, `.mrpack`/`.mranim` packs, settings, and CLI contracts within the same MAJOR version by default (MAJOR bumps such as `v1.x` → `v2.0.0` may break compatibility); explicitly alert the user and ask confirmation before any breaking change.
+9. Unit tests must not depend on local-only or gitignored files (e.g., `assets/local/`). Use committed fixtures or synthetic inline/temp test data so every test runs identically in CI and on any fresh clone.
 
 ## Model Selection Guidance (Advise-Only, Token-Conscious)
 Do not automatically escalate subagent model tiers on your own. Recommend switching models (via `/model`) based on task complexity:

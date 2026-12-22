@@ -206,7 +206,7 @@ public sealed class ColladaParserTests
             "JU_thmbA_L", "JU_indeA_L", "JU_middA_L", "JU_ringA_L", "JU_littA_L"
         ];
 
-        var mapping = HumanoidBoneMap.BuildMapping("NiaTest", "nia.dae", "COLLADA 1.4.1", bones);
+        var mapping = HumanoidBoneMap.BuildMapping("Test", "test.dae", "COLLADA 1.4.1", bones);
         Assert.True(mapping.IsValidHumanoid);
         Assert.Empty(mapping.UnmappedRequiredBones);
         Assert.Equal("JD_hip", mapping.MappedBones[HumanoidBone.Hips]);
@@ -254,49 +254,5 @@ public sealed class ColladaParserTests
         {
             try { Directory.Delete(tempDir, recursive: true); } catch (Exception) { }
         }
-    }
-
-    [Fact]
-    public void LocalNiaCharacter_ParsesCleanlyWhenPresentOnDisk()
-    {
-        var niaPath = TryFindLocalAsset("assets/local/Nia/nia_swimsuit.dae");
-        if (niaPath is null)
-            return; // Optional local-only validation (assets/local is gitignored)
-
-        var doc = ColladaParser.ParseFile(niaPath);
-        Assert.Equal(ColladaUpAxis.ZUp, doc.UpAxis);
-        Assert.Equal(119, doc.Joints.Count);
-        Assert.Equal(15, doc.Meshes.Count);
-        Assert.All(doc.Meshes, m => Assert.True(m.IsSkinned));
-        Assert.Equal(45, doc.TotalMorphTargetCount);
-
-        var hip = doc.Joints.First(j => j.Name == "JD_hip");
-        Assert.InRange(hip.WorldTransform.Translation.Y, 0.85f, 0.98f);
-
-        var mapping = HumanoidBoneMap.BuildMapping(
-            doc.Name,
-            niaPath,
-            "COLLADA 1.4.1",
-            doc.Joints.Select(j => j.Name).ToArray());
-        Assert.True(mapping.IsValidHumanoid);
-        Assert.Empty(mapping.UnmappedRequiredBones);
-    }
-
-    private static string? TryFindLocalAsset(string relativePath)
-    {
-        var dir = AppContext.BaseDirectory;
-        for (var i = 0; i < 8; i++)
-        {
-            var candidate = Path.Combine(dir, relativePath);
-            if (File.Exists(candidate))
-                return candidate;
-
-            var parent = Directory.GetParent(dir);
-            if (parent is null)
-                break;
-            dir = parent.FullName;
-        }
-
-        return null;
     }
 }
