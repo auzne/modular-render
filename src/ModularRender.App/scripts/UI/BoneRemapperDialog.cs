@@ -25,8 +25,8 @@ public sealed partial class BoneRemapperDialog : Window
         _rigAdapter = rigAdapter ?? throw new ArgumentNullException(nameof(rigAdapter));
 
         Title = Loc.T("bone_remap.dialog_title");
-        Size = new Vector2I(840, 620);
-        MinSize = new Vector2I(680, 480);
+        Size = new Vector2I(920, 680);
+        MinSize = new Vector2I(740, 520);
         Exclusive = true;
         Transient = true;
         Visible = false;

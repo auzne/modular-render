@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Upgraded all C# projects (`ModularRender.Core`, `ModularRender.Core.Tests`, `ModularRender.App`), CI/CD workflows (`ci.yml`, `cd.yml`), `README.md`, and `.memory-bank/` documentation from `.NET 10` (`net10.0`) to `.NET 11` (`net11.0` / `11.0.x`).
+
+### Fixed
+- Fixed `WebcamMocapDialog` starting visible at position `(0, 0)` on launch and overlapping the workspace/launcher (`Visible = false` added to constructor).
+- Increased initial and minimum sizes on Phase 6 dialogs (`WebcamMocapDialog`, `SaveScenePrefabDialog`, `BoneRemapperDialog`, `MotionImportDialog`, `BatchRenderQueueDialog`) with `ExpandFill`, `AutowrapMode`, and horizontal scroll fixes so content no longer overflows or clips.
+
 ## [1.5.0] - 2026-12-21
 
 ### Added

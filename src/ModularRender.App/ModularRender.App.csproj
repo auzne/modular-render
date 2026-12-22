@@ -1,7 +1,7 @@
 <Project Sdk="Godot.NET.Sdk/4.8.0">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <RootNamespace>ModularRender.App</RootNamespace>
     <AssemblyName>ModularRender.App</AssemblyName>

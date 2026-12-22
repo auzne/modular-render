@@ -71,8 +71,8 @@ public sealed partial class SaveScenePrefabDialog : Window
         _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
 
         Title = Loc.T("prefabs.save_dialog_title");
-        Size = new Vector2I(560, 560);
-        MinSize = new Vector2I(480, 440);
+        Size = new Vector2I(620, 600);
+        MinSize = new Vector2I(520, 460);
         Exclusive = true;
         Transient = true;
         Visible = false;
@@ -105,7 +105,8 @@ public sealed partial class SaveScenePrefabDialog : Window
         {
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill,
-            FollowFocus = false
+            FollowFocus = false,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
         };
         root.AddChild(scroll);
 

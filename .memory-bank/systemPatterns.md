@@ -15,7 +15,7 @@ modular-render/
 ├── AGENTS.md / .memory-bank/     # Agent rules & concise architecture/roadmap memory
 ├── Directory.Build.props         # Shared version & C# build settings
 ├── src/
-│   ├── ModularRender.Core/       # Pure C# (.NET 10) domain library (zero Godot refs)
+│   ├── ModularRender.Core/       # Pure C# (.NET 11) domain library (zero Godot refs)
 │   ├── ModularRender.Core.Tests/ # xUnit suite (domain, parsers, solvers, packaging, locale parity)
 │   ├── ModularRender.App/        # Godot 4 (.NET) desktop app & Resources/Locales/{en,pt-BR}.json
 │   └── native/                   # Optional future C++ GDExtension modules

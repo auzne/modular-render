@@ -116,8 +116,8 @@ public sealed partial class BatchRenderQueueDialog : Window
         _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
 
         Title = Loc.T("batch_queue.title");
-        Size = new Vector2I(1140, 740);
-        MinSize = new Vector2I(860, 560);
+        Size = new Vector2I(1240, 780);
+        MinSize = new Vector2I(960, 580);
         Exclusive = true;
         Transient = true;
         Visible = false;

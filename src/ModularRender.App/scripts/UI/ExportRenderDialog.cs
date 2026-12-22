@@ -725,10 +725,10 @@ public sealed partial class ExportRenderDialog : Window
         // Measure actual visible content + footer height so non-Cycles mode fits snugly with no dead gap.
         var contentH = _contentRoot.GetCombinedMinimumSize().Y;
         var footerH = _footerBox.GetCombinedMinimumSize().Y;
-        var measuredH = (int)MathF.Ceiling(contentH + footerH + 38f);
+        var measuredH = (int)MathF.Ceiling(contentH + footerH + 48f);
 
         var target = isCycles
-            ? new Vector2I(680, Math.Clamp(measuredH, 640, 840))
+            ? new Vector2I(720, Math.Clamp(measuredH, 760, 960))
             : new Vector2I(640, Math.Clamp(measuredH, 360, 520));
 
         if (!_isHeadless)

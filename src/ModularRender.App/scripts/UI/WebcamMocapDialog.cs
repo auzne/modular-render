@@ -62,11 +62,12 @@ public sealed partial class WebcamMocapDialog : Window
         _onCaptureReady = onCaptureReady ?? throw new ArgumentNullException(nameof(onCaptureReady));
 
         Title = Loc.T("mocap.title");
-        Size = new Vector2I(640, 560);
-        MinSize = new Vector2I(580, 520);
+        Size = new Vector2I(760, 580);
+        MinSize = new Vector2I(680, 500);
         Transient = true;
         Exclusive = false;
         WrapControls = false;
+        Visible = false;
 
         BuildUi();
         CloseRequested += OnCloseRequested;
@@ -91,7 +92,11 @@ public sealed partial class WebcamMocapDialog : Window
         margin.AddThemeConstantOverride("margin_bottom", 14);
         AddChild(margin);
 
-        var root = new VBoxContainer();
+        var root = new VBoxContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
+        };
         root.AddThemeConstantOverride("separation", 10);
         margin.AddChild(root);
 
@@ -123,7 +128,7 @@ public sealed partial class WebcamMocapDialog : Window
         root.AddChild(envPanel);
 
         // Source mode row
-        var sourceRow = new HBoxContainer();
+        var sourceRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         sourceRow.AddThemeConstantOverride("separation", 8);
         sourceRow.AddChild(new Label { Text = Loc.T("mocap.source_label"), CustomMinimumSize = new Vector2(125, 0) });
 
@@ -136,7 +141,7 @@ public sealed partial class WebcamMocapDialog : Window
         root.AddChild(sourceRow);
 
         // Live camera options row
-        _cameraRow = new HBoxContainer();
+        _cameraRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         _cameraRow.AddThemeConstantOverride("separation", 8);
         _cameraRow.AddChild(new Label { Text = Loc.T("mocap.camera_idx_label"), CustomMinimumSize = new Vector2(125, 0) });
         _cameraIndexSpin = new SpinBox { MinValue = 0, MaxValue = 8, Step = 1, Value = 0, CustomMinimumSize = new Vector2(72, 0) };
@@ -151,7 +156,7 @@ public sealed partial class WebcamMocapDialog : Window
         root.AddChild(_cameraRow);
 
         // Video / JSON file row
-        _fileRow = new HBoxContainer();
+        _fileRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         _fileRow.AddThemeConstantOverride("separation", 8);
         _fileRow.AddChild(new Label { Text = Loc.T("mocap.file_label"), CustomMinimumSize = new Vector2(125, 0) });
         _sourceFileEdit = new LineEdit
@@ -168,7 +173,7 @@ public sealed partial class WebcamMocapDialog : Window
         root.AddChild(new HSeparator());
 
         // Clip Name & FPS
-        var nameRow = new HBoxContainer();
+        var nameRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         nameRow.AddThemeConstantOverride("separation", 8);
         nameRow.AddChild(new Label { Text = Loc.T("mocap.clip_name_label"), CustomMinimumSize = new Vector2(125, 0) });
         _clipNameEdit = new LineEdit
@@ -184,7 +189,7 @@ public sealed partial class WebcamMocapDialog : Window
         root.AddChild(nameRow);
 
         // Smoothing preset
-        var smoothRow = new HBoxContainer();
+        var smoothRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         smoothRow.AddThemeConstantOverride("separation", 8);
         smoothRow.AddChild(new Label { Text = Loc.T("mocap.smoothing_label"), CustomMinimumSize = new Vector2(125, 0) });
         _smoothingOption = new OptionButton { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };

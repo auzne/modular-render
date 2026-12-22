@@ -3,7 +3,7 @@
 ## Core Stack & Conventions
 - **Engine**: **Godot 4 (.NET)** (`Godot.NET.Sdk 4.8.0`) — standalone cross-platform desktop app (`x86_64` Linux/Windows, `arm64` macOS).
 - **Languages**:
-  - **C# (`.NET 10`)**: Primary language across `ModularRender.Core` (pure C#, zero Godot dependencies, fast xUnit testing) and `ModularRender.App`. Uses `<ImplicitUsings>disable</ImplicitUsings>`, `<Nullable>enable</Nullable>`, and explicit sorted `using` directives (`System.*` first).
+  - **C# (`.NET 11`)**: Primary language across `ModularRender.Core` (pure C#, zero Godot dependencies, fast xUnit testing) and `ModularRender.App`. Uses `<ImplicitUsings>disable</ImplicitUsings>`, `<Nullable>enable</Nullable>`, and explicit sorted `using` directives (`System.*` first).
   - **C++ (GDExtension)** (`src/native/`): Reserved for optional native/performance-critical modules.
   - **Avoid GDScript.**
 - **Localization**: Embedded UTF-8 JSON catalogs (`src/ModularRender.App/Resources/Locales/en.json` and `pt-BR.json`) + external `locales/*.json` discovery. Fallback-free (`Loc.T`/`Loc.Format` return `string.Empty` on missing keys); `LocalizationCatalogTests` enforces 100% `en` ↔ `pt-BR` key and placeholder parity.
@@ -21,5 +21,5 @@
 - **Headless CLI**: `--render`, `--render --engine cycles`, `--render-batch`, `--export-3d`.
 
 ## Verified Dev Toolchain
-- `godot-mono` `4.8` (`Godot.NET.Sdk 4.8.0`), `.NET SDK 10.0.x`, `g++`, `make`/`scons`/`cmake`, `ffmpeg`, `python3`, `git`.
+- `godot-mono` `4.8` (`Godot.NET.Sdk 4.8.0`), `.NET SDK 11.0.x`, `g++`, `make`/`scons`/`cmake`, `ffmpeg`, `python3`, `git`.
 - *(Note: Remote cloud dev VMs may lack `godot-mono`; verify compilation via `dotnet build ModularRender.sln` and unit tests via `dotnet test`.)*

@@ -114,8 +114,8 @@ public sealed partial class MotionImportDialog : Window
         _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
 
         Title = Loc.T("clip_trimmer.title");
-        Size = new Vector2I(980, 740);
-        MinSize = new Vector2I(780, 600);
+        Size = new Vector2I(1080, 780);
+        MinSize = new Vector2I(860, 620);
         Exclusive = true;
         Transient = true;
         Visible = false;
@@ -464,6 +464,7 @@ public sealed partial class MotionImportDialog : Window
         footer.AddChild(new Label
         {
             Text = Loc.T("clip_trimmer.scrubber_hint"),
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
             ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
         });
