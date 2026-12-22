@@ -1097,13 +1097,6 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
         (ScenePropKind Kind, string Name, string Desc)[] presets =
         [
-            (ScenePropKind.Chair, "Studio Chair", "Seat interaction anchor for 'Walk to Chair & Sit' + Contact IK."),
-            (ScenePropKind.Stool, "Bar Stool", "High seat anchor (0.68m) for seated height-compensated Contact IK."),
-            (ScenePropKind.Table, "Studio Table", "Tabletop surface with front standing/hand interaction anchor."),
-            (ScenePropKind.Door, "Doorway", "Door frame + handle interaction anchor."),
-            (ScenePropKind.Couch, "Studio Couch", "Deformable 2-seater sofa with dual seat anchors and weight-driven cushion indentation."),
-            (ScenePropKind.Bed, "Studio Bed", "Deformable mattress & pillows responding to sitting, lying, or ragdoll contact."),
-            (ScenePropKind.Cushion, "Floor Cushion", "Plush memory-foam floor cushion deforming under character weight and proximity."),
             (ScenePropKind.LiquidSurface, "Water / Liquid Surface", "Deterministic Gerstner wave surface with character-proximity ripples, cel/lava presets & Cycles transmission."),
             (ScenePropKind.SphLiquidVolume, "3D SPH Liquid Volume", "Deterministic 3D WCSPH fluid droplets powered by the native C++ GDExtension solver (with managed C# fallback) and actor collision splashing.")
         ];

@@ -16,14 +16,18 @@ namespace ModularRender.Core.Tests;
 public sealed class ScenePrefabsTests
 {
     [Fact]
-    public void BuiltInScenePrefabs_AllValidateAndRoundTripJson()
+    public void BuiltInScenePrefabs_CatalogIsEmptyAndSyntheticPrefabsRoundTripJson()
     {
-        Assert.True(BuiltInScenePrefabs.All.Count >= 10);
-        Assert.Contains(BuiltInScenePrefabs.All, p => p.Kind == ScenePrefabKind.SceneLayout);
-        Assert.Contains(BuiltInScenePrefabs.All, p => p.Kind == ScenePrefabKind.ShotPreset);
-        Assert.Contains(BuiltInScenePrefabs.All, p => p.Kind == ScenePrefabKind.CharacterPosePreset);
+        Assert.Empty(BuiltInScenePrefabs.All);
 
-        foreach (var prefab in BuiltInScenePrefabs.All)
+        ScenePrefabDocument[] samples =
+        [
+            CreateSampleLoungeLayoutPrefab(),
+            CreateSampleCraneDollyShotPrefab(),
+            CreateSampleGreetingPosePrefab()
+        ];
+
+        foreach (var prefab in samples)
         {
             Assert.Empty(prefab.Validate());
             Assert.False(string.IsNullOrWhiteSpace(prefab.BuildContentsSummary()));
@@ -78,8 +82,8 @@ public sealed class ScenePrefabsTests
         Assert.Single(target.CameraTrack.Shots);
 
         // 2. ReplaceMatchingSections mode: replaces lights/props/shots while keeping characters intact
-        var builtinStage = BuiltInScenePrefabs.TryGetById("builtin_prefab_cozy_lounge")!;
-        var replacePlan = ScenePrefabApplier.BuildApplyPlan(target, builtinStage, new ScenePrefabApplyOptions
+        var stagePrefab = CreateSampleLoungeLayoutPrefab();
+        var replacePlan = ScenePrefabApplier.BuildApplyPlan(target, stagePrefab, new ScenePrefabApplyOptions
         {
             Mode = ScenePrefabApplyMode.ReplaceMatchingSections,
             ActiveCharacterTrackId = "char_1"
@@ -112,8 +116,8 @@ public sealed class ScenePrefabsTests
         var project = CreateSampleProject("shot_test");
         var history = new CommandHistory();
 
-        // Insert built-in crane dolly shot at t = 3.5s
-        var crane = BuiltInScenePrefabs.TryGetById("builtin_prefab_shot_crane_dolly")!;
+        // Insert crane dolly shot at t = 3.5s
+        var crane = CreateSampleCraneDollyShotPrefab();
         var plan = ScenePrefabApplier.BuildApplyPlan(project, crane, new ScenePrefabApplyOptions
         {
             Mode = ScenePrefabApplyMode.InsertAtPlayhead,
@@ -203,9 +207,9 @@ public sealed class ScenePrefabsTests
         Assert.Empty(capturedPose.Validate());
         Assert.Equal("builtin_starter/idle:stand_relaxed", capturedPose.CharacterPose!.PrimaryAnimationId);
 
-        // Apply built-in Friendly Greeting pose onto active character
+        // Apply Friendly Greeting pose onto active character
         var history = new CommandHistory();
-        var greeting = BuiltInScenePrefabs.TryGetById("builtin_prefab_pose_friendly_greeting")!;
+        var greeting = CreateSampleGreetingPosePrefab();
         var applyPlan = ScenePrefabApplier.BuildApplyPlan(project, greeting, new ScenePrefabApplyOptions
         {
             Mode = ScenePrefabApplyMode.ApplyToActiveCharacter,
@@ -269,13 +273,13 @@ public sealed class ScenePrefabsTests
             Assert.NotNull(copy);
             Assert.Equal(2, lib.Entries.Count);
 
-            // Export a built-in prefab and re-import it as a user prefab (should allocate a fresh non-builtin ID)
-            lib.ExportToFile("builtin_prefab_studio_3pt", exportPath);
+            // Export a saved prefab and re-import it as a new user prefab
+            var extraSaved = lib.Upsert(CreateSampleLoungeLayoutPrefab());
+            lib.ExportToFile(extraSaved.PrefabId, exportPath);
             Assert.True(File.Exists(exportPath));
             Assert.True(ScenePrefabDocument.IsPrefabFilePath(exportPath));
 
             var imported = lib.ImportFromFile(exportPath);
-            Assert.NotEqual("builtin_prefab_studio_3pt", imported.PrefabId);
             Assert.False(imported.IsBuiltIn);
             Assert.Equal(3, lib.Entries.Count);
 
@@ -359,4 +363,96 @@ public sealed class ScenePrefabsTests
 
         return project;
     }
+
+    private static ScenePrefabDocument CreateSampleLoungeLayoutPrefab() => new()
+    {
+        PrefabId = "test_prefab_cozy_lounge",
+        Name = "Cozy Lounge Interview",
+        Description = "Synthetic test lounge layout.",
+        Kind = ScenePrefabKind.SceneLayout,
+        Category = "Interior",
+        Tags = ["lounge", "test"],
+        SceneLayout = new SceneLayoutPrefabPayload
+        {
+            IncludeEnvironment = true,
+            EnvironmentTrack = new EnvironmentTrack { DefaultPreset = LookbookPresetId.GoldenHourRim },
+            IncludeLights = true,
+            Lights =
+            [
+                SceneLight.CreatePreset("l_warm", SceneLightKind.Point, new SceneVec3(1.9f, 1.65f, -0.7f), "Warm Lamp"),
+                SceneLight.CreatePreset("l_key", SceneLightKind.Area, new SceneVec3(-2.6f, 2.4f, 2.2f), "Window Softbox")
+            ],
+            IncludeProps = true,
+            Props =
+            [
+                SceneProp.CreatePreset("p_couch", ScenePropKind.Couch, SceneTransform.Identity, "Couch"),
+                SceneProp.CreatePreset("p_table", ScenePropKind.Table, SceneTransform.Identity, "Table"),
+                SceneProp.CreatePreset("p_chair", ScenePropKind.Chair, SceneTransform.Identity, "Chair")
+            ],
+            IncludeCamera = true,
+            CameraShots =
+            [
+                new CameraShot { ShotId = "s_1", Label = "Wide", StartTime = 0f, DurationSeconds = 3f, Preset = DirectorShotPreset.EstablishingWide },
+                new CameraShot { ShotId = "s_2", Label = "OTS", StartTime = 3f, DurationSeconds = 3f, Preset = DirectorShotPreset.OverTheShoulder }
+            ]
+        }
+    };
+
+    private static ScenePrefabDocument CreateSampleCraneDollyShotPrefab() => new()
+    {
+        PrefabId = "test_prefab_shot_crane_dolly",
+        Name = "Sweeping Crane Dolly",
+        Description = "Synthetic test crane dolly shot.",
+        Kind = ScenePrefabKind.ShotPreset,
+        Category = "Camera Shots",
+        Tags = ["camera", "dolly"],
+        ShotPreset = new ShotPresetPrefabPayload
+        {
+            Shot = new CameraShot
+            {
+                ShotId = "shot_crane",
+                Label = "Crane Dolly",
+                StartTime = 0f,
+                DurationSeconds = 4.0f,
+                Preset = DirectorShotPreset.DollyPath,
+                DollyPath = new MotionPathSpline
+                {
+                    PathId = "path_crane",
+                    Label = "Crane Dolly Path",
+                    Enabled = true,
+                    StartTime = 0f,
+                    DurationSeconds = 4.0f,
+                    Waypoints =
+                    [
+                        new PathSplineWaypoint { Position = new SceneVec3(-3f, 1.4f, 3.2f) },
+                        new PathSplineWaypoint { Position = new SceneVec3(0f, 2.2f, 2.8f) },
+                        new PathSplineWaypoint { Position = new SceneVec3(3f, 1.8f, 3.0f) }
+                    ]
+                }
+            }
+        }
+    };
+
+    private static ScenePrefabDocument CreateSampleGreetingPosePrefab() => new()
+    {
+        PrefabId = "test_prefab_pose_greeting",
+        Name = "Friendly Greeting Wave",
+        Description = "Synthetic test greeting pose.",
+        Kind = ScenePrefabKind.CharacterPosePreset,
+        Category = "Character Poses",
+        Tags = ["pose", "greeting"],
+        CharacterPose = new CharacterPosePrefabPayload
+        {
+            IncludeGraph = true,
+            AnimationId = "builtin_starter/emote:wave_hello",
+            IncludeExpression = true,
+            ExpressionSettings = new CharacterExpressionSettings
+            {
+                DefaultExpression = FacialExpressionPreset.Happy,
+                DefaultIntensity = 0.85f,
+                AutoBlinkEnabled = true,
+                DefaultLookAtMode = EyeLookAtTargetKind.Camera
+            }
+        }
+    };
 }

@@ -11,6 +11,7 @@ using ModularRender.Core.Interactions;
 using ModularRender.Core.Packaging;
 using ModularRender.Core.Packs;
 using ModularRender.Core.SceneGraph;
+using ModularRender.Core.Settings;
 using ModularRender.Core.Timeline;
 
 namespace ModularRender.Mcp;
@@ -150,7 +151,7 @@ public sealed class ModularRenderToolkit
                 id = l.ToString(),
                 display_name = BuiltInLutCatalog.GetDisplayName(l)
             }).ToArray(),
-            prefabs = BuiltInScenePrefabs.All.Select(p => new
+            prefabs = GetAvailablePrefabs().Select(p => new
             {
                 prefab_id = p.PrefabId,
                 name = p.Name,
@@ -685,6 +686,18 @@ public sealed class ModularRenderToolkit
         };
     }
 
+    private static IReadOnlyList<ScenePrefabDocument> GetAvailablePrefabs()
+    {
+        var list = new List<ScenePrefabDocument>(BuiltInScenePrefabs.All);
+        var userStorePath = AppPaths.GetConfigFilePath("scene_prefabs.json");
+        if (File.Exists(userStorePath))
+        {
+            var userLib = new UserScenePrefabLibrary(userStorePath);
+            list.AddRange(userLib.Entries);
+        }
+        return list;
+    }
+
     public object ApplyPrefab(
         string projectPath,
         string prefabId,
@@ -692,9 +705,19 @@ public sealed class ModularRenderToolkit
         float playheadSeconds = 0f,
         string? savePath = null)
     {
-        var prefab = BuiltInScenePrefabs.All.FirstOrDefault(p =>
-            string.Equals(p.PrefabId, prefabId.Trim(), StringComparison.OrdinalIgnoreCase))
-            ?? throw new KeyNotFoundException($"Built-in prefab '{prefabId}' was not found.");
+        ScenePrefabDocument? prefab = null;
+        if (File.Exists(prefabId) && ScenePrefabDocument.IsPrefabFilePath(prefabId))
+        {
+            prefab = ScenePrefabDocument.FromJson(File.ReadAllText(prefabId));
+        }
+        else
+        {
+            prefab = GetAvailablePrefabs().FirstOrDefault(p =>
+                string.Equals(p.PrefabId, prefabId.Trim(), StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (prefab is null)
+            throw new KeyNotFoundException($"Prefab '{prefabId}' was not found in installed user/community prefabs or as a .mrprefab.json file.");
 
         var fullIn = Environment.ResolveWorkspacePath(projectPath);
         var fullOut = string.IsNullOrWhiteSpace(savePath) ? fullIn : Environment.ResolveWorkspacePath(savePath);

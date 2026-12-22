@@ -15,9 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Scaffolded companion repository `modular-render-community` with pure-stdlib Linux CI validation (`validate_contribution.py`), sharded per-author `index.json` generation (`generate_index.py`), automated PR → `user/<username>` routing & squash-merge workflows, and GitHub Repository Ruleset templates (`protect-master`, `protect-user-branches`).
 
 ### Changed
-- **Starter Assets Migrated to `modular-render-community` (`MainWorkspace.Initialization`, `CharacterStageController`, `AssetBrowserPanel`, `MotionImportDialog`, `TestStarterAssetsFixture`, `tools/generate_*.py`, `ci.yml`, `cd.yml`)**:
-  - Migrated `starter-humanoid`, `studio-expressive`, and `starter_demo.mrender` to `auzne/modular-render-community` (`user/auzne` branch, indexed in `master/index.json` via PR #1 & PR #2) and removed the committed binary copies under `assets/builtin-packs/` and `assets/examples/`.
-  - Decoupled workspace startup, stage rendering, Asset Browser previews, and Motion Import Dialog so Modular Render launches cleanly with zero bundled packs, while unit tests and CI synthesize temporary fixtures on demand via `TestStarterAssetsFixture` and `tools/generate_*.py`.
+- **Starter Assets, Prefabs & Studio Props Migrated to `modular-render-community` (`MainWorkspace.Initialization`, `CharacterStageController`, `AssetBrowserPanel`, `MainWorkspace.ViewportContextMenu`, `TimelineSequencerPanel`, `MotionImportDialog`, `BuiltInScenePrefabs`, `ModularRenderToolkit`, `TestStarterAssetsFixture`, `ScenePrefabsTests`, `tools/generate_*.py`, `ci.yml`, `cd.yml`)**:
+  - Migrated `starter-humanoid`, `studio-expressive`, `starter_demo.mrender`, all 13 curated Scene/Shot/Pose prefabs, and all 7 Studio Furniture props (`Chair`, `Stool`, `Table`, `Door`, `Couch`, `Bed`, `Cushion`) to `auzne/modular-render-community` (`user/auzne` branch, indexed in `master/index.json`).
+  - Removed committed binary assets under `assets/builtin-packs/` and `assets/examples/`, emptied `BuiltInScenePrefabs.All`, and removed hardcoded studio furniture prop entries from creation menus while preserving backward-compatible `ScenePropKind` rendering/loading for `.mrender` and `.mrprefab.json` files.
+  - Decoupled workspace startup, stage rendering, Asset Browser previews, Motion Import Dialog, and `ModularRenderToolkit` so Modular Render ships strictly as the application with zero hardcoded content assets, while unit tests and CI synthesize temporary fixtures on demand via `TestStarterAssetsFixture` and `tools/generate_*.py`.
 
 ### Fixed
 - **Native GDExtension (`modular_render_native.gdextension`)**:

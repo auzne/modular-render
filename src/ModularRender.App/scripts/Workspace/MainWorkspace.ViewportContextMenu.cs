@@ -239,18 +239,9 @@ public partial class MainWorkspace
         _viewportCharSubmenu.AddItem(Loc.T("viewport_ctx.import_character_here"), ViewportCtxImportCustomCharId);
         _viewportCreateMenu.AddSubmenuNodeItem(Loc.T("viewport_ctx.add_character"), _viewportCharSubmenu);
 
-        // 2. Props submenu
+        // 2. Props submenu (simulation primitives + user/community props)
         _viewportPropSubmenu.Clear();
         _viewportMenuUserProps.Clear();
-        _viewportPropSubmenu.AddItem(Loc.T("timeline.prop_chair"), (int)ScenePropKind.Chair);
-        _viewportPropSubmenu.AddItem(Loc.T("timeline.prop_stool"), (int)ScenePropKind.Stool);
-        _viewportPropSubmenu.AddItem(Loc.T("timeline.prop_table"), (int)ScenePropKind.Table);
-        _viewportPropSubmenu.AddItem(Loc.T("timeline.prop_door"), (int)ScenePropKind.Door);
-        _viewportPropSubmenu.AddSeparator();
-        _viewportPropSubmenu.AddItem(Loc.T("timeline.prop_couch"), (int)ScenePropKind.Couch);
-        _viewportPropSubmenu.AddItem(Loc.T("timeline.prop_bed"), (int)ScenePropKind.Bed);
-        _viewportPropSubmenu.AddItem(Loc.T("timeline.prop_cushion"), (int)ScenePropKind.Cushion);
-        _viewportPropSubmenu.AddSeparator();
         _viewportPropSubmenu.AddItem(Loc.T("timeline.prop_liquid_surface"), (int)ScenePropKind.LiquidSurface);
         _viewportPropSubmenu.AddItem(Loc.T("timeline.prop_sph_liquid"), (int)ScenePropKind.SphLiquidVolume);
         _viewportPropSubmenu.AddItem(Loc.T("timeline.prop_import_liquid_cache"), ViewportCtxImportLiquidCacheId);
