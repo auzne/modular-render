@@ -2,29 +2,30 @@
 
 An open-source, cross-platform 3D animation and rendering studio built around a **Node Graph + Timeline Hybrid** workflow. Create scenes, chain modular animations, simulate physics, and render video or 3D exports without writing code.
 
-> **Current Status:** **v1.7.0** — Phases 0–6 complete. See [CHANGELOG.md](CHANGELOG.md) and [.memory-bank/roadmap.md](.memory-bank/roadmap.md) for release notes and backlog items.
+> **Current Status:** **v1.7.0** — Phases 0–7 complete. See [CHANGELOG.md](CHANGELOG.md) and [.memory-bank/roadmap.md](.memory-bank/roadmap.md) for release notes and backlog items.
 
 ## Key Features
-- **Modular Animation Graph & Timeline**: Chain animations vertically in a node graph with automatic transitions, animation inheritance, typed parameters, pose continuity checks, onion-skin previews, and multi-layer timeline blending.
+- **Modular Animation Graph & Timeline**: Chain animations vertically in a node graph with automatic transitions, animation inheritance, directional locomotion (up/down/slopes), typed parameters, pose continuity checks, onion-skin previews, and multi-layer timeline blending.
 - **Characters & Motion Formats**: Built-in CC0 characters and modular animations, plus import for **glTF 2.0** (`.glb`/`.gltf`), **FBX** (`.fbx`), **VRM 0.x/1.0** (`.vrm`), **MMD** (`.pmx`/`.pmd`/`.vpd`/`.vmd`), and **BVH** (`.bvh`) mocap with webcam/video pose capture.
-- **Props, IK & Physics**: Interactive props and scenery, Contact IK, object deformation, multi-character sync, deterministic **SpringBone** hair/cloth, **XPBD Ragdoll**, contact and soft-tissue physics, liquid surfaces/caches, and particle VFX emitters.
-- **Lookbooks, Shaders & Color**: Live switching between stylized and PBR presets, custom `.gdshader` material/post-processing overrides, placeable lights, `.hdr`/`.exr` skyboxes, and `.cube` LUT color grading.
-- **Studio Workflow**: Dark & Light themes, customizable shortcuts, Command Palette (`Ctrl+Shift+P`), auto-save crash recovery, reusable scene prefabs, clip trimmer & bone remapper, batch render queue, and **English (`en`) / Portuguese (`pt-BR`)** localization.
-- **Export & CLI**: Portable `.mrender` projects, deterministic `PNG`/`EXR` sequences, GPU-accelerated `MP4`/`WebM`/`MKV` video, **glTF / OpenUSD / Binary FBX** scene export, headless **Blender Cycles** offline path tracing, and CLI automation. See [docs/export-and-packaging.md](docs/export-and-packaging.md).
+- **Props, IK & Physics**: Interactive props and scenery, viewport right-click creation, multi-object selection & batch updates, Contact IK, object deformation, multi-character sync, deterministic **SpringBone** hair/cloth, **XPBD Ragdoll**, contact and soft-tissue physics, liquid surfaces/caches, a 3D **SPH liquid solver** (C++20 GDExtension + C# fallback), and particle VFX emitters.
+- **Lookbooks, Shaders & Color**: Live switching between stylized and PBR presets (compact Lookbook menu), custom `.gdshader` material/post-processing overrides, placeable lights, `.hdr`/`.exr` skyboxes, and `.cube` LUT color grading.
+- **Studio Workflow & Extensibility**: Dark Studio, Light Studio, **High Contrast** (WCAG AAA), and user-defined JSON themes (`*.mrtheme.json` + Live Theme Editor); opt-in **User Plugins** (`.mrplugin` / C# / declarative JSON with SHA-256 trust pinning); customizable shortcuts; Command Palette (`Ctrl+Shift+P`); auto-save crash recovery; reusable scene prefabs; clip trimmer & bone remapper; batch render queue; and **English (`en`) / Portuguese (`pt-BR`)** localization.
+- **Export, CLI & AI Toolkit**: Portable `.mrender` projects, deterministic `PNG`/`EXR` sequences, GPU-accelerated `MP4`/`WebM`/`MKV` video (plus optional in-process C++ `libav` encoder), **glTF / OpenUSD / Binary FBX** scene export, headless **Blender Cycles** offline path tracing, CLI automation, and **`modular-render-mcp`** (zero-dependency MCP JSON-RPC 2.0 `stdio` server & JSON CLI). See [docs/export-and-packaging.md](docs/export-and-packaging.md) and [docs/ai-toolkit-and-mcp.md](docs/ai-toolkit-and-mcp.md).
 
 ## Tech Stack
 - **Engine**: Godot 4.8+ (.NET)
-- **Languages**: C# (.NET 11) + optional C++ (GDExtension)
+- **Languages**: C# (.NET 11) + C++20 (GDExtension)
 - **Platforms**: Linux (`x86_64`), Windows (`x86_64`), macOS (`arm64`)
 
 ## Repository Layout
 - `src/ModularRender.Core/` — Pure-C# domain library (zero Godot dependencies).
 - `src/ModularRender.Core.Tests/` — xUnit test suite.
 - `src/ModularRender.App/` — Godot 4 (.NET) desktop app and headless CLI runner.
-- `src/native/` — Reserved for future C++ GDExtension modules.
+- `src/ModularRender.Mcp/` — Zero-dependency MCP JSON-RPC 2.0 `stdio` server & JSON CLI (`modular-render-mcp`).
+- `src/native/` — C++20 GDExtension library (3D SPH liquid solver & optional in-process `libav` video encoder).
 - `assets/builtin-packs/` — Built-in CC0 characters and modular animation packs.
 - `assets/examples/` — Standalone showcase scene (`starter_demo.mrender`).
-- `docs/` — Documentation hub ([docs/README.md](docs/README.md)) and [export/packaging guide](docs/export-and-packaging.md).
+- `docs/` — Documentation hub ([docs/README.md](docs/README.md)), [plugins guide](docs/plugins-and-extensions.md), [AI/MCP guide](docs/ai-toolkit-and-mcp.md), and [export/packaging guide](docs/export-and-packaging.md).
 - `.memory-bank/` — Project specs, architecture notes, and roadmap.
 
 ## Development Setup

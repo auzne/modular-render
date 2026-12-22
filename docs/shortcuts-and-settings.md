@@ -101,18 +101,21 @@ Open **Settings** (`Ctrl/Cmd + ,`) to configure software-wide preferences persis
   - Drop additional UTF-8 JSON locale catalogs into the user `locales/` directory below to add community translations.
 - **Export & External Tools**
   - Custom paths for **FFmpeg**, **Blender 3.6+**, and **Python 3** (overrides automatic PATH/Homebrew discovery).
+  - **Prefer Native `libav` Encoder**: When the C++20 GDExtension is built with `libav`, uses in-process encoding for supported software video exports (transparently falling back to FFmpeg CLI for audio muxing or GPU hardware encoders).
 - **Keyboard Shortcuts**
   - Rebind, unbind, search, and reset any action in the catalog above.
+- **Plugins (Opt-In Trust)**
+  - Install `.mrplugin`/`.zip` archives or local plugin folders, create the **Director Notes** sample plugin, inspect capabilities & SHA-256 fingerprints via **Review & Trust...**, and enable/disable, revoke trust, reload, or uninstall plugins. See [Plugins & Extensions](plugins-and-extensions.md).
 
 ---
 
-## 9. Configuration, Themes & Auto-Save Locations
+## 9. Configuration, Themes, Plugins & Auto-Save Locations
 
-| Platform | Configuration Directory | Auto-Save Directory | Custom Themes | Custom Locales |
-| :--- | :--- | :--- | :--- | :--- |
-| **Linux** | `$XDG_CONFIG_HOME/modular-render` *(default `~/.config/modular-render`)* | `<config>/autosave` | `<config>/themes` | `<config>/locales` |
-| **Windows** | `%APPDATA%\modular-render` | `<config>\autosave` | `<config>\themes` | `<config>\locales` |
-| **macOS** | `~/Library/Application Support/modular-render` | `<config>/autosave` | `<config>/themes` | `<config>/locales` |
+| Platform | Configuration Directory | Auto-Save Directory | Custom Themes | Custom Plugins | Custom Locales |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Linux** | `$XDG_CONFIG_HOME/modular-render` *(default `~/.config/modular-render`)* | `<config>/autosave` | `<config>/themes` | `<config>/plugins` | `<config>/locales` |
+| **Windows** | `%APPDATA%\modular-render` | `<config>\autosave` | `<config>\themes` | `<config>\plugins` | `<config>\locales` |
+| **macOS** | `~/Library/Application Support/modular-render` | `<config>/autosave` | `<config>/themes` | `<config>/plugins` | `<config>/locales` |
 
 ### Authoring Custom Themes (`*.mrtheme.json`)
 

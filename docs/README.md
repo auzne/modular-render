@@ -1,6 +1,6 @@
 # Modular Render Documentation
 
-Welcome to the documentation for **Modular Render** (`v1.6.0`) — an open-source, cross-platform 3D animation and rendering studio built around a **Node Graph + Timeline Hybrid** workflow.
+Welcome to the documentation for **Modular Render** (`v1.8.0`) — an open-source, cross-platform 3D animation and rendering studio built around a **Node Graph + Timeline Hybrid** workflow.
 
 Create scenes, chain modular animations, direct cameras, simulate deterministic physics, and render video or 3D exports — all without writing code.
 
@@ -38,7 +38,7 @@ Modular Render lets you author once and choose the output quality that fits your
 
 - [Project README & Build Instructions](../README.md) — Tech stack, repository layout, and compiling from source.
 - [Changelog](../CHANGELOG.md) — Full release history (Keep a Changelog 1.1.0).
-- [Roadmap & Backlog](../.memory-bank/roadmap.md) — Completed phases (`v0.1.0`–`v1.6.0`) and upcoming ideas.
+- [Roadmap & Backlog](../.memory-bank/roadmap.md) — Completed phases (`v0.1.0`–`v1.8.0`) and upcoming ideas.
 - [System Architecture Notes](../.memory-bank/systemPatterns.md) — Technical overview of `ModularRender.Core` and `ModularRender.App`.
 - [Animation Data Schema](../.memory-bank/animation-system.md) — Detailed technical field specification for `ModularAnimation`.
 - [Source License (GPL-3.0)](../LICENSE) & [Built-In Assets License (CC0 1.0)](../ASSETS_LICENSE.md).

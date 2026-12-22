@@ -12,6 +12,7 @@ Quick answers to the most common setup, rendering, import, and licensing questio
 - **Windows**: Install FFmpeg and add its `bin` folder to `PATH`, or select `ffmpeg.exe` in **Settings → Export & Tools**.
 - **macOS**: Run `brew install ffmpeg` (Homebrew paths `/opt/homebrew/bin` and `/usr/local/bin` are detected automatically even when launched from Finder).
 - **Override**: Pass `--ffmpeg /path/to/ffmpeg` in CLI mode or set the `MODULAR_RENDER_FFMPEG` environment variable.
+- **Note**: If the optional C++20 GDExtension is built with `libav`, video-only software exports can run in-process without FFmpeg CLI, while audio muxing and GPU hardware encoders still require FFmpeg.
 
 ### 2. Black viewport, crashes on launch, or Vulkan driver issues
 Open **Settings → Graphics & Viewport → Graphics Backend** and switch from **Vulkan (Forward+)** to **OpenGL (Compatibility)**, then restart the app. OpenGL Compatibility works well on older GPUs, virtual machines, and systems with incomplete Vulkan drivers.
@@ -56,6 +57,9 @@ Yes — within the same **MAJOR** version (e.g., all `v1.x` releases), Modular R
 ### Should I use normal Save or Save Self-Contained?
 - **Save Project (`Ctrl/Cmd + S`)**: Embeds custom assets/packs while referencing built-in CC0 packs by ID and version (smaller file size).
 - **Save Self-Contained (`Ctrl/Cmd + Shift + S`)**: Bundles built-in packs too, making the `.mrender` archive completely standalone for long-term archival or sharing across different app versions.
+
+### Why is my newly installed plugin disabled or flagged as Modified?
+Modular Render uses an **opt-in trust model** pinned to each plugin's SHA-256 directory fingerprint (`plugin_trust.json`). Newly installed plugins start disabled until you click **Review & Trust...** in **Settings → Plugins** to inspect their capabilities and files. If any file inside a trusted plugin folder changes on disk, trust is automatically revoked until you re-review the updated files. See [Plugins & Extensions](plugins-and-extensions.md).
 
 ### How can I contribute a translation or report a bug?
 - **Translations**: Modular Render ships with English (`en.json`) and Brazilian Portuguese (`pt-BR.json`). Copy `src/ModularRender.App/Resources/Locales/en.json` into your user `locales/` directory to test a new language, or open a PR (automated tests enforce 100% key and placeholder parity).

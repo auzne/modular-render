@@ -46,7 +46,7 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 - [x] **Step 6.11 — Deterministic Particle / VFX Props** → [`v1.5.0`](../CHANGELOG.md#150---2026-12-21)
 - [x] **Step 6.12 — BVH Motion Capture & Webcam Pose-to-Clip Import** → [`v1.5.0`](../CHANGELOG.md#150---2026-12-21)
 
-### Phase 7: Viewport Workflow, Multi-Selection, Locomotion Direction, Docs & Customization *(v1.5.0–`[Unreleased]`)*
+### Phase 7: Viewport Workflow, Multi-Selection, Locomotion Direction, Docs & Customization *(v1.5.0–v1.8.0)*
 - [x] **Step 7.1 — Compact Style/Lookbook Menu & Playback Switching Lock** → [`v1.6.0`](../CHANGELOG.md#160---2026-12-21)
 - [x] **Step 7.2 — Viewport Right-Click Object Creation at Cursor** → [`v1.6.0`](../CHANGELOG.md#160---2026-12-21)
 - [x] **Step 7.3 — Multi-Object Selection & Batch Updates** → [`v1.6.0`](../CHANGELOG.md#160---2026-12-21)
@@ -54,8 +54,8 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 - [x] **Step 7.5 — GitHub Wiki & Creator Documentation (`docs/` + Wiki Sync Workflow)**
 - [x] **Step 7.6 — User-Created Themes & High-Contrast Preset** → [`v1.7.0`](../CHANGELOG.md#170---2026-12-22)
 - [x] **Step 7.7 — Native C++20 GDExtension Modules (SPH Liquid Solver & Native `libav` Video Encoder)** → [`v1.7.0`](../CHANGELOG.md#170---2026-12-22)
-- [x] **Step 7.8 — User-Created Plugins (Opt-In Trust Model)** → [`[Unreleased]`](../CHANGELOG.md#unreleased)
-- [x] **Step 7.9 — AI Toolkit / MCP Server (`ModularRender.Mcp`)** → [`[Unreleased]`](../CHANGELOG.md#unreleased)
+- [x] **Step 7.8 — User-Created Plugins (Opt-In Trust Model)** → [`v1.8.0`](../CHANGELOG.md#180---2026-12-22)
+- [x] **Step 7.9 — AI Toolkit / MCP Server (`ModularRender.Mcp`)** → [`v1.8.0`](../CHANGELOG.md#180---2026-12-22)
 
 ## Backlog / Future Ideas
 - **Community Pack Marketplace / Repository**: Pack discovery, versioning, and checksum verification.
