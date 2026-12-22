@@ -1,0 +1,119 @@
+name: Sync GitHub Wiki
+
+on:
+  push:
+    branches:
+      - master
+      - main
+    paths:
+      - "docs/**"
+      - ".github/workflows/wiki.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  sync-wiki:
+    name: Publish docs/ to GitHub Wiki
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WIKI_URL: https://github.com/${{ github.repository }}.wiki.git
+      REPO_BLOB_BASE: https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Configure git credentials via GitHub CLI
+        run: gh auth setup-git
+
+      - name: Clone Wiki repository
+        run: git clone "${WIKI_URL}" wiki
+
+      - name: Sync docs/ into Wiki format
+        shell: python3 {0}
+        run: |
+          import os
+          import pathlib
+          import re
+
+          docs_dir = pathlib.Path("docs")
+          wiki_dir = pathlib.Path("wiki")
+          repo_blob_base = os.environ["REPO_BLOB_BASE"].rstrip("/")
+
+          link_re = re.compile(r"(!?\[[^\]]*\]\()([^)\s]+)(\))")
+          fence_re = re.compile(r"^\s*```")
+
+          def rewrite_target(target: str) -> str:
+              if target.startswith(("http://", "https://", "mailto:", "#")):
+                  return target
+
+              file_part, sep, anchor = target.partition("#")
+              suffix = f"#{anchor}" if sep else ""
+
+              if file_part.startswith("../"):
+                  rel = file_part[3:]
+                  return f"{repo_blob_base}/{rel}{suffix}"
+
+              if file_part == "README.md":
+                  return f"Home{suffix}"
+
+              if file_part == "_Sidebar.md":
+                  return f"{repo_blob_base}/docs/_Sidebar.md{suffix}"
+
+              if file_part.endswith(".md") and "/" not in file_part:
+                  return f"{file_part[:-3]}{suffix}"
+
+              return target
+
+          def transform_markdown(text: str) -> str:
+              out = []
+              in_fence = False
+              for line in text.splitlines(keepends=True):
+                  if fence_re.match(line):
+                      in_fence = not in_fence
+                      out.append(line)
+                      continue
+                  if in_fence:
+                      out.append(line)
+                      continue
+                  out.append(
+                      link_re.sub(
+                          lambda m: f"{m.group(1)}{rewrite_target(m.group(2))}{m.group(3)}",
+                          line,
+                      )
+                  )
+              return "".join(out)
+
+          expected_files = set()
+          for src in sorted(docs_dir.glob("*.md")):
+              dest_name = "Home.md" if src.name == "README.md" else src.name
+              dest = wiki_dir / dest_name
+              expected_files.add(dest_name)
+              content = transform_markdown(src.read_text(encoding="utf-8"))
+              dest.write_text(content, encoding="utf-8")
+
+          for existing in sorted(wiki_dir.glob("*.md")):
+              if existing.name not in expected_files:
+                  existing.unlink()
+
+      - name: Commit and push Wiki changes
+        working-directory: wiki
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "Wiki is already up to date."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "docs: sync wiki from ${GITHUB_SHA::7}"
+          git push origin HEAD
