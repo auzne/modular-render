@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Native GDExtension (`modular_render_native.gdextension`)**:
+  - Set `reloadable = false` since `MrNativeRuntime` does not implement `recreate_instance_func`, eliminating Godot's `Extension marked as reloadable... Reloading disabled` error on Linux and Windows.
+- **CD Linux Packaging (`.github/workflows/cd.yml`)**:
+  - Install `libavcodec-dev`, `libavformat-dev`, `libavutil-dev`, and `libswscale-dev` even when reusing the cached/CI `libmodular_render_native.so`, fixing the missing `libavformat.so.62` load error during export and smoke testing.
+  - Capture the exported Linux binary smoke test output and assert `Native C++ GDExtension ready` and `ClassDB=True` so CD no longer passes silently on the managed C# fallback.
+- **CI/CD Godot Import Check (`.github/workflows/ci.yml`, `.github/workflows/cd.yml`)**:
+  - Removed `|| true` from `godot --headless --import --quit` so any exit crash fails loudly instead of being masked.
+
 ## [1.8.2] - 2026-12-22
 
 ### Changed

@@ -253,9 +253,12 @@ jobs:
             sudo apt-get install -y --no-install-recommends pkg-config libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
             cmake -S src/native -B src/native/build -DCMAKE_BUILD_TYPE=Release
             cmake --build src/native/build --config Release --parallel
+          else
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
           fi
 
-          "$GODOT_BIN" --headless --path src/ModularRender.App --import --quit || true
+          "$GODOT_BIN" --headless --path src/ModularRender.App --import --quit
           "$GODOT_BIN" --headless --path src/ModularRender.App --export-release "Linux/X11" "${STAGE_DIR}/modular-render.x86_64"
 
           mkdir -p "${STAGE_DIR}/assets/builtin-packs" "${STAGE_DIR}/assets/examples" "${STAGE_DIR}/mcp"
@@ -283,7 +286,10 @@ jobs:
           DOCEOF
 
           # Smoke-test exported Linux binary with Headless CLI deterministic PNG render
-          "${STAGE_DIR}/modular-render.x86_64" --headless -- --render "${STAGE_DIR}/assets/examples/starter_demo.mrender" --out /tmp/release_smoke/frame.png --fps 10 --width 128 --height 72 --end 0.2 --format png
+          SMOKE_OUTPUT="$("${STAGE_DIR}/modular-render.x86_64" --headless -- --render "${STAGE_DIR}/assets/examples/starter_demo.mrender" --out /tmp/release_smoke/frame.png --fps 10 --width 128 --height 72 --end 0.2 --format png 2>&1)"
+          echo "$SMOKE_OUTPUT"
+          echo "$SMOKE_OUTPUT" | grep -q "Native C++ GDExtension ready"
+          echo "$SMOKE_OUTPUT" | grep -q "ClassDB=True"
           test -f /tmp/release_smoke/frame_000001.png
 
           # Smoke-test bundled MCP CLI auto-discovering sibling built-in packs

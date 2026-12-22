@@ -203,7 +203,7 @@ jobs:
 
           dotnet build src/ModularRender.App/ModularRender.App.csproj --no-restore --configuration Debug
 
-          "$GODOT_BIN" --headless --path src/ModularRender.App --import --quit || true
+          "$GODOT_BIN" --headless --path src/ModularRender.App --import --quit
 
           OUTPUT="$("$GODOT_BIN" --headless --path src/ModularRender.App --quit 2>&1)"
           echo "$OUTPUT"

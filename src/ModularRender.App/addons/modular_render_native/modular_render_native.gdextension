@@ -2,7 +2,7 @@
 
 entry_symbol = "modular_render_native_init"
 compatibility_minimum = "4.4"
-reloadable = true
+reloadable = false
 
 [libraries]
 
