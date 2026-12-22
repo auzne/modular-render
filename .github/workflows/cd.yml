@@ -31,9 +31,11 @@ permissions:
 env:
   DOTNET_CLI_TELEMETRY_OPTOUT: 1
   DOTNET_NOLOGO: 1
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
   DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER: 1
   MSBUILDDISABLENODEREUSE: 1
   UseSharedCompilation: "false"
+  NUGET_XMLDOC_MODE: skip
   GODOT_VERSION: 4.8
 
 jobs:
@@ -141,12 +143,14 @@ jobs:
         with:
           dotnet-version: "11.0.x"
 
-      - name: Cache NuGet packages
+      - name: Cache NuGet packages (incl. self-contained runtime packs)
         uses: actions/cache@v5
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
+          key: ${{ runner.os }}-nuget-cd-${{ runner.arch }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
           restore-keys: |
+            ${{ runner.os }}-nuget-cd-${{ runner.arch }}-
+            ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
             ${{ runner.os }}-nuget-
 
       - name: Reuse Release build artifacts from CI
@@ -157,6 +161,12 @@ jobs:
           run-id: ${{ needs.resolve-release.outputs.ci_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: src
+
+      - name: Cache Native C++ GDExtension binary
+        uses: actions/cache@v5
+        with:
+          path: src/ModularRender.App/addons/modular_render_native/bin
+          key: ${{ runner.os }}-native-gdext-${{ hashFiles('src/native/CMakeLists.txt', 'src/native/src/**', 'src/native/include/**') }}
 
       - name: Cache Godot .NET binary (shared with CI)
         id: cache-godot-bin
@@ -288,6 +298,7 @@ jobs:
         with:
           name: modular-render-linux-x86_64
           path: dist/artifacts/*.tar.gz
+          compression-level: 0
           retention-days: 2
 
   package-windows:
@@ -308,12 +319,14 @@ jobs:
         with:
           dotnet-version: "11.0.x"
 
-      - name: Cache NuGet packages
+      - name: Cache NuGet packages (incl. self-contained runtime packs)
         uses: actions/cache@v5
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
+          key: ${{ runner.os }}-nuget-cd-${{ runner.arch }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
           restore-keys: |
+            ${{ runner.os }}-nuget-cd-${{ runner.arch }}-
+            ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
             ${{ runner.os }}-nuget-
 
       - name: Reuse Release build artifacts from CI
@@ -324,6 +337,12 @@ jobs:
           run-id: ${{ needs.resolve-release.outputs.ci_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: src
+
+      - name: Cache Native C++ GDExtension binary
+        uses: actions/cache@v5
+        with:
+          path: src/ModularRender.App/addons/modular_render_native/bin
+          key: ${{ runner.os }}-native-gdext-${{ hashFiles('src/native/CMakeLists.txt', 'src/native/src/**', 'src/native/include/**') }}
 
       - name: Cache Godot .NET binary and export templates
         id: cache-godot
@@ -445,6 +464,7 @@ jobs:
         with:
           name: modular-render-windows-x86_64
           path: dist/artifacts/*.zip
+          compression-level: 0
           retention-days: 2
 
   package-macos:
@@ -465,12 +485,14 @@ jobs:
         with:
           dotnet-version: "11.0.x"
 
-      - name: Cache NuGet packages
+      - name: Cache NuGet packages (incl. self-contained runtime packs)
         uses: actions/cache@v5
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
+          key: ${{ runner.os }}-nuget-cd-${{ runner.arch }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
           restore-keys: |
+            ${{ runner.os }}-nuget-cd-${{ runner.arch }}-
+            ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
             ${{ runner.os }}-nuget-
 
       - name: Reuse Release build artifacts from CI
@@ -481,6 +503,20 @@ jobs:
           run-id: ${{ needs.resolve-release.outputs.ci_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: src
+
+      - name: Cache Homebrew packages (macOS)
+        uses: actions/cache@v5
+        with:
+          path: ~/Library/Caches/Homebrew
+          key: ${{ runner.os }}-homebrew-libav-v1
+          restore-keys: |
+            ${{ runner.os }}-homebrew-
+
+      - name: Cache Native C++ GDExtension binary (macOS)
+        uses: actions/cache@v5
+        with:
+          path: src/ModularRender.App/addons/modular_render_native/bin
+          key: ${{ runner.os }}-native-gdext-${{ hashFiles('src/native/CMakeLists.txt', 'src/native/src/**', 'src/native/include/**') }}
 
       - name: Cache Godot .NET binary and export templates
         id: cache-godot
@@ -566,7 +602,7 @@ jobs:
           EOF
 
           if [ ! -f "src/ModularRender.App/addons/modular_render_native/bin/macos/libmodular_render_native.dylib" ]; then
-            brew install pkg-config ffmpeg
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install pkg-config ffmpeg
             cmake -S src/native -B src/native/build -DCMAKE_BUILD_TYPE=Release
             cmake --build src/native/build --config Release --parallel
           fi
@@ -620,6 +656,7 @@ jobs:
         with:
           name: modular-render-macos-arm64
           path: dist/artifacts/*.zip
+          compression-level: 0
           retention-days: 2
 
   publish-release:

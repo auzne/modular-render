@@ -39,9 +39,11 @@ permissions:
 env:
   DOTNET_CLI_TELEMETRY_OPTOUT: 1
   DOTNET_NOLOGO: 1
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
   DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER: 1
   MSBUILDDISABLENODEREUSE: 1
   UseSharedCompilation: "false"
+  NUGET_XMLDOC_MODE: skip
   GODOT_VERSION: 4.8
 
 jobs:
@@ -71,17 +73,36 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-nuget-
 
+      - name: Cache Homebrew packages (macOS)
+        if: matrix.os == 'macos-15'
+        uses: actions/cache@v5
+        with:
+          path: ~/Library/Caches/Homebrew
+          key: ${{ runner.os }}-homebrew-libav-v1
+          restore-keys: |
+            ${{ runner.os }}-homebrew-
+
+      - name: Cache Native C++ GDExtension binary
+        id: cache-native
+        uses: actions/cache@v5
+        with:
+          path: src/ModularRender.App/addons/modular_render_native/bin
+          key: ${{ runner.os }}-native-gdext-${{ hashFiles('src/native/CMakeLists.txt', 'src/native/src/**', 'src/native/include/**') }}
+
       - name: Install native C++ libav dev headers (Linux)
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-latest' && steps.cache-native.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
 
       - name: Install native C++ libav dev headers (macOS)
-        if: matrix.os == 'macos-15'
+        if: matrix.os == 'macos-15' && steps.cache-native.outputs.cache-hit != 'true'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
         run: brew install pkg-config ffmpeg
 
       - name: Build Native C++ GDExtension (Release)
+        if: steps.cache-native.outputs.cache-hit != 'true'
         run: |
           cmake -S src/native -B src/native/build -DCMAKE_BUILD_TYPE=Release
           cmake --build src/native/build --config Release --parallel
@@ -101,6 +122,7 @@ jobs:
         with:
           name: ci-build-${{ matrix.os }}
           include-hidden-files: true
+          compression-level: 1
           retention-days: 1
           path: |
             src/ModularRender.Core/bin/Release/**
@@ -112,6 +134,7 @@ jobs:
   godot-headless-smoke:
     name: Godot Headless Smoke Test (Linux)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
@@ -149,7 +172,21 @@ jobs:
           unzip -q "/tmp/${ZIP_NAME}" -d "$CACHE_DIR"
           rm -f "/tmp/${ZIP_NAME}"
 
+      - name: Cache Native C++ GDExtension binary (Linux)
+        id: cache-native-smoke
+        uses: actions/cache@v5
+        with:
+          path: src/ModularRender.App/addons/modular_render_native/bin
+          key: ${{ runner.os }}-native-gdext-${{ hashFiles('src/native/CMakeLists.txt', 'src/native/src/**', 'src/native/include/**') }}
+
+      - name: Install native C++ libav runtime libraries (Linux)
+        if: steps.cache-native-smoke.outputs.cache-hit == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
+
       - name: Install native C++ libav dev headers and build GDExtension (Linux)
+        if: steps.cache-native-smoke.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
