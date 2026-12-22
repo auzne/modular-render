@@ -574,9 +574,9 @@ public partial class MainWorkspace
 
     private static string GetSupportedExtensionsHint(DirectoryImportScope scope) => scope switch
     {
-        DirectoryImportScope.Characters => ".vrm, .pmx, .pmd, rigged .glb/.gltf/.fbx",
-        DirectoryImportScope.PropsAndScenery => ".glb, .gltf, .fbx",
+        DirectoryImportScope.Characters => ".vrm, .pmx, .pmd, rigged .glb/.gltf/.fbx/.dae",
+        DirectoryImportScope.PropsAndScenery => ".glb, .gltf, .fbx, .dae",
         DirectoryImportScope.AnimationsAndPacks => ".mrpack, .mranim, .bvh, .vpd, .vmd",
-        _ => ".glb, .gltf, .fbx, .vrm, .pmx, .pmd, .mrpack, .mranim, .bvh, .vpd, .vmd"
+        _ => ".glb, .gltf, .fbx, .dae, .vrm, .pmx, .pmd, .mrpack, .mranim, .bvh, .vpd, .vmd"
     };
 }

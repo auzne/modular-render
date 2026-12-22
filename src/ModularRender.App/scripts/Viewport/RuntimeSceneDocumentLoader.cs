@@ -1,19 +1,25 @@
 using System;
 using System.IO;
 using Godot;
+using ModularRender.App.Rigging;
 
 namespace ModularRender.App.Viewport;
 
 /// <summary>
-/// Unified runtime 3D scene loader backed by Godot 4's native <see cref="GltfDocument"/> (glTF 2.0 / VRM)
-/// and <see cref="FbxDocument"/> (<c>ufbx</c>, Autodesk FBX), with automatic Sketchfab sibling
-/// <c>textures/</c> base-path resolution and implicit alpha-cutout material post-processing.
+/// Unified runtime 3D scene loader backed by Godot 4's native <see cref="GltfDocument"/> (glTF 2.0 / VRM),
+/// <see cref="FbxDocument"/> (<c>ufbx</c>, Autodesk FBX), and pure-C# <see cref="ColladaCharacterRigAdapter"/>
+/// (COLLADA 1.4.1 <c>.dae</c>), with automatic Sketchfab sibling <c>textures/</c> base-path resolution and
+/// implicit alpha-cutout material post-processing.
 /// </summary>
 public static class RuntimeSceneDocumentLoader
 {
     public static bool IsFbxPath(string? filePath) =>
         !string.IsNullOrWhiteSpace(filePath) &&
         string.Equals(Path.GetExtension(filePath), ".fbx", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsColladaPath(string? filePath) =>
+        !string.IsNullOrWhiteSpace(filePath) &&
+        string.Equals(Path.GetExtension(filePath), ".dae", StringComparison.OrdinalIgnoreCase);
 
     public static bool IsSupported3DScenePath(string? filePath)
     {
@@ -24,11 +30,12 @@ public static class RuntimeSceneDocumentLoader
         return string.Equals(ext, ".glb", StringComparison.OrdinalIgnoreCase) ||
                string.Equals(ext, ".gltf", StringComparison.OrdinalIgnoreCase) ||
                string.Equals(ext, ".vrm", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(ext, ".fbx", StringComparison.OrdinalIgnoreCase);
+               string.Equals(ext, ".fbx", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(ext, ".dae", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
-    /// Loads a <c>.glb</c>, <c>.gltf</c>, <c>.vrm</c>, or <c>.fbx</c> file into a Godot scene tree,
+    /// Loads a <c>.glb</c>, <c>.gltf</c>, <c>.vrm</c>, <c>.fbx</c>, or <c>.dae</c> file into a Godot scene tree,
     /// throwing <see cref="FileNotFoundException"/>, <see cref="NotSupportedException"/>, or
     /// <see cref="InvalidDataException"/> on failure.
     /// </summary>
@@ -39,6 +46,9 @@ public static class RuntimeSceneDocumentLoader
 
         if (!File.Exists(filePath))
             throw new FileNotFoundException($"3D asset not found: '{filePath}'.", filePath);
+
+        if (IsColladaPath(filePath))
+            return ColladaCharacterRigAdapter.BuildStaticScene(filePath);
 
         if (IsFbxPath(filePath))
             return LoadFbxScene(filePath);

@@ -252,8 +252,9 @@ public sealed partial class CharacterImportDialog : Window
                 Transient = true,
                 Filters =
                 [
-                    "*.glb, *.gltf, *.vrm, *.fbx, *.pmx, *.pmd ; All Rigged Characters (glTF / VRM / FBX / MMD)",
+                    "*.glb, *.gltf, *.vrm, *.fbx, *.pmx, *.pmd, *.dae ; All Rigged Characters (glTF / VRM / FBX / MMD / COLLADA)",
                     "*.pmx, *.pmd ; MMD Character Models (.pmx / .pmd)",
+                    "*.dae ; COLLADA 1.4.1 Characters (.dae)",
                     "*.vrm ; VRM Avatars (.vrm)",
                     "*.fbx ; Autodesk FBX Characters (.fbx)",
                     "*.glb, *.gltf ; glTF 2.0 Characters (.glb / .gltf)"

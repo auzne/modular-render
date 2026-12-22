@@ -195,7 +195,10 @@ public partial class MainWorkspace : Control
 
     public MainWorkspace()
     {
-        _rigAdapter = new CompositeCharacterRigAdapter(_gltfRigAdapter, new MmdCharacterRigAdapter(_gltfRigAdapter));
+        _rigAdapter = new CompositeCharacterRigAdapter(
+            _gltfRigAdapter,
+            new MmdCharacterRigAdapter(_gltfRigAdapter),
+            new ColladaCharacterRigAdapter(_gltfRigAdapter));
     }
 
     public override void _Ready()

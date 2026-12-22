@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Native Pure-C# COLLADA 1.4.1 (`.dae`) Character, Prop & Scenery Support (`ColladaModel`, `ColladaParser`, `ColladaCharacterRigAdapter`, `RuntimeSceneDocumentLoader`, `CompositeCharacterRigAdapter`, `HumanoidBoneMap`, `AssetDirectoryScanner`, `ProjectPackager`, `CharacterImportDialog`, `MainWorkspace`, `ColladaParserTests`, `docs/characters-rigging-and-mocap.md`)**:
+  - Added a zero-dependency pure-C# COLLADA 1.4.1 (`.dae`) XML parser supporting `<triangles>`/`<polylist>`/`<polygons>` triangulation, `<skin>` skeletons & inverse bind matrices, `<morph>` blendshapes (both chained `skin -> morph` and Blender-style shared-base-geometry attachment), `Z_UP`/`X_UP` → Godot `Y_UP` + unit conversion, UV V-flipping, and external diffuse/normal/alpha textures.
+  - Added `ColladaCharacterRigAdapter` (`IGodotCharacterRigAdapter`) for rigged `.dae` characters + static scene loading in `RuntimeSceneDocumentLoader` for `.dae` props/scenery, sibling texture embedding in `ProjectPackager` for portable `.mrender` saves, `.dae` discovery in `AssetDirectoryScanner` / file dialogs, and Monolith Soft / Xenoblade (`JD_*` / `JU_*`) humanoid bone aliases in `HumanoidBoneMap`, covered by `ColladaParserTests`.
+
 ### Changed
 - **Release Packaging (`cd.yml`, `ToolkitEnvironment`, `HeadlessProcessRunner`, `docs/ai-toolkit-and-mcp.md`)**:
   - Bundled self-contained single-file `modular-render-mcp` (`mcp/modular-render-mcp` on Linux/macOS, `mcp/modular-render-mcp.exe` on Windows) inside every GitHub release archive, with automatic discovery of the sibling app binary and built-in packs (including inside macOS `ModularRender.app/Contents/Resources/assets/builtin-packs`), plus ad-hoc macOS code signing and release smoke checks.

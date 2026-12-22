@@ -36,7 +36,7 @@ public sealed class CompositeCharacterRigAdapter : IGodotCharacterRigAdapter
             .ToArray();
     }
 
-    public string FormatName => "glTF 2.0 / VRM / MMD (.pmx/.pmd)";
+    public string FormatName => "glTF 2.0 / VRM / FBX / MMD (.pmx/.pmd) / COLLADA (.dae)";
 
     public IReadOnlyList<string> SupportedExtensions { get; }
 

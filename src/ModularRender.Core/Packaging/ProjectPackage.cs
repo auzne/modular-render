@@ -341,7 +341,10 @@ public static class ProjectPackager
                 return;
 
             var embeddedRelTex = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var relTextures = MmdBinaryParser.ExtractReferencedTexturePaths(fullPath);
+            var isCollada = ColladaParser.IsColladaFilePath(fullPath);
+            var relTextures = isCollada
+                ? ColladaParser.ExtractReferencedTexturePaths(fullPath)
+                : MmdBinaryParser.ExtractReferencedTexturePaths(fullPath);
             foreach (var relTex in relTextures)
             {
                 var normRel = NormalizeRelativePath(relTex);
@@ -351,7 +354,8 @@ public static class ProjectPackager
                 var resolvedTex = ResolveSiblingFileCaseInsensitive(sourceDir, normRel);
                 if (resolvedTex is null)
                 {
-                    warnings.Add($"MMD character '{Path.GetFileName(fullPath)}' referenced missing texture '{normRel}'.");
+                    var label = isCollada ? "COLLADA" : "MMD";
+                    warnings.Add($"{label} character '{Path.GetFileName(fullPath)}' referenced missing texture '{normRel}'.");
                     continue;
                 }
 
@@ -376,10 +380,15 @@ public static class ProjectPackager
         {
             if (Path.IsPathRooted(charTrack.CharacterAssetPath) || string.IsNullOrWhiteSpace(charTrack.PackId))
             {
-                if (MmdBinaryParser.IsMmdFilePath(charTrack.CharacterAssetPath))
+                if (MmdBinaryParser.IsMmdFilePath(charTrack.CharacterAssetPath) ||
+                    ColladaParser.IsColladaFilePath(charTrack.CharacterAssetPath))
+                {
                     TryEmbedMmdCharacterWithTextures(charTrack.CharacterAssetPath);
+                }
                 else
+                {
                     TryEmbedExternalFile(charTrack.CharacterAssetPath, "characters");
+                }
             }
         }
 

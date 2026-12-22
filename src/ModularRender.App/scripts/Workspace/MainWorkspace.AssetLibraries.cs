@@ -189,7 +189,7 @@ public partial class MainWorkspace
                 UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
                 Exclusive = true,
                 Transient = true,
-                Filters = ["*.glb, *.gltf, *.fbx ; 3D Props (glTF 2.0 / FBX)"],
+                Filters = ["*.glb, *.gltf, *.fbx, *.dae ; 3D Props (glTF 2.0 / FBX / COLLADA)"],
                 Size = new Vector2I(760, 500)
             };
             _propFileDialog.FileSelected += ImportCustomPropFromFile;
@@ -494,7 +494,7 @@ public partial class MainWorkspace
                 UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
                 Exclusive = true,
                 Transient = true,
-                Filters = ["*.glb, *.gltf, *.fbx ; 3D Scenery (glTF 2.0 / FBX)"],
+                Filters = ["*.glb, *.gltf, *.fbx, *.dae ; 3D Scenery (glTF 2.0 / FBX / COLLADA)"],
                 Size = new Vector2I(760, 500)
             };
             _sceneryFileDialog.FileSelected += ImportSceneryFromFile;
@@ -1072,7 +1072,7 @@ public partial class MainWorkspace
     {
         OpenLocateFileDialog(
             $"Locate Character: {record.DisplayName}",
-            ["*.glb, *.gltf, *.vrm, *.fbx, *.pmx, *.pmd ; Character Models"],
+            ["*.glb, *.gltf, *.vrm, *.fbx, *.pmx, *.pmd, *.dae ; Character Models"],
             record.FilePath,
             newPath =>
             {
@@ -1121,7 +1121,7 @@ public partial class MainWorkspace
     {
         OpenLocateFileDialog(
             $"Locate Prop / Scenery: {record.DisplayName}",
-            ["*.glb, *.gltf, *.fbx ; 3D Props & Scenery (glTF / FBX)"],
+            ["*.glb, *.gltf, *.fbx, *.dae ; 3D Props & Scenery (glTF / FBX / COLLADA)"],
             record.FilePath,
             newPath =>
             {

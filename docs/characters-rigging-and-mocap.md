@@ -8,9 +8,9 @@ Modular Render supports industry-standard 3D character formats alongside anime/V
 
 | Category | Formats | Notes |
 | :--- | :--- | :--- |
-| **Characters & Rigs** | `.glb`, `.gltf`, `.fbx`, `.vrm` (0.x & 1.0), `.pmx` (2.0/2.1), `.pmd` (1.0) | Native parsing — no external converters required. |
+| **Characters & Rigs** | `.glb`, `.gltf`, `.fbx`, `.vrm` (0.x & 1.0), `.pmx` (2.0/2.1), `.pmd` (1.0), `.dae` (COLLADA 1.4.1) | Native parsing — no external converters required. |
 | **Motions & Poses** | `.glb`, `.gltf`, `.fbx`, `.vmd`, `.vpd`, `.bvh`, `.mrpose.json` | Pure-C# MMD & BVH parsers; live webcam/video pose-to-BVH bridge. |
-| **Props & Scenery** | `.glb`, `.gltf`, `.fbx` | Import as interactive props or static scenery environments. |
+| **Props & Scenery** | `.glb`, `.gltf`, `.fbx`, `.dae` | Import as interactive props or static scenery environments. |
 | **Liquid Caches** | `.glb` frame sequences, animated `.glb`, `.abc` (Alembic) | Baked Mantaflow/Houdini fluid meshes (see [Physics & VFX](physics-and-vfx.md)). |
 | **Color & Shaders** | `.cube` (1D/3D LUTs), `.hdr` / `.exr` (skyboxes), `.gdshader` | Parsed natively with auto-generated inspector controls. |
 | **Audio** | `.wav`, plus Rhubarb lip-sync JSON | Visual PCM waveforms, beat detection, and auto lip-sync. |
@@ -26,6 +26,7 @@ Imported characters are mapped to Godot's **`SkeletonProfileHumanoid`** (**53 ca
 - **Autodesk FBX (`.fbx`)**: Native import via Godot's `FbxDocument` / `ufbx`.
 - **VRM 0.x & 1.0 (`.vrm`)**: Automatically parses VRM metadata, **facial expressions**, **MToon** toon shading, and **SpringBone** hair/cloth chains.
 - **MMD (`.pmx` 2.0/2.1 & `.pmd` 1.0)**: Native pure-C# binary parser supporting **Shift-JIS** encoding, sibling textures (automatically bundled into `.mrender` archives), **D-bones**, **morph targets**, and **rigid-body SpringBone physics** mapped directly into Modular Render's deterministic physics engine.
+- **COLLADA 1.4.1 (`.dae`)**: Native pure-C# XML parser supporting rigged `<skin>` skeletons, `<morph>` facial/body blendshapes, automatic `Z_UP`/`X_UP` → `Y_UP` + unit conversion, external textures (automatically bundled into `.mrender` archives), and static props/scenery.
 
 ---
 

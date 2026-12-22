@@ -92,6 +92,7 @@ public static class AssetDirectoryScanner
             case ".glb":
             case ".gltf":
             case ".fbx":
+            case ".dae":
                 kind = ScannedAssetKind.Scene3DModel;
                 return true;
 
