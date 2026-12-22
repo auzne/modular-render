@@ -178,16 +178,47 @@ godot-mono --headless --path src/ModularRender.App -- \
 
 ## 6. Release Build Packaging (Linux, Windows & macOS)
 
-Standalone release packages for Linux (`x86_64` `.tar.gz`), Windows (`x86_64` `.zip`), and macOS Apple Silicon (`arm64` `.zip`) are built automatically by [`.github/workflows/cd.yml`](../.github/workflows/cd.yml) after [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) succeeds on non-PR `push` commits to `main`/`master` carrying a valid SemVer `v*` tag (reusing CI's compiled Release artifacts and skipping duplicate unit tests), as well as on manual `workflow_dispatch` runs (requiring a `ci_run_id` and a valid SemVer `release_tag` or SemVer tag ref, and publishing a GitHub Release when run from a matching tag).
+Automated release packages for **Linux (`x86_64` `.tar.gz`)** and **Windows (`x86_64` `.zip`)** are built by [`.github/workflows/cd.yml`](../.github/workflows/cd.yml) after [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) succeeds on non-PR `push` commits to `main`/`master` carrying a valid SemVer `v*` tag (reusing CI's compiled Release artifacts and skipping duplicate unit tests), as well as on manual `workflow_dispatch` runs (requiring a `ci_run_id` and a valid SemVer `release_tag` or SemVer tag ref, and publishing a GitHub Release when run from a matching tag).
+
+**macOS (`arm64` Apple Silicon & `x86_64` Intel)** is not built in automated CI/CD to avoid public runner queue timeouts; follow [Building Manually on macOS (`arm64` & `x86_64`)](#building-manually-on-macos-arm64--x86_64) below to build and package locally.
 
 Each package bundles:
 - The exported Godot 4.8 (.NET) desktop executable (`modular-render.x86_64`, `modular-render.exe`, or `ModularRender.app`) and `.pck` / managed assemblies.
 - All built-in CC0 character & animation packs under `assets/builtin-packs/` (embedded inside `ModularRender.app/Contents/Resources/assets/` on macOS so dragging the app to `/Applications` stays self-contained) plus `assets/examples/starter_demo.mrender`.
-- `LICENSE`, `ASSETS_LICENSE.md`, `README.md`, and this guide.
+- The self-contained AI Toolkit & MCP Server binary under `mcp/modular-render-mcp` (`mcp\modular-render-mcp.exe` on Windows).
+- `LICENSE`, `ASSETS_LICENSE.md`, `README.md`, and `DOCUMENTATION.txt` (linking to the Wiki).
+
+### Building Manually on macOS (`arm64` & `x86_64`)
+
+1. **Install prerequisites**:
+   - **.NET SDK 11+**
+   - **Godot 4.8 (.NET)** (`arm64` or `x86_64` / universal)
+   - **CMake** and Homebrew packages (`pkg-config` + `ffmpeg` for native `libav` headers & CLI video export):
+     ```bash
+     brew install cmake pkg-config ffmpeg
+     ```
+2. **Build the native C++20 GDExtension**:
+   ```bash
+   # Use "arm64" for Apple Silicon or "x86_64" for Intel
+   export MAC_ARCH="arm64"
+   cmake -S src/native -B src/native/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="${MAC_ARCH}"
+   cmake --build src/native/build --config Release --parallel
+   ```
+3. **Build and run**:
+   - Open `src/ModularRender.App/project.godot` once in Godot (or pass `--source "<path-to-Godot.app>/Contents/Resources/GodotSharp/Tools/nupkgs"` to `dotnet restore`).
+   ```bash
+   dotnet restore ModularRender.sln
+   dotnet build ModularRender.sln --no-restore --configuration Release
+   dotnet test src/ModularRender.Core.Tests/ModularRender.Core.Tests.csproj --no-build --configuration Release
+
+   # Run the desktop app from source
+   /Applications/Godot_mono.app/Contents/MacOS/Godot --path src/ModularRender.App
+   ```
+   *(Optional: to run the standalone `modular-render-mcp` binary, build it with `dotnet build src/ModularRender.Mcp/ModularRender.Mcp.csproj -c Release`.)*
 
 ### Verifying Release Integrity (SHA-256, GPG & GitHub Build Provenance)
 Every automated GitHub Release publishes:
-- **`SHA256SUMS.txt`** — deterministic SHA-256 checksums for all Linux, Windows, and macOS release archives.
+- **`SHA256SUMS.txt`** — deterministic SHA-256 checksums for all published Linux and Windows release archives.
 - **`SHA256SUMS.txt.asc`** — detached ASCII-armored GPG signature of `SHA256SUMS.txt` (published whenever `RELEASE_GPG_PRIVATE_KEY` is configured in GitHub Secrets).
 - **GitHub Artifact Build Provenance Attestations** (`actions/attest-build-provenance@v4`) — cryptographically proving each release archive and `SHA256SUMS.txt` was built directly by this repository's CD workflow.
 

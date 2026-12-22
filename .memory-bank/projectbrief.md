@@ -11,7 +11,7 @@ An open-source 3D rendering and scene-creation studio featuring built-in CC0 mod
   2. **Real-Time PBR**: Godot 4 Forward+ viewport preview and quick video/sequence export.
   3. **Offline Path-Tracing**: Headless **Blender Cycles** bridge consuming baked `.glb` + `*.mrscene.json` sidecars.
 - **Target Outputs**: Interactive playback; deterministic video (`MP4`, `WebM`, `MKV`) & image sequences (`PNG`, `EXR`) via GUI or headless CLI (`--render`, `--render-batch`); and baked 3D scene export (`glTF 2.0`, `OpenUSD`, `Binary FBX 7.4`).
-- **Target Platforms**: Primary Linux & Windows (`x86_64`); secondary macOS Apple Silicon (`arm64` ad-hoc-signed `.app`). Releases ship with `SHA256SUMS.txt`, optional GPG signatures (`KEYS.asc`), and GitHub build provenance attestations (no paid Windows CA or Apple notarization certs planned).
+- **Target Platforms**: Automated CI/CD builds for Linux & Windows (`x86_64`); macOS (`arm64` Apple Silicon & `x86_64` Intel, ad-hoc-signed `.app`) supported via manual local build instructions (`docs/export-and-packaging.md`). Releases ship with `SHA256SUMS.txt`, optional GPG signatures (`KEYS.asc`), and GitHub build provenance attestations (no paid Windows CA or Apple notarization certs planned).
 - **Licensing**: Open source, non-commercial. **Code**: **GPL-3.0** (with explicit exception that user-created scenes and rendered outputs are not bound by GPL). **Built-in Assets**: **CC0 1.0 (Public Domain)** (`ASSETS_LICENSE.md`).
 
 ## Status

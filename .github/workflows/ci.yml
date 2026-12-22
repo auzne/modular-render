@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15]
+        os: [ubuntu-latest, windows-latest]
 
     steps:
       - name: Checkout repository
@@ -73,15 +73,6 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-nuget-
 
-      - name: Cache Homebrew packages (macOS)
-        if: matrix.os == 'macos-15'
-        uses: actions/cache@v5
-        with:
-          path: ~/Library/Caches/Homebrew
-          key: ${{ runner.os }}-homebrew-libav-v1
-          restore-keys: |
-            ${{ runner.os }}-homebrew-
-
       - name: Cache Native C++ GDExtension binary
         id: cache-native
         uses: actions/cache@v5
@@ -94,12 +85,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
-
-      - name: Install native C++ libav dev headers (macOS)
-        if: matrix.os == 'macos-15' && steps.cache-native.outputs.cache-hit != 'true'
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-        run: brew install pkg-config ffmpeg
 
       - name: Build Native C++ GDExtension (Release)
         if: steps.cache-native.outputs.cache-hit != 'true'

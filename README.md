@@ -15,7 +15,7 @@ An open-source, cross-platform 3D animation and rendering studio built around a 
 ## Tech Stack
 - **Engine**: Godot 4.8+ (.NET)
 - **Languages**: C# (.NET 11) + C++20 (GDExtension)
-- **Platforms**: Linux (`x86_64`), Windows (`x86_64`), macOS (`arm64`)
+- **Platforms**: Linux (`x86_64`), Windows (`x86_64`), macOS (`arm64` & `x86_64` via manual build)
 
 ## Repository Layout
 - `src/ModularRender.Core/` — Pure-C# domain library (zero Godot dependencies).

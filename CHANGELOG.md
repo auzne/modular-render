@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **CI/CD (`ci.yml`, `cd.yml`, `docs/export-and-packaging.md`)**:
+  - Removed the `macos-15` runner from automated CI/CD to prevent public macOS queue timeouts from blocking release publishes, and added concise manual macOS (`arm64` & `x86_64`) build-and-run instructions to [`docs/export-and-packaging.md`](docs/export-and-packaging.md).
+
 ## [1.8.1] - 2026-12-22
 
 ### Added
