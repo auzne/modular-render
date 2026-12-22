@@ -1,31 +1,53 @@
 # Modular Render Documentation
 
-Welcome to the documentation hub for **Modular Render** — an open-source, cross-platform 3D rendering and modular animation studio.
+Welcome to the documentation for **Modular Render** (`v1.6.0`) — an open-source, cross-platform 3D animation and rendering studio built around a **Node Graph + Timeline Hybrid** workflow.
 
-## Guides & References
-- **[Exporting, 3D Scene Export, Headless CLI & Packaging](export-and-packaging.md)** — Interactive video/image export, GPU hardware encoders, Headless Blender Cycles path-tracing, native `glTF`/`OpenUSD`/`FBX` 3D scene export, `--render` & `--export-3d` CLI reference, portable `.mrender`/`.mrpack`/`.mranim` archives, and release checksum/GPG/provenance verification.
-- **[Project Overview & Development Setup](../README.md)** — Feature overview, licensing, technology stack, and building from source.
-- **[Modular Animation System Specification](../.memory-bank/animation-system.md)** — Schema reference for modular animations (`group_id`, `neutral_points`, `enter`/`exit`, `inherits_from`, `clip_overrides`, `affected_body_parts`, `participants`, `parameters`, and compatibility routing).
-- **[System Architecture & Patterns](../.memory-bank/systemPatterns.md)** — Engine-agnostic `ModularRender.Core` vs. Godot 4 `ModularRender.App` subsystem design.
-- **[Roadmap & Post-1.0 Backlog](../.memory-bank/roadmap.md)** — Completed v1.0.0 milestones (Phases 0–5) and future post-1.0 ideas.
-- **[Changelog](../CHANGELOG.md)** — Complete release history following Keep a Changelog 1.1.0.
-- **[Built-In Assets License (CC0 1.0)](../ASSETS_LICENSE.md)** & **[Source Code License (GPL-3.0)](../LICENSE)** — Licensing terms and user-output ownership clarification.
+Create scenes, chain modular animations, direct cameras, simulate deterministic physics, and render video or 3D exports — all without writing code.
 
-## Essential Studio Shortcuts
+---
 
-| Shortcut | Action |
-| --- | --- |
-| `Space` | Play / Pause timeline |
-| `Ctrl/Cmd + S` / `Ctrl/Cmd + Shift + S` | Save `.mrender` project / Save Self-Contained (bundle all assets) |
-| `Ctrl/Cmd + O` | Open `.mrender` project |
-| `Ctrl/Cmd + Z` / `Ctrl/Cmd + Y` (or `Ctrl/Cmd + Shift + Z`) | Undo / Redo |
-| `Ctrl/Cmd + E` | Open Export Video / Image Sequence dialog |
-| `Ctrl/Cmd + ,` | Open Settings overlay (`Ctrl/Cmd + F` focuses search inside Settings) |
-| `F11` | Toggle Fullscreen Scene Viewer (`H` toggles pure edge-to-edge HUD; `Esc` exits) |
-| `C` | Toggle Free-Orbit Camera vs. Timeline Camera / Director Assist |
-| `O` | Toggle Amber/Cyan Transition Ghosts (onion-skin preview) |
-| `G` / `R` / `S` | Blender-style Viewport Move / Full 3D Rotate (`R→R` trackball, `X`/`Y`/`Z` axis locks) / Scale |
-| `F2` / `Delete` | Rename / Delete selected timeline item |
-| `Ctrl/Cmd + C / X / V / D / A` | Copy / Cut / Paste / Duplicate / Select All in Scene Flow Graph |
-| `Ctrl/Cmd + Scroll` (Timeline) | Cursor-anchored horizontal timeline zoom |
-| `Shift + Scroll` (Timeline) | Horizontal timeline scroll |
+## Start Here
+
+| If you want to... | Read |
+| :--- | :--- |
+| Install, launch, tour the studio, and build your first scene | [Getting Started](getting-started.md) |
+| Understand modular animations, transitions, layering, and packs | [Modular Animations & Scene Flow Graph](modular-animations.md) |
+| Direct cameras, props, splines, audio lip-sync, expressions, and prefabs | [Timeline & Scene Authoring](timeline-and-scene-authoring.md) |
+| Import characters (`.glb`, `.fbx`, `.vrm`, `.pmx`), motions, or webcam mocap | [Characters, Rigging & Mocap](characters-rigging-and-mocap.md) |
+| Configure SpringBone, ragdoll, contact, soft-tissue, liquids, or particles | [Physics, Deformation, Liquids & VFX](physics-and-vfx.md) |
+| Tune Lookbooks, lights, HDRIs, `.cube` LUTs, Post-FX, and `.gdshader` effects | [Lookbooks, Lighting, Color & Shaders](lighting-lookbooks-and-shaders.md) |
+| Render videos, Blender Cycles, 3D scene exports, batch queues, or CLI jobs | [Exporting, CLI Rendering & Packaging](export-and-packaging.md) |
+| Look up shortcuts, preferences, localization, and config paths | [Keyboard Shortcuts & Settings](shortcuts-and-settings.md) |
+| Fix common problems or check licensing and compatibility answers | [Troubleshooting & FAQ](troubleshooting-and-faq.md) |
+
+---
+
+## At a Glance: Three Rendering Tiers
+
+Modular Render lets you author once and choose the output quality that fits your hardware or shot:
+
+1. **Lightweight / Stylized** — Fast cel-shading (`Anime Cel + Ink Outlines`) and clay preview (`Clay Mannequin`) modes for smooth blocking on modest GPUs.
+2. **Real-Time PBR** — Godot 4 Forward+ (Vulkan, with optional OpenGL Compatibility) studio lighting (`Soft Studio PBR`, `Golden Hour Rim`, `High-Contrast Noir`) for interactive preview and fast video export.
+3. **Offline Path-Tracing** — Headless **Blender Cycles** bridge consuming deterministically baked `.glb` + `*.mrscene.json` scenes for cinematic path-traced renders.
+
+---
+
+## Project Links
+
+- [Project README & Build Instructions](../README.md) — Tech stack, repository layout, and compiling from source.
+- [Changelog](../CHANGELOG.md) — Full release history (Keep a Changelog 1.1.0).
+- [Roadmap & Backlog](../.memory-bank/roadmap.md) — Completed phases (`v0.1.0`–`v1.6.0`) and upcoming ideas.
+- [System Architecture Notes](../.memory-bank/systemPatterns.md) — Technical overview of `ModularRender.Core` and `ModularRender.App`.
+- [Animation Data Schema](../.memory-bank/animation-system.md) — Detailed technical field specification for `ModularAnimation`.
+- [Source License (GPL-3.0)](../LICENSE) & [Built-In Assets License (CC0 1.0)](../ASSETS_LICENSE.md).
+
+---
+
+## Porting to GitHub Wiki
+
+Every page in `docs/` uses a flat layout designed to work both in this repository and inside a GitHub Wiki (with [`_Sidebar.md`](_Sidebar.md) ready for automatic sidebar navigation):
+
+1. Clone your repository's `.wiki.git` repo.
+2. Copy all `docs/*.md` files into the root of the wiki repo.
+3. Rename `README.md` to `Home.md` (and optionally adjust repo-relative links like `../CHANGELOG.md` to full GitHub URLs).
+4. GitHub Wiki resolves both `page-name` and `page-name.md` links cleanly — verify any links to files outside `docs/` point to your GitHub branch URL.

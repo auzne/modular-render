@@ -1,6 +1,8 @@
 # Exporting, Headless CLI Rendering & Packaging
 
-Modular Render provides deterministic frame-by-frame rendering for both interactive studio exports and automated headless CLI batch rendering, alongside portable ZIP-based project and animation pack archives.
+Modular Render provides deterministic frame-by-frame rendering for interactive studio exports, multi-shot batch queues, and automated headless CLI rendering, alongside portable ZIP-based project and animation pack archives.
+
+> Back to the [Documentation Hub](README.md) · Related: [Lookbooks, Lighting & Shaders](lighting-lookbooks-and-shaders.md) · [Physics, Deformation & VFX](physics-and-vfx.md)
 
 ---
 
@@ -102,7 +104,29 @@ godot-mono --headless --path src/ModularRender.App -- \
 
 ---
 
-## 3. 3D Scene & Animation Export (`glTF`, `OpenUSD`, `FBX` & `--export-3d`)
+## 3. Multi-Shot / Batch Render Queue (`.mrbatch.json` & `--render-batch`)
+
+Open **File → Batch Render Queue...** to queue multiple shots, camera angles, Lookbook variants, time ranges, or external `.mrender` projects for unattended sequential rendering — mixing Godot Real-Time and headless Blender Cycles jobs inside a single queue.
+
+Save the queue as a portable **`.mrbatch.json`** file and execute it headlessly on a render machine or CI job:
+
+```bash
+godot-mono --headless --path src/ModularRender.App -- \
+  --render-batch renders/episode_01.mrbatch.json \
+  --continue-on-error
+```
+
+| Flag | Description |
+| :--- | :--- |
+| `--render-batch <path>` | Path to a `.mrbatch.json` batch render queue document. |
+| `--stop-on-error` | Stop executing remaining jobs after the first failure (overrides queue setting). |
+| `--continue-on-error` | Continue processing remaining jobs even if one fails (overrides queue setting). |
+| `--ffmpeg <path>` | Explicit path to the `ffmpeg` binary for video jobs. |
+| `--blender <path>` | Explicit path to the Blender 3.6+ binary for Cycles jobs. |
+
+---
+
+## 4. 3D Scene & Animation Export (`glTF`, `OpenUSD`, `FBX` & `--export-3d`)
 
 Open **File → Export 3D Scene...** (or run headless CLI `--export-3d`) to export the entire deterministically baked scene — characters (including multi-layer skeletal animation, Contact IK, multi-character sync, MMD D-bones, Ragdoll, Contact Physics, SpringBone, Soft-Tissue squash-and-stretch, BlendShapes, and hidden mesh part exclusion), deformable props, liquid props, sceneries, camera, and 3-point lights — for Blender, Unreal Engine, Unity, or external pipelines.
 
@@ -138,17 +162,20 @@ godot-mono --headless --path src/ModularRender.App -- \
 
 ---
 
-## 4. Portable Archives & Drag-and-Drop
+## 5. Portable Archives & Drag-and-Drop
 
 | Extension | Contents | How to Use |
 | --- | --- | --- |
-| `.mrender` | Scene project (`project.json`), package manifest (`package.json`), embedded custom packs (`packs/*.mrpack`), custom characters/props/sceneries, MMD sibling textures, custom `.gdshader` files & textures, liquid sequences, and audio/lip-sync files. | **File → Save Project (`Ctrl+S`)** references built-in packs and embeds custom assets. **File → Save Self-Contained (`Ctrl+Shift+S`)** bundles all packs (including built-ins) for offline archival. |
-| `.mrpack` | Portable animation pack ZIP (`manifest.json`, `.glb`/`.gltf`/`.fbx`/`.vpd`/`.vmd` clips, optional characters/thumbnails, supports Animation Inheritance). | **Packs → Import** or drag-and-drop onto the studio window. |
+| `.mrender` | Scene project (`project.json`), package manifest (`package.json`), embedded custom packs (`packs/*.mrpack`), custom characters/props/sceneries, MMD sibling textures, custom `.gdshader` files & textures, `.hdr`/`.exr` skyboxes, `.cube` LUTs, liquid sequences, and audio/lip-sync files. | **File → Save Project (`Ctrl+S`)** references built-in packs and embeds custom assets. **File → Save Self-Contained (`Ctrl+Shift+S`)** bundles all packs (including built-ins) for offline archival. |
+| `.mrpack` | Portable animation pack ZIP (`manifest.json`, `.glb`/`.gltf`/`.fbx`/`.vpd`/`.vmd`/`.bvh` clips, optional characters/thumbnails, supports Animation Inheritance). | **Packs → Import** or drag-and-drop onto the studio window. |
 | `.mranim` | Single shareable modular animation ZIP bundle (same schema as `.mrpack`, flattened on standalone export). | **Packs → Export Selected Animation** or drag-and-drop onto the studio window. |
+| `.mrprefab.json` | Reusable scene layout, camera shot preset, or character pose preset. | **File → Save Scene Prefab / Preset...** or **Import Scene Prefab...** (browse in **Asset Browser → Prefabs**). |
+| `.mrbatch.json` | Portable multi-shot / batch render queue definition. | **File → Batch Render Queue...** or headless CLI `--render-batch`. |
+| `.mrbackup.json` | Automatic background recovery snapshot for unsaved work. | Managed automatically via **Auto-Save** and restored from the **Project Launcher**. |
 
 ---
 
-## 5. Release Build Packaging (Linux, Windows & macOS)
+## 6. Release Build Packaging (Linux, Windows & macOS)
 
 Standalone release packages for Linux (`x86_64` `.tar.gz`), Windows (`x86_64` `.zip`), and macOS Apple Silicon (`arm64` `.zip`) are built automatically by [`.github/workflows/cd.yml`](../.github/workflows/cd.yml) after [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) succeeds on non-PR `push` commits to `main`/`master` carrying a valid SemVer `v*` tag (reusing CI's compiled Release artifacts and skipping duplicate unit tests), as well as on manual `workflow_dispatch` runs (requiring a `ci_run_id` and a valid SemVer `release_tag` or SemVer tag ref, and publishing a GitHub Release when run from a matching tag).
 
