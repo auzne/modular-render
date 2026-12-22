@@ -57,6 +57,7 @@ godot-mono --headless --path src/ModularRender.App -- \
   --render path/to/scene.mrender \
   --out renders/anime_pass.mp4 \
   --fps 24 --width 1280 --height 720 --lookbook anime_cel
+
 # Offline photorealistic path-tracing via headless Blender Cycles
 godot-mono --headless --path src/ModularRender.App -- \
   --render path/to/scene.mrender \
