@@ -210,14 +210,17 @@ jobs:
 
           "$GODOT_BIN" --headless --path src/ModularRender.App --import --quit
 
+          # 1. Verify clean zero-pack startup (community assets are optional)
           OUTPUT="$("$GODOT_BIN" --headless --path src/ModularRender.App --quit 2>&1)"
           echo "$OUTPUT"
           echo "$OUTPUT" | grep -Eq "Modular Render (v[0-9]+\.[0-9]+\.[0-9]+ )?initialized"
           echo "$OUTPUT" | grep -q "Native C++ GDExtension ready"
           echo "$OUTPUT" | grep -q "ClassDB=True"
-          echo "$OUTPUT" | grep -q "valid humanoid: True"
-          echo "$OUTPUT" | grep -q "SceneFlowGraph compiled:"
-          echo "$OUTPUT" | grep -q "Timeline compiled:"
+
+          # 2. Synthesize temporary starter fixtures for headless render smoke check
+          python3 tools/generate_starter_pack.py
+          python3 tools/generate_library_packs.py
+          python3 tools/generate_starter_demo.py
 
           CLI_OUTPUT="$("$GODOT_BIN" --headless --path src/ModularRender.App -- --render "$PWD/assets/examples/starter_demo.mrender" --out /tmp/ci_smoke/frame.png --fps 10 --width 128 --height 72 --end 0.2 --format png 2>&1)"
           echo "$CLI_OUTPUT"

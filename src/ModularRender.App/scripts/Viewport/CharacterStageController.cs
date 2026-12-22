@@ -110,7 +110,7 @@ public sealed class CharacterStageController
     private readonly Node _sceneParent;
     private readonly IGodotCharacterRigAdapter _rigAdapter;
     private readonly IPackAssetResolver _assetResolver;
-    private readonly string _fallbackHumanoidPath;
+    private readonly string? _fallbackHumanoidPath;
 
     private readonly Dictionary<string, RuntimeActor> _actors = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CharacterBoneAnchors> _boneAnchorBuffer = new(StringComparer.Ordinal);
@@ -124,13 +124,12 @@ public sealed class CharacterStageController
         Node sceneParent,
         IGodotCharacterRigAdapter rigAdapter,
         IPackAssetResolver assetResolver,
-        string fallbackHumanoidPath)
+        string? fallbackHumanoidPath)
     {
         _sceneParent = sceneParent ?? throw new ArgumentNullException(nameof(sceneParent));
         _rigAdapter = rigAdapter ?? throw new ArgumentNullException(nameof(rigAdapter));
         _assetResolver = assetResolver ?? throw new ArgumentNullException(nameof(assetResolver));
-        ArgumentException.ThrowIfNullOrWhiteSpace(fallbackHumanoidPath);
-        _fallbackHumanoidPath = fallbackHumanoidPath;
+        _fallbackHumanoidPath = string.IsNullOrWhiteSpace(fallbackHumanoidPath) ? null : fallbackHumanoidPath;
     }
 
     public IReadOnlyDictionary<string, CharacterBoneAnchors> LatestBoneAnchors => _boneAnchorBuffer;
@@ -184,6 +183,17 @@ public sealed class CharacterStageController
         {
             var track = compiledChar.Track;
             var modelPath = ResolveCharacterModelPath(track);
+            if (string.IsNullOrWhiteSpace(modelPath) || !File.Exists(modelPath))
+            {
+                if (_actors.Remove(track.TrackId, out var missingActor))
+                {
+                    if (missingActor.Rig.RootNode.GetParent() is not null)
+                        missingActor.Rig.RootNode.GetParent().RemoveChild(missingActor.Rig.RootNode);
+                    missingActor.Rig.RootNode.QueueFree();
+                    _boneAnchorBuffer.Remove(track.TrackId);
+                }
+                continue;
+            }
             var boneOverridesKey = BoneRemapperAnalyzer.ComputeOverridesFingerprint(track.BoneMappingOverrides);
 
             if (!_actors.TryGetValue(track.TrackId, out var actor) ||
@@ -1730,7 +1740,7 @@ public sealed class CharacterStageController
         if (File.Exists(track.CharacterAssetPath))
             return track.CharacterAssetPath;
 
-        return _fallbackHumanoidPath;
+        return _fallbackHumanoidPath ?? string.Empty;
     }
 
     private static int FindCanonicalBoneIndex(LoadedCharacterRig rig, params HumanoidBone[] candidates)

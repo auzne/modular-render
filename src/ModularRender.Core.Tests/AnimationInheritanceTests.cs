@@ -32,7 +32,7 @@ public sealed class AnimationInheritanceTests
     [Fact]
     public void StarterPack_HandHoldWalk_InheritsFromWalkCasualAndResolvesCleanly()
     {
-        var starterDir = Path.Combine(FindRepoRoot(), "assets", "builtin-packs", "starter-humanoid");
+        var starterDir = TestStarterAssetsFixture.StarterHumanoidDir;
         var load = AnimationPackLoader.LoadFromDirectory(starterDir, verifyReferencedFiles: true);
 
         Assert.True(load.IsSuccess, string.Join("; ", load.Errors));

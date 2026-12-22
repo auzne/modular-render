@@ -266,9 +266,7 @@ jobs:
           "$GODOT_BIN" --headless --path src/ModularRender.App --import --quit
           "$GODOT_BIN" --headless --path src/ModularRender.App --export-release "Linux/X11" "${STAGE_DIR}/modular-render.x86_64"
 
-          mkdir -p "${STAGE_DIR}/assets/builtin-packs" "${STAGE_DIR}/assets/examples" "${STAGE_DIR}/mcp"
-          cp -R assets/builtin-packs/* "${STAGE_DIR}/assets/builtin-packs/"
-          cp -R assets/examples/* "${STAGE_DIR}/assets/examples/"
+          mkdir -p "${STAGE_DIR}/mcp"
           dotnet publish src/ModularRender.Mcp/ModularRender.Mcp.csproj \
             --configuration Release \
             -r linux-x64 \
@@ -286,19 +284,20 @@ jobs:
           Exporting, CLI & Packaging:
           https://github.com/${{ github.repository }}/wiki/export-and-packaging
 
+          Community Marketplace Repository (optional packs, models, scenes & animations):
+          https://github.com/auzne/modular-render-community
+
           AI Toolkit & MCP Server (bundled in ./mcp/modular-render-mcp):
           https://github.com/${{ github.repository }}/wiki/ai-toolkit-and-mcp
           DOCEOF
 
-          # Smoke-test exported Linux binary with Headless CLI deterministic PNG render
-          SMOKE_OUTPUT="$("${STAGE_DIR}/modular-render.x86_64" --headless -- --render "${STAGE_DIR}/assets/examples/starter_demo.mrender" --out /tmp/release_smoke/frame.png --fps 10 --width 128 --height 72 --end 0.2 --format png 2>&1)"
-          echo "$SMOKE_OUTPUT"
-          echo "$SMOKE_OUTPUT" | grep -q "Native C++ GDExtension ready"
-          echo "$SMOKE_OUTPUT" | grep -q "ClassDB=True"
-          test -f /tmp/release_smoke/frame_000001.png
-
-          # Smoke-test bundled MCP CLI auto-discovering sibling built-in packs
-          "${STAGE_DIR}/mcp/modular-render-mcp" --no-user-packs inspect-packs | grep -q "builtin_starter"
+          # Smoke-test exported Linux binary (clean zero-pack boot + native GDExtension check) and bundled MCP CLI
+          RELEASE_BOOT="$("${STAGE_DIR}/modular-render.x86_64" --headless --quit 2>&1)"
+          echo "$RELEASE_BOOT"
+          echo "$RELEASE_BOOT" | grep -Eq "Modular Render (v[0-9]+\.[0-9]+\.[0-9]+ )?initialized"
+          echo "$RELEASE_BOOT" | grep -q "Native C++ GDExtension ready"
+          echo "$RELEASE_BOOT" | grep -q "ClassDB=True"
+          "${STAGE_DIR}/mcp/modular-render-mcp" --no-user-packs inspect-packs | grep -q '"packs"'
 
           mkdir -p dist/artifacts
           tar -C dist -czf "dist/artifacts/modular-render-${TAG}-linux-x86_64.tar.gz" \
@@ -439,12 +438,8 @@ jobs:
           & $godotBin --headless --path src/ModularRender.App --export-release "Windows Desktop" "$exportExe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          $builtinDest = Join-Path $stageDir "assets\builtin-packs"
-          $examplesDest = Join-Path $stageDir "assets\examples"
           $mcpDest = Join-Path $stageDir "mcp"
-          New-Item -ItemType Directory -Force -Path $builtinDest, $examplesDest, $mcpDest | Out-Null
-          Copy-Item -Path "assets/builtin-packs/*" -Destination $builtinDest -Recurse -Force
-          Copy-Item -Path "assets/examples/*" -Destination $examplesDest -Recurse -Force
+          New-Item -ItemType Directory -Force -Path $mcpDest | Out-Null
           dotnet publish src/ModularRender.Mcp/ModularRender.Mcp.csproj `
             --configuration Release `
             -r win-x64 `
@@ -461,6 +456,9 @@ jobs:
 
           Exporting, CLI & Packaging:
           https://github.com/${{ github.repository }}/wiki/export-and-packaging
+
+          Community Marketplace Repository (optional packs, models, scenes & animations):
+          https://github.com/auzne/modular-render-community
 
           AI Toolkit & MCP Server (bundled in .\mcp\modular-render-mcp.exe):
           https://github.com/${{ github.repository }}/wiki/ai-toolkit-and-mcp

@@ -74,7 +74,7 @@ public sealed class ProjectPackagingTests
         try
         {
             var repoRoot = FindRepoRoot();
-            var starterDir = Path.Combine(repoRoot, "assets", "builtin-packs", "starter-humanoid");
+            var starterDir = TestStarterAssetsFixture.StarterHumanoidDir;
             var starterLoad = AnimationPackLoader.LoadFromDirectory(starterDir, verifyReferencedFiles: true);
             Assert.True(starterLoad.IsSuccess);
 
@@ -184,7 +184,7 @@ public sealed class ProjectPackagingTests
         try
         {
             var repoRoot = FindRepoRoot();
-            var starterDir = Path.Combine(repoRoot, "assets", "builtin-packs", "starter-humanoid");
+            var starterDir = TestStarterAssetsFixture.StarterHumanoidDir;
             var starterLoad = AnimationPackLoader.LoadFromDirectory(starterDir, verifyReferencedFiles: true);
             Assert.True(starterLoad.IsSuccess);
 
@@ -311,7 +311,7 @@ public sealed class ProjectPackagingTests
         try
         {
             var repoRoot = FindRepoRoot();
-            var starterDir = Path.Combine(repoRoot, "assets", "builtin-packs", "starter-humanoid");
+            var starterDir = TestStarterAssetsFixture.StarterHumanoidDir;
             var starterLoad = AnimationPackLoader.LoadFromDirectory(starterDir, verifyReferencedFiles: true);
             Assert.True(starterLoad.IsSuccess);
 
@@ -357,10 +357,9 @@ public sealed class ProjectPackagingTests
     [Fact]
     public void BuiltinStarterDemoExample_LoadsCleanlyAndCompilesWithoutErrors()
     {
-        var repoRoot = FindRepoRoot();
-        var starterDir = Path.Combine(repoRoot, "assets", "builtin-packs", "starter-humanoid");
-        var expressiveDir = Path.Combine(repoRoot, "assets", "builtin-packs", "studio-expressive");
-        var demoPath = Path.Combine(repoRoot, "assets", "examples", "starter_demo.mrender");
+        var starterDir = TestStarterAssetsFixture.StarterHumanoidDir;
+        var expressiveDir = TestStarterAssetsFixture.StudioExpressiveDir;
+        var demoPath = TestStarterAssetsFixture.StarterDemoPath;
 
         Assert.True(File.Exists(demoPath), $"Missing example starter demo at '{demoPath}'.");
 

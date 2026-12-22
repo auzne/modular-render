@@ -827,6 +827,7 @@ def generate_expressive_pack(pack_root: Path) -> None:
 
 
 if __name__ == "__main__":
-    repo_root = Path(__file__).resolve().parent.parent
-    generate_additional_characters(repo_root / "assets" / "builtin-packs" / "starter-humanoid")
-    generate_expressive_pack(repo_root / "assets" / "builtin-packs" / "studio-expressive")
+    import sys
+    assets_root = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else (Path(__file__).resolve().parent.parent / "assets")
+    generate_additional_characters(assets_root / "builtin-packs" / "starter-humanoid")
+    generate_expressive_pack(assets_root / "builtin-packs" / "studio-expressive")

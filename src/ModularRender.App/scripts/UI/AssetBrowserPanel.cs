@@ -37,7 +37,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     private readonly CoreAnimationLibrary _library;
     private readonly IGodotCharacterRigAdapter _rigAdapter;
     private readonly IPackAssetResolver _assetResolver;
-    private readonly string _defaultCharacterPath;
+    private readonly string? _defaultCharacterPath;
     private readonly AnimationGraphController _graphController;
     private readonly IPoseContinuityProvider? _continuityProvider;
     private readonly IClipMetadataProvider? _clipMetadataProvider;
@@ -88,7 +88,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         CoreAnimationLibrary library,
         IGodotCharacterRigAdapter rigAdapter,
         IPackAssetResolver assetResolver,
-        string defaultCharacterPath,
+        string? defaultCharacterPath,
         AnimationGraphController graphController,
         IPoseContinuityProvider? continuityProvider = null,
         IClipMetadataProvider? clipMetadataProvider = null,
@@ -1720,7 +1720,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
 
         ClearPreviewProp();
         SetPreviewFraming(distance: 2.65f, targetY: 0.92f, heightY: 1.32f);
-        EnsurePreviewRig(_defaultCharacterPath);
+        EnsurePreviewRig(ResolveDefaultPreviewCharacterPath());
         if (_previewRig is null || _previewPlayer is null)
             return;
 
@@ -1916,6 +1916,29 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         _previewCameraTargetY = targetY;
         _previewCameraHeightY = heightY;
         UpdatePreviewCameraTransform();
+    }
+
+    private string ResolveDefaultPreviewCharacterPath()
+    {
+        if (!string.IsNullOrWhiteSpace(_defaultCharacterPath) && File.Exists(_defaultCharacterPath))
+            return _defaultCharacterPath;
+
+        foreach (var ch in _library.GetAllCharacters())
+        {
+            if (_assetResolver.TryResolveFilePath(ch.PackId, ch.Entry.File, out var resolved) && File.Exists(resolved))
+                return resolved;
+        }
+
+        if (_userCharacters is not null)
+        {
+            foreach (var rec in _userCharacters.Entries)
+            {
+                if (File.Exists(rec.FilePath))
+                    return rec.FilePath;
+            }
+        }
+
+        return string.Empty;
     }
 
     private void EnsurePreviewRig(string modelPath)

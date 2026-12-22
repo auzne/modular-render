@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added `CommunityMarketplaceDialog` (search, category/feed/status filters, detail inspection, progress bar, Install/Update/Open Scene/Uninstall), a new **Settings → Community** tab (`AppSettingsOverlay.Community`) for managing feeds and cache, Asset Browser & Command Palette entry points, full `en`/`pt-BR` localization parity, and `MarketplaceTests`.
   - Scaffolded companion repository `modular-render-community` with pure-stdlib Linux CI validation (`validate_contribution.py`), sharded per-author `index.json` generation (`generate_index.py`), automated PR → `user/<username>` routing & squash-merge workflows, and GitHub Repository Ruleset templates (`protect-master`, `protect-user-branches`).
 
+### Changed
+- **Starter Assets Migrated to `modular-render-community` (`MainWorkspace.Initialization`, `CharacterStageController`, `AssetBrowserPanel`, `MotionImportDialog`, `TestStarterAssetsFixture`, `tools/generate_*.py`, `ci.yml`, `cd.yml`)**:
+  - Migrated `starter-humanoid`, `studio-expressive`, and `starter_demo.mrender` to `auzne/modular-render-community` (`user/auzne` branch, indexed in `master/index.json` via PR #1 & PR #2) and removed the committed binary copies under `assets/builtin-packs/` and `assets/examples/`.
+  - Decoupled workspace startup, stage rendering, Asset Browser previews, and Motion Import Dialog so Modular Render launches cleanly with zero bundled packs, while unit tests and CI synthesize temporary fixtures on demand via `TestStarterAssetsFixture` and `tools/generate_*.py`.
+
 ### Fixed
 - **Native GDExtension (`modular_render_native.gdextension`)**:
   - Set `reloadable = false` since `MrNativeRuntime` does not implement `recreate_instance_func`, eliminating Godot's `Extension marked as reloadable... Reloading disabled` error on Linux and Windows.

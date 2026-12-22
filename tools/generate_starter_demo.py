@@ -906,8 +906,9 @@ def build_package_manifest() -> dict:
 
 
 def main() -> None:
-    repo_root = Path(__file__).resolve().parent.parent
-    out_path = repo_root / "assets" / "examples" / "starter_demo.mrender"
+    import sys
+    assets_root = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else (Path(__file__).resolve().parent.parent / "assets")
+    out_path = assets_root / "examples" / "starter_demo.mrender"
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     project_json = json.dumps(build_demo_project(), indent=2) + "\n"

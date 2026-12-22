@@ -172,8 +172,7 @@ public sealed class LayeringAndLipSyncTests
     [Fact]
     public void StarterHumanoidPack_WaveHelloIsUpperBodyLayerableAndSampleAudioLoads()
     {
-        var repoRoot = FindRepoRoot();
-        var starterDir = Path.Combine(repoRoot, "assets", "builtin-packs", "starter-humanoid");
+        var starterDir = TestStarterAssetsFixture.StarterHumanoidDir;
         var loadResult = AnimationPackLoader.LoadFromDirectory(starterDir, verifyReferencedFiles: true);
         Assert.True(loadResult.IsSuccess, string.Join("; ", loadResult.Errors));
 

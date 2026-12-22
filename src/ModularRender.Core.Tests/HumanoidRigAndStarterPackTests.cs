@@ -73,8 +73,7 @@ public sealed class HumanoidRigAndStarterPackTests
     [Fact]
     public void BuiltinStarterHumanoidPack_LoadsCleanlyAndCompilesAutoBridgedChains()
     {
-        var repoRoot = FindRepoRoot();
-        var starterDir = Path.Combine(repoRoot, "assets", "builtin-packs", "starter-humanoid");
+        var starterDir = TestStarterAssetsFixture.StarterHumanoidDir;
         var mannequinPath = Path.Combine(starterDir, "characters", "humanoid_mannequin.glb");
 
         Assert.True(File.Exists(mannequinPath), $"Missing starter mannequin at '{mannequinPath}'.");
@@ -137,10 +136,8 @@ public sealed class HumanoidRigAndStarterPackTests
     [Fact]
     public void AllBuiltinLibraryPacks_LoadCleanlyWithCharactersAndCrossPackCompatibility()
     {
-        var repoRoot = FindRepoRoot();
-        var starterDir = Path.Combine(repoRoot, "assets", "builtin-packs", "starter-humanoid");
-        var expressiveDir = Path.Combine(repoRoot, "assets", "builtin-packs", "studio-expressive");
-
+        var starterDir = TestStarterAssetsFixture.StarterHumanoidDir;
+        var expressiveDir = TestStarterAssetsFixture.StudioExpressiveDir;
         var starter = AnimationPackLoader.LoadFromDirectory(starterDir, verifyReferencedFiles: true);
         Assert.True(starter.IsSuccess, string.Join("; ", starter.Errors));
         Assert.Empty(starter.Warnings);

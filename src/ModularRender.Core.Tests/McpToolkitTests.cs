@@ -256,21 +256,5 @@ public sealed class McpToolkitTests : IDisposable
         return doc.RootElement.Clone();
     }
 
-    private static string FindRepoBuiltinPacksDirectory()
-    {
-        var dir = AppContext.BaseDirectory;
-        for (var i = 0; i < 8; i++)
-        {
-            var candidate = Path.Combine(dir, "assets", "builtin-packs");
-            if (Directory.Exists(candidate))
-                return candidate;
-
-            var parent = Directory.GetParent(dir);
-            if (parent is null)
-                break;
-            dir = parent.FullName;
-        }
-
-        throw new DirectoryNotFoundException("Could not locate assets/builtin-packs for McpToolkitTests.");
-    }
+    private static string FindRepoBuiltinPacksDirectory() => TestStarterAssetsFixture.BuiltinPacksRoot;
 }

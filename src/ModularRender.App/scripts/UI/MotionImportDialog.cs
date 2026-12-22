@@ -37,7 +37,7 @@ public sealed partial class MotionImportDialog : Window
         bool AddToGraphImmediately = false);
 
     private readonly GltfHumanoidRigAdapter _rigAdapter;
-    private readonly string _previewCharacterPath;
+    private readonly string? _previewCharacterPath;
     private readonly bool _isHeadless;
 
     // File & Metadata controls
@@ -106,11 +106,10 @@ public sealed partial class MotionImportDialog : Window
 
     public MotionImportDialog(
         GltfHumanoidRigAdapter rigAdapter,
-        string previewCharacterPath)
+        string? previewCharacterPath)
     {
         _rigAdapter = rigAdapter ?? throw new ArgumentNullException(nameof(rigAdapter));
-        ArgumentException.ThrowIfNullOrWhiteSpace(previewCharacterPath);
-        _previewCharacterPath = previewCharacterPath;
+        _previewCharacterPath = string.IsNullOrWhiteSpace(previewCharacterPath) ? null : previewCharacterPath;
         _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
 
         Title = Loc.T("clip_trimmer.title");
@@ -640,7 +639,7 @@ public sealed partial class MotionImportDialog : Window
             ? SubViewport.UpdateMode.WhenVisible
             : SubViewport.UpdateMode.Disabled;
 
-        if (enabled && _previewRig is null && File.Exists(_previewCharacterPath))
+        if (enabled && _previewRig is null && !string.IsNullOrWhiteSpace(_previewCharacterPath) && File.Exists(_previewCharacterPath))
         {
             try
             {

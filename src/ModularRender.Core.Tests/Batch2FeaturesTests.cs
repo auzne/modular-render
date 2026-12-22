@@ -31,7 +31,7 @@ public sealed class Batch2FeaturesTests
 
     private static AnimationLibrary LoadStarterLibrary(out string starterDir)
     {
-        starterDir = Path.Combine(FindRepoRoot(), "assets", "builtin-packs", "starter-humanoid");
+        starterDir = TestStarterAssetsFixture.StarterHumanoidDir;
         var res = AnimationPackLoader.LoadFromDirectory(starterDir, verifyReferencedFiles: true);
         Assert.True(res.IsSuccess, string.Join("; ", res.Errors));
         var lib = new AnimationLibrary();

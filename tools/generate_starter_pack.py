@@ -1638,9 +1638,47 @@ def generate_starter_pack(pack_root: Path) -> None:
         manifest["characters"] = existing_characters
 
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+    # Generate matching sample lip-sync audio & Rhubarb cues for tests and starter demos.
+    audio_dir = pack_root / "audio"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    rhubarb = {
+        "metadata": {"soundFile": "audio/wave_greeting.wav", "duration": 1.60},
+        "mouthCues": [
+            {"start": 0.00, "end": 0.12, "value": "X"},
+            {"start": 0.12, "end": 0.24, "value": "C"},
+            {"start": 0.24, "end": 0.36, "value": "H"},
+            {"start": 0.36, "end": 0.58, "value": "E"},
+            {"start": 0.58, "end": 0.72, "value": "F"},
+            {"start": 0.72, "end": 0.84, "value": "X"},
+            {"start": 0.84, "end": 0.96, "value": "B"},
+            {"start": 0.96, "end": 1.20, "value": "D"},
+            {"start": 1.20, "end": 1.38, "value": "C"},
+            {"start": 1.38, "end": 1.50, "value": "A"},
+            {"start": 1.50, "end": 1.60, "value": "X"},
+        ],
+    }
+    (audio_dir / "wave_greeting.rhubarb.json").write_text(json.dumps(rhubarb, indent=2) + "\n", encoding="utf-8")
+
+    import wave
+    sample_rate = 16000
+    num_samples = int(sample_rate * 1.60)
+    frames = bytearray()
+    for i in range(num_samples):
+        t = i / sample_rate
+        voiced = (0.12 <= t < 0.72) or (0.84 <= t < 1.50)
+        sample = int(14000 * math.sin(2.0 * math.pi * 320.0 * t)) if voiced else 0
+        frames += struct.pack("<h", sample)
+    with wave.open(str(audio_dir / "wave_greeting.wav"), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(bytes(frames))
+
     print(f"Generated starter humanoid pack at: {pack_root}")
 
 
 if __name__ == "__main__":
-    repo_root = Path(__file__).resolve().parent.parent
-    generate_starter_pack(repo_root / "assets" / "builtin-packs" / "starter-humanoid")
+    import sys
+    assets_root = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else (Path(__file__).resolve().parent.parent / "assets")
+    generate_starter_pack(assets_root / "builtin-packs" / "starter-humanoid")

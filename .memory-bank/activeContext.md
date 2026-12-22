@@ -7,7 +7,7 @@
 - For all released versions (`v0.1.0`–`v1.8.2`), see [`CHANGELOG.md`](../CHANGELOG.md).
 
 ## Active Focus / Next Up
-- Community Pack Marketplace core & companion `modular-render-community` workflows are implemented; next optional follow-ups are pushing `modular-render-community` + applying its `.github/rulesets/*.json` rulesets via `gh` CLI, migrating starter assets to the community repo when ready, or cutting `v1.9.0`.
+- Community Pack Marketplace core, `modular-render-community` live GitHub pipeline (PR #1 → `user/auzne` → PR #2 → `master/index.json`), and starter asset migration out of `modular-render` are complete! Ready to test the live feed in the app or cut `v1.9.0` via `./tools/bump_version.py minor`.
 
 ## Working Notes & Non-Obvious Constraints
 - **Build & Test**: `dotnet build ModularRender.sln` builds `ModularRender.Core`, `ModularRender.Core.Tests`, and `ModularRender.App` cleanly (0 warnings/errors). `dotnet test` enforces 100% `en.json` ↔ `pt-BR.json` localization key & format-placeholder parity (`LocalizationCatalogTests`) and bans `Loc.FormatFallback`.

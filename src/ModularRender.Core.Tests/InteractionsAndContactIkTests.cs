@@ -31,7 +31,7 @@ public sealed class InteractionsAndContactIkTests
 
     private static AnimationLibrary LoadStarterLibrary()
     {
-        var starterDir = Path.Combine(FindRepoRoot(), "assets", "builtin-packs", "starter-humanoid");
+        var starterDir = TestStarterAssetsFixture.StarterHumanoidDir;
         var res = AnimationPackLoader.LoadFromDirectory(starterDir, verifyReferencedFiles: true);
         Assert.True(res.IsSuccess, string.Join("; ", res.Errors));
         var lib = new AnimationLibrary();
@@ -283,7 +283,7 @@ public sealed class InteractionsAndContactIkTests
     private static AnimationLibrary LoadAllBuiltinPacks()
     {
         var lib = LoadStarterLibrary();
-        var expressiveDir = Path.Combine(FindRepoRoot(), "assets", "builtin-packs", "studio-expressive");
+        var expressiveDir = TestStarterAssetsFixture.StudioExpressiveDir;
         var res = AnimationPackLoader.LoadFromDirectory(expressiveDir, verifyReferencedFiles: true);
         Assert.True(res.IsSuccess, string.Join("; ", res.Errors));
         lib.RegisterPack(res.Manifest!);

@@ -113,34 +113,36 @@ public partial class MainWorkspace
         _windowChrome.CloseRequested += RequestCloseWindow;
         BuildTopToolbar(topBar, appVersion);
 
-        // 4. Load Built-in Starter Humanoid Pack
+        // 4. Load Optional Built-in Packs (if present alongside the app; otherwise assets are fetched via Community Marketplace or local imports)
         var starterPackDir = BuiltinPackLocator.FindStarterPackDirectory();
         var humanoidPath = BuiltinPackLocator.FindStarterHumanoidPath();
-        if (starterPackDir is null || humanoidPath is null)
-        {
-            SetStatus(Loc.T("app.starter_pack_missing"), isError: true);
-            GD.PushWarning("Starter humanoid pack not found; skipping default character preview.");
-            return;
-        }
+        string? defaultPackId = null;
 
-        var loadResult = AnimationPackLoader.LoadFromDirectory(starterPackDir);
-        if (!loadResult.IsSuccess || loadResult.Manifest is null)
+        if (starterPackDir is not null)
         {
-            var err = Loc.Format("app.starter_pack_failed", string.Join("; ", loadResult.Errors));
-            SetStatus(err, isError: true);
-            GD.PushError(err);
-            return;
+            var loadResult = AnimationPackLoader.LoadFromDirectory(starterPackDir);
+            if (loadResult.IsSuccess && loadResult.Manifest is not null)
+            {
+                _animationLibrary.RegisterPack(loadResult.Manifest);
+                _assetResolver.RegisterDirectoryPack(loadResult.Manifest.PackId, starterPackDir);
+                _builtinPackIds.Add(loadResult.Manifest.PackId);
+                defaultPackId = loadResult.Manifest.PackId;
+            }
+            else
+            {
+                var err = Loc.Format("app.starter_pack_failed", string.Join("; ", loadResult.Errors));
+                GD.PushWarning(err);
+            }
         }
-
-        _animationLibrary.RegisterPack(loadResult.Manifest);
-        _assetResolver.RegisterDirectoryPack(loadResult.Manifest.PackId, starterPackDir);
-        _builtinPackIds.Add(loadResult.Manifest.PackId);
 
         // Auto-load any additional built-in CC0 packs located under assets/builtin-packs/.
         foreach (var extraPackDir in BuiltinPackLocator.FindAllBuiltinPackDirectories())
         {
-            if (string.Equals(Path.GetFullPath(extraPackDir), Path.GetFullPath(starterPackDir), StringComparison.OrdinalIgnoreCase))
+            if (starterPackDir is not null &&
+                string.Equals(Path.GetFullPath(extraPackDir), Path.GetFullPath(starterPackDir), StringComparison.OrdinalIgnoreCase))
+            {
                 continue;
+            }
 
             var extraResult = AnimationPackLoader.LoadFromDirectory(extraPackDir);
             if (!extraResult.IsSuccess || extraResult.Manifest is null)
@@ -152,6 +154,7 @@ public partial class MainWorkspace
             _animationLibrary.RegisterOrReplacePack(extraResult.Manifest);
             _assetResolver.RegisterDirectoryPack(extraResult.Manifest.PackId, extraPackDir);
             _builtinPackIds.Add(extraResult.Manifest.PackId);
+            defaultPackId ??= extraResult.Manifest.PackId;
         }
 
         // Auto-load remembered user-imported animation packs (.mrpack / .mranim) across sessions.
@@ -184,10 +187,10 @@ public partial class MainWorkspace
         _compatibilityGraph = CompatibilityGraph.Build(_animationLibrary);
         _clipMetadataProvider = new GltfClipMetadataProvider(_gltfRigAdapter, _assetResolver);
         _poseContinuityProvider = new GltfPoseContinuityProvider(_gltfRigAdapter, _animationLibrary, _assetResolver);
-        _lipSyncDataProvider = new FileLipSyncDataProvider(_assetResolver, loadResult.Manifest.PackId);
+        _lipSyncDataProvider = new FileLipSyncDataProvider(_assetResolver, defaultPackId);
         _audioWaveformProvider = new AudioWaveformProvider(
             _assetResolver,
-            loadResult.Manifest.PackId,
+            defaultPackId,
             () => _appSettingsStore?.Current.FfmpegExecutablePath);
         _audioWaveformProvider.WaveformReady += _ => CallDeferred(nameof(RedrawSequencerAfterWaveformReady));
         _characterStage = new CharacterStageController(sceneViewport, _rigAdapter, _assetResolver, humanoidPath);
