@@ -18,6 +18,7 @@ Create scenes, chain modular animations, direct cameras, simulate deterministic 
 | Tune Lookbooks, lights, HDRIs, `.cube` LUTs, Post-FX, and `.gdshader` effects | [Lookbooks, Lighting, Color & Shaders](lighting-lookbooks-and-shaders.md) |
 | Render videos, Blender Cycles, 3D scene exports, batch queues, or CLI jobs | [Exporting, CLI Rendering & Packaging](export-and-packaging.md) |
 | Look up shortcuts, preferences, localization, and config paths | [Keyboard Shortcuts & Settings](shortcuts-and-settings.md) |
+| Install, review, trust, or author custom plugins and extensions | [Plugins & Extensions](plugins-and-extensions.md) |
 | Fix common problems or check licensing and compatibility answers | [Troubleshooting & FAQ](troubleshooting-and-faq.md) |
 
 ---

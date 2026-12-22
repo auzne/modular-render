@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using ModularRender.Core.Commands;
 using ModularRender.Core.Interactions;
 using ModularRender.Core.Physics;
+using ModularRender.Core.Plugins;
 using ModularRender.Core.SceneGraph;
 using ModularRender.Core.Shaders;
 
@@ -1997,5 +1998,150 @@ public sealed class RemovePostFxKeyframeCommand : IEditCommand
     {
         if (_removed is not null)
             _project.AddPostFxKeyframe(_removed);
+    }
+}
+
+public sealed class SetPluginPropertyCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _pluginId;
+    private readonly PluginInspectorTargetKind _targetKind;
+    private readonly string _targetId;
+    private readonly string _propertyId;
+    private string _newValue;
+    private bool _capturedPrevious;
+    private bool _existedBefore;
+    private string? _previousValue;
+
+    public SetPluginPropertyCommand(
+        SceneProject project,
+        string pluginId,
+        PluginInspectorTargetKind targetKind,
+        string targetId,
+        string propertyId,
+        string newValue)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(pluginId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(propertyId);
+        _pluginId = pluginId;
+        _targetKind = targetKind;
+        _targetId = targetId;
+        _propertyId = propertyId;
+        _newValue = newValue ?? string.Empty;
+    }
+
+    public string Description => $"Set plugin property '{_pluginId}.{_propertyId}'";
+
+    public void Execute()
+    {
+        var (existed, previous) = _project.SetPluginProperty(
+            _pluginId,
+            _targetKind,
+            _targetId,
+            _propertyId,
+            _newValue);
+        if (!_capturedPrevious)
+        {
+            _existedBefore = existed;
+            _previousValue = previous;
+            _capturedPrevious = true;
+        }
+    }
+
+    public void Undo()
+    {
+        if (!_capturedPrevious)
+            return;
+
+        if (_existedBefore)
+        {
+            _project.SetPluginProperty(
+                _pluginId,
+                _targetKind,
+                _targetId,
+                _propertyId,
+                _previousValue ?? string.Empty);
+        }
+        else
+        {
+            _project.RemovePluginProperty(_pluginId, _targetKind, _targetId, _propertyId);
+        }
+    }
+
+    public bool TryMerge(IEditCommand newer)
+    {
+        if (newer is SetPluginPropertyCommand other &&
+            ReferenceEquals(_project, other._project) &&
+            string.Equals(_pluginId, other._pluginId, StringComparison.Ordinal) &&
+            _targetKind == other._targetKind &&
+            string.Equals(_targetId, other._targetId, StringComparison.Ordinal) &&
+            string.Equals(_propertyId, other._propertyId, StringComparison.Ordinal))
+        {
+            _newValue = other._newValue;
+            return true;
+        }
+
+        return false;
+    }
+}
+
+public sealed class RemovePluginPropertyCommand : IEditCommand
+{
+    private readonly SceneProject _project;
+    private readonly string _pluginId;
+    private readonly PluginInspectorTargetKind _targetKind;
+    private readonly string _targetId;
+    private readonly string _propertyId;
+    private bool _capturedPrevious;
+    private bool _existedBefore;
+    private string? _previousValue;
+
+    public RemovePluginPropertyCommand(
+        SceneProject project,
+        string pluginId,
+        PluginInspectorTargetKind targetKind,
+        string targetId,
+        string propertyId)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        ArgumentException.ThrowIfNullOrWhiteSpace(pluginId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(propertyId);
+        _pluginId = pluginId;
+        _targetKind = targetKind;
+        _targetId = targetId;
+        _propertyId = propertyId;
+    }
+
+    public string Description => $"Reset plugin property '{_pluginId}.{_propertyId}'";
+
+    public void Execute()
+    {
+        var (existed, previous) = _project.RemovePluginProperty(
+            _pluginId,
+            _targetKind,
+            _targetId,
+            _propertyId);
+        if (!_capturedPrevious)
+        {
+            _existedBefore = existed;
+            _previousValue = previous;
+            _capturedPrevious = true;
+        }
+    }
+
+    public void Undo()
+    {
+        if (_capturedPrevious && _existedBefore)
+        {
+            _project.SetPluginProperty(
+                _pluginId,
+                _targetKind,
+                _targetId,
+                _propertyId,
+                _previousValue ?? string.Empty);
+        }
     }
 }

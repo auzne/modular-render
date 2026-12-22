@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using Godot;
 using ModularRender.App.Export;
+using ModularRender.App.Plugins;
 using ModularRender.App.Rigging;
 using ModularRender.App.UI;
 using ModularRender.App.Viewport;
@@ -11,6 +12,7 @@ using ModularRender.Core.Export;
 using ModularRender.Core.Graph;
 using ModularRender.Core.Packaging;
 using ModularRender.Core.Packs;
+using ModularRender.Core.Plugins;
 using ModularRender.Core.Rigging;
 using ModularRender.Core.Settings;
 using ModularRender.Core.Timeline;
@@ -912,6 +914,46 @@ public partial class MainWorkspace
             if (_windowChrome is not null)
                 _settingsOverlay.AddChild(_windowChrome.CreateOverlayChromeStrip());
             AddChild(_settingsOverlay);
+
+            // 9b. Opt-in User Plugin Manager (all plugins start disabled until explicitly reviewed & trusted)
+            if (_dockHost is not null)
+            {
+                _pluginManager = new PluginManagerService(
+                    windowHostNode: this,
+                    dockHost: _dockHost,
+                    appVersion: appVersion,
+                    getProject: () => _project,
+                    getCommandHistory: () => _commandHistory,
+                    getSelectedTarget: () => _sequencerPanel is not null
+                        ? SequencerInspectorPanel.ResolvePluginPropertyTarget(_sequencerPanel.InspectorPanel.CurrentSelection)
+                        : PluginPropertyTarget.Project,
+                    getPlayheadTime: () => _playbackTime,
+                    notify: (msg, isError) => SetStatus(msg, isError: isError),
+                    requestWorkspaceRefresh: () =>
+                    {
+                        RebuildAndSyncAll(emitStartupLogs: false);
+                        _sequencerPanel?.InspectorPanel.Refresh();
+                        _pluginManager?.RefreshAllPanelViews();
+                    });
+
+                if (_sequencerPanel is not null)
+                {
+                    _sequencerPanel.InspectorPanel.PluginPropertiesProvider =
+                        targetKind => _pluginManager.GetInspectorPropertiesForTarget(targetKind);
+                    _sequencerPanel.InspectorPanel.PluginPropertyChanged += (pluginId, target, propertyId, value) =>
+                    {
+                        _pluginManager.NotifyInspectorPropertyChanged(pluginId, target, propertyId, value);
+                    };
+                }
+
+                _pluginManager.PluginsChanged += () =>
+                {
+                    _sequencerPanel?.InspectorPanel.Refresh();
+                };
+
+                _settingsOverlay.BindPluginManager(_pluginManager);
+                _pluginManager.ReloadPlugins(emitNotifications: !_isHeadless && !_isCliBatchMode);
+            }
 
             ApplyAppSettings(_appSettingsStore.Current);
             _loopPlayback = _appSettingsStore.Current.LoopPlaybackByDefault;

@@ -609,6 +609,7 @@ public partial class MainWorkspace
 
         _commandHistory.Clear();
         RebuildAndSyncAll(emitStartupLogs);
+        _pluginManager?.RefreshAllPanelViews();
         UpdateTransportUi();
         UpdateUndoRedoButtons();
         MarkProjectClean();
@@ -620,6 +621,7 @@ public partial class MainWorkspace
             return;
 
         RebuildAndSyncAll(emitStartupLogs: false);
+        _pluginManager?.RefreshAllPanelViews();
         UpdateUndoRedoButtons();
         RefreshDirtyState();
         UpdateWindowTitle();

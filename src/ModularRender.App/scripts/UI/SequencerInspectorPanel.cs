@@ -124,6 +124,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         BuildPathSplineSection(root);
         BuildMarkerSection(root);
         BuildMultiSelectSection(root);
+        BuildPluginPropertiesSection(root);
 
         WorkspaceDockHost.ApplyResponsiveSizing(root);
     }
@@ -170,6 +171,8 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     public Func<string, CustomShaderRuntimeStatus?>? CustomShaderStatusProvider { get; set; }
     public Func<string, (LiquidCacheSequenceInfo Source, LiquidCacheSequenceInfo? Preview)?>? LiquidCacheStatusProvider { get; set; }
     public Func<string, PropDeformationRuntimeStatus?>? PropDeformationStatusProvider { get; set; }
+
+    public SequencerSelection CurrentSelection => _selection;
 
     public void RefreshForPlayheadTime()
     {
@@ -234,6 +237,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             _audioBox.Visible = false;
             _markerBox.Visible = false;
             _multiSelectBox.Visible = false;
+            _pluginPropsBox.Visible = false;
             _emptyLabel.Visible = false;
 
             if (_project is not null && _multiSelection.Count >= 2)
@@ -246,6 +250,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             {
                 _headerLabel.Text = Loc.T("sequencer_inspector.header");
                 _emptyLabel.Visible = true;
+                RefreshPluginPropertiesSection();
                 return;
             }
 
@@ -318,6 +323,8 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
                     _emptyLabel.Visible = true;
                     break;
             }
+
+            RefreshPluginPropertiesSection();
         }
         finally
         {

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Godot;
 using ModularRender.App.Export;
+using ModularRender.App.Plugins;
 using ModularRender.App.Rigging;
 using ModularRender.App.UI;
 using ModularRender.App.Viewport;
@@ -113,6 +114,7 @@ public partial class MainWorkspace : Control
     private ProjectLauncherOverlay? _launcherOverlay;
     private AppSettingsOverlay? _settingsOverlay;
     private ThemeEditorDialog? _themeEditorDialog;
+    private PluginManagerService? _pluginManager;
     private CommandPaletteOverlay? _commandPalette;
     private WindowChromeController? _windowChrome;
     private PanelContainer? _topBar;
@@ -260,6 +262,7 @@ public partial class MainWorkspace : Control
     public override void _ExitTree()
     {
         WorkspaceThemeManager.ThemeChanged -= OnWorkspaceThemeChanged;
+        _pluginManager?.Dispose();
     }
 
     public override void _Notification(int what)

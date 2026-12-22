@@ -36,6 +36,10 @@ public static class AppPaths
 
     public static string GetUserThemesDirectory() => Path.Combine(GetConfigDirectory(), "themes");
 
+    public static string GetUserPluginsDirectory() => Path.Combine(GetConfigDirectory(), "plugins");
+
+    public static string GetPluginTrustFilePath() => GetConfigFilePath("plugin_trust.json");
+
     public static string GetAutoSaveDirectory() => Path.Combine(GetConfigDirectory(), "autosave");
 
     public static string ResolveConfigDirectory(

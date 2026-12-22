@@ -11,7 +11,7 @@
 ## Supported Formats & Standards
 - **Characters & Rigs**: glTF 2.0 (`.glb`/`.gltf`), native Autodesk FBX (`.fbx` via Godot `FbxDocument`/`ufbx`), VRM 0.x & 1.0 (`.vrm` with expressions, MToon, SpringBone), native pure-C# MMD (`.pmx` 2.0/2.1, `.pmd` 1.0), mapped to Godot `SkeletonProfileHumanoid` (53 bones incl. 30-bone fingers/toes + per-character override map).
 - **Motions & Poses**: glTF/FBX clips, pure-C# MMD (`.vmd`/`.vpd`), pure-C# BioVision Hierarchy (`.bvh` — CMU, Bandai Namco, SFU, Mixamo, Blender), and 3D pose JSON (`.mrpose.json`) + optional Python/OpenCV/MediaPipe live webcam/video bridge.
-- **Project & Content Packaging**: `.mrender` (ZIP project archive), `.mrpack`/`.mranim` (ZIP animation/character packs), `.mrprefab.json` (scene/shot/pose prefabs), `.mrbatch.json` (batch render queues), `.mrbackup.json` (auto-save recovery snapshots), `.cube` (1D/3D LUTs), `.hdr`/`.exr` (HDRI skyboxes), `.gdshader` (custom shaders), `.abc`/`.glb` sequences (baked liquid caches).
+- **Project & Content Packaging**: `.mrender` (ZIP project archive), `.mrpack`/`.mranim` (ZIP animation/character packs), `.mrplugin` (ZIP user plugin archive + `plugin.json` manifest with SHA-256 opt-in trust pinning), `.mrprefab.json` (scene/shot/pose prefabs), `.mrbatch.json` (batch render queues), `.mrbackup.json` (auto-save recovery snapshots), `.cube` (1D/3D LUTs), `.hdr`/`.exr` (HDRI skyboxes), `.gdshader` (custom shaders), `.abc`/`.glb` sequences (baked liquid caches).
 
 ## Rendering & Export Backends
 - **Real-Time / Stylized**: Godot 4 Forward+ (Vulkan, default) with optional OpenGL Compatibility (`gl_compatibility` via `override.cfg` + restart); instant runtime switching across Stylized and PBR Lookbook presets.

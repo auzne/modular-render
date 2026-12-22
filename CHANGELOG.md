@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Step 7.8 — User-Created Plugins with Opt-In Trust Model (`PluginModels`, `IModularRenderPlugin`, `PluginTrustStore`, `PluginCatalogManager`, `PluginHostRuntime`, `SceneProject`, `TimelineCommands`, `AppPaths`, `WorkspaceDockHost`, `IGodotPluginUiProvider`, `PluginDeclarativePanelView`, `PluginToolWindow`, `PluginManagerService`, `SequencerInspectorPanel.Plugins`, `PluginTrustReviewDialog`, `AppSettingsOverlay.Plugins`, `MainWorkspace`, `en.json`, `pt-BR.json`, `PluginSystemTests`, `docs/plugins-and-extensions.md`)**:
+  - Added pure-C# plugin framework in `ModularRender.Core/Plugins/` supporting both compiled `.NET` C# assemblies (isolated in collectible `AssemblyLoadContext` instances) and manifest-only declarative JSON plugins (`plugin.json` in `<config>/plugins/` or `.mrplugin`/`.zip` archives with zip-slip protection), plus a built-in **Director Notes** sample plugin generator.
+  - Implemented strict opt-in security (`PluginTrustStore` persisted to `<config>/plugin_trust.json`) with deterministic SHA-256 directory fingerprinting and capability risk classification (`LOW`/`MEDIUM`/`HIGH`): all discovered and installed plugins stay disabled until explicitly reviewed and trusted, and any file change on disk automatically revokes trust and disables the plugin until re-reviewed.
+  - Added backward-compatible `plugin_properties` persistence on `SceneProject` / `SceneProjectSnapshot` (omitted when empty for `v1.x` compatibility, preserved non-destructively when a plugin is unloaded) with reversible `SetPluginPropertyCommand` and `RemovePluginPropertyCommand` Undo/Redo support.
+  - Integrated dynamic plugin dock mounting/unmounting (`WorkspaceDockHost.UnregisterPanel`), theme-aware declarative UI rendering (`PluginDeclarativePanelView`) + optional native Godot `Control` UI (`IGodotPluginUiProvider`), non-blocking floating windows (`PluginToolWindow`), dynamic per-object/project inspector sections (`SequencerInspectorPanel.Plugins`), Command Palette actions & window openers, and a new **Settings → Plugins** manager with **Plugin Trust Review Dialog** (`AppSettingsOverlay.Plugins`, `PluginTrustReviewDialog`).
+  - Added full `en`/`pt-BR` localization parity, creator guide [`docs/plugins-and-extensions.md`](docs/plugins-and-extensions.md), and 6 new xUnit tests (`PluginSystemTests`).
+
 ### Fixed
 - Fixed dark/unreadable text in **Compatibility Map** (`CompatibilityMapPanel`) and **Timeline** (`TimelineSequencerPanel`, `TimelineSequencerPanel.CanvasDraw`) under the **High Contrast** theme by using white `palette.TextPrimary` instead of dark `palette.TextOnAccent` on dark group headers, sub-nodes, timeline clips, fade envelopes, and waveforms.
 

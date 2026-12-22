@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using ModularRender.Core.Interactions;
 using ModularRender.Core.Physics;
+using ModularRender.Core.Plugins;
 using ModularRender.Core.SceneGraph;
 using ModularRender.Core.Shaders;
 
@@ -65,6 +66,9 @@ public sealed record SceneProjectSnapshot
 
     [JsonPropertyName("lights")]
     public IReadOnlyList<SceneLight> Lights { get; init; } = [];
+
+    [JsonPropertyName("plugin_properties")]
+    public IReadOnlyList<PluginPropertyValueEntry>? PluginProperties { get; init; }
 }
 
 /// <summary>
@@ -91,6 +95,7 @@ public sealed class SceneProject
     private readonly List<CustomShaderAttachment> _customShaders = [];
     private readonly List<TimelineMarker> _timelineMarkers = [];
     private readonly List<SceneLight> _lights = [];
+    private readonly List<PluginPropertyValueEntry> _pluginProperties = [];
 
     public SceneProject(string projectId, string name = "Untitled Scene", int frameRate = 30)
     {
@@ -120,6 +125,101 @@ public sealed class SceneProject
     public IReadOnlyList<CustomShaderAttachment> CustomShaders => _customShaders;
     public IReadOnlyList<TimelineMarker> TimelineMarkers => _timelineMarkers;
     public IReadOnlyList<SceneLight> Lights => _lights;
+    public IReadOnlyList<PluginPropertyValueEntry> PluginProperties => _pluginProperties;
+
+    // --- Plugin Custom Inspector Properties ---
+
+    public string? GetPluginProperty(
+        string pluginId,
+        PluginInspectorTargetKind targetKind,
+        string targetId,
+        string propertyId)
+    {
+        if (string.IsNullOrWhiteSpace(pluginId) ||
+            string.IsNullOrWhiteSpace(targetId) ||
+            string.IsNullOrWhiteSpace(propertyId))
+        {
+            return null;
+        }
+
+        for (var i = 0; i < _pluginProperties.Count; i++)
+        {
+            var entry = _pluginProperties[i];
+            if (string.Equals(entry.PluginId, pluginId, StringComparison.Ordinal) &&
+                entry.TargetKind == targetKind &&
+                string.Equals(entry.TargetId, targetId, StringComparison.Ordinal) &&
+                string.Equals(entry.PropertyId, propertyId, StringComparison.Ordinal))
+            {
+                return entry.Value;
+            }
+        }
+
+        return null;
+    }
+
+    public (bool Existed, string? PreviousValue) SetPluginProperty(
+        string pluginId,
+        PluginInspectorTargetKind targetKind,
+        string targetId,
+        string propertyId,
+        string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(pluginId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(propertyId);
+
+        var normalizedValue = value ?? string.Empty;
+        for (var i = 0; i < _pluginProperties.Count; i++)
+        {
+            var entry = _pluginProperties[i];
+            if (string.Equals(entry.PluginId, pluginId, StringComparison.Ordinal) &&
+                entry.TargetKind == targetKind &&
+                string.Equals(entry.TargetId, targetId, StringComparison.Ordinal) &&
+                string.Equals(entry.PropertyId, propertyId, StringComparison.Ordinal))
+            {
+                var prev = entry.Value;
+                _pluginProperties[i] = entry with { Value = normalizedValue };
+                return (true, prev);
+            }
+        }
+
+        _pluginProperties.Add(new PluginPropertyValueEntry
+        {
+            PluginId = pluginId,
+            TargetKind = targetKind,
+            TargetId = targetId,
+            PropertyId = propertyId,
+            Value = normalizedValue
+        });
+        return (false, null);
+    }
+
+    public (bool Existed, string? PreviousValue) RemovePluginProperty(
+        string pluginId,
+        PluginInspectorTargetKind targetKind,
+        string targetId,
+        string propertyId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(pluginId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(propertyId);
+
+        for (var i = 0; i < _pluginProperties.Count; i++)
+        {
+            var entry = _pluginProperties[i];
+            if (string.Equals(entry.PluginId, pluginId, StringComparison.Ordinal) &&
+                entry.TargetKind == targetKind &&
+                string.Equals(entry.TargetId, targetId, StringComparison.Ordinal) &&
+                string.Equals(entry.PropertyId, propertyId, StringComparison.Ordinal))
+            {
+                var prev = entry.Value;
+                _pluginProperties.RemoveAt(i);
+                return (true, prev);
+            }
+        }
+
+        return (false, null);
+    }
 
     public (string PreviousName, int PreviousFrameRate, float? PreviousDurationOverride) SetProjectSettings(
         string name,
@@ -1418,7 +1518,8 @@ public sealed class SceneProject
         SyncGroups = _syncGroups.ToArray(),
         CustomShaders = _customShaders.ToArray(),
         TimelineMarkers = _timelineMarkers.ToArray(),
-        Lights = _lights.ToArray()
+        Lights = _lights.ToArray(),
+        PluginProperties = _pluginProperties.Count > 0 ? _pluginProperties.ToArray() : null
     };
 
     public static SceneProject FromSnapshot(SceneProjectSnapshot snapshot)
@@ -1497,6 +1598,24 @@ public sealed class SceneProject
         {
             foreach (var light in snapshot.Lights)
                 project.AddLight(light);
+        }
+
+        if (snapshot.PluginProperties is { Count: > 0 })
+        {
+            foreach (var prop in snapshot.PluginProperties)
+            {
+                if (!string.IsNullOrWhiteSpace(prop.PluginId) &&
+                    !string.IsNullOrWhiteSpace(prop.TargetId) &&
+                    !string.IsNullOrWhiteSpace(prop.PropertyId))
+                {
+                    project.SetPluginProperty(
+                        prop.PluginId,
+                        prop.TargetKind,
+                        prop.TargetId,
+                        prop.PropertyId,
+                        prop.Value ?? string.Empty);
+                }
+            }
         }
 
         return project;

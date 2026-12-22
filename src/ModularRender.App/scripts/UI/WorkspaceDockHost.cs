@@ -412,6 +412,41 @@ public sealed partial class WorkspaceDockHost : Control
             RebuildLayout(persist: false);
     }
 
+    public bool HasPanel(string panelId) =>
+        !string.IsNullOrWhiteSpace(panelId) && _entriesById.ContainsKey(panelId);
+
+    /// <summary>
+    /// Dynamically unregisters and disposes a previously registered dock panel (e.g., when a plugin is disabled or reloaded).
+    /// </summary>
+    public bool UnregisterPanel(string panelId)
+    {
+        if (string.IsNullOrWhiteSpace(panelId) || !_entriesById.TryGetValue(panelId, out var entry))
+            return false;
+
+        _entriesById.Remove(panelId);
+        _entries.Remove(entry);
+
+        if (entry.Frame is not null && GodotObject.IsInstanceValid(entry.Frame))
+        {
+            if (entry.Frame.GetParent() is Node parent)
+                parent.RemoveChild(entry.Frame);
+            entry.Frame.QueueFree();
+        }
+        else if (GodotObject.IsInstanceValid(entry.Content))
+        {
+            if (entry.Content.GetParent() is Node parent)
+                parent.RemoveChild(entry.Content);
+            entry.Content.QueueFree();
+        }
+
+        entry.Frame = null;
+
+        if (!_suppressRebuild)
+            RebuildLayout(persist: false);
+
+        return true;
+    }
+
     /// <summary>
     /// Updates an optional numeric badge shown on the panel's edge rail tab (e.g., error/unread count).
     /// </summary>

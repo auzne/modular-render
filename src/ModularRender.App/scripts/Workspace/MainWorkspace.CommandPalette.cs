@@ -461,6 +461,7 @@ public partial class MainWorkspace
         var catTheme = Loc.T("palette.cat_theme");
         var catPrefab = Loc.T("palette.cat_prefab");
         var catGraph = Loc.T("palette.cat_graph");
+        var catPlugins = Loc.T("palette.cat_plugins");
 
         // --- File & Export ---
         Add("cmd.file.save", catFile, Loc.T("shortcuts.action_save"), () => _packageController?.QuickSaveOrPrompt(),
@@ -515,6 +516,14 @@ public partial class MainWorkspace
             keywords: "settings preferences vulkan opengl msaa theme autosave", shortcutActionId: ShortcutActionIds.OpenSettings, priority: 26);
         Add("cmd.file.shortcuts_settings", catFile, Loc.T("palette.open_shortcuts_settings"), () => _settingsOverlay?.ShowSettings(AppSettingsOverlay.ShortcutsCategoryIndex),
             keywords: "keyboard shortcuts keymap hotkeys rebind customize", priority: 24);
+        Add("cmd.file.plugins_settings", catPlugins, Loc.T("palette.manage_plugins"), () => _settingsOverlay?.ShowSettings(AppSettingsOverlay.PluginsCategoryIndex),
+            keywords: "plugins extensions addons trust security mrplugin manager", priority: 24);
+        Add("cmd.plugins.reload", catPlugins, Loc.T("palette.reload_plugins"), () =>
+            {
+                _pluginManager?.ReloadPlugins(emitNotifications: true);
+                SetStatus(Loc.T("plugins.status_reloaded"), isError: false);
+            },
+            keywords: "plugins reload refresh extensions", priority: 14);
 
         // --- Packs ---
         Add("cmd.packs.creator", catPacks, Loc.T("shortcuts.action_pack_creator"), () => _packCreatorDialog?.OpenCreator(),
@@ -883,6 +892,46 @@ public partial class MainWorkspace
                 keywords: $"prefab preset template {capturedPrefab.Category} {capturedPrefab.Kind} {string.Join(' ', capturedPrefab.Tags ?? [])}",
                 isEnabled: !_isPlaying,
                 priority: isUser ? 11 : 9);
+        }
+
+        // --- Active User-Created Plugin Actions & Floating Windows ---
+        if (_pluginManager is not null)
+        {
+            foreach (var panel in _pluginManager.GetActivePanels())
+            {
+                if (panel.Definition.Kind != Core.Plugins.PluginPanelKind.FloatingWindow)
+                    continue;
+
+                var capturedPluginId = panel.PluginId;
+                var capturedPanelId = panel.Definition.Id;
+                Add($"cmd.plugin.panel.{panel.FullPanelId}",
+                    catPlugins,
+                    Loc.Format("palette.open_plugin_window", panel.Definition.Title),
+                    () => _pluginManager.OpenPanel(capturedPluginId, capturedPanelId),
+                    subtitle: panel.PluginName,
+                    keywords: $"plugin window panel open {panel.PluginId} {panel.PluginName} {panel.Definition.Title}",
+                    priority: 15);
+            }
+
+            foreach (var action in _pluginManager.GetActiveActions())
+            {
+                var capturedPluginId = action.PluginId;
+                var capturedActionId = action.Definition.Id;
+                var actionCategory = string.IsNullOrWhiteSpace(action.Definition.Category)
+                    ? catPlugins
+                    : $"{catPlugins} · {action.Definition.Category}";
+                var enabled = !action.Definition.RequiresProject || _project is not null;
+                Add($"cmd.plugin.action.{action.FullActionId}",
+                    actionCategory,
+                    action.Definition.Title,
+                    () => _pluginManager.ExecuteAction(capturedPluginId, capturedActionId),
+                    subtitle: string.IsNullOrWhiteSpace(action.Definition.Description)
+                        ? action.PluginName
+                        : $"{action.PluginName} · {action.Definition.Description}",
+                    keywords: $"plugin {action.PluginId} {action.PluginName} {action.Definition.Keywords}",
+                    isEnabled: enabled,
+                    priority: 16);
+            }
         }
 
         return actions;

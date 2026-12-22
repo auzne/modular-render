@@ -70,6 +70,7 @@ public sealed partial class AppSettingsOverlay : Control
     private readonly Button _workspaceTabBtn;
     private readonly Button _exportTabBtn;
     private readonly Button _shortcutsTabBtn;
+    private readonly Button _pluginsTabBtn;
     private readonly Button[] _categoryButtons;
     private readonly string[] _categoryBaseNames;
     private readonly ScrollContainer _rightScroll;
@@ -77,6 +78,7 @@ public sealed partial class AppSettingsOverlay : Control
     private readonly Control _workspacePage;
     private readonly Control _exportPage;
     private readonly Control _shortcutsPage;
+    private readonly Control _pluginsPage;
     private readonly Control[] _pages;
     private readonly PanelContainer _noResultsPanel;
     private readonly Label _noResultsLabel;
@@ -298,21 +300,25 @@ public sealed partial class AppSettingsOverlay : Control
             Loc.T("settings.cat_graphics"),
             Loc.T("settings.cat_workspace"),
             Loc.T("settings.cat_export"),
-            Loc.T("settings.cat_shortcuts")
+            Loc.T("settings.cat_shortcuts"),
+            Loc.T("settings.cat_plugins")
         ];
         _graphicsTabBtn = CreateCategoryButton(_categoryBaseNames[0]);
         _workspaceTabBtn = CreateCategoryButton(_categoryBaseNames[1]);
         _exportTabBtn = CreateCategoryButton(_categoryBaseNames[2]);
         _shortcutsTabBtn = CreateCategoryButton(_categoryBaseNames[3]);
-        _categoryButtons = [_graphicsTabBtn, _workspaceTabBtn, _exportTabBtn, _shortcutsTabBtn];
+        _pluginsTabBtn = CreateCategoryButton(_categoryBaseNames[4]);
+        _categoryButtons = [_graphicsTabBtn, _workspaceTabBtn, _exportTabBtn, _shortcutsTabBtn, _pluginsTabBtn];
         _graphicsTabBtn.Pressed += () => OnCategoryTabClicked(0);
         _workspaceTabBtn.Pressed += () => OnCategoryTabClicked(1);
         _exportTabBtn.Pressed += () => OnCategoryTabClicked(2);
         _shortcutsTabBtn.Pressed += () => OnCategoryTabClicked(ShortcutsCategoryIndex);
+        _pluginsTabBtn.Pressed += () => OnCategoryTabClicked(PluginsCategoryIndex);
         sidebarVBox.AddChild(_graphicsTabBtn);
         sidebarVBox.AddChild(_workspaceTabBtn);
         sidebarVBox.AddChild(_exportTabBtn);
         sidebarVBox.AddChild(_shortcutsTabBtn);
+        sidebarVBox.AddChild(_pluginsTabBtn);
 
         sidebarVBox.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
 
@@ -955,7 +961,8 @@ public sealed partial class AppSettingsOverlay : Control
             "default export output folder directory path");
 
         _shortcutsPage = BuildShortcutsPage(pagesHost);
-        _pages = [_graphicsPage, _workspacePage, _exportPage, _shortcutsPage];
+        _pluginsPage = BuildPluginsPage(pagesHost);
+        _pages = [_graphicsPage, _workspacePage, _exportPage, _shortcutsPage, _pluginsPage];
 
         // Empty-search-result card
         _noResultsPanel = new PanelContainer
@@ -1088,6 +1095,7 @@ public sealed partial class AppSettingsOverlay : Control
         _resizeGrip.QueueRedraw();
 
         UpdateToolStatusLabels();
+        RefreshPluginsPage();
     }
 
     private void UpdateToolStatusLabels()
@@ -1129,6 +1137,7 @@ public sealed partial class AppSettingsOverlay : Control
         ApplySearchFilter();
         _rightScroll.ScrollVertical = 0;
         SyncUiFromSettings(_store.Current);
+        RefreshPluginsPage();
         TriggerHardwareProbe(_store.Current.FfmpegExecutablePath);
         Visible = true;
         if (!_hasPositionedCard)

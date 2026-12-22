@@ -3,13 +3,12 @@
 ## Current Stage
 **Phase 7 In Progress (`v1.7.0`)**:
 - **`[Unreleased]`**:
-  - **Step 7.5**: GitHub Wiki & creator documentation in `docs/` with automated GitHub Actions sync workflow.
-  - **Step 7.6**: User-defined JSON themes (`*.mrtheme.json` in `<config>/themes/`), pure-C# `WorkspaceThemeTokenCatalog` (116 tokens + WCAG contrast helpers) & `UserThemeLibrary`, built-in WCAG AAA **High Contrast** (`high-contrast`) preset, non-blocking **Live Theme Editor** (`ThemeEditorDialog`) with real-time preview, Settings/Command Palette integration, `en`/`pt-BR` parity, and `ThemeLibraryTests`.
-  - **Step 7.7**: Native C++20 GDExtension modules (`src/native/` CMake + Godot 4.8 `gdextension_interface.h` C ABI + `modular_render_native.gdextension`) delivering a deterministic 3D WCSPH liquid solver (`SphLiquidVolume` + `SphLiquidStageNode` + managed C# fallback), optional in-process `libav` video encoder (`LibavNativeVideoEncoder` with automatic FFmpeg CLI fallback), CI/CD builds (`ci.yml`/`cd.yml`), `en`/`pt-BR` parity, and `NativeModulesTests`.
-- For all released versions (`v0.1.0`–`v1.6.0`), see [`CHANGELOG.md`](../CHANGELOG.md).
+  - **Step 7.8**: User-created plugin system (`ModularRender.Core/Plugins/` + `ModularRender.App/scripts/Plugins/`) with strict opt-in SHA-256 fingerprint trust pinning (`plugin_trust.json`), compiled C# (`AssemblyLoadContext`) & declarative JSON manifest plugins, `.mrplugin` archive install, dynamic dock panels & floating windows (`PluginDeclarativePanelView` + optional `IGodotPluginUiProvider`), backward-compatible `plugin_properties` on `SceneProject` with Undo/Redo (`SetPluginPropertyCommand`/`RemovePluginPropertyCommand`), Command Palette actions, **Settings → Plugins** + **Plugin Trust Review Dialog**, `en`/`pt-BR` parity, `docs/plugins-and-extensions.md`, and `PluginSystemTests`.
+  - High-Contrast theme legibility fix in Compatibility Map and Timeline.
+- For all released versions (`v0.1.0`–`v1.7.0`), see [`CHANGELOG.md`](../CHANGELOG.md).
 
 ## Active Focus / Next Up
-- Ready to test User-Defined Themes & Native C++ GDExtension modules in Godot, cut the next minor release via `./tools/bump_version.py minor` when ready, or proceed to the next backlog item (e.g., User-Created Plugins or AI Toolkit / MCP Server) in [`.memory-bank/roadmap.md`](roadmap.md).
+- Ready to test User-Created Plugins (Step 7.8) in Godot, proceed to **Step 7.9 — AI Toolkit / MCP Server (`ModularRender.Mcp`)** in [`.memory-bank/roadmap.md`](roadmap.md), or cut the next minor release via `./tools/bump_version.py minor`.
 
 ## Working Notes & Non-Obvious Constraints
 - **Build & Test**: `dotnet build ModularRender.sln` builds `ModularRender.Core`, `ModularRender.Core.Tests`, and `ModularRender.App` cleanly (0 warnings/errors). `dotnet test` enforces 100% `en.json` ↔ `pt-BR.json` localization key & format-placeholder parity (`LocalizationCatalogTests`) and bans `Loc.FormatFallback`.

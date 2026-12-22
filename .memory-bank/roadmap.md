@@ -52,9 +52,9 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 - [x] **Step 7.3 — Multi-Object Selection & Batch Updates** → [`v1.6.0`](../CHANGELOG.md#160---2026-12-21)
 - [x] **Step 7.4 — Directional Locomotion / Animation Travel Direction (Up / Down / Slopes)** → [`v1.6.0`](../CHANGELOG.md#160---2026-12-21)
 - [x] **Step 7.5 — GitHub Wiki & Creator Documentation (`docs/` + Wiki Sync Workflow)**
-- [x] **Step 7.6 — User-Created Themes & High-Contrast Preset** → [`[Unreleased]`](../CHANGELOG.md#unreleased)
-- [x] **Step 7.7 — Native C++20 GDExtension Modules (SPH Liquid Solver & Native `libav` Video Encoder)** → [`[Unreleased]`](../CHANGELOG.md#unreleased)
-- [ ] **Step 7.8 — User-Created Plugins (Opt-In Trust Model)**: Extensible plugin system allowing user-authored plugins to add custom windows/docks, inspector properties, and actions/functions, kept disabled by default until the user explicitly reviews and trusts each plugin to enable it.
+- [x] **Step 7.6 — User-Created Themes & High-Contrast Preset** → [`v1.7.0`](../CHANGELOG.md#170---2026-12-22)
+- [x] **Step 7.7 — Native C++20 GDExtension Modules (SPH Liquid Solver & Native `libav` Video Encoder)** → [`v1.7.0`](../CHANGELOG.md#170---2026-12-22)
+- [x] **Step 7.8 — User-Created Plugins (Opt-In Trust Model)** → [`[Unreleased]`](../CHANGELOG.md#unreleased)
 - [ ] **Step 7.9 — AI Toolkit / MCP Server (`ModularRender.Mcp`)**: Model Context Protocol server & CLI/SDK built on `ModularRender.Core` so AI agents can inspect packs, author/edit `.mrender` scenes, run `TimelineCompiler` diagnostics, and invoke headless `--render` / `--export-3d`.
 
 ## Backlog / Future Ideas
