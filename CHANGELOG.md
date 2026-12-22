@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Step 7.2 — Viewport Right-Click Object Creation at Cursor (`ViewportPlacementSolver`, `OrbitCameraRig`, `MainWorkspace.ViewportContextMenu`, `MainWorkspace.AssetLibraries`, `MainWorkspace.Initialization`, `en.json`, `pt-BR.json`, `ViewportPlacementSolverTests`)**:
+  - Added pure-C# `ViewportPlacementSolver` (ray-to-ground intersection with horizon/far-ray fallback, facing-camera yaw calculation, and elevated light/particle height resolution) backed by 4 new unit tests (`ViewportPlacementSolverTests`).
+  - Upgraded `OrbitCameraRig` with click-vs-drag right-mouse detection (`5px` threshold) so right-dragging continues orbiting/panning seamlessly without breaking camera follow on bare right-clicks, while a clean right-click in the 3D viewport shows a theme-colored 3D cursor placement reticle and opens a **Create at Cursor** context menu.
+  - Wired submenus to spawn built-in & loaded pack characters, remembered imported characters/props/sceneries, built-in & deformable props, liquid surfaces, 5 Particle/VFX presets, and Point/Spot/Area lights directly at the clicked 3D location (plus **Import Custom Character / Prop / Liquid Cache / Scenery Here...** placing newly imported models at the cursor), fully undoable and playback-lock guarded.
+
 ### Changed
 - **Step 7.1 — Compact Style/Lookbook Menu & Playback Switching Lock (`MainWorkspace`, `MainWorkspace.Initialization`, `MainWorkspace.ProjectAndPlayback`, `MainWorkspace.CommandPalette`, `en.json`, `pt-BR.json`)**:
   - Replaced the wide top-bar row of Lookbook/style mode buttons (`Mode: PBR -> Stylized` + 5 preset toggle buttons) with a single compact **Lookbook** dropdown menu (`Lookbook: <Active Style>`, collapsing to `Lookbook` on narrow widths) at all window widths to free top-bar toolbar space, displaying the active style, checked presets, and the bound `Flip Render Tier` shortcut hint.

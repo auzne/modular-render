@@ -108,6 +108,7 @@ public partial class MainWorkspace : Control
     private AppSettingsStore? _appSettingsStore;
     private KeyboardShortcutMap _shortcuts = KeyboardShortcutMap.Default;
     private SubViewport? _sceneViewport;
+    private SubViewportContainer? _viewportContainer;
     private ProjectLauncherOverlay? _launcherOverlay;
     private AppSettingsOverlay? _settingsOverlay;
     private CommandPaletteOverlay? _commandPalette;

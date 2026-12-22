@@ -19,9 +19,13 @@ public sealed class OrbitCameraRig
     private float _orbitSensitivity = 1.0f;
     private bool _dragging;
     private bool _panning;
+    private bool _rmbPressPending;
+    private bool _rmbMovedBeyondThreshold;
+    private Vector2 _rmbPressPosition;
 
     private const float MinOrbitDistance = 0.25f;
     private const float MaxOrbitDistance = 300.0f;
+    private const float RmbDragThresholdPx = 5.0f;
 
     public OrbitCameraRig(Camera3D camera)
     {
@@ -32,6 +36,12 @@ public sealed class OrbitCameraRig
     }
 
     public event Action? ManualInteractionStarted;
+
+    /// <summary>
+    /// Fired when the user performs a clean right-click (press + release without orbiting/dragging)
+    /// inside the 3D viewport, passing the local viewport cursor coordinates.
+    /// </summary>
+    public event Action<Vector2>? RightClicked;
 
     public Camera3D Camera => _camera;
 
@@ -57,6 +67,8 @@ public sealed class OrbitCameraRig
     {
         _dragging = false;
         _panning = false;
+        _rmbPressPending = false;
+        _rmbMovedBeyondThreshold = false;
         _target = focusTarget ?? new Vector3(0f, 1.0f, 0f);
         _yawRadians = 0.25f;
         _pitchRadians = 0.22f;
@@ -119,7 +131,17 @@ public sealed class OrbitCameraRig
                 HandleMouseButton(mouseButton);
                 break;
 
-            case InputEventMouseMotion mouseMotion when _dragging:
+            case InputEventMouseMotion mouseMotion when _dragging || _rmbPressPending:
+                if (!_dragging && _rmbPressPending)
+                {
+                    if (mouseMotion.Position.DistanceTo(_rmbPressPosition) < RmbDragThresholdPx)
+                        return;
+
+                    _rmbMovedBeyondThreshold = true;
+                    _dragging = true;
+                    ManualInteractionStarted?.Invoke();
+                }
+
                 HandleMouseMotion(mouseMotion);
                 break;
 
@@ -139,13 +161,38 @@ public sealed class OrbitCameraRig
 
     private void HandleMouseButton(InputEventMouseButton mouseButton)
     {
-        if (mouseButton.ButtonIndex is MouseButton.Right or MouseButton.Middle)
+        if (mouseButton.ButtonIndex == MouseButton.Middle)
         {
             if (mouseButton.Pressed && !_dragging)
                 ManualInteractionStarted?.Invoke();
 
             _dragging = mouseButton.Pressed;
             _panning = mouseButton.ShiftPressed;
+            return;
+        }
+
+        if (mouseButton.ButtonIndex == MouseButton.Right)
+        {
+            if (mouseButton.Pressed)
+            {
+                _rmbPressPending = true;
+                _rmbMovedBeyondThreshold = false;
+                _rmbPressPosition = mouseButton.Position;
+                _panning = mouseButton.ShiftPressed;
+                _dragging = false;
+            }
+            else
+            {
+                var wasCleanClick = _rmbPressPending && !_rmbMovedBeyondThreshold;
+                _rmbPressPending = false;
+                _rmbMovedBeyondThreshold = false;
+                _dragging = false;
+                _panning = false;
+
+                if (wasCleanClick)
+                    RightClicked?.Invoke(mouseButton.Position);
+            }
+
             return;
         }
 

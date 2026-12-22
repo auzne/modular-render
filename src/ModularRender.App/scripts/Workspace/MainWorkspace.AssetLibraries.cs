@@ -92,6 +92,12 @@ public partial class MainWorkspace
     }
 
     private void SpawnImportedCharacterTrack(CharacterImportDialog.ImportedCharacterSpec spec)
+        => SpawnImportedCharacterTrack(spec, positionOverride: null, yawOverrideDegrees: null);
+
+    private void SpawnImportedCharacterTrack(
+        CharacterImportDialog.ImportedCharacterSpec spec,
+        SceneVec3? positionOverride,
+        float? yawOverrideDegrees)
     {
         if (RejectEditWhilePlaying())
             return;
@@ -101,11 +107,12 @@ public partial class MainWorkspace
         var trackId = $"char_actor_{idx}";
         var graphId = $"graph_actor_{idx}";
 
+        var pending = positionOverride is null ? ConsumePendingViewportSpawn() : null;
         var existingCount = _project.CharacterTracks.Count;
         var side = existingCount % 2 == 0 ? -1f : 1f;
         var ring = (existingCount + 1) / 2;
-        var pos = new SceneVec3(side * 1.15f * ring, 0f, -0.4f * ring);
-        var yaw = side < 0f ? 20f : -20f;
+        var pos = positionOverride ?? pending?.GroundPosition ?? new SceneVec3(side * 1.15f * ring, 0f, -0.4f * ring);
+        var yaw = yawOverrideDegrees ?? pending?.FacingCameraYawDegrees ?? (side < 0f ? 20f : -20f);
         var tint = CharacterAccentPalette[existingCount % CharacterAccentPalette.Length];
 
         var newGraph = new SceneFlowGraph(graphId);
@@ -135,10 +142,14 @@ public partial class MainWorkspace
 
         _activeCharacterTrackId = trackId;
         _commandHistory.Execute(new AddCharacterTrackCommand(_project, newTrack, newGraph), allowMerge: false);
+        _sequencerPanel?.SelectItem(new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: trackId));
         SetStatus(Loc.Format("workspace.imported_char", spec.DisplayName, Path.GetFileName(spec.FilePath)), isError: false);
     }
 
     private void AddScenePropFromBrowser(ScenePropKind kind)
+        => AddScenePropFromBrowser(kind, positionOverride: null, yawOverrideDegrees: null);
+
+    private void AddScenePropFromBrowser(ScenePropKind kind, SceneVec3? positionOverride, float? yawOverrideDegrees)
     {
         if (RejectEditWhilePlaying())
             return;
@@ -149,16 +160,25 @@ public partial class MainWorkspace
             propId = $"prop_{kind.ToString().ToLowerInvariant()}_{++propIdx}";
 
         var offsetX = (propIdx - 1) * 0.9f;
+        var pos = positionOverride ?? new SceneVec3(offsetX, 0f, 1.5f);
+        var yaw = yawOverrideDegrees ?? 180f;
         var prop = SceneProp.CreatePreset(
             propId,
             kind,
-            new SceneTransform(new SceneVec3(offsetX, 0f, 1.5f), yawDegrees: 180f, scale: 1.0f));
+            new SceneTransform(pos, yawDegrees: yaw, scale: 1.0f));
         _commandHistory.Execute(new AddScenePropCommand(_project, prop), allowMerge: false);
         _sequencerPanel?.SelectItem(new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: propId));
+        if (positionOverride is not null)
+            SetStatus(Loc.Format("viewport_ctx.created_at", prop.DisplayName, pos.X, pos.Y, pos.Z), isError: false);
     }
 
-    private void PromptImportCustomProp()
+    private void PromptImportCustomProp() => PromptImportCustomProp(preservePendingViewportSpawn: false);
+
+    private void PromptImportCustomProp(bool preservePendingViewportSpawn)
     {
+        if (!preservePendingViewportSpawn)
+            _pendingViewportSpawn = null;
+
         if (_propFileDialog is null)
         {
             _propFileDialog = new FileDialog
@@ -173,6 +193,7 @@ public partial class MainWorkspace
                 Size = new Vector2I(760, 500)
             };
             _propFileDialog.FileSelected += ImportCustomPropFromFile;
+            _propFileDialog.Canceled += () => _pendingViewportSpawn = null;
             AddChild(_propFileDialog);
         }
         else
@@ -212,7 +233,12 @@ public partial class MainWorkspace
         SpawnCustomMeshProp(record.FilePath, record.DisplayName, record.Scale);
     }
 
-    private void SpawnCustomMeshProp(string filePath, string displayName, float scale)
+    private void SpawnCustomMeshProp(
+        string filePath,
+        string displayName,
+        float scale,
+        SceneVec3? positionOverride = null,
+        float? yawOverrideDegrees = null)
     {
         if (RejectEditWhilePlaying())
             return;
@@ -222,11 +248,14 @@ public partial class MainWorkspace
         while (_project.TryGetProp(propId) is not null)
             propId = $"prop_{++idx}";
 
+        var pending = positionOverride is null ? ConsumePendingViewportSpawn() : null;
         var offsetX = (_project.Props.Count % 2 == 0 ? 1f : -1f) * (0.9f + (_project.Props.Count / 2) * 0.8f);
+        var pos = positionOverride ?? pending?.GroundPosition ?? new SceneVec3(offsetX, 0f, 1.2f);
+        var yaw = yawOverrideDegrees ?? pending?.FacingCameraYawDegrees ?? 0f;
         var prop = SceneProp.CreatePreset(
             propId,
             ScenePropKind.CustomMesh,
-            new SceneTransform(new SceneVec3(offsetX, 0f, 1.2f), yawDegrees: 0f, scale: Math.Clamp(scale, 0.05f, 100f)),
+            new SceneTransform(pos, yawDegrees: yaw, scale: Math.Clamp(scale, 0.05f, 100f)),
             displayName) with
         {
             CustomAssetPath = Path.GetFullPath(filePath)
@@ -237,10 +266,15 @@ public partial class MainWorkspace
         SetStatus(Loc.Format("workspace.imported_prop", displayName, Path.GetFileName(filePath)), isError: false);
     }
 
-    private void PromptImportLiquidCache()
+    private void PromptImportLiquidCache() => PromptImportLiquidCache(preservePendingViewportSpawn: false);
+
+    private void PromptImportLiquidCache(bool preservePendingViewportSpawn)
     {
         if (RejectEditWhilePlaying())
             return;
+
+        if (!preservePendingViewportSpawn)
+            _pendingViewportSpawn = null;
 
         _pendingReplaceLiquidCachePropId = null;
         OpenLiquidCacheFileDialog();
@@ -271,6 +305,7 @@ public partial class MainWorkspace
                 Size = new Vector2I(760, 500)
             };
             _liquidCacheFileDialog.FileSelected += ImportOrReplaceLiquidCacheFromFile;
+            _liquidCacheFileDialog.Canceled += () => _pendingViewportSpawn = null;
             AddChild(_liquidCacheFileDialog);
         }
         else
@@ -315,10 +350,12 @@ public partial class MainWorkspace
         while (_project.TryGetProp(propId) is not null)
             propId = $"prop_liquid_cache_{++idx}";
 
+        var pending = ConsumePendingViewportSpawn();
+        var pos = pending?.GroundPosition ?? new SceneVec3(0f, 0f, 0f);
         var prop = SceneProp.CreateLiquidCache(
             propId,
             fullPath,
-            new SceneTransform(new SceneVec3(0f, 0f, 0f), yawDegrees: 0f, scale: 1.0f));
+            new SceneTransform(pos, yawDegrees: 0f, scale: 1.0f));
 
         _commandHistory.Execute(new AddScenePropCommand(_project, prop), allowMerge: false);
         _sequencerPanel?.SelectItem(new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: propId));
@@ -440,8 +477,13 @@ public partial class MainWorkspace
         }
     }
 
-    private void PromptImportScenery()
+    private void PromptImportScenery() => PromptImportScenery(preservePendingViewportSpawn: false);
+
+    private void PromptImportScenery(bool preservePendingViewportSpawn)
     {
+        if (!preservePendingViewportSpawn)
+            _pendingViewportSpawn = null;
+
         if (_sceneryFileDialog is null)
         {
             _sceneryFileDialog = new FileDialog
@@ -456,6 +498,7 @@ public partial class MainWorkspace
                 Size = new Vector2I(760, 500)
             };
             _sceneryFileDialog.FileSelected += ImportSceneryFromFile;
+            _sceneryFileDialog.Canceled += () => _pendingViewportSpawn = null;
             AddChild(_sceneryFileDialog);
         }
         else
@@ -467,6 +510,9 @@ public partial class MainWorkspace
     }
 
     private void ImportSceneryFromFile(string filePath)
+        => ImportSceneryFromFile(filePath, positionOverride: null);
+
+    private void ImportSceneryFromFile(string filePath, SceneVec3? positionOverride)
     {
         if (RejectEditWhilePlaying())
             return;
@@ -489,12 +535,18 @@ public partial class MainWorkspace
         var fullPath = Path.GetFullPath(filePath);
         _userPropLibrary?.Upsert(fullPath, displayName, ImportedPropRole.Scenery);
 
+        var pending = positionOverride is null ? ConsumePendingViewportSpawn() : null;
+        var pos = positionOverride ?? pending?.GroundPosition;
+        var transform = pos is SceneVec3 p
+            ? new SceneTransform(p, yawDegrees: 0f, scale: 1.0f)
+            : SceneTransform.Identity;
+
         var scenery = new SceneScenery
         {
             SceneryId = sceneryId,
             DisplayName = displayName,
             AssetPath = fullPath,
-            Transform = SceneTransform.Identity,
+            Transform = transform,
             Visible = true,
             HideReferenceFloor = true
         };
@@ -505,7 +557,10 @@ public partial class MainWorkspace
         SetStatus(Loc.Format("workspace.imported_scenery", displayName, Path.GetFileName(filePath)), isError: false);
     }
 
-    private void SpawnNewCharacterTrack(PackCharacterAsset? characterAsset = null)
+    private void SpawnNewCharacterTrack(
+        PackCharacterAsset? characterAsset = null,
+        SceneVec3? positionOverride = null,
+        float? yawOverrideDegrees = null)
     {
         if (RejectEditWhilePlaying())
             return;
@@ -514,12 +569,12 @@ public partial class MainWorkspace
         var trackId = $"char_actor_{idx}";
         var graphId = $"graph_actor_{idx}";
 
-        // Place new actors in an alternating studio arc so they never overlap existing characters.
+        // Place new actors in an alternating studio arc unless spawned at a 3D viewport cursor position.
         var existingCount = _project.CharacterTracks.Count;
         var side = existingCount % 2 == 0 ? -1f : 1f;
         var ring = (existingCount + 1) / 2;
-        var pos = new SceneVec3(side * 1.15f * ring, 0f, -0.4f * ring);
-        var yaw = side < 0f ? 20f : -20f;
+        var pos = positionOverride ?? new SceneVec3(side * 1.15f * ring, 0f, -0.4f * ring);
+        var yaw = yawOverrideDegrees ?? (side < 0f ? 20f : -20f);
         var tint = CharacterAccentPalette[existingCount % CharacterAccentPalette.Length];
 
         var newGraph = new SceneFlowGraph(graphId);
@@ -558,6 +613,9 @@ public partial class MainWorkspace
 
         _activeCharacterTrackId = trackId;
         _commandHistory.Execute(new AddCharacterTrackCommand(_project, newTrack, newGraph), allowMerge: false);
+        _sequencerPanel?.SelectItem(new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: trackId));
+        if (positionOverride is not null)
+            SetStatus(Loc.Format("viewport_ctx.created_at", newTrack.DisplayName, pos.X, pos.Y, pos.Z), isError: false);
     }
 
     // -------------------------------------------------------------------------

@@ -489,7 +489,11 @@ public partial class MainWorkspace
             keywords: "batch multi shot queue render mrbatch", shortcutActionId: ShortcutActionIds.BatchRenderQueue, priority: 24);
         Add("cmd.file.export_3d", catFile, Loc.T("shortcuts.action_export_3d"), () => _export3DDialog?.OpenWithTimeline(_compiledTimeline),
             keywords: "export 3d scene glb gltf usda usdz fbx", shortcutActionId: ShortcutActionIds.Export3DScene, priority: 24);
-        Add("cmd.file.import_character", catFile, Loc.T("menu.file.import_character"), () => _characterImportDialog?.OpenDialog(),
+        Add("cmd.file.import_character", catFile, Loc.T("menu.file.import_character"), () =>
+        {
+            _pendingViewportSpawn = null;
+            _characterImportDialog?.OpenDialog();
+        },
             keywords: "import character glb gltf vrm fbx pmx pmd mmd", priority: 16);
         Add("cmd.file.import_prop", catFile, Loc.T("menu.file.import_prop"), PromptImportCustomProp,
             keywords: "import custom prop object furniture glb fbx", priority: 14);

@@ -2180,6 +2180,18 @@
       "progress_webcam": "Recorded {0} pose frames ({1}s) — press SPACE or Q in preview to finish...",
       "status_failed": "Capture failed: {0}",
       "status_done": "Saved {0} frames to {1}."
+    },
+    "viewport_ctx": {
+      "header": "Create at Cursor ({0}, {1}, {2})",
+      "add_character": "Add Character",
+      "add_prop": "Add Prop",
+      "add_vfx": "Add Particle / VFX",
+      "add_light": "Add Light",
+      "add_scenery": "Add Scenery",
+      "import_character_here": "Import Custom Character Here...",
+      "import_prop_here": "Import Custom Prop Here...",
+      "import_scenery_here": "Import Scenery Model Here...",
+      "created_at": "Created {0} at ({1:0.00}, {2:0.00}, {3:0.00})."
     }
   }
 }

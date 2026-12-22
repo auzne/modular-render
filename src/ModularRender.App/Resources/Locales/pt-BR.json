@@ -2180,6 +2180,18 @@
       "progress_webcam": "Gravados {0} quadros de pose ({1}s) — pressione ESPAÇO ou Q na prévia para encerrar...",
       "status_failed": "Falha na captura: {0}",
       "status_done": "Salvos {0} quadros em {1}."
+    },
+    "viewport_ctx": {
+      "header": "Criar no Cursor ({0}, {1}, {2})",
+      "add_character": "Adicionar Personagem",
+      "add_prop": "Adicionar Objeto",
+      "add_vfx": "Adicionar Partícula / VFX",
+      "add_light": "Adicionar Luz",
+      "add_scenery": "Adicionar Cenário",
+      "import_character_here": "Importar Personagem Personalizado Aqui...",
+      "import_prop_here": "Importar Objeto Personalizado Aqui...",
+      "import_scenery_here": "Importar Modelo de Cenário Aqui...",
+      "created_at": "Criado {0} em ({1:0.00}, {2:0.00}, {3:0.00})."
     }
   }
 }

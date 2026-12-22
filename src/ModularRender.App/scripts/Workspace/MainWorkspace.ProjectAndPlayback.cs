@@ -1045,7 +1045,10 @@ public partial class MainWorkspace
     private void SyncPlaybackLockState()
     {
         if (_isPlaying)
+        {
             _viewportTransform?.CancelTransform();
+            HideViewportCreateMenuAndMarker();
+        }
 
         _graphController?.SetPlaybackEditLocked(_isPlaying);
         _sequencerPanel?.SetPlaybackEditLocked(_isPlaying);

@@ -57,6 +57,8 @@ public partial class MainWorkspace
                 _sequencerPanel?.SetCameraFollowToggleVisual(false);
             }
         };
+        _orbitCamera.RightClicked += OnViewportRightClicked;
+        InitializeViewportContextMenu(viewportContainer, sceneViewport);
 
         viewportContainer.FocusMode = FocusModeEnum.Click;
         viewportContainer.GuiInput += @event =>
@@ -455,7 +457,11 @@ public partial class MainWorkspace
         _assetBrowserPanel.RenameImportedCharacterRequested += PromptRenameImportedCharacter;
         _assetBrowserPanel.LocateImportedCharacterRequested += PromptLocateImportedCharacter;
         _assetBrowserPanel.RemoveImportedCharacterRequested += RemoveImportedCharacterFromLibrary;
-        _assetBrowserPanel.ImportCharacterModelRequested += () => _characterImportDialog?.OpenDialog();
+        _assetBrowserPanel.ImportCharacterModelRequested += () =>
+        {
+            _pendingViewportSpawn = null;
+            _characterImportDialog?.OpenDialog();
+        };
         _assetBrowserPanel.ImportCharacterFolderRequested += () => PromptImportDirectory(DirectoryImportScope.Characters);
         _assetBrowserPanel.AddPropRequested += AddScenePropFromBrowser;
         _assetBrowserPanel.AddParticleEmitterRequested += preset =>
@@ -518,6 +524,7 @@ public partial class MainWorkspace
         _characterImportDialog.ImportToLibraryRequested += SaveImportedCharacterToLibrary;
         _characterImportDialog.ApplyToActiveRequested += ApplyImportedCharacterToActiveTrack;
         _characterImportDialog.SpawnNewCharacterRequested += SpawnImportedCharacterTrack;
+        _characterImportDialog.CloseRequested += () => _pendingViewportSpawn = null;
         AddChild(_characterImportDialog);
 
         _boneRemapperDialog = new BoneRemapperDialog(_rigAdapter);
@@ -998,6 +1005,7 @@ public partial class MainWorkspace
                     PromptImportScenery();
                     break;
                 case 10:
+                    _pendingViewportSpawn = null;
                     _characterImportDialog?.OpenDialog();
                     break;
                 case 11:
@@ -1569,6 +1577,7 @@ public partial class MainWorkspace
 
         _viewportTransform?.RefreshTheme(palette);
         _pathSplineViewport?.RefreshTheme(palette);
+        RefreshViewportPlacementMarkerTheme(palette);
         _graphController?.RefreshTheme();
         RefreshViewMenuItems();
     }
