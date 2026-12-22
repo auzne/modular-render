@@ -55,7 +55,7 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 - [x] **Step 7.6 — User-Created Themes & High-Contrast Preset** → [`v1.7.0`](../CHANGELOG.md#170---2026-12-22)
 - [x] **Step 7.7 — Native C++20 GDExtension Modules (SPH Liquid Solver & Native `libav` Video Encoder)** → [`v1.7.0`](../CHANGELOG.md#170---2026-12-22)
 - [x] **Step 7.8 — User-Created Plugins (Opt-In Trust Model)** → [`[Unreleased]`](../CHANGELOG.md#unreleased)
-- [ ] **Step 7.9 — AI Toolkit / MCP Server (`ModularRender.Mcp`)**: Model Context Protocol server & CLI/SDK built on `ModularRender.Core` so AI agents can inspect packs, author/edit `.mrender` scenes, run `TimelineCompiler` diagnostics, and invoke headless `--render` / `--export-3d`.
+- [x] **Step 7.9 — AI Toolkit / MCP Server (`ModularRender.Mcp`)** → [`[Unreleased]`](../CHANGELOG.md#unreleased)
 
 ## Backlog / Future Ideas
 - **Community Pack Marketplace / Repository**: Pack discovery, versioning, and checksum verification.

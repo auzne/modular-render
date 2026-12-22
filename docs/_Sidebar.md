@@ -16,6 +16,7 @@
 - [Exporting, CLI & Packaging](export-and-packaging.md)
 - [Shortcuts & Settings](shortcuts-and-settings.md)
 - [Plugins & Extensions](plugins-and-extensions.md)
+- [AI Toolkit & MCP Server](ai-toolkit-and-mcp.md)
 - [Troubleshooting & FAQ](troubleshooting-and-faq.md)
 
 #### Repository

@@ -18,7 +18,7 @@
 - **Video & Image Export**: Parallel `PNG`/`EXR` via Godot `Image` + `AsyncFrameExportQueue<T>`; `MP4`/`WebM`/`MKV` via `IVideoEncoder` supporting direct in-process C++ `libav` (`LibavNativeVideoEncoder` for software video exports when linked) and **FFmpeg CLI** piping (`FfmpegCliVideoEncoder`) with 1-frame probed GPU hardware encoders (`NVENC`, `VA-API`, `AMF`, `QSV`, `VideoToolbox`) + software fallback.
 - **3D Scene Export**: Native `.glb`/`.gltf` (`GltfDocument`), pure-C# OpenUSD `.usda`/`.usdz`, pure-C# Binary FBX 7.4, optional headless Blender CLI conversion, and `*.mrscene.json` sidecar manifests.
 - **Offline Path-Tracing**: Headless **Blender Cycles** bridge (`BlenderCyclesBridge` + `OfflineCyclesRenderer`) consuming exported `.glb` + `*.mrscene.json` with GPU auto-probing (OptiX/CUDA/HIP/oneAPI/Metal + CPU fallback), OIDN/OptiX denoising, AgX/Filmic color management, and FFmpeg video assembly.
-- **Headless CLI**: `--render`, `--render --engine cycles`, `--render-batch`, `--export-3d`.
+- **Headless CLI & AI Automation**: `--render`, `--render --engine cycles`, `--render-batch`, `--export-3d`, plus `modular-render-mcp` (`src/ModularRender.Mcp/`) providing a zero-dependency MCP JSON-RPC 2.0 `stdio` server and scriptable JSON CLI built on `ModularRender.Core`.
 
 ## Verified Dev Toolchain
 - `godot-mono` `4.8` (`Godot.NET.Sdk 4.8.0`), `.NET SDK 11.0.x`, `g++`, `make`/`scons`/`cmake`, `ffmpeg`, `python3`, `git`.

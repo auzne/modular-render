@@ -19,6 +19,7 @@ Create scenes, chain modular animations, direct cameras, simulate deterministic 
 | Render videos, Blender Cycles, 3D scene exports, batch queues, or CLI jobs | [Exporting, CLI Rendering & Packaging](export-and-packaging.md) |
 | Look up shortcuts, preferences, localization, and config paths | [Keyboard Shortcuts & Settings](shortcuts-and-settings.md) |
 | Install, review, trust, or author custom plugins and extensions | [Plugins & Extensions](plugins-and-extensions.md) |
+| Connect AI agents or scripts via the MCP server & CLI (`ModularRender.Mcp`) | [AI Toolkit & MCP Server](ai-toolkit-and-mcp.md) |
 | Fix common problems or check licensing and compatibility answers | [Troubleshooting & FAQ](troubleshooting-and-faq.md) |
 
 ---

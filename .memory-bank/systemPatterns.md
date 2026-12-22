@@ -16,8 +16,9 @@ modular-render/
 ├── Directory.Build.props         # Shared version & C# build settings
 ├── src/
 │   ├── ModularRender.Core/       # Pure C# (.NET 11) domain library (zero Godot refs)
-│   ├── ModularRender.Core.Tests/ # xUnit suite (domain, parsers, solvers, packaging, locale parity)
+│   ├── ModularRender.Core.Tests/ # xUnit suite (domain, parsers, solvers, packaging, MCP, locale parity)
 │   ├── ModularRender.App/        # Godot 4 (.NET) desktop app & Resources/Locales/{en,pt-BR}.json
+│   ├── ModularRender.Mcp/        # Zero-dependency MCP JSON-RPC 2.0 stdio server & JSON CLI (modular-render-mcp)
 │   └── native/                   # C++20 GDExtension library (3D SPH liquid solver & optional libav encoder)
 ├── assets/
 │   ├── builtin-packs/            # CC0 starter-humanoid & studio-expressive packs

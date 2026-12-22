@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ModularRender.Core\ModularRender.Core.csproj" />
+    <ProjectReference Include="..\ModularRender.Mcp\ModularRender.Mcp.csproj" />
   </ItemGroup>
 
 </Project>
