@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Upgraded all C# projects (`ModularRender.Core`, `ModularRender.Core.Tests`, `ModularRender.App`), CI/CD workflows (`ci.yml`, `cd.yml`), `README.md`, and `.memory-bank/` documentation from `.NET 10` (`net10.0`) to `.NET 11` (`net11.0` / `11.0.x`).
 
 ### Fixed
+- Fixed clicking **Restart Now** (after changing interface language or graphics backend) aborting on exported release builds with `--path was specified on the command line, but this Godot binary was compiled without support for path overrides`: replaced the removed Godot 3 `OS.HasFeature("standalone")` check in `MainWorkspace.OnSettingsRestartRequested` with `OS.HasFeature("editor") && !OS.HasFeature("template")` so `--path` is only passed when relaunching from the Godot editor.
 - Fixed `WebcamMocapDialog` starting visible at position `(0, 0)` on launch and overlapping the workspace/launcher (`Visible = false` added to constructor).
 - Increased initial and minimum sizes on Phase 6 dialogs (`WebcamMocapDialog`, `SaveScenePrefabDialog`, `BoneRemapperDialog`, `MotionImportDialog`, `BatchRenderQueueDialog`) with `ExpandFill`, `AutowrapMode`, and horizontal scroll fixes so content no longer overflows or clips.
 

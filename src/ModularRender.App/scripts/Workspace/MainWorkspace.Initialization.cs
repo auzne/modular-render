@@ -1806,9 +1806,11 @@ public partial class MainWorkspace
             {
                 PerformCleanAutoSaveShutdown();
                 var exePath = OS.GetExecutablePath();
-                string[] args = OS.HasFeature("standalone")
-                    ? []
-                    : ["--path", ProjectSettings.GlobalizePath("res://")];
+                // Godot 4 uses "editor" / "template" feature tags ("standalone" was removed in Godot 4).
+                // Exported release templates are compiled with disable_path_overrides=yes and abort if --path is passed.
+                string[] args = OS.HasFeature("editor") && !OS.HasFeature("template")
+                    ? ["--path", ProjectSettings.GlobalizePath("res://")]
+                    : [];
                 OS.CreateProcess(exePath, args);
                 GetTree().Quit(0);
             }
