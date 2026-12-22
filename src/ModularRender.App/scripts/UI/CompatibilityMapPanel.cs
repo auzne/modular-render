@@ -1499,8 +1499,9 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                     ? groupId["bridge.".Length..]
                     : groupId;
                 var anims = _graph.Groups[groupId];
+                var onDarkFillColor = palette.IsHighContrast ? palette.TextPrimary : palette.TextOnAccent;
                 var headerTextColor = (isSource || isBridgeHop || isActiveTarget || !palette.IsLight)
-                    ? palette.TextOnAccent
+                    ? onDarkFillColor
                     : palette.TextPrimary;
 
                 if (!_groupsExpanded)
@@ -1578,7 +1579,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
                                 : palette.BorderSubtle;
 
                         var subTextCol = (isAnimDragging || isAnimSelectedSource)
-                            ? palette.TextOnAccent
+                            ? (palette.IsHighContrast ? palette.TextPrimary : palette.TextOnAccent)
                             : palette.TextPrimary;
 
                         DrawRect(animScreenRect, subFill);

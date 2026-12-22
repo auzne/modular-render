@@ -291,7 +291,7 @@ public sealed partial class TimelineSequencerPanel
                         HorizontalAlignment.Left,
                         w - 8f,
                         12,
-                        palette.TextOnAccent);
+                        GetClipTextColor(palette));
                 }
             }
 
@@ -344,7 +344,7 @@ public sealed partial class TimelineSequencerPanel
                         HorizontalAlignment.Left,
                         w - 10f,
                         12,
-                        palette.TextOnAccent);
+                        GetClipTextColor(palette));
                 }
             }
         }
@@ -496,7 +496,7 @@ public sealed partial class TimelineSequencerPanel
                         HorizontalAlignment.Left,
                         pillW - 10f,
                         11,
-                        palette.TextOnAccent);
+                        GetClipTextColor(palette));
                 }
             }
         }
@@ -534,7 +534,7 @@ public sealed partial class TimelineSequencerPanel
                         HorizontalAlignment.Left,
                         w - 10f,
                         12,
-                        palette.TextOnAccent);
+                        GetClipTextColor(palette));
                 }
 
                 // Draw diamond markers for manual keyframes
@@ -692,7 +692,7 @@ public sealed partial class TimelineSequencerPanel
                         HorizontalAlignment.Left,
                         pillW - 12f,
                         11,
-                        palette.TextOnAccent);
+                        GetClipTextColor(palette));
                 }
             }
         }
@@ -760,7 +760,7 @@ public sealed partial class TimelineSequencerPanel
                         HorizontalAlignment.Left,
                         w - 14f,
                         11,
-                        palette.TextOnAccent);
+                        GetClipTextColor(palette));
                 }
             }
         }
@@ -838,7 +838,7 @@ public sealed partial class TimelineSequencerPanel
                         new Vector2(cx, midY + 5f),
                         new Vector2(cx - 5f, midY)
                     ],
-                    isSelected ? palette.TimelineSelectionBorder : palette.TextOnAccent);
+                    isSelected ? palette.TimelineSelectionBorder : GetClipTextColor(palette));
 
                 if (font is not null)
                 {
@@ -849,7 +849,7 @@ public sealed partial class TimelineSequencerPanel
                         HorizontalAlignment.Left,
                         pillW - 12f,
                         11,
-                        palette.TextOnAccent);
+                        GetClipTextColor(palette));
                 }
             }
         }
@@ -901,7 +901,7 @@ public sealed partial class TimelineSequencerPanel
                         HorizontalAlignment.Left,
                         pillW - 12f,
                         11,
-                        palette.TextOnAccent);
+                        GetClipTextColor(palette));
                 }
             }
         }
@@ -970,7 +970,7 @@ public sealed partial class TimelineSequencerPanel
                         HorizontalAlignment.Left,
                         w - 10f,
                         12,
-                        palette.TextOnAccent);
+                        GetClipTextColor(palette));
                 }
             }
         }
@@ -1009,7 +1009,7 @@ public sealed partial class TimelineSequencerPanel
                         HorizontalAlignment.Left,
                         -1f,
                         12,
-                        palette.TextOnAccent);
+                        GetClipTextColor(palette));
                 }
             }
 
@@ -1072,7 +1072,7 @@ public sealed partial class TimelineSequencerPanel
                     width: isSelected ? 2f : 1f);
 
                 // Fade-in & fade-out envelope lines
-                var fadeLineCol = new Color(palette.TextOnAccent.R, palette.TextOnAccent.G, palette.TextOnAccent.B, 0.80f);
+                var fadeLineCol = new Color(GetClipTextColor(palette).R, GetClipTextColor(palette).G, GetClipTextColor(palette).B, 0.80f);
                 var fadeInPx = MathF.Min(w, clip.FadeInSeconds * _pixelsPerSecond);
                 if (fadeInPx > 2f)
                     DrawLine(new Vector2(x0, rect.End.Y), new Vector2(x0 + fadeInPx, rect.Position.Y), fadeLineCol, 1.5f);
@@ -1098,7 +1098,7 @@ public sealed partial class TimelineSequencerPanel
                         HorizontalAlignment.Left,
                         w - 10f,
                         11,
-                        palette.TextOnAccent);
+                        GetClipTextColor(palette));
                 }
             }
         }
@@ -1122,9 +1122,9 @@ public sealed partial class TimelineSequencerPanel
 
             var baseAlpha = muted ? 0.28f : 0.62f;
             var rmsAlpha = muted ? 0.42f : 0.90f;
-            var peakCol = new Color(palette.TextOnAccent.R, palette.TextOnAccent.G, palette.TextOnAccent.B, baseAlpha);
-            var rmsCol = new Color(palette.TextOnAccent.R, palette.TextOnAccent.G, palette.TextOnAccent.B, rmsAlpha);
-            var centerLineCol = new Color(palette.TextOnAccent.R, palette.TextOnAccent.G, palette.TextOnAccent.B, 0.22f);
+            var peakCol = new Color(GetClipTextColor(palette).R, GetClipTextColor(palette).G, GetClipTextColor(palette).B, baseAlpha);
+            var rmsCol = new Color(GetClipTextColor(palette).R, GetClipTextColor(palette).G, GetClipTextColor(palette).B, rmsAlpha);
+            var centerLineCol = new Color(GetClipTextColor(palette).R, GetClipTextColor(palette).G, GetClipTextColor(palette).B, 0.22f);
 
             DrawLine(new Vector2(rect.Position.X + padX, yMid), new Vector2(rect.End.X - padX, yMid), centerLineCol, 1f);
 
@@ -1235,6 +1235,9 @@ public sealed partial class TimelineSequencerPanel
                 }
             }
         }
+
+        private static Color GetClipTextColor(WorkspaceThemePalette palette) =>
+            palette.IsHighContrast ? palette.TextPrimary : palette.TextOnAccent;
 
         private static Color GetSegmentFillColor(CompiledSegment seg, bool dimmed, WorkspaceThemePalette palette)
         {

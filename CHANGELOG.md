@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Fixed dark/unreadable text in **Compatibility Map** (`CompatibilityMapPanel`) and **Timeline** (`TimelineSequencerPanel`, `TimelineSequencerPanel.CanvasDraw`) under the **High Contrast** theme by using white `palette.TextPrimary` instead of dark `palette.TextOnAccent` on dark group headers, sub-nodes, timeline clips, fade envelopes, and waveforms.
+
 ## [1.7.0] - 2026-12-22
 
 ### Added

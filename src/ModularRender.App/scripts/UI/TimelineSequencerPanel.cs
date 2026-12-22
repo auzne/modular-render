@@ -574,7 +574,8 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         if (_snapMarkersToggle.ButtonPressed)
         {
             _snapMarkersToggle.ThemeTypeVariation = WorkspaceThemeVariations.AccentButton;
-            _snapMarkersToggle.Icon = WorkspaceIcons.Get(WorkspaceIconKind.SnapGrid, palette.TextOnAccent, 13);
+            var snapIconColor = palette.IsHighContrast ? palette.TextPrimary : palette.TextOnAccent;
+            _snapMarkersToggle.Icon = WorkspaceIcons.Get(WorkspaceIconKind.SnapGrid, snapIconColor, 13);
         }
         else
         {
