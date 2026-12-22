@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-22
+
 ### Added
 - **Community Pack Marketplace / Repository (`MarketplaceModels`, `MarketplaceFeedStore`, `MarketplaceInstalledStore`, `MarketplaceArchiveValidator`, `MarketplaceCatalogClient`, `AppPaths`, `CommunityMarketplaceDialog`, `AppSettingsOverlay.Community`, `AssetBrowserPanel`, `MainWorkspace`, `en.json`, `pt-BR.json`, `MarketplaceTests`)**:
   - Added a pure-C# multi-feed marketplace client (`ModularRender.Core/Marketplace/`) supporting the optional official community repository (`auzne/modular-render-community`) plus arbitrary user-configured `https://` / `file://` feeds persisted in `<config>/marketplace_feeds.json` (zero mandatory startup network calls).

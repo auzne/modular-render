@@ -1,7 +1,7 @@
 # Active Context
 
 ## Current Stage
-**Phase 7 Complete (`v1.8.2`)**:
+**Phase 7 Complete (`v1.9.0`)**:
 - **`[Unreleased]`**:
   - **Community Pack Marketplace / Repository**: Pure-C# multi-feed client (`ModularRender.Core/Marketplace/` — `MarketplaceFeedStore`, `MarketplaceInstalledStore`, `MarketplaceArchiveValidator`, `MarketplaceCatalogClient`) with opt-in refresh (zero startup network calls), SHA-256 verification, SemVer update tracking, `CommunityMarketplaceDialog`, **Settings → Community** (`AppSettingsOverlay.Community`), Asset Browser + Command Palette entry points, `en`/`pt-BR` parity, `MarketplaceTests`, plus companion `modular-render-community` repo scaffolding (PR validator, auto-retarget to `user/<username>`, sharded `index.json` workflows, and GitHub Ruleset JSON templates).
 - For all released versions (`v0.1.0`–`v1.8.2`), see [`CHANGELOG.md`](../CHANGELOG.md).
