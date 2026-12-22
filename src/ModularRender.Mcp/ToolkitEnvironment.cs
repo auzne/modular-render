@@ -129,6 +129,43 @@ public sealed class ToolkitEnvironment
             var found = SearchUpwardForSubdirectory(start, Path.Combine("assets", "builtin-packs"));
             if (found is not null)
                 return found;
+
+            var macBundlePacks = SearchUpwardForSubdirectory(
+                start,
+                Path.Combine("ModularRender.app", "Contents", "Resources", "assets", "builtin-packs"));
+            if (macBundlePacks is not null)
+                return macBundlePacks;
+        }
+
+        return null;
+    }
+
+    public string? FindBundledAppExecutable()
+    {
+        var baseDir = Path.GetFullPath(AppContext.BaseDirectory);
+        var candidateDirs = new List<string> { baseDir };
+        var parent = Directory.GetParent(baseDir);
+        if (parent is not null)
+            candidateDirs.Add(parent.FullName);
+
+        foreach (var dir in candidateDirs)
+        {
+            foreach (var name in new[] { "modular-render.x86_64", "modular-render.exe", "modular-render" })
+            {
+                var full = Path.Combine(dir, name);
+                if (File.Exists(full))
+                    return full;
+            }
+
+            var macOsDir = Path.Combine(dir, "ModularRender.app", "Contents", "MacOS");
+            if (Directory.Exists(macOsDir))
+            {
+                var macBin = Directory.GetFiles(macOsDir)
+                    .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+                    .FirstOrDefault();
+                if (macBin is not null)
+                    return macBin;
+            }
         }
 
         return null;

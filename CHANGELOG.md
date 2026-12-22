@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Release Packaging (`cd.yml`, `ToolkitEnvironment`, `HeadlessProcessRunner`, `docs/ai-toolkit-and-mcp.md`)**:
+  - Bundled self-contained single-file `modular-render-mcp` (`mcp/modular-render-mcp` on Linux/macOS, `mcp/modular-render-mcp.exe` on Windows) inside every GitHub release archive, with automatic discovery of the sibling app binary and built-in packs (including inside macOS `ModularRender.app/Contents/Resources/assets/builtin-packs`), plus ad-hoc macOS code signing and release smoke checks.
+  - Replaced copying `docs/export-and-packaging.md` into release archives with a concise `DOCUMENTATION.txt` linking directly to the GitHub Wiki.
+
 ## [1.8.0] - 2026-12-22
 
 ### Added

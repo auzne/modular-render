@@ -248,15 +248,36 @@ jobs:
           "$GODOT_BIN" --headless --path src/ModularRender.App --import --quit || true
           "$GODOT_BIN" --headless --path src/ModularRender.App --export-release "Linux/X11" "${STAGE_DIR}/modular-render.x86_64"
 
-          mkdir -p "${STAGE_DIR}/assets/builtin-packs" "${STAGE_DIR}/assets/examples"
+          mkdir -p "${STAGE_DIR}/assets/builtin-packs" "${STAGE_DIR}/assets/examples" "${STAGE_DIR}/mcp"
           cp -R assets/builtin-packs/* "${STAGE_DIR}/assets/builtin-packs/"
           cp -R assets/examples/* "${STAGE_DIR}/assets/examples/"
-          cp LICENSE ASSETS_LICENSE.md README.md docs/export-and-packaging.md "${STAGE_DIR}/"
-          chmod +x "${STAGE_DIR}/modular-render.x86_64"
+          dotnet publish src/ModularRender.Mcp/ModularRender.Mcp.csproj \
+            --configuration Release \
+            -r linux-x64 \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true \
+            -o "${STAGE_DIR}/mcp"
+          rm -f "${STAGE_DIR}/mcp/"*.pdb
+          chmod +x "${STAGE_DIR}/modular-render.x86_64" "${STAGE_DIR}/mcp/modular-render-mcp"
+          cp LICENSE ASSETS_LICENSE.md README.md "${STAGE_DIR}/"
+          cat > "${STAGE_DIR}/DOCUMENTATION.txt" <<DOCEOF
+          Modular Render Documentation (Wiki)
+          https://github.com/${{ github.repository }}/wiki
+
+          Exporting, CLI & Packaging:
+          https://github.com/${{ github.repository }}/wiki/export-and-packaging
+
+          AI Toolkit & MCP Server (bundled in ./mcp/modular-render-mcp):
+          https://github.com/${{ github.repository }}/wiki/ai-toolkit-and-mcp
+          DOCEOF
 
           # Smoke-test exported Linux binary with Headless CLI deterministic PNG render
           "${STAGE_DIR}/modular-render.x86_64" --headless -- --render "${STAGE_DIR}/assets/examples/starter_demo.mrender" --out /tmp/release_smoke/frame.png --fps 10 --width 128 --height 72 --end 0.2 --format png
           test -f /tmp/release_smoke/frame_000001.png
+
+          # Smoke-test bundled MCP CLI auto-discovering sibling built-in packs
+          "${STAGE_DIR}/mcp/modular-render-mcp" --no-user-packs inspect-packs | grep -q "builtin_starter"
 
           mkdir -p dist/artifacts
           tar -C dist -czf "dist/artifacts/modular-render-${TAG}-linux-x86_64.tar.gz" \
@@ -390,10 +411,30 @@ jobs:
 
           $builtinDest = Join-Path $stageDir "assets\builtin-packs"
           $examplesDest = Join-Path $stageDir "assets\examples"
-          New-Item -ItemType Directory -Force -Path $builtinDest, $examplesDest | Out-Null
+          $mcpDest = Join-Path $stageDir "mcp"
+          New-Item -ItemType Directory -Force -Path $builtinDest, $examplesDest, $mcpDest | Out-Null
           Copy-Item -Path "assets/builtin-packs/*" -Destination $builtinDest -Recurse -Force
           Copy-Item -Path "assets/examples/*" -Destination $examplesDest -Recurse -Force
-          Copy-Item -Path "LICENSE", "ASSETS_LICENSE.md", "README.md", "docs/export-and-packaging.md" -Destination $stageDir -Force
+          dotnet publish src/ModularRender.Mcp/ModularRender.Mcp.csproj `
+            --configuration Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -o $mcpDest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem -Path $mcpDest -Filter "*.pdb" | Remove-Item -Force
+          Copy-Item -Path "LICENSE", "ASSETS_LICENSE.md", "README.md" -Destination $stageDir -Force
+          @"
+          Modular Render Documentation (Wiki)
+          https://github.com/${{ github.repository }}/wiki
+
+          Exporting, CLI & Packaging:
+          https://github.com/${{ github.repository }}/wiki/export-and-packaging
+
+          AI Toolkit & MCP Server (bundled in .\mcp\modular-render-mcp.exe):
+          https://github.com/${{ github.repository }}/wiki/ai-toolkit-and-mcp
+          "@ | Out-File -FilePath (Join-Path $stageDir "DOCUMENTATION.txt") -Encoding utf8
 
           $artifactsDir = Join-Path $env:GITHUB_WORKSPACE "dist\artifacts"
           New-Item -ItemType Directory -Force -Path $artifactsDir | Out-Null
@@ -535,18 +576,41 @@ jobs:
 
           # Embed built-in CC0 packs and starter demo inside the .app bundle so moving ModularRender.app stays self-contained
           RESOURCES_ASSETS="${APP_BUNDLE}/Contents/Resources/assets"
-          mkdir -p "${RESOURCES_ASSETS}/builtin-packs" "${RESOURCES_ASSETS}/examples"
+          mkdir -p "${RESOURCES_ASSETS}/builtin-packs" "${RESOURCES_ASSETS}/examples" "${STAGE_DIR}/mcp"
           cp -R assets/builtin-packs/* "${RESOURCES_ASSETS}/builtin-packs/"
           cp -R assets/examples/* "${RESOURCES_ASSETS}/examples/"
-          cp LICENSE ASSETS_LICENSE.md README.md docs/export-and-packaging.md "${STAGE_DIR}/"
+          dotnet publish src/ModularRender.Mcp/ModularRender.Mcp.csproj \
+            --configuration Release \
+            -r osx-arm64 \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true \
+            -o "${STAGE_DIR}/mcp"
+          rm -f "${STAGE_DIR}/mcp/"*.pdb
+          chmod +x "${STAGE_DIR}/mcp/modular-render-mcp"
+          cp LICENSE ASSETS_LICENSE.md README.md "${STAGE_DIR}/"
+          cat > "${STAGE_DIR}/DOCUMENTATION.txt" <<DOCEOF
+          Modular Render Documentation (Wiki)
+          https://github.com/${{ github.repository }}/wiki
+
+          Exporting, CLI & Packaging:
+          https://github.com/${{ github.repository }}/wiki/export-and-packaging
+
+          AI Toolkit & MCP Server (bundled in ./mcp/modular-render-mcp):
+          https://github.com/${{ github.repository }}/wiki/ai-toolkit-and-mcp
+          DOCEOF
 
           # Apply ad-hoc signature required by Apple Silicon (arm64) to execute binaries locally
           codesign --force --deep --sign - "${APP_BUNDLE}"
+          codesign --force --sign - "${STAGE_DIR}/mcp/modular-render-mcp"
 
           # Smoke-test exported macOS arm64 binary with Headless CLI deterministic PNG render
           EXPORTED_BIN="$(find "${APP_BUNDLE}/Contents/MacOS" -maxdepth 1 -type f -perm +111 | head -n 1)"
           "${EXPORTED_BIN}" --headless -- --render "${RESOURCES_ASSETS}/examples/starter_demo.mrender" --out /tmp/release_smoke_macos/frame.png --fps 10 --width 128 --height 72 --end 0.2 --format png
           test -f /tmp/release_smoke_macos/frame_000001.png
+
+          # Smoke-test bundled MCP CLI auto-discovering built-in packs inside ModularRender.app
+          "${STAGE_DIR}/mcp/modular-render-mcp" --no-user-packs inspect-packs | grep -q "builtin_starter"
 
           mkdir -p dist/artifacts
           ditto -c -k --sequesterRsrc --keepParent "${STAGE_DIR}" "dist/artifacts/modular-render-${TAG}-macos-arm64.zip"

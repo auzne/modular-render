@@ -50,7 +50,16 @@ public static class HeadlessProcessRunner
             return new HeadlessInvocationSpec(Path.GetFullPath(appBin), fullArgs, "packaged_app");
         }
 
-        // 2. Source-tree Godot 4 (.NET) invocation: godot --headless --path src/ModularRender.App -- <appArgs>
+        // 2. Sibling packaged app binary inside a release archive (<release>/mcp/modular-render-mcp)
+        var bundledBin = env.FindBundledAppExecutable();
+        if (!string.IsNullOrWhiteSpace(bundledBin) && File.Exists(bundledBin))
+        {
+            var fullArgs = new List<string> { "--headless", "--quit" };
+            fullArgs.AddRange(appArguments);
+            return new HeadlessInvocationSpec(bundledBin, fullArgs, "packaged_app");
+        }
+
+        // 3. Source-tree Godot 4 (.NET) invocation: godot --headless --path src/ModularRender.App -- <appArgs>
         var projectDir = env.FindGodotProjectDirectory();
         var godotBin = ResolveGodotBinary(env.Options.GodotExecutablePath);
         if (projectDir is not null && godotBin is not null)

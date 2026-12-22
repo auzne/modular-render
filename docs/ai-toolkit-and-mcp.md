@@ -40,7 +40,7 @@ Add `modular-render-mcp` to your MCP client configuration (Claude Desktop, Curso
 }
 ```
 
-Or point `command` directly to the compiled `modular-render-mcp` binary (`src/ModularRender.Mcp/bin/Release/net11.0/modular-render-mcp`).
+Or point `command` directly to the compiled `modular-render-mcp` binary — included in every GitHub release archive at `mcp/modular-render-mcp` (`mcp\modular-render-mcp.exe` on Windows, self-contained with no `.NET` runtime required), where it automatically discovers the sibling app binary and built-in animation packs! From source, it builds to `src/ModularRender.Mcp/bin/Release/net11.0/modular-render-mcp`.
 
 ### Workspace Security Boundary
 - By default, all project read/write and export paths are confined to `--workspace <dir>` (default: current working directory) to prevent unintended writes outside your working folder.
