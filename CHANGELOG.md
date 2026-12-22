@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-22
+
 ### Added
 - **Native Pure-C# COLLADA 1.4.1 (`.dae`) Character, Prop & Scenery Support (`ColladaModel`, `ColladaParser`, `ColladaCharacterRigAdapter`, `RuntimeSceneDocumentLoader`, `CompositeCharacterRigAdapter`, `HumanoidBoneMap`, `AssetDirectoryScanner`, `ProjectPackager`, `CharacterImportDialog`, `MainWorkspace`, `ColladaParserTests`, `docs/characters-rigging-and-mocap.md`)**:
   - Added a zero-dependency pure-C# COLLADA 1.4.1 (`.dae`) XML parser supporting `<triangles>`/`<polylist>`/`<polygons>` triangulation, `<skin>` skeletons & inverse bind matrices, `<morph>` blendshapes (both chained `skin -> morph` and Blender-style shared-base-geometry attachment), `Z_UP`/`X_UP` → Godot `Y_UP` + unit conversion, UV V-flipping, and external diffuse/normal/alpha textures.

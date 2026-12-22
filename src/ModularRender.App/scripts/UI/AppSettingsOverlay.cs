@@ -145,7 +145,7 @@ public sealed partial class AppSettingsOverlay : Control
     public AppSettingsOverlay(AppSettingsStore store, string appVersion)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
-        _appVersion = string.IsNullOrWhiteSpace(appVersion) ? "1.8.0" : appVersion;
+        _appVersion = string.IsNullOrWhiteSpace(appVersion) ? "1.8.1" : appVersion;
         _isHeadless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
         _runningMethodRaw = QueryCurrentRenderingMethod();
         _runningBackend = AppSettings.FromGodotRenderingMethod(_runningMethodRaw);

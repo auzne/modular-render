@@ -1,7 +1,7 @@
 # Active Context
 
 ## Current Stage
-**Phase 7 Complete (`v1.8.0`)**:
+**Phase 7 Complete (`v1.8.1`)**:
 - **`[Unreleased]`**:
   - **Step 7.8**: User-created plugin system (`ModularRender.Core/Plugins/` + `ModularRender.App/scripts/Plugins/`) with strict opt-in SHA-256 fingerprint trust pinning (`plugin_trust.json`), compiled C# (`AssemblyLoadContext`) & declarative JSON manifest plugins, `.mrplugin` archive install, dynamic dock panels & floating windows (`PluginDeclarativePanelView` + optional `IGodotPluginUiProvider`), backward-compatible `plugin_properties` on `SceneProject` with Undo/Redo (`SetPluginPropertyCommand`/`RemovePluginPropertyCommand`), Command Palette actions, **Settings → Plugins** + **Plugin Trust Review Dialog**, `en`/`pt-BR` parity, `docs/plugins-and-extensions.md`, and `PluginSystemTests`.
   - **Step 7.9**: Zero-dependency AI Toolkit & MCP Server (`src/ModularRender.Mcp/` — `modular-render-mcp`) built on `ModularRender.Core` providing both a Model Context Protocol JSON-RPC 2.0 `stdio` server (16 tools, 3 resources, 3 prompts) and direct JSON CLI subcommands for pack inspection, `AutoConnector` pathfinding, `.mrender` scene authoring, `TimelineCompiler` diagnostics, and validated headless `--render` / `--export-3d` invocation (with `--workspace` sandboxing & `dry_run`), plus `docs/ai-toolkit-and-mcp.md` and `McpToolkitTests`.
