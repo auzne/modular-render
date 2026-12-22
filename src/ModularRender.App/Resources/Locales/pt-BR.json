@@ -97,6 +97,10 @@
       },
       "lookbook": {
         "title": "Lookbook",
+        "menu_label": "Lookbook: {0}",
+        "menu_tooltip": "Estilo ativo: {0} — {1} (Alternar modo: {2})",
+        "menu_tooltip_plain": "Estilo ativo: {0} — {1}",
+        "playback_locked": "A reprodução está em andamento — pause a reprodução antes de alternar o modo de estilo.",
         "tier_flip_tooltip": "Alternância instantânea em tempo de execução entre sombreamento PBR em Tempo Real e Leve/Estilizado",
         "mode_stylized_to_pbr": "Modo: Estilizado -> PBR",
         "mode_pbr_to_stylized": "Modo: PBR -> Estilizado",

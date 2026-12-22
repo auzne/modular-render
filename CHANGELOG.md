@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Step 7.1 — Compact Style/Lookbook Menu & Playback Switching Lock (`MainWorkspace`, `MainWorkspace.Initialization`, `MainWorkspace.ProjectAndPlayback`, `MainWorkspace.CommandPalette`, `en.json`, `pt-BR.json`)**:
+  - Replaced the wide top-bar row of Lookbook/style mode buttons (`Mode: PBR -> Stylized` + 5 preset toggle buttons) with a single compact **Lookbook** dropdown menu (`Lookbook: <Active Style>`, collapsing to `Lookbook` on narrow widths) at all window widths to free top-bar toolbar space, displaying the active style, checked presets, and the bound `Flip Render Tier` shortcut hint.
+  - Locked Lookbook / style mode switching while timeline playback is running across the top-bar Lookbook menu (disabled + hidden popup + lock tooltip), `Flip Render Tier` keyboard shortcut, Command Palette Lookbook actions, and `ApplyLookbookQuickPreset` / `FlipRenderTier` guards with clear localized status feedback.
 - Upgraded all C# projects (`ModularRender.Core`, `ModularRender.Core.Tests`, `ModularRender.App`), CI/CD workflows (`ci.yml`, `cd.yml`), `README.md`, and `.memory-bank/` documentation from `.NET 10` (`net10.0`) to `.NET 11` (`net11.0` / `11.0.x`).
 
 ### Fixed

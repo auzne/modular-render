@@ -97,6 +97,10 @@
       },
       "lookbook": {
         "title": "Lookbook",
+        "menu_label": "Lookbook: {0}",
+        "menu_tooltip": "Active style: {0} — {1} (Flip tier: {2})",
+        "menu_tooltip_plain": "Active style: {0} — {1}",
+        "playback_locked": "Playback is running — pause playback before switching style mode.",
         "tier_flip_tooltip": "Instant runtime switch between Real-Time PBR and Lightweight/Stylized shading",
         "mode_stylized_to_pbr": "Mode: Stylized -> PBR",
         "mode_pbr_to_stylized": "Mode: PBR -> Stylized",

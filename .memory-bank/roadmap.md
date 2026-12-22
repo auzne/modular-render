@@ -50,8 +50,8 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 
 ## Upcoming Phase
 
-### Phase 7: Viewport Workflow, Multi-Selection, Locomotion Direction & Toolbar Polish *(Planned)*
-- [ ] **Step 7.1 — Compact Style/Lookbook Menu & Playback Switching Lock**: Replace top-bar Lookbook/style mode buttons with a compact dropdown menu to save toolbar space, and lock/disable style mode switching (e.g., PBR ↔ Anime Cel) while animation playback is active.
+### Phase 7: Viewport Workflow, Multi-Selection, Locomotion Direction & Toolbar Polish *(v1.5.0–Unreleased)*
+- [x] **Step 7.1 — Compact Style/Lookbook Menu & Playback Switching Lock** → [`Unreleased`](../CHANGELOG.md#unreleased)
 - [ ] **Step 7.2 — Viewport Right-Click Object Creation at Cursor**: Open a 3D viewport right-click context menu to create/spawn objects (characters, props, sceneries, lights) directly at the raycasted cursor world position.
 - [ ] **Step 7.3 — Multi-Object Selection & Batch Updates**: Allow selecting multiple scene objects simultaneously (viewport & timeline) to apply batch property edits (e.g., scaling all selected models, transforms, visibility) with atomic Undo/Redo.
 - [ ] **Step 7.4 — Directional Locomotion / Animation Travel Direction (Up / Down / Slopes)**: Allow locomotion animations (e.g., walk) to move upward or downward (ramps, stairs, vertical slope/direction) instead of strictly flat forward movement.

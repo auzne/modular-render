@@ -759,6 +759,9 @@ public partial class MainWorkspace
 
     private void ApplyLookbookQuickPreset(LookbookPresetId preset)
     {
+        if (RejectLookbookSwitchWhilePlaying())
+            return;
+
         var def = LookbookPresetCatalog.Get(preset);
         if (def.Tier == RenderTier.Stylized)
             _lastStylizedPreset = preset;
@@ -773,22 +776,57 @@ public partial class MainWorkspace
 
     private void FlipRenderTier()
     {
+        if (RejectLookbookSwitchWhilePlaying())
+            return;
+
         var currentDef = LookbookPresetCatalog.Get(_project.EnvironmentTrack.DefaultPreset);
         var target = currentDef.Tier == RenderTier.Stylized ? _lastPbrPreset : _lastStylizedPreset;
         ApplyLookbookQuickPreset(target);
     }
 
+    private static string GetFlipRenderTierLabel(LookbookPresetId activePreset)
+    {
+        var def = LookbookPresetCatalog.Get(activePreset);
+        return def.Tier == RenderTier.Stylized
+            ? Loc.T("menu.lookbook.mode_stylized_to_pbr")
+            : Loc.T("menu.lookbook.mode_pbr_to_stylized");
+    }
+
+    private static string GetLookbookShortName(LookbookPresetId preset)
+    {
+        return preset switch
+        {
+            LookbookPresetId.SoftStudioPbr => Loc.T("menu.lookbook.studio_pbr"),
+            LookbookPresetId.GoldenHourRim => Loc.T("menu.lookbook.golden_hour"),
+            LookbookPresetId.HighContrastNoir => Loc.T("menu.lookbook.noir"),
+            LookbookPresetId.AnimeCelInkOutlines => Loc.T("menu.lookbook.anime_cel"),
+            LookbookPresetId.ClayMannequin => Loc.T("menu.lookbook.clay"),
+            _ => LookbookPresetCatalog.Get(preset).DisplayName
+        };
+    }
+
     private void UpdateLookbookToolbarVisuals(LookbookPresetId activeDefaultPreset)
     {
-        foreach (var (preset, btn) in _lookbookButtons)
-            btn.ButtonPressed = preset == activeDefaultPreset;
+        if (_lookbookMenuButton is null)
+            return;
 
-        if (_tierFlipButton is not null)
+        _lookbookMenuButton.Text = _compactTopBarButtons
+            ? Loc.T("menu.lookbook.title")
+            : Loc.Format("menu.lookbook.menu_label", GetLookbookShortName(activeDefaultPreset));
+        _lookbookMenuButton.Disabled = _isPlaying;
+
+        if (_isPlaying)
+        {
+            _lookbookMenuButton.GetPopup().Hide();
+            _lookbookMenuButton.TooltipText = Loc.T("menu.lookbook.playback_locked");
+        }
+        else
         {
             var def = LookbookPresetCatalog.Get(activeDefaultPreset);
-            _tierFlipButton.Text = def.Tier == RenderTier.Stylized
-                ? Loc.T("menu.lookbook.mode_stylized_to_pbr")
-                : Loc.T("menu.lookbook.mode_pbr_to_stylized");
+            var flipHint = FormatShortcutHint(ShortcutActionIds.FlipRenderTier);
+            _lookbookMenuButton.TooltipText = string.IsNullOrEmpty(flipHint)
+                ? Loc.Format("menu.lookbook.menu_tooltip_plain", def.DisplayName, def.ShortSummary)
+                : Loc.Format("menu.lookbook.menu_tooltip", def.DisplayName, def.ShortSummary, flipHint);
         }
     }
 
@@ -1014,6 +1052,16 @@ public partial class MainWorkspace
         _sequencerPanel?.InspectorPanel.SetPlaybackEditLocked(_isPlaying);
         _inspectorPanel?.SetPlaybackEditLocked(_isPlaying);
         UpdateUndoRedoButtons();
+        UpdateLookbookToolbarVisuals(_project.EnvironmentTrack.DefaultPreset);
+    }
+
+    private bool RejectLookbookSwitchWhilePlaying()
+    {
+        if (!_isPlaying)
+            return false;
+
+        SetStatus(Loc.T("menu.lookbook.playback_locked"), isError: false);
+        return true;
     }
 
     private bool RejectEditWhilePlaying()

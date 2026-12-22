@@ -1127,40 +1127,20 @@ public partial class MainWorkspace
         _commandPaletteButton.Pressed += () => OpenCommandPalette();
         row.AddChild(_commandPaletteButton);
 
-        // Instant Stylized <-> Real-Time PBR toggle + 5 1-Click Lookbook Studio Presets (wide layout)
-        _lookbookStrip = new HBoxContainer { MouseFilter = MouseFilterEnum.Pass };
-        _lookbookStrip.AddThemeConstantOverride("separation", 5);
-        row.AddChild(_lookbookStrip);
+        row.AddChild(new VSeparator { MouseFilter = MouseFilterEnum.Ignore });
 
-        _lookbookStrip.AddChild(new VSeparator { MouseFilter = MouseFilterEnum.Ignore });
-
-        _tierFlipButton = new Button
-        {
-            Text = Loc.T("menu.lookbook.mode_pbr_to_stylized"),
-            TooltipText = Loc.T("menu.lookbook.tier_flip_tooltip")
-        };
-        _tierFlipButton.Pressed += FlipRenderTier;
-        _lookbookStrip.AddChild(_tierFlipButton);
-
-        _lookbookButtons.Clear();
-        AddLookbookQuickButton(_lookbookStrip, LookbookPresetId.SoftStudioPbr, Loc.T("menu.lookbook.studio_pbr"));
-        AddLookbookQuickButton(_lookbookStrip, LookbookPresetId.GoldenHourRim, Loc.T("menu.lookbook.golden_hour"));
-        AddLookbookQuickButton(_lookbookStrip, LookbookPresetId.HighContrastNoir, Loc.T("menu.lookbook.noir"));
-        AddLookbookQuickButton(_lookbookStrip, LookbookPresetId.AnimeCelInkOutlines, Loc.T("menu.lookbook.anime_cel"));
-        AddLookbookQuickButton(_lookbookStrip, LookbookPresetId.ClayMannequin, Loc.T("menu.lookbook.clay"));
-
-        // Compact Lookbook dropdown MenuButton (automatically shown on narrow windows)
-        _lookbookCompactMenu = new MenuButton
+        // Compact Lookbook / Style Mode dropdown MenuButton (saves top-bar space at all window widths)
+        _lookbookMenuButton = new MenuButton
         {
             Text = Loc.T("menu.lookbook.title"),
             Flat = false,
-            Visible = false,
-            CustomMinimumSize = new Vector2(68f, 0f),
+            CustomMinimumSize = new Vector2(72f, 0f),
             TooltipText = Loc.T("menu.lookbook.tier_flip_tooltip")
         };
-        _lookbookCompactMenu.AboutToPopup += RefreshCompactLookbookMenuItems;
-        _lookbookCompactMenu.GetPopup().IdPressed += OnCompactLookbookMenuIdPressed;
-        row.AddChild(_lookbookCompactMenu);
+        _lookbookMenuButton.AboutToPopup += RefreshLookbookMenuItems;
+        _lookbookMenuButton.GetPopup().IdPressed += OnLookbookMenuIdPressed;
+        row.AddChild(_lookbookMenuButton);
+        UpdateLookbookToolbarVisuals(_project.EnvironmentTrack.DefaultPreset);
 
         _statusLabel = new Label
         {
@@ -1181,37 +1161,46 @@ public partial class MainWorkspace
         CallDeferred(nameof(UpdateResponsiveTopBarLayout));
     }
 
-    private void RefreshCompactLookbookMenuItems()
+    private void RefreshLookbookMenuItems()
     {
-        if (_lookbookCompactMenu is null)
+        if (_lookbookMenuButton is null)
             return;
 
-        var popup = _lookbookCompactMenu.GetPopup();
+        var popup = _lookbookMenuButton.GetPopup();
         popup.Clear();
 
-        var flipLabel = _tierFlipButton?.Text ?? Loc.T("menu.lookbook.mode_pbr_to_stylized");
+        var active = _project.EnvironmentTrack.DefaultPreset;
+        var flipLabel = GodotKeyBindingHelper.AppendMenuShortcut(
+            GetFlipRenderTierLabel(active),
+            _shortcuts,
+            ShortcutActionIds.FlipRenderTier);
         popup.AddItem(flipLabel, 100);
+        popup.SetItemDisabled(0, _isPlaying);
         popup.AddSeparator();
 
-        var active = _project.EnvironmentTrack.DefaultPreset;
-        (LookbookPresetId Preset, string Key, int Id)[] items =
+        (LookbookPresetId Preset, int Id)[] items =
         [
-            (LookbookPresetId.SoftStudioPbr, "menu.lookbook.studio_pbr", 1),
-            (LookbookPresetId.GoldenHourRim, "menu.lookbook.golden_hour", 2),
-            (LookbookPresetId.HighContrastNoir, "menu.lookbook.noir", 3),
-            (LookbookPresetId.AnimeCelInkOutlines, "menu.lookbook.anime_cel", 4),
-            (LookbookPresetId.ClayMannequin, "menu.lookbook.clay", 5)
+            (LookbookPresetId.SoftStudioPbr, 1),
+            (LookbookPresetId.GoldenHourRim, 2),
+            (LookbookPresetId.HighContrastNoir, 3),
+            (LookbookPresetId.AnimeCelInkOutlines, 4),
+            (LookbookPresetId.ClayMannequin, 5)
         ];
 
-        foreach (var (preset, key, id) in items)
+        foreach (var (preset, id) in items)
         {
-            popup.AddCheckItem(Loc.T(key), id);
-            popup.SetItemChecked(popup.ItemCount - 1, preset == active);
+            popup.AddCheckItem(GetLookbookShortName(preset), id);
+            var itemIdx = popup.ItemCount - 1;
+            popup.SetItemChecked(itemIdx, preset == active);
+            popup.SetItemDisabled(itemIdx, _isPlaying);
         }
     }
 
-    private void OnCompactLookbookMenuIdPressed(long id)
+    private void OnLookbookMenuIdPressed(long id)
     {
+        if (RejectLookbookSwitchWhilePlaying())
+            return;
+
         switch (id)
         {
             case 100:
@@ -1244,15 +1233,10 @@ public partial class MainWorkspace
         if (w <= 1f)
             return;
 
-        var showFullLookbook = w >= 1340f;
-        var showStatus = w >= 1460f || (!showFullLookbook && w >= 920f);
+        var showStatus = w >= 920f;
         var showTitle = w >= 720f;
         var compactButtons = w < 1040f;
 
-        if (_lookbookStrip is not null)
-            _lookbookStrip.Visible = showFullLookbook;
-        if (_lookbookCompactMenu is not null)
-            _lookbookCompactMenu.Visible = !showFullLookbook;
         if (_statusLabel is not null)
             _statusLabel.Visible = showStatus;
 
@@ -1261,9 +1245,7 @@ public partial class MainWorkspace
             _topBarTitleLabel.Visible = showTitle;
             if (showTitle)
             {
-                var maxTitleWidth = showFullLookbook
-                    ? MathF.Min(260f, MathF.Max(110f, w - 1180f))
-                    : MathF.Min(260f, MathF.Max(90f, w - 540f));
+                var maxTitleWidth = MathF.Min(260f, MathF.Max(90f, w - 580f));
                 _topBarTitleLabel.CustomMinimumSize = new Vector2(maxTitleWidth, 0f);
             }
         }
@@ -1280,6 +1262,7 @@ public partial class MainWorkspace
                 _redoButton.Text = compactButtons ? string.Empty : Loc.T("menu.edit.redo");
             if (_settingsButton is not null)
                 _settingsButton.Text = compactButtons ? string.Empty : Loc.T("menu.settings.title");
+            UpdateLookbookToolbarVisuals(_project.EnvironmentTrack.DefaultPreset);
         }
     }
 
@@ -1372,20 +1355,6 @@ public partial class MainWorkspace
         var panels = _dockHost.Panels;
         if (id >= 0 && id < panels.Count)
             _dockHost.TogglePanel(panels[(int)id].PanelId);
-    }
-
-    private void AddLookbookQuickButton(HBoxContainer parent, LookbookPresetId preset, string shortLabel)
-    {
-        var def = LookbookPresetCatalog.Get(preset);
-        var btn = new Button
-        {
-            Text = shortLabel,
-            ToggleMode = true,
-            TooltipText = $"{def.DisplayName} ({def.Tier}): {def.ShortSummary}"
-        };
-        btn.Pressed += () => ApplyLookbookQuickPreset(preset);
-        parent.AddChild(btn);
-        _lookbookButtons[preset] = btn;
     }
 
     private Control BuildTransportBar()

@@ -38,7 +38,6 @@ public partial class MainWorkspace : Control
     private readonly MultiPackAssetResolver _assetResolver = new();
     private readonly HashSet<string> _builtinPackIds = new(StringComparer.Ordinal);
     private readonly CommandHistory _commandHistory = new();
-    private readonly Dictionary<LookbookPresetId, Button> _lookbookButtons = [];
 
     private CompatibilityGraph? _compatibilityGraph;
     private GltfClipMetadataProvider? _clipMetadataProvider;
@@ -122,8 +121,7 @@ public partial class MainWorkspace : Control
     private bool _fullscreenTransportVisible = true;
     private Label? _topBarTitleLabel;
     private VSeparator? _topBarTitleSeparator;
-    private HBoxContainer? _lookbookStrip;
-    private MenuButton? _lookbookCompactMenu;
+    private MenuButton? _lookbookMenuButton;
     private MenuButton? _fileMenuButton;
     private MenuButton? _viewMenuButton;
     private bool _compactTopBarButtons;
@@ -153,7 +151,6 @@ public partial class MainWorkspace : Control
     private Button? _redoButton;
     private Button? _settingsButton;
     private Button? _commandPaletteButton;
-    private Button? _tierFlipButton;
     private Label? _statusLabel;
     private bool _lastStatusWasError;
     private Button? _playPauseButton;

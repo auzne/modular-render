@@ -398,6 +398,7 @@ public partial class MainWorkspace
         RefreshFileMenuItems();
         RefreshViewMenuItems();
         UpdateUndoRedoButtons();
+        UpdateLookbookToolbarVisuals(_project.EnvironmentTrack.DefaultPreset);
 
         if (_settingsButton is not null)
         {
@@ -744,13 +745,14 @@ public partial class MainWorkspace
         }
 
         // --- Lookbook Studio Presets ---
+        var activeLookbook = _project.EnvironmentTrack.DefaultPreset;
         Add("cmd.lookbook.flip_tier", catLookbook, Loc.T("shortcuts.action_flip_tier"), FlipRenderTier,
-            subtitle: _tierFlipButton?.Text ?? string.Empty,
+            subtitle: GetFlipRenderTierLabel(activeLookbook),
             keywords: "lookbook flip tier pbr stylized anime switch",
             shortcutActionId: ShortcutActionIds.FlipRenderTier,
+            isEnabled: !_isPlaying,
             priority: 18);
 
-        var activeLookbook = _project.EnvironmentTrack.DefaultPreset;
         foreach (var preset in LookbookPresetCatalog.AllPresets)
         {
             var captured = preset.Id;
@@ -758,6 +760,7 @@ public partial class MainWorkspace
             Add($"cmd.lookbook.{captured}", catLookbook, preset.DisplayName, () => ApplyLookbookQuickPreset(captured),
                 subtitle: isActive ? $"{Loc.T("palette.active_tag")} · {preset.ShortSummary}" : preset.ShortSummary,
                 keywords: $"lookbook lighting shading preset {preset.Tier} {preset.DisplayName} {preset.ShortSummary}",
+                isEnabled: !_isPlaying,
                 priority: 16);
         }
 
