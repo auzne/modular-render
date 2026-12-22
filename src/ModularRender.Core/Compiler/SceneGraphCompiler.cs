@@ -162,6 +162,11 @@ public static class SceneGraphCompiler
             var anim = current.Animation;
             var parameters = current.Node.Parameters;
             var effectiveMotionMode = parameters.MotionModeOverride ?? anim.MotionMode;
+            var (travelPitchDeg, travelYawOffsetDeg) = LocomotionTravelHelper.ResolveEffectiveAngles(
+                parameters.TravelDirection,
+                parameters.TravelPitchDegrees,
+                parameters.TravelYawOffsetDegrees);
+            var alignPitchToTravel = parameters.AlignPitchToTravel;
             var effectiveBodyParts = parameters.Mirror
                 ? BodyPartMaskUtility.Mirror(anim.AffectedBodyParts)
                 : anim.AffectedBodyParts;
@@ -254,6 +259,9 @@ public static class SceneGraphCompiler
                     AffectedBodyParts = effectiveBodyParts,
                     MotionMode = effectiveMotionMode,
                     RootVelocityMetersPerSecond = anim.RootVelocityMetersPerSecond,
+                    TravelPitchDegrees = travelPitchDeg,
+                    TravelYawOffsetDegrees = travelYawOffsetDeg,
+                    AlignPitchToTravel = alignPitchToTravel,
                     StartNormalizedTime = 0f,
                     ExitNormalizedPhase = 1f,
                     ResolvedParameters = resolvedCustomParams,
@@ -354,6 +362,9 @@ public static class SceneGraphCompiler
                 AffectedBodyParts = effectiveBodyParts,
                 MotionMode = effectiveMotionMode,
                 RootVelocityMetersPerSecond = anim.RootVelocityMetersPerSecond,
+                TravelPitchDegrees = travelPitchDeg,
+                TravelYawOffsetDegrees = travelYawOffsetDeg,
+                AlignPitchToTravel = alignPitchToTravel,
                 StartNormalizedTime = timing.StartNormalizedPhase,
                 ExitNormalizedPhase = timing.ExitNormalizedPhase,
                 ResolvedParameters = resolvedCustomParams,
@@ -425,6 +436,9 @@ public static class SceneGraphCompiler
                         AffectedBodyParts = effectiveBodyParts,
                         MotionMode = effectiveMotionMode,
                         RootVelocityMetersPerSecond = anim.RootVelocityMetersPerSecond,
+                        TravelPitchDegrees = travelPitchDeg,
+                        TravelYawOffsetDegrees = travelYawOffsetDeg,
+                        AlignPitchToTravel = alignPitchToTravel,
                         StartNormalizedTime = reversed ? 1f : 0f,
                         ExitNormalizedPhase = reversed ? 0f : 1f,
                         ResolvedParameters = resolvedCustomParams,

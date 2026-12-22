@@ -1047,6 +1047,8 @@ public sealed class AnimationGraphController
             badges.Add("Mirror");
         if (p.MotionModeOverride is MotionMode mode && (anim is null || anim.MotionMode != mode))
             badges.Add(mode == MotionMode.InPlace ? "InPlace" : "RootMotion");
+        if (LocomotionTravelHelper.FormatShortBadge(p.TravelDirection, p.TravelPitchDegrees, p.TravelYawOffsetDegrees) is string travelBadge)
+            badges.Add(travelBadge);
 
         if (p.CustomParameters is { Count: > 0 } custom)
         {

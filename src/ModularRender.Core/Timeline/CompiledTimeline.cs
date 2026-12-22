@@ -398,6 +398,97 @@ public sealed record CompiledCharacterTrack
 
         return forwardMeters;
     }
+
+    /// <summary>
+    /// Deterministically integrates 3D world-space root-motion displacement over <c>[0, clampedLocalTime]</c>,
+    /// honoring each segment's directional locomotion settings (<see cref="CompiledSegment.TravelPitchDegrees"/>
+    /// and <see cref="CompiledSegment.TravelYawOffsetDegrees"/>).
+    /// </summary>
+    public static SceneVec3 IntegrateRootDisplacementVector(CompiledTrack track, float clampedLocalTime, float yawDegrees)
+    {
+        ArgumentNullException.ThrowIfNull(track);
+        if (clampedLocalTime <= 0f)
+            return SceneVec3.Zero;
+
+        return IntegrateRootDisplacementVectorRange(track.Segments, 0f, clampedLocalTime, yawDegrees);
+    }
+
+    /// <summary>
+    /// Deterministically integrates 3D world-space root-motion displacement over <c>[fromTime, toTime]</c>.
+    /// </summary>
+    public static SceneVec3 IntegrateRootDisplacementVectorRange(
+        IReadOnlyList<CompiledSegment> segments,
+        float fromTime,
+        float toTime,
+        float yawDegrees)
+    {
+        ArgumentNullException.ThrowIfNull(segments);
+        if (toTime <= fromTime)
+            return SceneVec3.Zero;
+
+        var total = SceneVec3.Zero;
+        for (var i = 0; i < segments.Count; i++)
+        {
+            var seg = segments[i];
+            if (seg.StartTime >= toTime)
+                break;
+            if (seg.EndTime <= fromTime)
+                continue;
+
+            if (seg.MotionMode != MotionMode.RootMotion || !seg.AffectedBodyParts.HasFlag(BodyPartMask.HipsRoot))
+                continue;
+
+            var baseVelocity = seg.RootVelocityMetersPerSecond ?? 0f;
+            if (baseVelocity <= 0f)
+                continue;
+
+            var ovStart = MathF.Max(fromTime, seg.StartTime);
+            var ovEnd = MathF.Min(toTime, seg.EndTime);
+            var segElapsed = MathF.Max(0f, ovEnd - ovStart);
+            if (segElapsed <= 0f)
+                continue;
+
+            var roleFactor = seg.Role == ClipRole.Main ? 1.0f : 0.5f;
+            var distance = baseVelocity * roleFactor * seg.Speed * segElapsed;
+            var dir = LocomotionTravelHelper.ComputeWorldTravelDirection(
+                yawDegrees,
+                seg.TravelPitchDegrees,
+                seg.TravelYawOffsetDegrees);
+            total += dir * distance;
+        }
+
+        return total;
+    }
+
+    /// <summary>
+    /// Evaluates the active body pitch tilt delta (in degrees) for segments that have
+    /// <see cref="CompiledSegment.AlignPitchToTravel"/> enabled, smoothly crossfading across seams.
+    /// </summary>
+    public static float EvaluateActiveTravelBodyPitchDelta(CompiledTrack track, float clampedLocalTime)
+    {
+        ArgumentNullException.ThrowIfNull(track);
+        if (track.Segments.Count == 0)
+            return 0f;
+
+        var sample = track.Evaluate(clampedLocalTime);
+        if (sample.Primary is null)
+            return 0f;
+
+        var segA = sample.Primary.Segment;
+        var pitchA = segA.MotionMode == MotionMode.RootMotion
+            ? LocomotionTravelHelper.ComputeSlopeBodyPitchDeltaDegrees(segA.TravelPitchDegrees, segA.AlignPitchToTravel)
+            : 0f;
+
+        if (sample.Secondary is null || sample.BlendWeight <= 0f)
+            return pitchA;
+
+        var segB = sample.Secondary.Segment;
+        var pitchB = segB.MotionMode == MotionMode.RootMotion
+            ? LocomotionTravelHelper.ComputeSlopeBodyPitchDeltaDegrees(segB.TravelPitchDegrees, segB.AlignPitchToTravel)
+            : 0f;
+
+        return pitchA + ((pitchB - pitchA) * Math.Clamp(sample.BlendWeight, 0f, 1f));
+    }
 }
 
 /// <summary>

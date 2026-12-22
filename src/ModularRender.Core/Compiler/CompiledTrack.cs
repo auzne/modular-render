@@ -107,6 +107,9 @@ public sealed record CompiledSegment
     public BodyPartMask AffectedBodyParts { get; init; } = BodyPartMask.FullBody;
     public required MotionMode MotionMode { get; init; }
     public float? RootVelocityMetersPerSecond { get; init; }
+    public float TravelPitchDegrees { get; init; }
+    public float TravelYawOffsetDegrees { get; init; }
+    public bool AlignPitchToTravel { get; init; }
     public float StartNormalizedTime { get; init; }
     public float ExitNormalizedPhase { get; init; }
     public IReadOnlyDictionary<string, ParameterValue> ResolvedParameters { get; init; } = EmptyParameters;

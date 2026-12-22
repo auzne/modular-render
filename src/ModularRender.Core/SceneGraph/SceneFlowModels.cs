@@ -42,6 +42,35 @@ public sealed record NodeParameters
     [JsonPropertyName("motion_mode_override")]
     public MotionMode? MotionModeOverride { get; init; }
 
+    /// <summary>
+    /// Travel direction preset for <see cref="MotionMode.RootMotion"/> locomotion clips
+    /// (e.g., walking up/down slopes, straight up/down, or backward). Defaults to flat forward.
+    /// </summary>
+    [JsonPropertyName("travel_direction")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public LocomotionTravelDirection TravelDirection { get; init; } = LocomotionTravelDirection.Forward;
+
+    /// <summary>
+    /// Optional explicit elevation/slope angle in degrees (<c>[-90, +90]</c>; positive = up, negative = down).
+    /// Overrides the preset's default slope angle when specified.
+    /// </summary>
+    [JsonPropertyName("travel_pitch_degrees")]
+    public float? TravelPitchDegrees { get; init; }
+
+    /// <summary>
+    /// Optional horizontal travel heading offset in degrees (<c>[-180, +180]</c>) relative to character facing yaw.
+    /// </summary>
+    [JsonPropertyName("travel_yaw_offset_degrees")]
+    public float? TravelYawOffsetDegrees { get; init; }
+
+    /// <summary>
+    /// When <see langword="true"/>, tilts the character's body pitch along the travel slope angle.
+    /// When <see langword="false"/> (default), the character stays upright while climbing/descending.
+    /// </summary>
+    [JsonPropertyName("align_pitch_to_travel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AlignPitchToTravel { get; init; }
+
     [JsonPropertyName("custom_parameters")]
     public IReadOnlyDictionary<string, ParameterValue>? CustomParameters { get; init; }
 
@@ -71,6 +100,12 @@ public sealed record NodeParameters
         if (BlendSecondsOverride is float blend && (!float.IsFinite(blend) || blend < 0f))
             errors.Add("blend_seconds_override must be a finite value >= 0 when specified.");
 
+        if (TravelPitchDegrees is float travelPitch && (!float.IsFinite(travelPitch) || travelPitch < -90f || travelPitch > 90f))
+            errors.Add("travel_pitch_degrees must be in [-90, 90] when specified.");
+
+        if (TravelYawOffsetDegrees is float travelYaw && (!float.IsFinite(travelYaw) || travelYaw < -180f || travelYaw > 180f))
+            errors.Add("travel_yaw_offset_degrees must be in [-180, 180] when specified.");
+
         if (CustomParameters is not null)
         {
             foreach (var (key, val) in CustomParameters)
@@ -99,6 +134,10 @@ public sealed record NodeParameters
                Nullable.Equals(BlendSecondsOverride, other.BlendSecondsOverride) &&
                Mirror == other.Mirror &&
                MotionModeOverride == other.MotionModeOverride &&
+               TravelDirection == other.TravelDirection &&
+               Nullable.Equals(TravelPitchDegrees, other.TravelPitchDegrees) &&
+               Nullable.Equals(TravelYawOffsetDegrees, other.TravelYawOffsetDegrees) &&
+               AlignPitchToTravel == other.AlignPitchToTravel &&
                Equals(PropAnchorTarget, other.PropAnchorTarget) &&
                CustomDictionariesEqual(CustomParameters, other.CustomParameters);
     }
@@ -113,6 +152,10 @@ public sealed record NodeParameters
         hc.Add(BlendSecondsOverride);
         hc.Add(Mirror);
         hc.Add(MotionModeOverride);
+        hc.Add(TravelDirection);
+        hc.Add(TravelPitchDegrees);
+        hc.Add(TravelYawOffsetDegrees);
+        hc.Add(AlignPitchToTravel);
         hc.Add(PropAnchorTarget);
         if (CustomParameters is { Count: > 0 })
         {

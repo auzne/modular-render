@@ -2,7 +2,7 @@
 
 Completed phases and steps link to their implementation details in [`CHANGELOG.md`](../CHANGELOG.md).
 
-## Completed Phases (Phases 0–6)
+## Completed Phases (Phases 0–7)
 
 ### Phase 0–2: Foundation, Modular Animation MVP, Timeline & Export *(v0.1.0–v0.6.3)*
 - [x] **Phase 0 — Foundation & Toolchain Setup** → [`v0.1.0`](../CHANGELOG.md#010---2026-12-02)
@@ -48,13 +48,11 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 - [x] **Step 6.11 — Deterministic Particle / VFX Props** → [`v1.5.0`](../CHANGELOG.md#150---2026-12-21)
 - [x] **Step 6.12 — BVH Motion Capture & Webcam Pose-to-Clip Import** → [`v1.5.0`](../CHANGELOG.md#150---2026-12-21)
 
-## Upcoming Phase
-
 ### Phase 7: Viewport Workflow, Multi-Selection, Locomotion Direction & Toolbar Polish *(v1.5.0–Unreleased)*
 - [x] **Step 7.1 — Compact Style/Lookbook Menu & Playback Switching Lock** → [`Unreleased`](../CHANGELOG.md#unreleased)
 - [x] **Step 7.2 — Viewport Right-Click Object Creation at Cursor** → [`Unreleased`](../CHANGELOG.md#unreleased)
 - [x] **Step 7.3 — Multi-Object Selection & Batch Updates** → [`Unreleased`](../CHANGELOG.md#unreleased)
-- [ ] **Step 7.4 — Directional Locomotion / Animation Travel Direction (Up / Down / Slopes)**: Allow locomotion animations (e.g., walk) to move upward or downward (ramps, stairs, vertical slope/direction) instead of strictly flat forward movement.
+- [x] **Step 7.4 — Directional Locomotion / Animation Travel Direction (Up / Down / Slopes)** → [`Unreleased`](../CHANGELOG.md#unreleased)
 
 ## Backlog / Future Ideas
 - **User-Created Plugins (Opt-In Trust Model)**: Extensible plugin system allowing user-authored plugins to add custom windows/docks, inspector properties, and actions/functions, kept disabled by default until the user explicitly reviews and trusts each plugin to enable it.

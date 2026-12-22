@@ -42,6 +42,10 @@ public sealed partial class NodeInspectorPanel : PanelContainer
     private readonly SpinBox _blendOverrideSpin;
     private readonly CheckButton _mirrorToggle;
     private readonly OptionButton _motionModeOption;
+    private readonly OptionButton _travelDirectionOption;
+    private readonly SpinBox _travelPitchSpin;
+    private readonly SpinBox _travelYawOffsetSpin;
+    private readonly CheckBox _alignPitchToTravelCheck;
 
     // Prop Interaction Anchor section
     private readonly OptionButton _propAnchorOption;
@@ -194,6 +198,53 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         _motionModeOption.AddItem(Loc.T("inspector.motion_in_place"), 2);
         _motionModeOption.ItemSelected += _ => ApplyNodeParametersFromUi();
         _contentBox.AddChild(MakeLabeledRow(Loc.T("inspector.motion_mode"), _motionModeOption));
+
+        // Directional Locomotion (Up / Down / Slopes / Heading Offset)
+        _travelDirectionOption = new OptionButton
+        {
+            TooltipText = Loc.T("inspector.travel_direction_tooltip")
+        };
+        _travelDirectionOption.AddItem(Loc.T("inspector.travel_dir_forward"), (int)LocomotionTravelDirection.Forward);
+        _travelDirectionOption.AddItem(Loc.T("inspector.travel_dir_up_slope"), (int)LocomotionTravelDirection.UpSlope);
+        _travelDirectionOption.AddItem(Loc.T("inspector.travel_dir_down_slope"), (int)LocomotionTravelDirection.DownSlope);
+        _travelDirectionOption.AddItem(Loc.T("inspector.travel_dir_straight_up"), (int)LocomotionTravelDirection.StraightUp);
+        _travelDirectionOption.AddItem(Loc.T("inspector.travel_dir_straight_down"), (int)LocomotionTravelDirection.StraightDown);
+        _travelDirectionOption.AddItem(Loc.T("inspector.travel_dir_backward"), (int)LocomotionTravelDirection.Backward);
+        _travelDirectionOption.AddItem(Loc.T("inspector.travel_dir_custom"), (int)LocomotionTravelDirection.CustomSlope);
+        _travelDirectionOption.ItemSelected += _ => ApplyNodeParametersFromUi(resetTravelPitchOverride: true);
+        _contentBox.AddChild(MakeLabeledRow(Loc.T("inspector.travel_direction"), _travelDirectionOption));
+
+        _travelPitchSpin = new SpinBox
+        {
+            MinValue = -90.0,
+            MaxValue = 90.0,
+            Step = 5.0,
+            Value = 0.0,
+            Format = "%s°",
+            TooltipText = Loc.T("inspector.travel_pitch_tooltip")
+        };
+        _travelPitchSpin.ValueChanged += _ => ApplyNodeParametersFromUi();
+        _contentBox.AddChild(MakeLabeledRow(Loc.T("inspector.travel_pitch"), _travelPitchSpin));
+
+        _travelYawOffsetSpin = new SpinBox
+        {
+            MinValue = -180.0,
+            MaxValue = 180.0,
+            Step = 15.0,
+            Value = 0.0,
+            Format = "%s°",
+            TooltipText = Loc.T("inspector.travel_yaw_offset_tooltip")
+        };
+        _travelYawOffsetSpin.ValueChanged += _ => ApplyNodeParametersFromUi();
+        _contentBox.AddChild(MakeLabeledRow(Loc.T("inspector.travel_yaw_offset"), _travelYawOffsetSpin));
+
+        _alignPitchToTravelCheck = new CheckBox
+        {
+            Text = Loc.T("inspector.align_pitch_to_travel"),
+            TooltipText = Loc.T("inspector.align_pitch_to_travel_tooltip")
+        };
+        _alignPitchToTravelCheck.Toggled += _ => ApplyNodeParametersFromUi();
+        _contentBox.AddChild(_alignPitchToTravelCheck);
 
         // Prop Interaction Anchor ("Walk to Chair & Sit" steering + Contact IK)
         _contentBox.AddChild(new HSeparator());
@@ -415,6 +466,24 @@ public sealed partial class NodeInspectorPanel : PanelContainer
                 MotionMode.InPlace => 2,
                 _ => 0
             };
+
+            var effectiveMotionMode = p.MotionModeOverride ?? anim?.MotionMode ?? MotionMode.RootMotion;
+            var isRootMotion = effectiveMotionMode == MotionMode.RootMotion;
+            var dirIdx = _travelDirectionOption.GetItemIndex((int)p.TravelDirection);
+            _travelDirectionOption.Selected = dirIdx >= 0 ? dirIdx : 0;
+            _travelDirectionOption.Disabled = !isRootMotion;
+
+            var (effectivePitch, _) = LocomotionTravelHelper.ResolveEffectiveAngles(
+                p.TravelDirection,
+                p.TravelPitchDegrees,
+                p.TravelYawOffsetDegrees);
+            var isPureVertical = p.TravelDirection is LocomotionTravelDirection.StraightUp or LocomotionTravelDirection.StraightDown;
+            _travelPitchSpin.Value = effectivePitch;
+            _travelPitchSpin.Editable = isRootMotion && !isPureVertical;
+            _travelYawOffsetSpin.Value = p.TravelYawOffsetDegrees ?? 0f;
+            _travelYawOffsetSpin.Editable = isRootMotion && !isPureVertical;
+            _alignPitchToTravelCheck.ButtonPressed = p.AlignPitchToTravel;
+            _alignPitchToTravelCheck.Disabled = !isRootMotion;
 
             RefreshPropAnchorControls(p.PropAnchorTarget);
             RefreshCustomParametersSection(anim, p);
@@ -692,7 +761,7 @@ public sealed partial class NodeInspectorPanel : PanelContainer
         _softOverrideCheck.ButtonPressed = link.AllowSoftOverride;
     }
 
-    private void ApplyNodeParametersFromUi()
+    private void ApplyNodeParametersFromUi(bool resetTravelPitchOverride = false)
     {
         if (_suppressEvents || _controller.SelectedNodeId is not string nodeId)
             return;
@@ -707,6 +776,40 @@ public sealed partial class NodeInspectorPanel : PanelContainer
             2 => MotionMode.InPlace,
             _ => null
         };
+
+        var travelDirId = _travelDirectionOption.GetSelectedId();
+        var travelDir = Enum.IsDefined(typeof(LocomotionTravelDirection), travelDirId)
+            ? (LocomotionTravelDirection)travelDirId
+            : LocomotionTravelDirection.Forward;
+
+        float? travelPitchOverride;
+        float? travelYawOffsetOverride;
+        if (travelDir is LocomotionTravelDirection.StraightUp or LocomotionTravelDirection.StraightDown)
+        {
+            travelPitchOverride = null;
+            travelYawOffsetOverride = null;
+        }
+        else
+        {
+            var presetDefaultPitch = travelDir switch
+            {
+                LocomotionTravelDirection.UpSlope => LocomotionTravelHelper.DefaultUpSlopePitchDegrees,
+                LocomotionTravelDirection.DownSlope => LocomotionTravelHelper.DefaultDownSlopePitchDegrees,
+                _ => 0f
+            };
+            if (resetTravelPitchOverride)
+            {
+                travelPitchOverride = null;
+            }
+            else
+            {
+                var spinPitch = (float)_travelPitchSpin.Value;
+                travelPitchOverride = MathF.Abs(spinPitch - presetDefaultPitch) < 0.05f ? null : spinPitch;
+            }
+
+            var spinYaw = (float)_travelYawOffsetSpin.Value;
+            travelYawOffsetOverride = MathF.Abs(spinYaw) < 0.05f ? null : spinYaw;
+        }
 
         var customDict = CollectCustomParametersFromUi(node.Parameters.CustomParameters);
         PropAnchorTarget? propTarget = null;
@@ -731,6 +834,10 @@ public sealed partial class NodeInspectorPanel : PanelContainer
             BlendSecondsOverride = _blendOverrideCheck.ButtonPressed ? (float)_blendOverrideSpin.Value : null,
             Mirror = _mirrorToggle.ButtonPressed,
             MotionModeOverride = motionOverride,
+            TravelDirection = travelDir,
+            TravelPitchDegrees = travelPitchOverride,
+            TravelYawOffsetDegrees = travelYawOffsetOverride,
+            AlignPitchToTravel = _alignPitchToTravelCheck.ButtonPressed,
             PropAnchorTarget = propTarget,
             CustomParameters = customDict
         };
