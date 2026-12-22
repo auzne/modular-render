@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-22
+
 ### Added
 - **Step 7.9 — AI Toolkit / MCP Server (`src/ModularRender.Mcp/`, `ToolkitEnvironment`, `ModularRenderToolkit`, `HeadlessProcessRunner`, `McpServer`, `Program`, `ModularRender.sln`, `McpToolkitTests`, `docs/ai-toolkit-and-mcp.md`)**:
   - Added `ModularRender.Mcp` (`modular-render-mcp`), a zero-dependency `.NET 11` executable built directly on `ModularRender.Core` supporting both a standard **Model Context Protocol (MCP)** JSON-RPC 2.0 `stdio` server (`initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`, `prompts/get`) and direct scriptable JSON CLI subcommands (`inspect-packs`, `list-lookbooks`, `find-path`, `create-project`, `inspect-project`, `compile`, `render`, `export-3d`).
