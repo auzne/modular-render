@@ -1,10 +1,10 @@
 # Active Context
 
 ## Current Stage
-**Phase 8 In Progress (`v1.6.0` released; `[Unreleased]` active)**:
+**Phase 7 In Progress (`v1.6.0` released; `[Unreleased]` active)**:
 - **`[Unreleased]`**:
-  - **Step 8.1**: GitHub Wiki & creator documentation in `docs/` with automated GitHub Actions sync workflow.
-  - **Step 8.2**: User-defined JSON themes (`*.mrtheme.json` in `<config>/themes/`), pure-C# `WorkspaceThemeTokenCatalog` (116 tokens + WCAG contrast helpers) & `UserThemeLibrary`, built-in WCAG AAA **High Contrast** (`high-contrast`) preset, non-blocking **Live Theme Editor** (`ThemeEditorDialog`) with real-time preview, Settings/Command Palette integration, `en`/`pt-BR` parity, and `ThemeLibraryTests`.
+  - **Step 7.5**: GitHub Wiki & creator documentation in `docs/` with automated GitHub Actions sync workflow.
+  - **Step 7.6**: User-defined JSON themes (`*.mrtheme.json` in `<config>/themes/`), pure-C# `WorkspaceThemeTokenCatalog` (116 tokens + WCAG contrast helpers) & `UserThemeLibrary`, built-in WCAG AAA **High Contrast** (`high-contrast`) preset, non-blocking **Live Theme Editor** (`ThemeEditorDialog`) with real-time preview, Settings/Command Palette integration, `en`/`pt-BR` parity, and `ThemeLibraryTests`.
 - For all released versions (`v0.1.0`–`v1.6.0`), see [`CHANGELOG.md`](../CHANGELOG.md).
 
 ## Active Focus / Next Up

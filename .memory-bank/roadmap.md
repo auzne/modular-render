@@ -46,15 +46,13 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 - [x] **Step 6.11 — Deterministic Particle / VFX Props** → [`v1.5.0`](../CHANGELOG.md#150---2026-12-21)
 - [x] **Step 6.12 — BVH Motion Capture & Webcam Pose-to-Clip Import** → [`v1.5.0`](../CHANGELOG.md#150---2026-12-21)
 
-### Phase 7: Viewport Workflow, Multi-Selection, Locomotion Direction & Toolbar Polish *(v1.5.0–v1.6.0)*
+### Phase 7: Viewport Workflow, Multi-Selection, Locomotion Direction, Docs & Customization *(v1.5.0–`[Unreleased]`)*
 - [x] **Step 7.1 — Compact Style/Lookbook Menu & Playback Switching Lock** → [`v1.6.0`](../CHANGELOG.md#160---2026-12-21)
 - [x] **Step 7.2 — Viewport Right-Click Object Creation at Cursor** → [`v1.6.0`](../CHANGELOG.md#160---2026-12-21)
 - [x] **Step 7.3 — Multi-Object Selection & Batch Updates** → [`v1.6.0`](../CHANGELOG.md#160---2026-12-21)
 - [x] **Step 7.4 — Directional Locomotion / Animation Travel Direction (Up / Down / Slopes)** → [`v1.6.0`](../CHANGELOG.md#160---2026-12-21)
-
-### Phase 8: Ecosystem, Customization & Documentation *(v1.6.0+ / `[Unreleased]`)*
-- [x] **Step 8.1 — GitHub Wiki & Creator Documentation (`docs/` + Wiki Sync Workflow)**
-- [x] **Step 8.2 — User-Created Themes & High-Contrast Preset** → [`[Unreleased]`](../CHANGELOG.md#unreleased)
+- [x] **Step 7.5 — GitHub Wiki & Creator Documentation (`docs/` + Wiki Sync Workflow)**
+- [x] **Step 7.6 — User-Created Themes & High-Contrast Preset** → [`[Unreleased]`](../CHANGELOG.md#unreleased)
 
 ## Backlog / Future Ideas
 - **User-Created Plugins (Opt-In Trust Model)**: Extensible plugin system allowing user-authored plugins to add custom windows/docks, inspector properties, and actions/functions, kept disabled by default until the user explicitly reviews and trusts each plugin to enable it.

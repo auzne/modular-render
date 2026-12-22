@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **User-Defined Custom Themes & High-Contrast Accessibility Preset (`WorkspaceThemeModels`, `UserThemeLibrary`, `WorkspaceThemeManager`, `ThemeEditorDialog`, `AppSettings`, `AppPaths`, `AppSettingsOverlay`, `MainWorkspace`, `en.json`, `pt-BR.json`, `ThemeLibraryTests`, `docs/shortcuts-and-settings.md`)**:
+- **Step 7.6 — User-Defined Custom Themes & High-Contrast Accessibility Preset (`WorkspaceThemeModels`, `UserThemeLibrary`, `WorkspaceThemeManager`, `ThemeEditorDialog`, `AppSettings`, `AppPaths`, `AppSettingsOverlay`, `MainWorkspace`, `en.json`, `pt-BR.json`, `ThemeLibraryTests`, `docs/shortcuts-and-settings.md`)**:
   - Added pure-C# engine-agnostic theme schema (`WorkspaceThemeDefinition`, `WorkspaceThemePaletteData`, `ThemeRgbaColor`, `WorkspaceThemeTokenCatalog` covering all 116 color tokens with hex parsing/formatting, minimal-diff serialization, and WCAG 2.1 contrast ratio calculation) and `UserThemeLibrary` for external `<config>/themes/*.mrtheme.json` loading, validation, import, export, duplication, and deletion.
   - Added a built-in **High Contrast** (`high-contrast`) WCAG AAA accessibility preset alongside **Dark Studio** and **Light Studio**, with high-visibility 2px focus/active borders and automatic contrast-aware pressed button text selection.
   - Built the non-blocking **Live Theme Editor** (`ThemeEditorDialog`) with real-time workspace preview, WCAG contrast summary badge (`Text` & `Accent` ratios), core/all/category token filtering, modified-only filter, color pickers + hex inputs, per-token & full reset, duplicate, import/export (`.mrtheme.json`), external folder reload, and delete confirmation.
