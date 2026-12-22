@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-21
+
 ### Added
 - **Step 7.4 — Directional Locomotion / Animation Travel Direction (`LocomotionTravelDirection`, `LocomotionTravelHelper`, `NodeParameters`, `CompiledSegment`, `SceneGraphCompiler`, `CompiledCharacterTrack`, `PropSteeringSolver`, `NodeInspectorPanel`, `AnimationGraphController`, `en.json`, `pt-BR.json`, `DirectionalLocomotionTests`)**:
   - Added backward-compatible per-node directional locomotion parameters (`travel_direction`, `travel_pitch_degrees`, `travel_yaw_offset_degrees`, `align_pitch_to_travel`) supporting **Forward (Flat)**, **Up Slope (+30°)**, **Down Slope (-30°)**, **Straight Up (+90°)**, **Straight Down (-90°)**, **Backward (180°)**, and **Custom Slope / Direction** (`[-90°, +90°]` vertical elevation + `[-180°, +180°]` horizontal heading offset) with optional **Tilt Body Along Slope**.

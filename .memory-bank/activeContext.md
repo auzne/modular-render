@@ -1,7 +1,7 @@
 # Active Context
 
 ## Current Stage
-**Phase 7 Completed (`v1.5.0` + `[Unreleased]` Steps 7.1–7.4 — ready for `v1.6.0`)**:
+**Phase 7 Completed (`v1.6.0`)**:
 - **`[Unreleased]`**:
   - **Step 7.1**: Compact Lookbook/style mode dropdown menu at all window widths + playback-locked style switching across TopBar menu, `FlipRenderTier` shortcut, and Command Palette.
   - **Step 7.2**: 3D viewport right-click **Create at Cursor** context menu (`ViewportPlacementSolver`, `OrbitCameraRig` click-vs-drag detection, 3D placement reticle, submenus for Characters/Props/VFX/Lights/Scenery + "Import ... Here...").
