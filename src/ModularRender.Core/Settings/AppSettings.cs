@@ -44,8 +44,9 @@ public enum ViewportMsaaLevel
 public sealed record AppSettings
 {
     public const int CurrentSchemaVersion = 1;
-    public const string DefaultThemeId = "dark";
-    public const string LightThemeId = "light";
+    public const string DefaultThemeId = BuiltInWorkspaceThemes.DarkId;
+    public const string LightThemeId = BuiltInWorkspaceThemes.LightId;
+    public const string HighContrastThemeId = BuiltInWorkspaceThemes.HighContrastId;
 
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 
@@ -221,12 +222,11 @@ public sealed record AppSettings
         if (string.IsNullOrWhiteSpace(themeId))
             return DefaultThemeId;
 
-        return themeId.Trim().ToLowerInvariant() switch
-        {
-            LightThemeId => LightThemeId,
-            DefaultThemeId => DefaultThemeId,
-            _ => DefaultThemeId
-        };
+        var lowered = themeId.Trim().ToLowerInvariant();
+        if (BuiltInWorkspaceThemes.TryGet(lowered, out var builtIn))
+            return builtIn.Id;
+
+        return UserThemeLibrary.IsValidThemeId(lowered) ? lowered : DefaultThemeId;
     }
 
     public static string ToGodotRenderingMethod(GraphicsBackendMode mode) => mode switch

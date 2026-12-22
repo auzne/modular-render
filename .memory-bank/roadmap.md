@@ -2,8 +2,6 @@
 
 Completed phases and steps link to their implementation details in [`CHANGELOG.md`](../CHANGELOG.md).
 
-## Completed Phases (Phases 0–7)
-
 ### Phase 0–2: Foundation, Modular Animation MVP, Timeline & Export *(v0.1.0–v0.6.3)*
 - [x] **Phase 0 — Foundation & Toolchain Setup** → [`v0.1.0`](../CHANGELOG.md#010---2026-12-02)
 - [x] **Phase 1 — Core Modular Animation Engine & Node Graph MVP** → [`v0.2.0`](../CHANGELOG.md#020---2026-12-02)
@@ -54,11 +52,13 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 - [x] **Step 7.3 — Multi-Object Selection & Batch Updates** → [`v1.6.0`](../CHANGELOG.md#160---2026-12-21)
 - [x] **Step 7.4 — Directional Locomotion / Animation Travel Direction (Up / Down / Slopes)** → [`v1.6.0`](../CHANGELOG.md#160---2026-12-21)
 
+### Phase 8: Ecosystem, Customization & Documentation *(v1.6.0+ / `[Unreleased]`)*
+- [x] **Step 8.1 — GitHub Wiki & Creator Documentation (`docs/` + Wiki Sync Workflow)**
+- [x] **Step 8.2 — User-Created Themes & High-Contrast Preset** → [`[Unreleased]`](../CHANGELOG.md#unreleased)
+
 ## Backlog / Future Ideas
 - **User-Created Plugins (Opt-In Trust Model)**: Extensible plugin system allowing user-authored plugins to add custom windows/docks, inspector properties, and actions/functions, kept disabled by default until the user explicitly reviews and trusts each plugin to enable it.
-- **User-Created Themes & High-Contrast Preset**: User-authored custom JSON themes (external theme loading, import/export, and live theme editor on `WorkspaceThemeManager`) plus an accessibility High-Contrast preset.
 - **AI Toolkit / MCP Server (`ModularRender.Mcp`)**: Model Context Protocol server & CLI/SDK built on `ModularRender.Core` so AI agents can inspect packs, author/edit `.mrender` scenes, run `TimelineCompiler` diagnostics, and invoke headless `--render` / `--export-3d`.
 - **Native C++ GDExtension Modules (`src/native/`)**: Optional SPH/FLIP liquid solver or `libav` video encoder if/when needed.
-- **GitHub Wiki & Creator Documentation**: Getting started, workspace workflows, rigging compatible humanoid models, authoring modular `.mranim`/`.mrpack` packs, and troubleshooting.
 - **Community Pack Marketplace / Repository**: Pack discovery, versioning, and checksum verification.
 - **Additional Community Translations**: Non-English JSON locale catalogs (`Resources/Locales/*.json` or external `locales/`).

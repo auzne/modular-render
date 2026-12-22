@@ -873,12 +873,42 @@ public partial class MainWorkspace
             _settingsOverlay?.ShowSettings(AppSettingsOverlay.ShortcutsCategoryIndex);
         AddChild(_commandPalette);
 
-        // 9. Software-wide Settings overlay (mounted above launcher & workspace)
+        // 9. Software-wide Settings overlay & Live Theme Editor (mounted above launcher & workspace)
         if (_appSettingsStore is not null)
         {
+            _themeEditorDialog = new ThemeEditorDialog(
+                useNativeFileDialogs: () => _appSettingsStore?.Current.UseNativeFileDialogs ?? true);
+            _themeEditorDialog.ThemeSavedAndApplied += def =>
+            {
+                if (_appSettingsStore is not null)
+                {
+                    var saved = _appSettingsStore.Save(_appSettingsStore.Current with { ThemeId = def.Id });
+                    ApplyAppSettings(saved);
+                }
+
+                SetStatus(
+                    Loc.Format("workspace.theme_applied", WorkspaceThemeManager.GetDisplayName(WorkspaceThemeManager.CurrentPalette)),
+                    isError: false);
+            };
+            _themeEditorDialog.ThemeDeleted += deletedId =>
+            {
+                if (_appSettingsStore is not null &&
+                    string.Equals(_appSettingsStore.Current.ThemeId, deletedId, StringComparison.OrdinalIgnoreCase))
+                {
+                    var saved = _appSettingsStore.Save(_appSettingsStore.Current with { ThemeId = WorkspaceThemeManager.CurrentThemeId });
+                    ApplyAppSettings(saved);
+                }
+            };
+            AddChild(_themeEditorDialog);
+
             _settingsOverlay = new AppSettingsOverlay(_appSettingsStore, appVersion);
             _settingsOverlay.SettingsChanged += ApplyAppSettings;
             _settingsOverlay.RestartRequested += OnSettingsRestartRequested;
+            _settingsOverlay.OpenThemeEditorRequested += (themeId, startAsNew) =>
+            {
+                _settingsOverlay.HideSettings();
+                _themeEditorDialog?.OpenEditor(themeId, startAsNew);
+            };
             if (_windowChrome is not null)
                 _settingsOverlay.AddChild(_windowChrome.CreateOverlayChromeStrip());
             AddChild(_settingsOverlay);
@@ -1778,7 +1808,10 @@ public partial class MainWorkspace
         Loc.SetLocale(settings.LocaleCode);
 
         if (!string.Equals(WorkspaceThemeManager.CurrentThemeId, settings.ThemeId, StringComparison.OrdinalIgnoreCase))
-            WorkspaceThemeManager.SetTheme(settings.ThemeId, this);
+        {
+            if (!WorkspaceThemeManager.SetTheme(settings.ThemeId, this))
+                WorkspaceThemeManager.SetTheme(WorkspaceThemeManager.DarkThemeId, this);
+        }
 
         UpdateWindowTitle();
     }

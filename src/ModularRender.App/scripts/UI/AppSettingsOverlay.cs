@@ -98,6 +98,7 @@ public sealed partial class AppSettingsOverlay : Control
     // Workspace & Controls
     private readonly OptionButton _themeOption;
     private readonly List<string> _themeIds = [];
+    private readonly Label _themeStatusLabel;
     private readonly CheckBox _integratedTitleBarCheck;
     private readonly CheckBox _showLauncherCheck;
     private readonly CheckBox _nativeDialogsCheck;
@@ -465,16 +466,84 @@ public sealed partial class AppSettingsOverlay : Control
 
         workspaceBox.AddChild(MakeSectionHeader(Loc.T("settings.workspace_section")));
 
+        var themeBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        themeBox.AddThemeConstantOverride("separation", 6);
+
         _themeOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         PopulateThemeOptions();
         _themeOption.ItemSelected += _ => CommitFromUi();
+        themeBox.AddChild(_themeOption);
+
+        var themeActionsRow = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        themeActionsRow.AddThemeConstantOverride("h_separation", 6);
+        themeActionsRow.AddThemeConstantOverride("v_separation", 6);
+        themeBox.AddChild(themeActionsRow);
+
+        var editThemeBtn = new Button
+        {
+            Text = Loc.T("settings.theme_customize_btn"),
+            TooltipText = Loc.T("settings.theme_customize_tooltip")
+        };
+        editThemeBtn.Pressed += () => OpenThemeEditorRequested?.Invoke(GetSelectedThemeId(), false);
+        themeActionsRow.AddChild(editThemeBtn);
+
+        var newThemeBtn = new Button
+        {
+            Text = Loc.T("settings.theme_new_btn"),
+            TooltipText = Loc.T("settings.theme_new_tooltip")
+        };
+        newThemeBtn.Pressed += () => OpenThemeEditorRequested?.Invoke(GetSelectedThemeId(), true);
+        themeActionsRow.AddChild(newThemeBtn);
+
+        var importThemeBtn = new Button
+        {
+            Text = Loc.T("theme_editor.import_btn"),
+            TooltipText = Loc.T("theme_editor.import_tooltip")
+        };
+        importThemeBtn.Pressed += BrowseAndImportTheme;
+        themeActionsRow.AddChild(importThemeBtn);
+
+        var exportThemeBtn = new Button
+        {
+            Text = Loc.T("theme_editor.export_btn"),
+            TooltipText = Loc.T("theme_editor.export_tooltip")
+        };
+        exportThemeBtn.Pressed += BrowseAndExportTheme;
+        themeActionsRow.AddChild(exportThemeBtn);
+
+        var openThemesFolderBtn = new Button
+        {
+            Text = Loc.T("common.open_folder"),
+            TooltipText = WorkspaceThemeManager.UserThemesDirectory
+        };
+        openThemesFolderBtn.Pressed += () => OpenConfigFolder(WorkspaceThemeManager.UserThemesDirectory);
+        themeActionsRow.AddChild(openThemesFolderBtn);
+
+        var reloadThemesBtn = new Button
+        {
+            Text = Loc.T("theme_editor.reload_btn"),
+            TooltipText = Loc.T("theme_editor.reload_tooltip")
+        };
+        reloadThemesBtn.Pressed += ReloadUserThemes;
+        themeActionsRow.AddChild(reloadThemesBtn);
+
+        _themeStatusLabel = new Label
+        {
+            Text = string.Empty,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel,
+            Visible = false
+        };
+        _themeStatusLabel.AddThemeFontSizeOverride("font_size", 11);
+        themeBox.AddChild(_themeStatusLabel);
+
         AddSettingRow(
             workspaceBox,
             categoryIndex: 1,
             Loc.T("settings.theme_label"),
             Loc.T("settings.theme_desc"),
-            _themeOption,
-            "theme appearance dark light studio colors ui skin");
+            themeBox,
+            "theme appearance dark light high contrast accessibility custom json colors ui skin editor");
 
         _integratedTitleBarCheck = new CheckBox { Text = Loc.T("settings.integrated_titlebar_check") };
         _integratedTitleBarCheck.Toggled += _ => CommitFromUi();
@@ -951,12 +1020,30 @@ public sealed partial class AppSettingsOverlay : Control
     public override void _EnterTree()
     {
         WorkspaceThemeManager.ThemeChanged += RefreshTheme;
+        WorkspaceThemeManager.ThemesListChanged += OnThemesListChanged;
         RefreshTheme(WorkspaceThemeManager.CurrentPalette);
     }
 
     public override void _ExitTree()
     {
         WorkspaceThemeManager.ThemeChanged -= RefreshTheme;
+        WorkspaceThemeManager.ThemesListChanged -= OnThemesListChanged;
+    }
+
+    private void OnThemesListChanged()
+    {
+        _suppressUiEvents = true;
+        try
+        {
+            PopulateThemeOptions();
+            var activeId = _store.Current.ThemeId;
+            var themeIdx = _themeIds.FindIndex(id => string.Equals(id, activeId, StringComparison.OrdinalIgnoreCase));
+            _themeOption.Selected = themeIdx >= 0 ? themeIdx : 0;
+        }
+        finally
+        {
+            _suppressUiEvents = false;
+        }
     }
 
     private void RefreshTheme(WorkspaceThemePalette palette)
@@ -986,6 +1073,7 @@ public sealed partial class AppSettingsOverlay : Control
 
     public event Action<AppSettings>? SettingsChanged;
     public event Action? RestartRequested;
+    public event Action<string, bool>? OpenThemeEditorRequested;
 
     public void ShowSettings(int? initialCategoryIndex = null)
     {
@@ -1167,11 +1255,95 @@ public sealed partial class AppSettingsOverlay : Control
         foreach (var theme in WorkspaceThemeManager.AvailableThemes)
         {
             _themeIds.Add(theme.Id);
-            var display = Loc.T(theme.DisplayNameKey);
-            if (string.IsNullOrWhiteSpace(display))
-                display = theme.DefaultDisplayName;
+            var display = WorkspaceThemeManager.GetDisplayName(theme);
+            if (!theme.IsBuiltIn)
+                display = Loc.Format("theme.custom_suffix", display);
             _themeOption.AddItem(display, index++);
         }
+    }
+
+    private string GetSelectedThemeId() =>
+        _themeOption.Selected >= 0 && _themeOption.Selected < _themeIds.Count
+            ? _themeIds[_themeOption.Selected]
+            : _store.Current.ThemeId;
+
+    private void BrowseAndImportTheme()
+    {
+        OpenPicker(
+            title: Loc.T("theme_editor.import_dialog_title"),
+            mode: FileDialog.FileModeEnum.OpenFile,
+            initialDir: WorkspaceThemeManager.UserThemesDirectory,
+            filters: ["*.mrtheme.json ; Modular Render Theme", "*.json ; JSON Theme"],
+            defaultFileName: null,
+            onSelected: path =>
+            {
+                var library = new UserThemeLibrary(WorkspaceThemeManager.UserThemesDirectory);
+                var result = library.ImportThemeFile(path, overwriteExisting: false);
+                if (!result.Succeeded || result.Theme is null)
+                {
+                    SetThemeStatusMessage(Loc.Format("theme_editor.error_import_failed", string.Join(" ", result.Errors)), isError: true);
+                    return;
+                }
+
+                WorkspaceThemeManager.RegisterTheme(result.Theme);
+                var saved = _store.Save(_store.Current with { ThemeId = result.Theme.Id });
+                SyncUiFromSettings(saved);
+                SettingsChanged?.Invoke(saved);
+                SetThemeStatusMessage(Loc.Format("theme_editor.status_imported", result.Theme.Name), isError: false);
+            });
+    }
+
+    private void BrowseAndExportTheme()
+    {
+        var selectedId = GetSelectedThemeId();
+        if (!WorkspaceThemeManager.TryGetDefinition(selectedId, out var def))
+            def = BuiltInWorkspaceThemes.Dark;
+
+        var slug = UserThemeLibrary.SanitizeThemeId(def.Id);
+        if (string.IsNullOrEmpty(slug))
+            slug = "custom-theme";
+
+        OpenPicker(
+            title: Loc.T("theme_editor.export_dialog_title"),
+            mode: FileDialog.FileModeEnum.SaveFile,
+            initialDir: WorkspaceThemeManager.UserThemesDirectory,
+            filters: ["*.mrtheme.json ; Modular Render Theme", "*.json ; JSON Theme"],
+            defaultFileName: $"{slug}{UserThemeLibrary.ThemeFileExtension}",
+            onSelected: path =>
+            {
+                try
+                {
+                    var dest = path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+                        ? path
+                        : $"{path}{UserThemeLibrary.ThemeFileExtension}";
+                    UserThemeLibrary.ExportThemeFile(def, dest, includeAllTokens: false);
+                    SetThemeStatusMessage(Loc.Format("theme_editor.status_exported", Path.GetFileName(dest)), isError: false);
+                }
+                catch (Exception ex)
+                {
+                    SetThemeStatusMessage(Loc.Format("theme_editor.error_export_failed", ex.Message), isError: true);
+                }
+            });
+    }
+
+    private void ReloadUserThemes()
+    {
+        var result = WorkspaceThemeManager.LoadUserThemes();
+        var customCount = result.Themes.Count(t => !t.IsBuiltIn);
+        OnThemesListChanged();
+        SetThemeStatusMessage(
+            result.Warnings.Count == 0
+                ? Loc.Format("theme_editor.status_reloaded", customCount)
+                : Loc.Format("theme_editor.status_reloaded_warnings", customCount, result.Warnings.Count),
+            isError: false);
+    }
+
+    private void SetThemeStatusMessage(string message, bool isError)
+    {
+        _themeStatusLabel.Text = message;
+        _themeStatusLabel.Visible = !string.IsNullOrWhiteSpace(message);
+        var palette = WorkspaceThemeManager.CurrentPalette;
+        WorkspaceThemeManager.SetLabelColor(_themeStatusLabel, isError ? palette.SeverityError : palette.SeveritySuccess);
     }
 
     private void SyncUiFromSettings(AppSettings settings)
@@ -1188,6 +1360,7 @@ public sealed partial class AppSettingsOverlay : Control
             _invertOrbitYCheck.ButtonPressed = settings.InvertViewportOrbitY;
             _showSelectionHighlightCheck.ButtonPressed = settings.ShowSelectionHighlight;
 
+            PopulateThemeOptions();
             var themeIdx = _themeIds.FindIndex(id => string.Equals(id, settings.ThemeId, StringComparison.OrdinalIgnoreCase));
             _themeOption.Selected = themeIdx >= 0 ? themeIdx : 0;
 
@@ -1554,7 +1727,13 @@ public sealed partial class AppSettingsOverlay : Control
             });
     }
 
-    private void OpenPicker(string title, FileDialog.FileModeEnum mode, string? initialDir, Action<string> onSelected)
+    private void OpenPicker(
+        string title,
+        FileDialog.FileModeEnum mode,
+        string? initialDir,
+        Action<string> onSelected,
+        string[]? filters = null,
+        string? defaultFileName = null)
     {
         if (_pickerDialog is not null)
         {
@@ -1573,8 +1752,14 @@ public sealed partial class AppSettingsOverlay : Control
             Size = new Vector2I(720, 440)
         };
 
+        if (filters is { Length: > 0 })
+            dialog.Filters = filters;
+
         if (!string.IsNullOrWhiteSpace(initialDir) && Directory.Exists(initialDir))
             dialog.CurrentDir = initialDir;
+
+        if (!string.IsNullOrWhiteSpace(defaultFileName))
+            dialog.CurrentFile = defaultFileName;
 
         void Cleanup()
         {

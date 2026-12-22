@@ -111,6 +111,7 @@ public partial class MainWorkspace : Control
     private SubViewportContainer? _viewportContainer;
     private ProjectLauncherOverlay? _launcherOverlay;
     private AppSettingsOverlay? _settingsOverlay;
+    private ThemeEditorDialog? _themeEditorDialog;
     private CommandPaletteOverlay? _commandPalette;
     private WindowChromeController? _windowChrome;
     private PanelContainer? _topBar;
@@ -206,7 +207,12 @@ public partial class MainWorkspace : Control
             _appSettingsStore.SyncGodotOverrideCfg();
 
         Loc.Initialize(appSettings.LocaleCode);
-        WorkspaceThemeManager.SetTheme(appSettings.ThemeId, this);
+        var loadedThemes = WorkspaceThemeManager.LoadUserThemes(AppPaths.GetUserThemesDirectory());
+        foreach (var themeWarning in loadedThemes.Warnings)
+            GD.PushWarning($"[Themes] {themeWarning}");
+
+        if (!WorkspaceThemeManager.SetTheme(appSettings.ThemeId, this))
+            WorkspaceThemeManager.SetTheme(WorkspaceThemeManager.DarkThemeId, this);
         WorkspaceThemeManager.ThemeChanged += OnWorkspaceThemeChanged;
 
         _appVersion = ProjectSettings.GetSetting("application/config/version", "1.6.0").AsString();

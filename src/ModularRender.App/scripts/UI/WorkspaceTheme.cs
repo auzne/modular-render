@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
+using ModularRender.Core.Settings;
 
 namespace ModularRender.App.UI;
 
@@ -39,7 +41,13 @@ public sealed record WorkspaceThemePalette
     public required string Id { get; init; }
     public required string DisplayNameKey { get; init; }
     public required string DefaultDisplayName { get; init; }
+    public string Author { get; init; } = string.Empty;
+    public string Description { get; init; } = string.Empty;
+    public string BaseThemeId { get; init; } = BuiltInWorkspaceThemes.DarkId;
+    public bool IsBuiltIn { get; init; }
     public bool IsLight { get; init; }
+    public bool IsHighContrast { get; init; }
+    public string? SourceFilePath { get; init; }
 
     // Surface elevation ladder (BackgroundBase -> SurfaceRail -> SurfacePanel -> SurfaceElevated)
     public required Color BackgroundBase { get; init; }
@@ -183,332 +191,353 @@ public sealed record WorkspaceThemePalette
     public required Color MapEdgeDirect { get; init; }
     public required Color MapEdgeWarning { get; init; }
     public required Color MapEdgeRoute { get; init; }
+
+    public static Color ToGodotColor(ThemeRgbaColor c) => new(c.R, c.G, c.B, c.A);
+    public static ThemeRgbaColor ToCoreColor(Color c) => new(c.R, c.G, c.B, c.A);
+
+    public static WorkspaceThemePalette FromDefinition(WorkspaceThemeDefinition def)
+    {
+        ArgumentNullException.ThrowIfNull(def);
+        var p = def.Palette;
+        return new WorkspaceThemePalette
+        {
+            Id = def.Id,
+            DisplayNameKey = def.DisplayNameKey,
+            DefaultDisplayName = def.Name,
+            Author = def.Author,
+            Description = def.Description,
+            BaseThemeId = def.BaseThemeId,
+            IsBuiltIn = def.IsBuiltIn,
+            IsLight = def.IsLight,
+            IsHighContrast = def.IsHighContrast,
+            SourceFilePath = def.SourceFilePath,
+
+            BackgroundBase = ToGodotColor(p.BackgroundBase),
+            SurfaceRail = ToGodotColor(p.SurfaceRail),
+            SurfacePanel = ToGodotColor(p.SurfacePanel),
+            SurfaceElevated = ToGodotColor(p.SurfaceElevated),
+            SurfaceHeader = ToGodotColor(p.SurfaceHeader),
+            SurfaceInput = ToGodotColor(p.SurfaceInput),
+            SurfaceOverlayBackdrop = ToGodotColor(p.SurfaceOverlayBackdrop),
+            ShadowColor = ToGodotColor(p.ShadowColor),
+
+            ButtonNormal = ToGodotColor(p.ButtonNormal),
+            ButtonHover = ToGodotColor(p.ButtonHover),
+            ButtonPressed = ToGodotColor(p.ButtonPressed),
+            ButtonDisabled = ToGodotColor(p.ButtonDisabled),
+            HoverPill = ToGodotColor(p.HoverPill),
+            PressedPill = ToGodotColor(p.PressedPill),
+
+            BorderSubtle = ToGodotColor(p.BorderSubtle),
+            BorderStrong = ToGodotColor(p.BorderStrong),
+            BorderAccent = ToGodotColor(p.BorderAccent),
+            DividerSubtle = ToGodotColor(p.DividerSubtle),
+
+            TextPrimary = ToGodotColor(p.TextPrimary),
+            TextSecondary = ToGodotColor(p.TextSecondary),
+            TextMuted = ToGodotColor(p.TextMuted),
+            TextOnAccent = ToGodotColor(p.TextOnAccent),
+
+            AccentPrimary = ToGodotColor(p.AccentPrimary),
+            AccentHover = ToGodotColor(p.AccentHover),
+            AccentSoft = ToGodotColor(p.AccentSoft),
+            SelectionFill = ToGodotColor(p.SelectionFill),
+            SelectionBorder = ToGodotColor(p.SelectionBorder),
+
+            SeverityError = ToGodotColor(p.SeverityError),
+            SeverityWarning = ToGodotColor(p.SeverityWarning),
+            SeverityInfo = ToGodotColor(p.SeverityInfo),
+            SeveritySuccess = ToGodotColor(p.SeveritySuccess),
+            WarningBannerBg = ToGodotColor(p.WarningBannerBg),
+            BadgeBackground = ToGodotColor(p.BadgeBackground),
+
+            ScrollbarTrack = ToGodotColor(p.ScrollbarTrack),
+            ScrollbarThumb = ToGodotColor(p.ScrollbarThumb),
+            ScrollbarThumbHover = ToGodotColor(p.ScrollbarThumbHover),
+
+            DropZoneFill = ToGodotColor(p.DropZoneFill),
+            DropZoneFillHover = ToGodotColor(p.DropZoneFillHover),
+            DropZoneBorder = ToGodotColor(p.DropZoneBorder),
+            DropZoneBorderHover = ToGodotColor(p.DropZoneBorderHover),
+            HudOverlayBg = ToGodotColor(p.HudOverlayBg),
+            HudOverlayBorder = ToGodotColor(p.HudOverlayBorder),
+
+            CanvasBackground = ToGodotColor(p.CanvasBackground),
+            CanvasGridMinor = ToGodotColor(p.CanvasGridMinor),
+            CanvasGridMajor = ToGodotColor(p.CanvasGridMajor),
+
+            TimelineRulerBg = ToGodotColor(p.TimelineRulerBg),
+            TimelineRulerBorder = ToGodotColor(p.TimelineRulerBorder),
+            TimelineRulerTickMajor = ToGodotColor(p.TimelineRulerTickMajor),
+            TimelineRulerTickMinor = ToGodotColor(p.TimelineRulerTickMinor),
+            TimelineRulerText = ToGodotColor(p.TimelineRulerText),
+            TimelineRowEven = ToGodotColor(p.TimelineRowEven),
+            TimelineRowOdd = ToGodotColor(p.TimelineRowOdd),
+            TimelinePlayhead = ToGodotColor(p.TimelinePlayhead),
+            TimelineEndMarker = ToGodotColor(p.TimelineEndMarker),
+            TimelineSelectionBorder = ToGodotColor(p.TimelineSelectionBorder),
+            TimelineCrossfadeBar = ToGodotColor(p.TimelineCrossfadeBar),
+            TimelineDropFill = ToGodotColor(p.TimelineDropFill),
+            TimelineDropBorder = ToGodotColor(p.TimelineDropBorder),
+
+            TimelineHeaderBgCamera = ToGodotColor(p.TimelineHeaderBgCamera),
+            TimelineHeaderBgEnvironment = ToGodotColor(p.TimelineHeaderBgEnvironment),
+            TimelineHeaderBgAudio = ToGodotColor(p.TimelineHeaderBgAudio),
+            TimelineHeaderBgScenery = ToGodotColor(p.TimelineHeaderBgScenery),
+            TimelineHeaderBgRagdoll = ToGodotColor(p.TimelineHeaderBgRagdoll),
+            TimelineHeaderBgTransform = ToGodotColor(p.TimelineHeaderBgTransform),
+
+            TimelineHeaderTextCamera = ToGodotColor(p.TimelineHeaderTextCamera),
+            TimelineHeaderTextEnvironment = ToGodotColor(p.TimelineHeaderTextEnvironment),
+            TimelineHeaderTextAudio = ToGodotColor(p.TimelineHeaderTextAudio),
+            TimelineHeaderTextScenery = ToGodotColor(p.TimelineHeaderTextScenery),
+            TimelineHeaderTextRagdoll = ToGodotColor(p.TimelineHeaderTextRagdoll),
+            TimelineHeaderTextTransform = ToGodotColor(p.TimelineHeaderTextTransform),
+            TimelineHeaderTextParts = ToGodotColor(p.TimelineHeaderTextParts),
+
+            TimelineClipEnter = ToGodotColor(p.TimelineClipEnter),
+            TimelineClipMain = ToGodotColor(p.TimelineClipMain),
+            TimelineClipExit = ToGodotColor(p.TimelineClipExit),
+            TimelineClipBridge = ToGodotColor(p.TimelineClipBridge),
+            TimelineClipCamera = ToGodotColor(p.TimelineClipCamera),
+            TimelineClipCameraDisabled = ToGodotColor(p.TimelineClipCameraDisabled),
+            TimelineClipEnvironment = ToGodotColor(p.TimelineClipEnvironment),
+            TimelineClipAudio = ToGodotColor(p.TimelineClipAudio),
+            TimelineClipAudioMuted = ToGodotColor(p.TimelineClipAudioMuted),
+            TimelineClipRagdoll = ToGodotColor(p.TimelineClipRagdoll),
+            TimelineClipRagdollDisabled = ToGodotColor(p.TimelineClipRagdollDisabled),
+            TimelineClipCueBoth = ToGodotColor(p.TimelineClipCueBoth),
+            TimelineClipCuePhysics = ToGodotColor(p.TimelineClipCuePhysics),
+            TimelineClipCueMesh = ToGodotColor(p.TimelineClipCueMesh),
+            TimelineClipTransformMove = ToGodotColor(p.TimelineClipTransformMove),
+            TimelineClipTransformRotate = ToGodotColor(p.TimelineClipTransformRotate),
+            TimelineClipTransformScale = ToGodotColor(p.TimelineClipTransformScale),
+            TimelineClipTransformMulti = ToGodotColor(p.TimelineClipTransformMulti),
+            TimelineLaneTintScenery = ToGodotColor(p.TimelineLaneTintScenery),
+            TimelineLaneTintTransform = ToGodotColor(p.TimelineLaneTintTransform),
+            TimelineLaneTintCues = ToGodotColor(p.TimelineLaneTintCues),
+            TimelineLaneTintRagdoll = ToGodotColor(p.TimelineLaneTintRagdoll),
+            TimelineLaneTintEnvStylized = ToGodotColor(p.TimelineLaneTintEnvStylized),
+            TimelineLaneTintEnvPbr = ToGodotColor(p.TimelineLaneTintEnvPbr),
+
+            GraphCategoryIdle = ToGodotColor(p.GraphCategoryIdle),
+            GraphCategoryLocomotion = ToGodotColor(p.GraphCategoryLocomotion),
+            GraphCategorySit = ToGodotColor(p.GraphCategorySit),
+            GraphCategoryEmote = ToGodotColor(p.GraphCategoryEmote),
+            GraphCategoryBridge = ToGodotColor(p.GraphCategoryBridge),
+            GraphCategoryDefault = ToGodotColor(p.GraphCategoryDefault),
+            GraphParamText = ToGodotColor(p.GraphParamText),
+
+            MapGroupBg = ToGodotColor(p.MapGroupBg),
+            MapGroupBridgeBg = ToGodotColor(p.MapGroupBridgeBg),
+            MapGroupSourceBg = ToGodotColor(p.MapGroupSourceBg),
+            MapGroupHopBg = ToGodotColor(p.MapGroupHopBg),
+            MapGroupTargetBg = ToGodotColor(p.MapGroupTargetBg),
+            MapGroupBodyBg = ToGodotColor(p.MapGroupBodyBg),
+            MapSubNodeBg = ToGodotColor(p.MapSubNodeBg),
+            MapSubNodeHoverBg = ToGodotColor(p.MapSubNodeHoverBg),
+            MapSubNodeSelectedBg = ToGodotColor(p.MapSubNodeSelectedBg),
+            MapEdgeDefault = ToGodotColor(p.MapEdgeDefault),
+            MapEdgeParent = ToGodotColor(p.MapEdgeParent),
+            MapEdgeDirect = ToGodotColor(p.MapEdgeDirect),
+            MapEdgeWarning = ToGodotColor(p.MapEdgeWarning),
+            MapEdgeRoute = ToGodotColor(p.MapEdgeRoute)
+        };
+    }
+
+    public WorkspaceThemeDefinition ToDefinition() => new()
+    {
+        Id = Id,
+        Name = DefaultDisplayName,
+        DisplayNameKey = DisplayNameKey,
+        Author = Author,
+        Description = Description,
+        BaseThemeId = BaseThemeId,
+        IsBuiltIn = IsBuiltIn,
+        IsLight = IsLight,
+        IsHighContrast = IsHighContrast,
+        SourceFilePath = SourceFilePath,
+        Palette = new WorkspaceThemePaletteData
+        {
+            BackgroundBase = ToCoreColor(BackgroundBase),
+            SurfaceRail = ToCoreColor(SurfaceRail),
+            SurfacePanel = ToCoreColor(SurfacePanel),
+            SurfaceElevated = ToCoreColor(SurfaceElevated),
+            SurfaceHeader = ToCoreColor(SurfaceHeader),
+            SurfaceInput = ToCoreColor(SurfaceInput),
+            SurfaceOverlayBackdrop = ToCoreColor(SurfaceOverlayBackdrop),
+            ShadowColor = ToCoreColor(ShadowColor),
+
+            ButtonNormal = ToCoreColor(ButtonNormal),
+            ButtonHover = ToCoreColor(ButtonHover),
+            ButtonPressed = ToCoreColor(ButtonPressed),
+            ButtonDisabled = ToCoreColor(ButtonDisabled),
+            HoverPill = ToCoreColor(HoverPill),
+            PressedPill = ToCoreColor(PressedPill),
+
+            BorderSubtle = ToCoreColor(BorderSubtle),
+            BorderStrong = ToCoreColor(BorderStrong),
+            BorderAccent = ToCoreColor(BorderAccent),
+            DividerSubtle = ToCoreColor(DividerSubtle),
+
+            TextPrimary = ToCoreColor(TextPrimary),
+            TextSecondary = ToCoreColor(TextSecondary),
+            TextMuted = ToCoreColor(TextMuted),
+            TextOnAccent = ToCoreColor(TextOnAccent),
+
+            AccentPrimary = ToCoreColor(AccentPrimary),
+            AccentHover = ToCoreColor(AccentHover),
+            AccentSoft = ToCoreColor(AccentSoft),
+            SelectionFill = ToCoreColor(SelectionFill),
+            SelectionBorder = ToCoreColor(SelectionBorder),
+
+            SeverityError = ToCoreColor(SeverityError),
+            SeverityWarning = ToCoreColor(SeverityWarning),
+            SeverityInfo = ToCoreColor(SeverityInfo),
+            SeveritySuccess = ToCoreColor(SeveritySuccess),
+            WarningBannerBg = ToCoreColor(WarningBannerBg),
+            BadgeBackground = ToCoreColor(BadgeBackground),
+
+            ScrollbarTrack = ToCoreColor(ScrollbarTrack),
+            ScrollbarThumb = ToCoreColor(ScrollbarThumb),
+            ScrollbarThumbHover = ToCoreColor(ScrollbarThumbHover),
+
+            DropZoneFill = ToCoreColor(DropZoneFill),
+            DropZoneFillHover = ToCoreColor(DropZoneFillHover),
+            DropZoneBorder = ToCoreColor(DropZoneBorder),
+            DropZoneBorderHover = ToCoreColor(DropZoneBorderHover),
+            HudOverlayBg = ToCoreColor(HudOverlayBg),
+            HudOverlayBorder = ToCoreColor(HudOverlayBorder),
+
+            CanvasBackground = ToCoreColor(CanvasBackground),
+            CanvasGridMinor = ToCoreColor(CanvasGridMinor),
+            CanvasGridMajor = ToCoreColor(CanvasGridMajor),
+
+            TimelineRulerBg = ToCoreColor(TimelineRulerBg),
+            TimelineRulerBorder = ToCoreColor(TimelineRulerBorder),
+            TimelineRulerTickMajor = ToCoreColor(TimelineRulerTickMajor),
+            TimelineRulerTickMinor = ToCoreColor(TimelineRulerTickMinor),
+            TimelineRulerText = ToCoreColor(TimelineRulerText),
+            TimelineRowEven = ToCoreColor(TimelineRowEven),
+            TimelineRowOdd = ToCoreColor(TimelineRowOdd),
+            TimelinePlayhead = ToCoreColor(TimelinePlayhead),
+            TimelineEndMarker = ToCoreColor(TimelineEndMarker),
+            TimelineSelectionBorder = ToCoreColor(TimelineSelectionBorder),
+            TimelineCrossfadeBar = ToCoreColor(TimelineCrossfadeBar),
+            TimelineDropFill = ToCoreColor(TimelineDropFill),
+            TimelineDropBorder = ToCoreColor(TimelineDropBorder),
+
+            TimelineHeaderBgCamera = ToCoreColor(TimelineHeaderBgCamera),
+            TimelineHeaderBgEnvironment = ToCoreColor(TimelineHeaderBgEnvironment),
+            TimelineHeaderBgAudio = ToCoreColor(TimelineHeaderBgAudio),
+            TimelineHeaderBgScenery = ToCoreColor(TimelineHeaderBgScenery),
+            TimelineHeaderBgRagdoll = ToCoreColor(TimelineHeaderBgRagdoll),
+            TimelineHeaderBgTransform = ToCoreColor(TimelineHeaderBgTransform),
+
+            TimelineHeaderTextCamera = ToCoreColor(TimelineHeaderTextCamera),
+            TimelineHeaderTextEnvironment = ToCoreColor(TimelineHeaderTextEnvironment),
+            TimelineHeaderTextAudio = ToCoreColor(TimelineHeaderTextAudio),
+            TimelineHeaderTextScenery = ToCoreColor(TimelineHeaderTextScenery),
+            TimelineHeaderTextRagdoll = ToCoreColor(TimelineHeaderTextRagdoll),
+            TimelineHeaderTextTransform = ToCoreColor(TimelineHeaderTextTransform),
+            TimelineHeaderTextParts = ToCoreColor(TimelineHeaderTextParts),
+
+            TimelineClipEnter = ToCoreColor(TimelineClipEnter),
+            TimelineClipMain = ToCoreColor(TimelineClipMain),
+            TimelineClipExit = ToCoreColor(TimelineClipExit),
+            TimelineClipBridge = ToCoreColor(TimelineClipBridge),
+            TimelineClipCamera = ToCoreColor(TimelineClipCamera),
+            TimelineClipCameraDisabled = ToCoreColor(TimelineClipCameraDisabled),
+            TimelineClipEnvironment = ToCoreColor(TimelineClipEnvironment),
+            TimelineClipAudio = ToCoreColor(TimelineClipAudio),
+            TimelineClipAudioMuted = ToCoreColor(TimelineClipAudioMuted),
+            TimelineClipRagdoll = ToCoreColor(TimelineClipRagdoll),
+            TimelineClipRagdollDisabled = ToCoreColor(TimelineClipRagdollDisabled),
+            TimelineClipCueBoth = ToCoreColor(TimelineClipCueBoth),
+            TimelineClipCuePhysics = ToCoreColor(TimelineClipCuePhysics),
+            TimelineClipCueMesh = ToCoreColor(TimelineClipCueMesh),
+            TimelineClipTransformMove = ToCoreColor(TimelineClipTransformMove),
+            TimelineClipTransformRotate = ToCoreColor(TimelineClipTransformRotate),
+            TimelineClipTransformScale = ToCoreColor(TimelineClipTransformScale),
+            TimelineClipTransformMulti = ToCoreColor(TimelineClipTransformMulti),
+            TimelineLaneTintScenery = ToCoreColor(TimelineLaneTintScenery),
+            TimelineLaneTintTransform = ToCoreColor(TimelineLaneTintTransform),
+            TimelineLaneTintCues = ToCoreColor(TimelineLaneTintCues),
+            TimelineLaneTintRagdoll = ToCoreColor(TimelineLaneTintRagdoll),
+            TimelineLaneTintEnvStylized = ToCoreColor(TimelineLaneTintEnvStylized),
+            TimelineLaneTintEnvPbr = ToCoreColor(TimelineLaneTintEnvPbr),
+
+            GraphCategoryIdle = ToCoreColor(GraphCategoryIdle),
+            GraphCategoryLocomotion = ToCoreColor(GraphCategoryLocomotion),
+            GraphCategorySit = ToCoreColor(GraphCategorySit),
+            GraphCategoryEmote = ToCoreColor(GraphCategoryEmote),
+            GraphCategoryBridge = ToCoreColor(GraphCategoryBridge),
+            GraphCategoryDefault = ToCoreColor(GraphCategoryDefault),
+            GraphParamText = ToCoreColor(GraphParamText),
+
+            MapGroupBg = ToCoreColor(MapGroupBg),
+            MapGroupBridgeBg = ToCoreColor(MapGroupBridgeBg),
+            MapGroupSourceBg = ToCoreColor(MapGroupSourceBg),
+            MapGroupHopBg = ToCoreColor(MapGroupHopBg),
+            MapGroupTargetBg = ToCoreColor(MapGroupTargetBg),
+            MapGroupBodyBg = ToCoreColor(MapGroupBodyBg),
+            MapSubNodeBg = ToCoreColor(MapSubNodeBg),
+            MapSubNodeHoverBg = ToCoreColor(MapSubNodeHoverBg),
+            MapSubNodeSelectedBg = ToCoreColor(MapSubNodeSelectedBg),
+            MapEdgeDefault = ToCoreColor(MapEdgeDefault),
+            MapEdgeParent = ToCoreColor(MapEdgeParent),
+            MapEdgeDirect = ToCoreColor(MapEdgeDirect),
+            MapEdgeWarning = ToCoreColor(MapEdgeWarning),
+            MapEdgeRoute = ToCoreColor(MapEdgeRoute)
+        }
+    };
 }
 
 /// <summary>
 /// Central theme manager building a cohesive IntelliJ New UI / Blender-inspired Godot <see cref="Theme"/>
-/// from the active <see cref="WorkspaceThemePalette"/>.
+/// from the active <see cref="WorkspaceThemePalette"/> (built-in or user-authored JSON themes).
 /// </summary>
 public static class WorkspaceThemeManager
 {
-    public const string DarkThemeId = "dark";
-    public const string LightThemeId = "light";
+    public const string DarkThemeId = BuiltInWorkspaceThemes.DarkId;
+    public const string LightThemeId = BuiltInWorkspaceThemes.LightId;
+    public const string HighContrastThemeId = BuiltInWorkspaceThemes.HighContrastId;
 
+    private static readonly Dictionary<string, WorkspaceThemeDefinition> Definitions = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, WorkspaceThemePalette> Palettes = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, Theme> BuiltThemes = new(StringComparer.OrdinalIgnoreCase);
 
     private static string _activeThemeId = DarkThemeId;
     private static bool _initialized;
+    private static WorkspaceThemePalette? _previewPalette;
+    private static Theme? _previewTheme;
+    private static WeakReference<Control>? _rootControlRef;
+    private static string? _userThemesDirectory;
 
     public static event Action<WorkspaceThemePalette>? ThemeChanged;
+    public static event Action? ThemesListChanged;
 
     /// <summary>
     /// Refined built-in Dark theme inspired by JetBrains IntelliJ New UI (Islands / Dark) and Blender.
     /// </summary>
-    public static WorkspaceThemePalette DarkPalette { get; } = new()
-    {
-        Id = DarkThemeId,
-        DisplayNameKey = "theme.dark",
-        DefaultDisplayName = "Dark Studio",
-        IsLight = false,
-
-        // Surface elevation stepping
-        BackgroundBase = new Color(0.118f, 0.122f, 0.133f, 1f),      // #1E1F22
-        SurfaceRail = new Color(0.169f, 0.176f, 0.188f, 1f),         // #2B2D30
-        SurfacePanel = new Color(0.141f, 0.149f, 0.165f, 1f),        // #24262A
-        SurfaceElevated = new Color(0.176f, 0.188f, 0.212f, 1f),     // #2D3036
-        SurfaceHeader = new Color(0.169f, 0.176f, 0.188f, 1f),       // #2B2D30
-        SurfaceInput = new Color(0.106f, 0.114f, 0.125f, 1f),        // #1B1D20
-        SurfaceOverlayBackdrop = new Color(0.04f, 0.05f, 0.07f, 0.76f),
-        ShadowColor = new Color(0f, 0f, 0f, 0.42f),
-
-        // Controls & hover pills
-        ButtonNormal = new Color(0.204f, 0.216f, 0.243f, 1f),        // #34373E
-        ButtonHover = new Color(0.247f, 0.263f, 0.298f, 1f),         // #3F434C
-        ButtonPressed = new Color(0.180f, 0.263f, 0.431f, 1f),       // #2E436E
-        ButtonDisabled = new Color(0.157f, 0.165f, 0.184f, 0.72f),
-        HoverPill = new Color(1f, 1f, 1f, 0.08f),
-        PressedPill = new Color(0.208f, 0.455f, 0.941f, 0.28f),
-
-        // Crisp 1px hairlines & focus rings
-        BorderSubtle = new Color(0.224f, 0.231f, 0.251f, 1f),        // #393B40
-        BorderStrong = new Color(0.306f, 0.318f, 0.345f, 1f),        // #4E5158
-        BorderAccent = new Color(0.275f, 0.498f, 0.949f, 0.95f),     // #467FF2
-        DividerSubtle = new Color(0.196f, 0.208f, 0.227f, 1f),       // #32353A
-
-        // Typography
-        TextPrimary = new Color(0.875f, 0.886f, 0.906f, 1f),         // #DFE2E7
-        TextSecondary = new Color(0.659f, 0.682f, 0.741f, 1f),       // #A8AEBD
-        TextMuted = new Color(0.478f, 0.498f, 0.533f, 1f),           // #7A7F88
-        TextOnAccent = new Color(0.98f, 0.99f, 1.0f, 1f),
-
-        // Accents & selection
-        AccentPrimary = new Color(0.208f, 0.455f, 0.941f, 1f),       // #3574F0
-        AccentHover = new Color(0.329f, 0.541f, 0.969f, 1f),         // #548AF7
-        AccentSoft = new Color(0.208f, 0.455f, 0.941f, 0.22f),
-        SelectionFill = new Color(0.208f, 0.455f, 0.941f, 0.24f),
-        SelectionBorder = new Color(0.329f, 0.541f, 0.969f, 0.95f),
-
-        // Semantic statuses
-        SeverityError = new Color(0.969f, 0.329f, 0.392f, 1f),       // #F75464
-        SeverityWarning = new Color(0.910f, 0.686f, 0.275f, 1f),     // #E8AF46
-        SeverityInfo = new Color(0.337f, 0.659f, 0.961f, 1f),        // #56A8F5
-        SeveritySuccess = new Color(0.373f, 0.722f, 0.478f, 1f),     // #5FB87A
-        WarningBannerBg = new Color(0.227f, 0.180f, 0.086f, 1f),
-        BadgeBackground = new Color(0.235f, 0.251f, 0.286f, 1f),
-
-        // Slim scrollbars
-        ScrollbarTrack = new Color(0f, 0f, 0f, 0f),
-        ScrollbarThumb = new Color(0.42f, 0.44f, 0.49f, 0.52f),
-        ScrollbarThumbHover = new Color(0.56f, 0.59f, 0.66f, 0.85f),
-
-        // Drop guides & viewport HUD
-        DropZoneFill = new Color(0.208f, 0.455f, 0.941f, 0.16f),
-        DropZoneFillHover = new Color(0.208f, 0.455f, 0.941f, 0.34f),
-        DropZoneBorder = new Color(0.329f, 0.541f, 0.969f, 0.72f),
-        DropZoneBorderHover = new Color(0.45f, 0.68f, 1.0f, 0.98f),
-        HudOverlayBg = new Color(0.118f, 0.125f, 0.145f, 0.90f),
-        HudOverlayBorder = new Color(0.329f, 0.541f, 0.969f, 0.88f),
-
-        // Canvases
-        CanvasBackground = new Color(0.106f, 0.114f, 0.125f, 1f),    // #1B1D20
-        CanvasGridMinor = new Color(0.224f, 0.235f, 0.263f, 0.30f),
-        CanvasGridMajor = new Color(0.255f, 0.271f, 0.306f, 0.58f),
-
-        // Timeline Sequencer
-        TimelineRulerBg = new Color(0.157f, 0.165f, 0.184f, 1f),     // #282A2F
-        TimelineRulerBorder = new Color(0.267f, 0.282f, 0.314f, 1f),
-        TimelineRulerTickMajor = new Color(0.52f, 0.56f, 0.63f, 0.90f),
-        TimelineRulerTickMinor = new Color(0.35f, 0.38f, 0.44f, 0.70f),
-        TimelineRulerText = new Color(0.75f, 0.78f, 0.84f, 1f),
-        TimelineRowEven = new Color(0f, 0f, 0f, 0f),
-        TimelineRowOdd = new Color(1f, 1f, 1f, 0.025f),
-        TimelinePlayhead = new Color(0.95f, 0.36f, 0.36f, 1f),
-        TimelineEndMarker = new Color(0.91f, 0.65f, 0.27f, 0.72f),
-        TimelineSelectionBorder = new Color(0.98f, 0.84f, 0.34f, 1f),
-        TimelineCrossfadeBar = new Color(0.98f, 0.88f, 0.42f, 0.88f),
-        TimelineDropFill = new Color(0.208f, 0.455f, 0.941f, 0.20f),
-        TimelineDropBorder = new Color(0.38f, 0.72f, 1.0f, 0.92f),
-
-        TimelineHeaderBgCamera = new Color(0.165f, 0.155f, 0.205f, 1f),
-        TimelineHeaderBgEnvironment = new Color(0.180f, 0.172f, 0.145f, 1f),
-        TimelineHeaderBgAudio = new Color(0.137f, 0.176f, 0.172f, 1f),
-        TimelineHeaderBgScenery = new Color(0.137f, 0.180f, 0.157f, 1f),
-        TimelineHeaderBgRagdoll = new Color(0.196f, 0.153f, 0.141f, 1f),
-        TimelineHeaderBgTransform = new Color(0.137f, 0.176f, 0.216f, 1f),
-
-        TimelineHeaderTextCamera = new Color(0.84f, 0.72f, 0.96f, 1f),
-        TimelineHeaderTextEnvironment = new Color(0.94f, 0.82f, 0.48f, 1f),
-        TimelineHeaderTextAudio = new Color(0.52f, 0.88f, 0.80f, 1f),
-        TimelineHeaderTextScenery = new Color(0.52f, 0.88f, 0.66f, 1f),
-        TimelineHeaderTextRagdoll = new Color(0.95f, 0.65f, 0.42f, 1f),
-        TimelineHeaderTextTransform = new Color(0.52f, 0.82f, 0.96f, 1f),
-        TimelineHeaderTextParts = new Color(0.50f, 0.84f, 0.80f, 1f),
-
-        TimelineClipEnter = new Color(0.22f, 0.45f, 0.66f, 0.92f),
-        TimelineClipMain = new Color(0.22f, 0.53f, 0.40f, 0.92f),
-        TimelineClipExit = new Color(0.64f, 0.42f, 0.24f, 0.92f),
-        TimelineClipBridge = new Color(0.47f, 0.33f, 0.68f, 0.92f),
-        TimelineClipCamera = new Color(0.44f, 0.29f, 0.60f, 0.92f),
-        TimelineClipCameraDisabled = new Color(0.26f, 0.25f, 0.30f, 0.72f),
-        TimelineClipEnvironment = new Color(0.62f, 0.47f, 0.20f, 0.88f),
-        TimelineClipAudio = new Color(0.18f, 0.47f, 0.44f, 0.90f),
-        TimelineClipAudioMuted = new Color(0.23f, 0.26f, 0.27f, 0.72f),
-        TimelineClipRagdoll = new Color(0.72f, 0.35f, 0.22f, 0.90f),
-        TimelineClipRagdollDisabled = new Color(0.32f, 0.28f, 0.28f, 0.68f),
-        TimelineClipCueBoth = new Color(0.24f, 0.48f, 0.56f, 0.92f),
-        TimelineClipCuePhysics = new Color(0.25f, 0.52f, 0.40f, 0.92f),
-        TimelineClipCueMesh = new Color(0.32f, 0.43f, 0.64f, 0.92f),
-        TimelineClipTransformMove = new Color(0.22f, 0.46f, 0.70f, 0.92f),
-        TimelineClipTransformRotate = new Color(0.25f, 0.52f, 0.38f, 0.92f),
-        TimelineClipTransformScale = new Color(0.62f, 0.42f, 0.22f, 0.92f),
-        TimelineClipTransformMulti = new Color(0.24f, 0.50f, 0.66f, 0.92f),
-        TimelineLaneTintScenery = new Color(0.18f, 0.56f, 0.42f, 0.26f),
-        TimelineLaneTintTransform = new Color(0.16f, 0.30f, 0.42f, 0.28f),
-        TimelineLaneTintCues = new Color(0.16f, 0.30f, 0.32f, 0.28f),
-        TimelineLaneTintRagdoll = new Color(0.34f, 0.18f, 0.14f, 0.28f),
-        TimelineLaneTintEnvStylized = new Color(0.20f, 0.36f, 0.50f, 0.32f),
-        TimelineLaneTintEnvPbr = new Color(0.40f, 0.30f, 0.16f, 0.32f),
-
-        // Scene Flow Graph category accents
-        GraphCategoryIdle = new Color(0.38f, 0.70f, 0.96f, 1f),
-        GraphCategoryLocomotion = new Color(0.34f, 0.78f, 0.58f, 1f),
-        GraphCategorySit = new Color(0.92f, 0.68f, 0.30f, 1f),
-        GraphCategoryEmote = new Color(0.92f, 0.46f, 0.56f, 1f),
-        GraphCategoryBridge = new Color(0.72f, 0.52f, 0.96f, 1f),
-        GraphCategoryDefault = new Color(0.58f, 0.72f, 0.86f, 1f),
-        GraphParamText = new Color(0.56f, 0.84f, 0.72f, 1f),
-
-        // Compatibility Map canvas
-        MapGroupBg = new Color(0.173f, 0.200f, 0.247f, 0.96f),
-        MapGroupBridgeBg = new Color(0.255f, 0.196f, 0.345f, 0.96f),
-        MapGroupSourceBg = new Color(0.176f, 0.345f, 0.529f, 0.98f),
-        MapGroupHopBg = new Color(0.451f, 0.345f, 0.145f, 0.96f),
-        MapGroupTargetBg = new Color(0.176f, 0.400f, 0.314f, 0.96f),
-        MapGroupBodyBg = new Color(0.125f, 0.137f, 0.161f, 0.92f),
-        MapSubNodeBg = new Color(0.161f, 0.180f, 0.216f, 0.96f),
-        MapSubNodeHoverBg = new Color(0.224f, 0.255f, 0.314f, 0.98f),
-        MapSubNodeSelectedBg = new Color(0.188f, 0.369f, 0.569f, 0.98f),
-        MapEdgeDefault = new Color(0.46f, 0.52f, 0.60f, 0.38f),
-        MapEdgeParent = new Color(0.36f, 0.62f, 0.86f, 0.50f),
-        MapEdgeDirect = new Color(0.36f, 0.86f, 0.70f, 0.90f),
-        MapEdgeWarning = new Color(0.93f, 0.64f, 0.26f, 0.82f),
-        MapEdgeRoute = new Color(0.98f, 0.82f, 0.30f, 0.98f)
-    };
+    public static WorkspaceThemePalette DarkPalette { get; } = WorkspaceThemePalette.FromDefinition(BuiltInWorkspaceThemes.Dark);
 
     /// <summary>
     /// Built-in Light theme inspired by JetBrains IntelliJ Light New UI and Blender.
     /// </summary>
-    public static WorkspaceThemePalette LightPalette { get; } = new()
-    {
-        Id = LightThemeId,
-        DisplayNameKey = "theme.light",
-        DefaultDisplayName = "Light Studio",
-        IsLight = true,
+    public static WorkspaceThemePalette LightPalette { get; } = WorkspaceThemePalette.FromDefinition(BuiltInWorkspaceThemes.Light);
 
-        // Surface elevation stepping (soft neutral cool-gray chrome -> crisp white elevated cards/inputs)
-        BackgroundBase = new Color(0.918f, 0.925f, 0.941f, 1f),      // #EAECEF
-        SurfaceRail = new Color(0.957f, 0.961f, 0.973f, 1f),         // #F4F5F8
-        SurfacePanel = new Color(0.969f, 0.973f, 0.980f, 1f),        // #F7F8FA
-        SurfaceElevated = new Color(1.000f, 1.000f, 1.000f, 1f),     // #FFFFFF
-        SurfaceHeader = new Color(0.941f, 0.945f, 0.961f, 1f),       // #F0F1F5
-        SurfaceInput = new Color(1.000f, 1.000f, 1.000f, 1f),        // #FFFFFF
-        SurfaceOverlayBackdrop = new Color(0.10f, 0.12f, 0.16f, 0.44f),
-        ShadowColor = new Color(0.08f, 0.11f, 0.18f, 0.16f),
+    /// <summary>
+    /// Built-in accessibility High-Contrast theme engineered for WCAG AAA legibility.
+    /// </summary>
+    public static WorkspaceThemePalette HighContrastPalette { get; } = WorkspaceThemePalette.FromDefinition(BuiltInWorkspaceThemes.HighContrast);
 
-        // Controls & hover pills
-        ButtonNormal = new Color(1.000f, 1.000f, 1.000f, 1f),        // #FFFFFF
-        ButtonHover = new Color(0.937f, 0.945f, 0.965f, 1f),         // #EFF1F6
-        ButtonPressed = new Color(0.831f, 0.886f, 0.996f, 1f),       // #D4E2FE
-        ButtonDisabled = new Color(0.945f, 0.949f, 0.961f, 0.85f),
-        HoverPill = new Color(0.10f, 0.14f, 0.24f, 0.065f),
-        PressedPill = new Color(0.208f, 0.455f, 0.941f, 0.17f),
+    public static string UserThemesDirectory =>
+        string.IsNullOrWhiteSpace(_userThemesDirectory)
+            ? AppPaths.GetUserThemesDirectory()
+            : _userThemesDirectory;
 
-        // Crisp 1px hairlines (#D3D5DB-style) & calm focus ring
-        BorderSubtle = new Color(0.827f, 0.835f, 0.859f, 1f),        // #D3D5DB
-        BorderStrong = new Color(0.714f, 0.733f, 0.776f, 1f),        // #B6BBC6
-        BorderAccent = new Color(0.208f, 0.455f, 0.941f, 0.95f),     // #3574F0
-        DividerSubtle = new Color(0.867f, 0.875f, 0.898f, 1f),       // #DDDFE5
-
-        // Typography (high-contrast dark slate)
-        TextPrimary = new Color(0.114f, 0.125f, 0.149f, 1f),         // #1D2026
-        TextSecondary = new Color(0.302f, 0.325f, 0.380f, 1f),       // #4D5361
-        TextMuted = new Color(0.455f, 0.482f, 0.541f, 1f),           // #747B8A
-        TextOnAccent = new Color(1.00f, 1.00f, 1.00f, 1f),
-
-        // Accents & selection
-        AccentPrimary = new Color(0.208f, 0.455f, 0.941f, 1f),       // #3574F0
-        AccentHover = new Color(0.141f, 0.373f, 0.839f, 1f),         // #245FD6
-        AccentSoft = new Color(0.208f, 0.455f, 0.941f, 0.13f),
-        SelectionFill = new Color(0.208f, 0.455f, 0.941f, 0.16f),
-        SelectionBorder = new Color(0.208f, 0.455f, 0.941f, 0.95f),
-
-        // Legible high-contrast semantic statuses
-        SeverityError = new Color(0.788f, 0.165f, 0.216f, 1f),       // #C92A37
-        SeverityWarning = new Color(0.659f, 0.408f, 0.000f, 1f),     // #A86800
-        SeverityInfo = new Color(0.106f, 0.431f, 0.761f, 1f),        // #1B6EC2
-        SeveritySuccess = new Color(0.122f, 0.478f, 0.243f, 1f),     // #1F7A3E
-        WarningBannerBg = new Color(1.000f, 0.961f, 0.871f, 1f),     // #FFF5DE
-        BadgeBackground = new Color(0.898f, 0.910f, 0.933f, 1f),
-
-        // Slim scrollbars
-        ScrollbarTrack = new Color(0f, 0f, 0f, 0f),
-        ScrollbarThumb = new Color(0.45f, 0.48f, 0.55f, 0.38f),
-        ScrollbarThumbHover = new Color(0.32f, 0.36f, 0.44f, 0.68f),
-
-        // Drop guides & viewport HUD
-        DropZoneFill = new Color(0.208f, 0.455f, 0.941f, 0.12f),
-        DropZoneFillHover = new Color(0.208f, 0.455f, 0.941f, 0.26f),
-        DropZoneBorder = new Color(0.208f, 0.455f, 0.941f, 0.68f),
-        DropZoneBorderHover = new Color(0.141f, 0.373f, 0.839f, 0.98f),
-        HudOverlayBg = new Color(0.988f, 0.992f, 1.000f, 0.94f),
-        HudOverlayBorder = new Color(0.208f, 0.455f, 0.941f, 0.88f),
-
-        // Custom Canvases
-        CanvasBackground = new Color(0.937f, 0.945f, 0.961f, 1f),    // #EFF1F5
-        CanvasGridMinor = new Color(0.710f, 0.737f, 0.792f, 0.40f),
-        CanvasGridMajor = new Color(0.588f, 0.624f, 0.698f, 0.56f),
-
-        // Timeline Sequencer
-        TimelineRulerBg = new Color(0.898f, 0.910f, 0.933f, 1f),     // #E5E8EE
-        TimelineRulerBorder = new Color(0.769f, 0.788f, 0.827f, 1f),
-        TimelineRulerTickMajor = new Color(0.36f, 0.39f, 0.45f, 0.90f),
-        TimelineRulerTickMinor = new Color(0.55f, 0.58f, 0.65f, 0.72f),
-        TimelineRulerText = new Color(0.22f, 0.24f, 0.29f, 1f),
-        TimelineRowEven = new Color(1.00f, 1.00f, 1.00f, 0.38f),
-        TimelineRowOdd = new Color(0.84f, 0.86f, 0.91f, 0.24f),
-        TimelinePlayhead = new Color(0.863f, 0.208f, 0.271f, 1f),    // #DC3545
-        TimelineEndMarker = new Color(0.78f, 0.47f, 0.06f, 0.82f),
-        TimelineSelectionBorder = new Color(0.87f, 0.53f, 0.00f, 1f),
-        TimelineCrossfadeBar = new Color(0.94f, 0.70f, 0.14f, 0.92f),
-        TimelineDropFill = new Color(0.208f, 0.455f, 0.941f, 0.15f),
-        TimelineDropBorder = new Color(0.141f, 0.373f, 0.839f, 0.95f),
-
-        TimelineHeaderBgCamera = new Color(0.937f, 0.918f, 0.973f, 1f),
-        TimelineHeaderBgEnvironment = new Color(0.973f, 0.953f, 0.894f, 1f),
-        TimelineHeaderBgAudio = new Color(0.902f, 0.957f, 0.949f, 1f),
-        TimelineHeaderBgScenery = new Color(0.906f, 0.961f, 0.925f, 1f),
-        TimelineHeaderBgRagdoll = new Color(0.976f, 0.925f, 0.910f, 1f),
-        TimelineHeaderBgTransform = new Color(0.902f, 0.945f, 0.980f, 1f),
-
-        TimelineHeaderTextCamera = new Color(0.38f, 0.21f, 0.62f, 1f),
-        TimelineHeaderTextEnvironment = new Color(0.55f, 0.36f, 0.04f, 1f),
-        TimelineHeaderTextAudio = new Color(0.08f, 0.43f, 0.39f, 1f),
-        TimelineHeaderTextScenery = new Color(0.11f, 0.45f, 0.27f, 1f),
-        TimelineHeaderTextRagdoll = new Color(0.65f, 0.24f, 0.11f, 1f),
-        TimelineHeaderTextTransform = new Color(0.10f, 0.38f, 0.62f, 1f),
-        TimelineHeaderTextParts = new Color(0.08f, 0.44f, 0.42f, 1f),
-
-        TimelineClipEnter = new Color(0.18f, 0.46f, 0.72f, 0.94f),
-        TimelineClipMain = new Color(0.18f, 0.54f, 0.38f, 0.94f),
-        TimelineClipExit = new Color(0.72f, 0.43f, 0.18f, 0.94f),
-        TimelineClipBridge = new Color(0.49f, 0.32f, 0.74f, 0.94f),
-        TimelineClipCamera = new Color(0.46f, 0.29f, 0.66f, 0.94f),
-        TimelineClipCameraDisabled = new Color(0.62f, 0.61f, 0.67f, 0.80f),
-        TimelineClipEnvironment = new Color(0.72f, 0.50f, 0.12f, 0.92f),
-        TimelineClipAudio = new Color(0.14f, 0.50f, 0.46f, 0.92f),
-        TimelineClipAudioMuted = new Color(0.60f, 0.64f, 0.65f, 0.80f),
-        TimelineClipRagdoll = new Color(0.76f, 0.33f, 0.19f, 0.94f),
-        TimelineClipRagdollDisabled = new Color(0.65f, 0.60f, 0.60f, 0.78f),
-        TimelineClipCueBoth = new Color(0.19f, 0.48f, 0.58f, 0.94f),
-        TimelineClipCuePhysics = new Color(0.20f, 0.54f, 0.39f, 0.94f),
-        TimelineClipCueMesh = new Color(0.29f, 0.42f, 0.68f, 0.94f),
-        TimelineClipTransformMove = new Color(0.19f, 0.46f, 0.74f, 0.94f),
-        TimelineClipTransformRotate = new Color(0.20f, 0.54f, 0.36f, 0.94f),
-        TimelineClipTransformScale = new Color(0.70f, 0.43f, 0.18f, 0.94f),
-        TimelineClipTransformMulti = new Color(0.20f, 0.51f, 0.68f, 0.94f),
-        TimelineLaneTintScenery = new Color(0.15f, 0.58f, 0.38f, 0.14f),
-        TimelineLaneTintTransform = new Color(0.16f, 0.45f, 0.75f, 0.13f),
-        TimelineLaneTintCues = new Color(0.13f, 0.50f, 0.50f, 0.13f),
-        TimelineLaneTintRagdoll = new Color(0.76f, 0.32f, 0.18f, 0.14f),
-        TimelineLaneTintEnvStylized = new Color(0.18f, 0.48f, 0.74f, 0.15f),
-        TimelineLaneTintEnvPbr = new Color(0.74f, 0.50f, 0.14f, 0.15f),
-
-        // Scene Flow Graph category accents (vibrant yet balanced on light cards)
-        GraphCategoryIdle = new Color(0.16f, 0.52f, 0.84f, 1f),
-        GraphCategoryLocomotion = new Color(0.14f, 0.58f, 0.38f, 1f),
-        GraphCategorySit = new Color(0.80f, 0.48f, 0.10f, 1f),
-        GraphCategoryEmote = new Color(0.82f, 0.25f, 0.39f, 1f),
-        GraphCategoryBridge = new Color(0.54f, 0.31f, 0.82f, 1f),
-        GraphCategoryDefault = new Color(0.32f, 0.48f, 0.66f, 1f),
-        GraphParamText = new Color(0.12f, 0.48f, 0.34f, 1f),
-
-        // Compatibility Map canvas
-        MapGroupBg = new Color(0.99f, 0.99f, 1.00f, 0.98f),
-        MapGroupBridgeBg = new Color(0.94f, 0.90f, 0.99f, 0.98f),
-        MapGroupSourceBg = new Color(0.21f, 0.45f, 0.88f, 0.98f),
-        MapGroupHopBg = new Color(0.78f, 0.52f, 0.10f, 0.96f),
-        MapGroupTargetBg = new Color(0.15f, 0.54f, 0.36f, 0.96f),
-        MapGroupBodyBg = new Color(0.965f, 0.973f, 0.988f, 0.95f),
-        MapSubNodeBg = new Color(1.00f, 1.00f, 1.00f, 0.98f),
-        MapSubNodeHoverBg = new Color(0.91f, 0.94f, 0.99f, 0.98f),
-        MapSubNodeSelectedBg = new Color(0.21f, 0.45f, 0.88f, 0.98f),
-        MapEdgeDefault = new Color(0.45f, 0.50f, 0.59f, 0.48f),
-        MapEdgeParent = new Color(0.18f, 0.48f, 0.82f, 0.64f),
-        MapEdgeDirect = new Color(0.12f, 0.58f, 0.40f, 0.92f),
-        MapEdgeWarning = new Color(0.80f, 0.45f, 0.08f, 0.88f),
-        MapEdgeRoute = new Color(0.86f, 0.54f, 0.04f, 0.98f)
-    };
+    public static bool IsPreviewActive => _previewPalette is not null;
 
     public static string CurrentThemeId
     {
@@ -524,6 +553,8 @@ public static class WorkspaceThemeManager
         get
         {
             EnsureInitialized();
+            if (_previewPalette is not null)
+                return _previewPalette;
             return Palettes.TryGetValue(_activeThemeId, out var p) ? p : DarkPalette;
         }
     }
@@ -533,6 +564,9 @@ public static class WorkspaceThemeManager
         get
         {
             EnsureInitialized();
+            if (_previewTheme is not null)
+                return _previewTheme;
+
             if (!BuiltThemes.TryGetValue(_activeThemeId, out var theme))
             {
                 theme = BuildGodotTheme(CurrentPalette);
@@ -548,39 +582,230 @@ public static class WorkspaceThemeManager
         get
         {
             EnsureInitialized();
-            return Palettes.Values;
+            var ordered = new List<WorkspaceThemePalette>(Palettes.Count);
+            foreach (var builtIn in BuiltInWorkspaceThemes.All)
+            {
+                if (Palettes.TryGetValue(builtIn.Id, out var bp))
+                    ordered.Add(bp);
+            }
+
+            var custom = Palettes.Values
+                .Where(p => !p.IsBuiltIn)
+                .OrderBy(p => p.DefaultDisplayName, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(p => p.Id, StringComparer.OrdinalIgnoreCase);
+            ordered.AddRange(custom);
+            return ordered;
         }
+    }
+
+    public static string GetDisplayName(WorkspaceThemePalette palette)
+    {
+        ArgumentNullException.ThrowIfNull(palette);
+        if (!string.IsNullOrWhiteSpace(palette.DisplayNameKey))
+        {
+            var localized = Loc.T(palette.DisplayNameKey);
+            if (!string.IsNullOrWhiteSpace(localized))
+                return localized;
+        }
+
+        return palette.DefaultDisplayName;
+    }
+
+    public static bool TryGetDefinition(string? themeId, out WorkspaceThemeDefinition definition)
+    {
+        EnsureInitialized();
+        definition = null!;
+        if (string.IsNullOrWhiteSpace(themeId))
+            return false;
+
+        return Definitions.TryGetValue(themeId.Trim(), out definition!);
+    }
+
+    public static bool TryGetPalette(string? themeId, out WorkspaceThemePalette palette)
+    {
+        EnsureInitialized();
+        palette = null!;
+        if (string.IsNullOrWhiteSpace(themeId))
+            return false;
+
+        return Palettes.TryGetValue(themeId.Trim(), out palette!);
+    }
+
+    public static ThemeLibraryLoadResult LoadUserThemes(string? themesDirectory = null)
+    {
+        EnsureInitialized();
+        if (!string.IsNullOrWhiteSpace(themesDirectory))
+            _userThemesDirectory = themesDirectory;
+
+        var library = new UserThemeLibrary(UserThemesDirectory);
+        var loaded = library.LoadAll();
+
+        // Remove stale custom themes while preserving built-ins.
+        var staleIds = Palettes.Values
+            .Where(p => !p.IsBuiltIn)
+            .Select(p => p.Id)
+            .ToList();
+        foreach (var id in staleIds)
+        {
+            Definitions.Remove(id);
+            Palettes.Remove(id);
+            BuiltThemes.Remove(id);
+        }
+
+        foreach (var def in loaded.Themes)
+        {
+            if (def.IsBuiltIn)
+                continue;
+
+            Definitions[def.Id] = def;
+            Palettes[def.Id] = WorkspaceThemePalette.FromDefinition(def);
+            BuiltThemes.Remove(def.Id);
+        }
+
+        if (!Palettes.ContainsKey(_activeThemeId))
+            _activeThemeId = DarkThemeId;
+
+        ThemesListChanged?.Invoke();
+
+        // If the currently active custom theme was reloaded from disk, push the refreshed palette live.
+        if (_previewPalette is null && Palettes.ContainsKey(_activeThemeId))
+            ApplyActiveThemeToRoot(rootControl: null);
+
+        return loaded;
+    }
+
+    public static void RegisterTheme(WorkspaceThemeDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        EnsureInitialized();
+        Definitions[definition.Id] = definition;
+        Palettes[definition.Id] = WorkspaceThemePalette.FromDefinition(definition);
+        BuiltThemes.Remove(definition.Id);
+        ThemesListChanged?.Invoke();
+
+        if (_previewPalette is null && string.Equals(_activeThemeId, definition.Id, StringComparison.OrdinalIgnoreCase))
+            ApplyActiveThemeToRoot(rootControl: null);
     }
 
     public static void RegisterTheme(WorkspaceThemePalette palette)
     {
         ArgumentNullException.ThrowIfNull(palette);
         EnsureInitialized();
+        Definitions[palette.Id] = palette.ToDefinition();
         Palettes[palette.Id] = palette;
         BuiltThemes.Remove(palette.Id);
+        ThemesListChanged?.Invoke();
+    }
+
+    public static bool UnregisterTheme(string themeId)
+    {
+        EnsureInitialized();
+        if (string.IsNullOrWhiteSpace(themeId) || BuiltInWorkspaceThemes.IsBuiltIn(themeId))
+            return false;
+
+        var key = themeId.Trim();
+        var removed = Palettes.Remove(key);
+        Definitions.Remove(key);
+        BuiltThemes.Remove(key);
+
+        if (!removed)
+            return false;
+
+        ThemesListChanged?.Invoke();
+
+        if (string.Equals(_activeThemeId, key, StringComparison.OrdinalIgnoreCase))
+            SetTheme(DarkThemeId);
+
+        return true;
     }
 
     public static bool SetTheme(string themeId, Control? rootControl = null)
     {
         EnsureInitialized();
+        TrackRootControl(rootControl);
+
         if (string.IsNullOrWhiteSpace(themeId) || !Palettes.ContainsKey(themeId.Trim()))
             return false;
 
-        _activeThemeId = themeId.Trim();
-        RenderingServer.SetDefaultClearColor(CurrentPalette.BackgroundBase);
-        if (rootControl is not null)
-            rootControl.Theme = CurrentTheme;
-
-        ThemeChanged?.Invoke(CurrentPalette);
+        _previewPalette = null;
+        _previewTheme = null;
+        _activeThemeId = Palettes[themeId.Trim()].Id;
+        ApplyActiveThemeToRoot(rootControl);
         return true;
+    }
+
+    /// <summary>
+    /// Temporarily applies an unsaved theme definition across the live workspace without modifying
+    /// <see cref="CurrentThemeId"/> or persisting settings. Call <see cref="ClearPreview"/> to revert.
+    /// </summary>
+    public static void ApplyPreview(WorkspaceThemeDefinition previewDefinition, Control? rootControl = null)
+    {
+        ArgumentNullException.ThrowIfNull(previewDefinition);
+        EnsureInitialized();
+        TrackRootControl(rootControl);
+
+        _previewPalette = WorkspaceThemePalette.FromDefinition(previewDefinition);
+        _previewTheme = BuildGodotTheme(_previewPalette);
+        ApplyPaletteAndTheme(_previewPalette, _previewTheme, rootControl);
+    }
+
+    public static void ClearPreview(Control? rootControl = null)
+    {
+        EnsureInitialized();
+        TrackRootControl(rootControl);
+        if (_previewPalette is null)
+            return;
+
+        _previewPalette = null;
+        _previewTheme = null;
+        ApplyActiveThemeToRoot(rootControl);
     }
 
     public static void ApplyTo(Control rootControl)
     {
         ArgumentNullException.ThrowIfNull(rootControl);
         EnsureInitialized();
+        TrackRootControl(rootControl);
         RenderingServer.SetDefaultClearColor(CurrentPalette.BackgroundBase);
         rootControl.Theme = CurrentTheme;
+    }
+
+    private static void TrackRootControl(Control? rootControl)
+    {
+        if (rootControl is not null)
+            _rootControlRef = new WeakReference<Control>(rootControl);
+    }
+
+    private static Control? ResolveRootControl(Control? explicitRoot)
+    {
+        if (explicitRoot is not null && GodotObject.IsInstanceValid(explicitRoot))
+            return explicitRoot;
+
+        if (_rootControlRef is not null &&
+            _rootControlRef.TryGetTarget(out var cached) &&
+            GodotObject.IsInstanceValid(cached))
+        {
+            return cached;
+        }
+
+        return null;
+    }
+
+    private static void ApplyActiveThemeToRoot(Control? rootControl)
+    {
+        var palette = CurrentPalette;
+        var theme = CurrentTheme;
+        ApplyPaletteAndTheme(palette, theme, rootControl);
+    }
+
+    private static void ApplyPaletteAndTheme(WorkspaceThemePalette palette, Theme theme, Control? rootControl)
+    {
+        RenderingServer.SetDefaultClearColor(palette.BackgroundBase);
+        var target = ResolveRootControl(rootControl);
+        if (target is not null)
+            target.Theme = theme;
+
+        ThemeChanged?.Invoke(palette);
     }
 
     /// <summary>
@@ -667,14 +892,19 @@ public static class WorkspaceThemeManager
             return;
 
         _initialized = true;
+        Definitions[BuiltInWorkspaceThemes.Dark.Id] = BuiltInWorkspaceThemes.Dark;
+        Definitions[BuiltInWorkspaceThemes.Light.Id] = BuiltInWorkspaceThemes.Light;
+        Definitions[BuiltInWorkspaceThemes.HighContrast.Id] = BuiltInWorkspaceThemes.HighContrast;
         Palettes[DarkPalette.Id] = DarkPalette;
         Palettes[LightPalette.Id] = LightPalette;
+        Palettes[HighContrastPalette.Id] = HighContrastPalette;
     }
 
     private static Theme BuildGodotTheme(WorkspaceThemePalette p)
     {
         var theme = new Theme();
-        var emptyFocus = CreateFocusBox(p.BorderAccent, cornerRadius: 5, borderWidth: 1);
+        var focusBorderWidth = p.IsHighContrast ? 2 : 1;
+        var emptyFocus = CreateFocusBox(p.BorderAccent, cornerRadius: 5, borderWidth: focusBorderWidth);
         var noBox = new StyleBoxEmpty();
 
         // 1. Base Panels & Chrome
@@ -684,8 +914,15 @@ public static class WorkspaceThemeManager
         // 2. Buttons (IntelliJ New UI 5px radius, crisp 1px hairline, calm focus outline)
         var btnNormal = CreateFlatBox(p.ButtonNormal, p.BorderSubtle, borderWidth: 1, cornerRadius: 5, padH: 9, padV: 4);
         var btnHover = CreateFlatBox(p.ButtonHover, p.BorderStrong, borderWidth: 1, cornerRadius: 5, padH: 9, padV: 4);
-        var btnPressed = CreateFlatBox(p.ButtonPressed, p.BorderAccent, borderWidth: 1, cornerRadius: 5, padH: 9, padV: 4);
+        var btnPressed = CreateFlatBox(p.ButtonPressed, p.BorderAccent, borderWidth: focusBorderWidth, cornerRadius: 5, padH: 9, padV: 4);
         var btnDisabled = CreateFlatBox(p.ButtonDisabled, p.BorderSubtle, borderWidth: 1, cornerRadius: 5, padH: 9, padV: 4);
+
+        var pressedButtonText = p.IsLight
+            ? p.TextPrimary
+            : PickContrastingColor(p.ButtonPressed, p.TextPrimary, p.TextOnAccent);
+        var pressedButtonIcon = p.IsLight
+            ? p.AccentPrimary
+            : PickContrastingColor(p.ButtonPressed, p.TextPrimary, p.TextOnAccent);
 
         theme.SetStylebox("normal", "Button", btnNormal);
         theme.SetStylebox("hover", "Button", btnHover);
@@ -695,13 +932,13 @@ public static class WorkspaceThemeManager
         theme.SetStylebox("focus", "Button", emptyFocus);
         theme.SetColor("font_color", "Button", p.TextPrimary);
         theme.SetColor("font_hover_color", "Button", p.TextPrimary);
-        theme.SetColor("font_pressed_color", "Button", p.IsLight ? p.TextPrimary : p.TextOnAccent);
-        theme.SetColor("font_hover_pressed_color", "Button", p.IsLight ? p.TextPrimary : p.TextOnAccent);
+        theme.SetColor("font_pressed_color", "Button", pressedButtonText);
+        theme.SetColor("font_hover_pressed_color", "Button", pressedButtonText);
         theme.SetColor("font_focus_color", "Button", p.TextPrimary);
         theme.SetColor("font_disabled_color", "Button", p.TextMuted);
         theme.SetColor("icon_normal_color", "Button", p.TextPrimary);
         theme.SetColor("icon_hover_color", "Button", p.TextPrimary);
-        theme.SetColor("icon_pressed_color", "Button", p.IsLight ? p.AccentPrimary : p.TextOnAccent);
+        theme.SetColor("icon_pressed_color", "Button", pressedButtonIcon);
         theme.SetColor("icon_disabled_color", "Button", p.TextMuted);
         theme.SetConstant("h_separation", "Button", 6);
 
@@ -713,7 +950,7 @@ public static class WorkspaceThemeManager
         theme.SetStylebox("focus", "OptionButton", emptyFocus);
         theme.SetColor("font_color", "OptionButton", p.TextPrimary);
         theme.SetColor("font_hover_color", "OptionButton", p.TextPrimary);
-        theme.SetColor("font_pressed_color", "OptionButton", p.IsLight ? p.TextPrimary : p.TextOnAccent);
+        theme.SetColor("font_pressed_color", "OptionButton", pressedButtonText);
         theme.SetColor("font_focus_color", "OptionButton", p.TextPrimary);
         theme.SetColor("font_disabled_color", "OptionButton", p.TextMuted);
         theme.SetConstant("h_separation", "OptionButton", 6);
@@ -741,7 +978,7 @@ public static class WorkspaceThemeManager
 
         // 5. LineEdit, TextEdit, CodeEdit & SpinBox
         var inputNormal = CreateFlatBox(p.SurfaceInput, p.BorderSubtle, borderWidth: 1, cornerRadius: 5, padH: 8, padV: 4);
-        var inputFocus = CreateFlatBox(p.SurfaceInput, p.BorderAccent, borderWidth: 1, cornerRadius: 5, padH: 8, padV: 4);
+        var inputFocus = CreateFlatBox(p.SurfaceInput, p.BorderAccent, borderWidth: focusBorderWidth, cornerRadius: 5, padH: 8, padV: 4);
         var inputReadOnly = CreateFlatBox(p.ButtonDisabled, p.BorderSubtle, borderWidth: 1, cornerRadius: 5, padH: 8, padV: 4);
 
         theme.SetStylebox("normal", "LineEdit", inputNormal);
@@ -1089,16 +1326,24 @@ public static class WorkspaceThemeManager
         theme.SetColor("font_color", WorkspaceThemeVariations.InfoLabel, p.SeverityInfo);
 
         // Flat pill toolbar / dock header button
+        var toolbarPressedBg = p.SurfaceHeader.Blend(p.PressedPill);
+        var toolbarPressedText = p.IsLight
+            ? p.AccentPrimary
+            : PickContrastingColor(toolbarPressedBg, p.TextPrimary, p.TextOnAccent);
         theme.SetTypeVariation(WorkspaceThemeVariations.ToolbarButton, "Button");
         theme.SetStylebox("normal", WorkspaceThemeVariations.ToolbarButton, CreatePillBox(Colors.Transparent, cornerRadius: 5, padH: 7, padV: 3));
         theme.SetStylebox("hover", WorkspaceThemeVariations.ToolbarButton, CreatePillBox(p.HoverPill, cornerRadius: 5, padH: 7, padV: 3));
-        theme.SetStylebox("pressed", WorkspaceThemeVariations.ToolbarButton, CreatePillBox(p.PressedPill, cornerRadius: 5, padH: 7, padV: 3));
-        theme.SetStylebox("hover_pressed", WorkspaceThemeVariations.ToolbarButton, CreatePillBox(p.PressedPill, cornerRadius: 5, padH: 7, padV: 3));
+        theme.SetStylebox("pressed", WorkspaceThemeVariations.ToolbarButton, p.IsHighContrast
+            ? CreateFlatBox(toolbarPressedBg, p.BorderAccent, borderWidth: 1, cornerRadius: 5, padH: 7, padV: 3)
+            : CreatePillBox(p.PressedPill, cornerRadius: 5, padH: 7, padV: 3));
+        theme.SetStylebox("hover_pressed", WorkspaceThemeVariations.ToolbarButton, p.IsHighContrast
+            ? CreateFlatBox(toolbarPressedBg, p.BorderAccent, borderWidth: 1, cornerRadius: 5, padH: 7, padV: 3)
+            : CreatePillBox(p.PressedPill, cornerRadius: 5, padH: 7, padV: 3));
         theme.SetStylebox("disabled", WorkspaceThemeVariations.ToolbarButton, CreatePillBox(Colors.Transparent, cornerRadius: 5, padH: 7, padV: 3));
         theme.SetStylebox("focus", WorkspaceThemeVariations.ToolbarButton, focusBox);
         theme.SetColor("font_color", WorkspaceThemeVariations.ToolbarButton, p.TextPrimary);
         theme.SetColor("font_hover_color", WorkspaceThemeVariations.ToolbarButton, p.TextPrimary);
-        theme.SetColor("font_pressed_color", WorkspaceThemeVariations.ToolbarButton, p.IsLight ? p.AccentPrimary : p.TextOnAccent);
+        theme.SetColor("font_pressed_color", WorkspaceThemeVariations.ToolbarButton, toolbarPressedText);
         theme.SetColor("font_disabled_color", WorkspaceThemeVariations.ToolbarButton, p.TextMuted);
 
         // Primary Accent CTA button
@@ -1181,6 +1426,14 @@ public static class WorkspaceThemeManager
 
         theme.SetTypeVariation(WorkspaceThemeVariations.WarningBannerPanel, "PanelContainer");
         theme.SetStylebox("panel", WorkspaceThemeVariations.WarningBannerPanel, CreateFlatBox(p.WarningBannerBg, p.SeverityWarning, borderWidth: 1, cornerRadius: 6, padH: 12, padV: 8));
+    }
+
+    private static Color PickContrastingColor(Color background, Color candidateA, Color candidateB)
+    {
+        var bg = WorkspaceThemePalette.ToCoreColor(background);
+        var ratioA = bg.ContrastRatio(WorkspaceThemePalette.ToCoreColor(candidateA));
+        var ratioB = bg.ContrastRatio(WorkspaceThemePalette.ToCoreColor(candidateB));
+        return ratioA >= ratioB ? candidateA : candidateB;
     }
 
     private static StyleBoxFlat CreateGraphNodeBodyBox(Color bg, Color border, int borderWidth, Color? glowColor) => new()

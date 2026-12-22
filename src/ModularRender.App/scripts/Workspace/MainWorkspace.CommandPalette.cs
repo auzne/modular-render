@@ -760,13 +760,38 @@ public partial class MainWorkspace
         }
 
         // --- Appearance Themes ---
+        Add("cmd.theme.open_editor", catTheme, Loc.T("palette.open_theme_editor"), () =>
+            {
+                _themeEditorDialog?.OpenEditor(WorkspaceThemeManager.CurrentThemeId, startAsNewCopy: false);
+            },
+            keywords: "theme editor customize colors custom json skin appearance live preview",
+            priority: 18);
+        Add("cmd.theme.new_custom", catTheme, Loc.T("palette.new_custom_theme"), () =>
+            {
+                _themeEditorDialog?.OpenEditor(WorkspaceThemeManager.CurrentThemeId, startAsNewCopy: true);
+            },
+            keywords: "theme new create duplicate custom json skin appearance",
+            priority: 15);
+        Add("cmd.theme.reload_external", catTheme, Loc.T("palette.reload_user_themes"), () =>
+            {
+                var result = WorkspaceThemeManager.LoadUserThemes();
+                var customCount = result.Themes.Count(t => !t.IsBuiltIn);
+                SetStatus(
+                    result.Warnings.Count == 0
+                        ? Loc.Format("theme_editor.status_reloaded", customCount)
+                        : Loc.Format("theme_editor.status_reloaded_warnings", customCount, result.Warnings.Count),
+                    isError: false);
+            },
+            keywords: "theme reload refresh external json user themes folder",
+            priority: 12);
+
         foreach (var theme in WorkspaceThemeManager.AvailableThemes)
         {
             var themeId = theme.Id;
-            var themeName = Loc.T(theme.DisplayNameKey);
-            if (string.IsNullOrWhiteSpace(themeName))
-                themeName = theme.DefaultDisplayName;
+            var themeName = WorkspaceThemeManager.GetDisplayName(theme);
             var isActive = string.Equals(WorkspaceThemeManager.CurrentThemeId, themeId, StringComparison.OrdinalIgnoreCase);
+            var accessibilityKw = theme.IsHighContrast ? " high contrast accessibility wcag" : string.Empty;
+            var customKw = theme.IsBuiltIn ? string.Empty : " custom user";
             Add($"cmd.theme.{themeId}", catTheme, Loc.Format("palette.switch_theme", themeName), () =>
                 {
                     if (_appSettingsStore is not null)
@@ -779,8 +804,8 @@ public partial class MainWorkspace
                         WorkspaceThemeManager.SetTheme(themeId, this);
                     }
                 },
-                subtitle: isActive ? Loc.T("palette.active_tag") : string.Empty,
-                keywords: $"theme appearance dark light studio color ui {themeId} {themeName}",
+                subtitle: isActive ? Loc.T("palette.active_tag") : (!theme.IsBuiltIn ? Loc.T("theme.custom_tag") : string.Empty),
+                keywords: $"theme appearance dark light studio color ui {themeId} {themeName}{accessibilityKw}{customKw}",
                 priority: 14);
         }
 

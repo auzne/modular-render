@@ -34,6 +34,8 @@ public static class AppPaths
 
     public static string GetUserLocalesDirectory() => Path.Combine(GetConfigDirectory(), "locales");
 
+    public static string GetUserThemesDirectory() => Path.Combine(GetConfigDirectory(), "themes");
+
     public static string GetAutoSaveDirectory() => Path.Combine(GetConfigDirectory(), "autosave");
 
     public static string ResolveConfigDirectory(

@@ -64,7 +64,7 @@ public sealed class AppSettingsTests
             AutoSaveIntervalMinutes = 0,
             AutoSaveMaxBackups = 99,
             LocaleCode = "   ",
-            ThemeId = "  unknown-theme  ",
+            ThemeId = "  ../bad theme!  ",
             FfmpegExecutablePath = "   ",
             DefaultProjectFps = 500,
             DefaultExportDirectory = "  /tmp/exports  "
@@ -97,8 +97,12 @@ public sealed class AppSettingsTests
         Assert.Equal("/tmp/exports", normalized.DefaultExportDirectory);
 
         Assert.Equal(AppSettings.LightThemeId, (new AppSettings { ThemeId = "  LIGHT " }).Normalize().ThemeId);
+        Assert.Equal(AppSettings.HighContrastThemeId, (new AppSettings { ThemeId = "  HIGH_CONTRAST " }).Normalize().ThemeId);
+        Assert.Equal(AppSettings.HighContrastThemeId, (new AppSettings { ThemeId = "high-contrast" }).Normalize().ThemeId);
+        Assert.Equal("midnight-amber", (new AppSettings { ThemeId = "  Midnight-Amber " }).Normalize().ThemeId);
         Assert.Equal(AppSettings.DefaultThemeId, (new AppSettings { ThemeId = "DARK" }).Normalize().ThemeId);
         Assert.Equal(AppSettings.DefaultThemeId, AppSettings.NormalizeThemeId(null));
+        Assert.Equal(AppSettings.DefaultThemeId, AppSettings.NormalizeThemeId("../traversal"));
     }
 
     [Fact]

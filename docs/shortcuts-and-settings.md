@@ -92,7 +92,7 @@ Open **Settings** (`Ctrl/Cmd + ,`) to configure software-wide preferences persis
   - **Default Lookbook Preset**, **Orbit Sensitivity** (`0.25–3.0`), **Invert Orbit Y**, and **Show Selection Highlight**.
 - **Workspace & Controls**
   - **Integrated Title Bar** (borderless unified header chrome).
-  - **Theme**: **Dark Studio** or **Light Studio**.
+  - **Theme**: Built-in **Dark Studio**, **Light Studio**, and **High Contrast** (WCAG AAA accessibility preset), plus **user-defined JSON themes** (`*.mrtheme.json`). Open the **Live Theme Editor** directly from Settings or the Command Palette (`Ctrl/Cmd + Shift + P` → *Open Live Theme Editor...*) to customize colors with real-time workspace preview, live WCAG contrast ratios, import/export, and external JSON reloading.
   - **Show Launcher on Startup**, **Native File Dialogs**, **Invert Timeline Scroll**, **Confirm Unsaved on Exit**.
   - **Auto-Save**: Enable/disable, interval (`1–60` min, default `3`), max rolling backups (`1–20`, default `5`).
   - **Defaults**: Loop playback, Transition Ghosts, Prop Anchor gizmos, Scene Flow snap-to-grid.
@@ -106,13 +106,37 @@ Open **Settings** (`Ctrl/Cmd + ,`) to configure software-wide preferences persis
 
 ---
 
-## 9. Configuration & Auto-Save Locations
+## 9. Configuration, Themes & Auto-Save Locations
 
-| Platform | Configuration Directory | Auto-Save Directory | Custom Locales |
-| :--- | :--- | :--- | :--- |
-| **Linux** | `$XDG_CONFIG_HOME/modular-render` *(default `~/.config/modular-render`)* | `<config>/autosave` | `<config>/locales` |
-| **Windows** | `%APPDATA%\modular-render` | `<config>\autosave` | `<config>\locales` |
-| **macOS** | `~/Library/Application Support/modular-render` | `<config>/autosave` | `<config>/locales` |
+| Platform | Configuration Directory | Auto-Save Directory | Custom Themes | Custom Locales |
+| :--- | :--- | :--- | :--- | :--- |
+| **Linux** | `$XDG_CONFIG_HOME/modular-render` *(default `~/.config/modular-render`)* | `<config>/autosave` | `<config>/themes` | `<config>/locales` |
+| **Windows** | `%APPDATA%\modular-render` | `<config>\autosave` | `<config>\themes` | `<config>\locales` |
+| **macOS** | `~/Library/Application Support/modular-render` | `<config>/autosave` | `<config>/themes` | `<config>/locales` |
+
+### Authoring Custom Themes (`*.mrtheme.json`)
+
+You can create custom themes using the in-app **Live Theme Editor** or by dropping any `.mrtheme.json` (or `.json`) file into `<config>/themes/` and clicking **Reload** (or restarting Modular Render). Custom themes inherit all unspecified color tokens from `base_theme` (`"dark"`, `"light"`, or `"high-contrast"`), so you only need to specify the tokens you want to override:
+
+```json
+{
+  "schema_version": 1,
+  "id": "midnight-amber",
+  "name": "Midnight Amber",
+  "author": "Your Name",
+  "description": "Warm amber accents on deep studio surfaces.",
+  "base_theme": "dark",
+  "is_light": false,
+  "is_high_contrast": false,
+  "colors": {
+    "BackgroundBase": "#141210",
+    "SurfacePanel": "#1C1916",
+    "AccentPrimary": "#E58B2E",
+    "AccentHover": "#F5A44C",
+    "BorderAccent": "#F5A44C"
+  }
+}
+```
 
 ---
 
