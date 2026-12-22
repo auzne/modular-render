@@ -48,9 +48,18 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 - [x] **Step 6.11 — Deterministic Particle / VFX Props** → [`v1.5.0`](../CHANGELOG.md#150---2026-12-21)
 - [x] **Step 6.12 — BVH Motion Capture & Webcam Pose-to-Clip Import** → [`v1.5.0`](../CHANGELOG.md#150---2026-12-21)
 
+## Upcoming Phase
+
+### Phase 7: Viewport Workflow, Multi-Selection, Locomotion Direction & Toolbar Polish *(Planned)*
+- [ ] **Step 7.1 — Compact Style/Lookbook Menu & Playback Switching Lock**: Replace top-bar Lookbook/style mode buttons with a compact dropdown menu to save toolbar space, and lock/disable style mode switching (e.g., PBR ↔ Anime Cel) while animation playback is active.
+- [ ] **Step 7.2 — Viewport Right-Click Object Creation at Cursor**: Open a 3D viewport right-click context menu to create/spawn objects (characters, props, sceneries, lights) directly at the raycasted cursor world position.
+- [ ] **Step 7.3 — Multi-Object Selection & Batch Updates**: Allow selecting multiple scene objects simultaneously (viewport & timeline) to apply batch property edits (e.g., scaling all selected models, transforms, visibility) with atomic Undo/Redo.
+- [ ] **Step 7.4 — Directional Locomotion / Animation Travel Direction (Up / Down / Slopes)**: Allow locomotion animations (e.g., walk) to move upward or downward (ramps, stairs, vertical slope/direction) instead of strictly flat forward movement.
+
 ## Backlog / Future Ideas
+- **User-Created Plugins (Opt-In Trust Model)**: Extensible plugin system allowing user-authored plugins to add custom windows/docks, inspector properties, and actions/functions, kept disabled by default until the user explicitly reviews and trusts each plugin to enable it.
+- **User-Created Themes & High-Contrast Preset**: User-authored custom JSON themes (external theme loading, import/export, and live theme editor on `WorkspaceThemeManager`) plus an accessibility High-Contrast preset.
 - **AI Toolkit / MCP Server (`ModularRender.Mcp`)**: Model Context Protocol server & CLI/SDK built on `ModularRender.Core` so AI agents can inspect packs, author/edit `.mrender` scenes, run `TimelineCompiler` diagnostics, and invoke headless `--render` / `--export-3d`.
-- **High-Contrast Theme & Custom JSON Theme Editor**: Accessibility High-Contrast preset + user-editable JSON theme import/export on `WorkspaceThemeManager`.
 - **Native C++ GDExtension Modules (`src/native/`)**: Optional SPH/FLIP liquid solver or `libav` video encoder if/when needed.
 - **GitHub Wiki & Creator Documentation**: Getting started, workspace workflows, rigging compatible humanoid models, authoring modular `.mranim`/`.mrpack` packs, and troubleshooting.
 - **Community Pack Marketplace / Repository**: Pack discovery, versioning, and checksum verification.
