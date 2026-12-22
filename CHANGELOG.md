@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-22
+
 ### Added
 - **Step 7.7 — Native C++20 GDExtension Modules (`src/native/`, `modular_render_native.gdextension`, `NativeModuleRuntime`, `SphLiquidSimulation`, `SphLiquidStageNode`, `LibavNativeVideoEncoder`, `SequencerInspectorPanel.SphLiquid`, `DeterministicSceneRenderer`, `AppSettingsOverlay`, `ci.yml`, `cd.yml`, `en.json`, `pt-BR.json`, `NativeModulesTests`)**:
   - Built the cross-platform C++20 GDExtension library (`modular_render_native`, CMake + Godot 4.8 `gdextension_interface.h` C ABI) registering `MrNativeRuntime` in Godot's `ClassDB` alongside a clean C ABI (`mr_native_api.h`) with automatic zero-config discovery via `NativeModuleRuntime` (`NativeLibrary`).
