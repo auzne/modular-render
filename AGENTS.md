@@ -5,7 +5,7 @@ This branch (`github/pages`) exists exclusively for developing and hosting the s
 
 - **Source of Truth**: The application source code, Godot 4 (.NET) desktop studio, built-in packs, and project documentation live on the `master` branch.
 - **Do Not Copy `master` Files Here**: Never copy application source files, binaries, packs, or `memory-bank/` files from `master` into `github/pages`. When updating website copy to reflect project changes, inspect `master` read-only (for example via `git show master:README.md` or `git show master:CHANGELOG.md`).
-- **Website Root**: All static site files live at the repository root (`index.html`, `css/styles.css`, `js/i18n.js`, `locales/*.json`, `.nojekyll`).
+- **Website Root**: All static site files live at the repository root (`index.html`, `css/styles.css`, `js/theme.js`, `js/i18n.js`, `locales/*.json`, `.nojekyll`).
 
 ## Website Design & Technical Rules
 1. **Simplicity First**: Keep the site static (plain HTML, CSS, and minimal vanilla JS) with **Bootstrap 5** (CDN with SRI hashes) as the only allowed library. Do not introduce build toolchains, bundlers, icon fonts, or extra JS/CSS frameworks without user confirmation.

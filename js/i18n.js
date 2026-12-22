@@ -13,6 +13,7 @@
   var localeCache = new Map();
   var defaultSnapshots = null;
   var currentLang = DEFAULT_LANG;
+  var currentDict = null;
   var activeRequestId = 0;
 
   function normalizeLang(value) {
@@ -121,17 +122,32 @@
     return defaultSnapshots;
   }
 
-  function updateLanguageControls(code) {
-    document.querySelectorAll("[data-lang-option]").forEach(function (el) {
-      var optionCode = normalizeLang(el.getAttribute("data-lang-option"));
-      var isActive = optionCode === code;
-      el.classList.toggle("active", isActive);
-      if (isActive) {
-        el.setAttribute("aria-current", "true");
+  function updateLanguageStatus(message) {
+    document.querySelectorAll("[data-lang-status]").forEach(function (el) {
+      if (message) {
+        el.textContent = message;
+        el.hidden = false;
       } else {
-        el.removeAttribute("aria-current");
+        el.textContent = "";
+        el.hidden = true;
       }
     });
+  }
+
+  function updateLanguageControls(code) {
+    document.querySelectorAll("[data-lang-select]").forEach(function (selectEl) {
+      if (selectEl.value !== code) {
+        selectEl.value = code;
+      }
+    });
+  }
+
+  function notifyLanguageChange(code) {
+    if (typeof document.dispatchEvent === "function" && typeof window.CustomEvent === "function") {
+      document.dispatchEvent(new window.CustomEvent("modular-render:langchange", {
+        detail: { lang: code }
+      }));
+    }
   }
 
   function applyDictionary(code, dict) {
@@ -160,7 +176,10 @@
 
     document.documentElement.lang = code;
     currentLang = code;
+    currentDict = dict || null;
+    updateLanguageStatus("");
     updateLanguageControls(code);
+    notifyLanguageChange(code);
   }
 
   function loadLocale(code) {
@@ -195,7 +214,10 @@
         applyDictionary(DEFAULT_LANG, null);
       } else {
         document.documentElement.lang = DEFAULT_LANG;
+        currentDict = null;
+        updateLanguageStatus("");
         updateLanguageControls(DEFAULT_LANG);
+        notifyLanguageChange(DEFAULT_LANG);
       }
       if (persist) {
         writeStoredLang(DEFAULT_LANG);
@@ -219,6 +241,11 @@
         if (requestId !== activeRequestId) {
           return;
         }
+        updateLanguageControls(currentLang);
+        var hint = window.location && window.location.protocol === "file:"
+          ? "Serve over HTTP (e.g. python -m http.server 8000) to load translations."
+          : "Could not load translation file.";
+        updateLanguageStatus(hint);
         if (window.console && typeof window.console.warn === "function") {
           window.console.warn("[i18n]", err);
         }
@@ -226,17 +253,25 @@
   }
 
   function bindLanguageControls() {
-    document.querySelectorAll("[data-lang-option]").forEach(function (el) {
-      el.addEventListener("click", function (event) {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
-          return;
-        }
-        event.preventDefault();
-        var optionCode = el.getAttribute("data-lang-option");
-        setLanguage(optionCode, { persist: true });
+    document.querySelectorAll("[data-lang-select]").forEach(function (selectEl) {
+      selectEl.addEventListener("change", function () {
+        setLanguage(selectEl.value, { persist: true });
       });
     });
   }
+
+  window.ModularRenderI18n = {
+    t: function (key, fallback) {
+      if (currentDict && Object.prototype.hasOwnProperty.call(currentDict, key)) {
+        return currentDict[key];
+      }
+      return fallback;
+    },
+    getLanguage: function () {
+      return currentLang;
+    },
+    setLanguage: setLanguage
+  };
 
   function init() {
     bindLanguageControls();
@@ -255,6 +290,7 @@
     }
 
     updateLanguageControls(DEFAULT_LANG);
+    notifyLanguageChange(DEFAULT_LANG);
   }
 
   if (document.readyState === "loading") {

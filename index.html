@@ -1,60 +1,106 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-bs-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title data-i18n="meta.title">modular-render - Open-Source 3D Scene and Animation Studio</title>
+  <meta name="color-scheme" content="light dark">
+  <title data-i18n="meta.title">modular-render - Open-Source 3D Animation and Rendering Studio</title>
   <meta
     name="description"
     data-i18n-attr="content:meta.description"
-    content="An open-source, cross-platform 3D rendering and scene-creation studio featuring built-in modular animations, multi-format character rigging, and a Node Graph + Timeline Hybrid workflow.">
+    content="An open-source, cross-platform 3D animation and rendering studio built around a Node Graph + Timeline Hybrid workflow, multi-format rigging, deterministic physics, real-time PBR, and Blender Cycles exports.">
+  <script>
+    (function () {
+      try {
+        var stored = window.localStorage.getItem("modular-render.theme");
+        var theme = stored === "dark" || stored === "light"
+          ? stored
+          : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+        document.documentElement.setAttribute("data-bs-theme", theme);
+      } catch (_err) {
+        document.documentElement.setAttribute("data-bs-theme", "light");
+      }
+    })();
+  </script>
   <link
     href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css"
     rel="stylesheet"
     integrity="sha384-yEPZ7jP9S0QKiUQ0m3jjsO4ProIW7wvR9gXkI7JOGa2XVsw53Yke2bsdkBbjmmiX"
     crossorigin="anonymous">
-  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/styles.css?v=2">
 </head>
 <body>
   <header>
     <nav
-      class="navbar navbar-expand-lg bg-white border-bottom sticky-top"
+      class="navbar navbar-expand-lg site-navbar border-bottom sticky-top"
       aria-label="Primary navigation"
       data-i18n-attr="aria-label:nav.ariaLabel">
       <div class="container">
-        <a class="navbar-brand text-dark" href="#">modular-render</a>
-        <button
-          class="navbar-toggler"
-          type="button"
-          data-bs-toggle="collapse"
-          data-bs-target="#mainNav"
-          aria-controls="mainNav"
-          aria-expanded="false"
-          aria-label="Toggle navigation"
-          data-i18n-attr="aria-label:nav.toggle">
-          <span class="navbar-toggler-icon"></span>
-        </button>
-        <div class="collapse navbar-collapse" id="mainNav">
+        <a class="navbar-brand" href="#">modular-render</a>
+
+        <div class="d-flex align-items-center gap-2 order-lg-3 ms-lg-3">
+          <button
+            type="button"
+            class="btn btn-sm theme-toggle-btn"
+            id="theme-toggle"
+            data-theme-toggle
+            aria-pressed="false"
+            aria-label="Switch to dark theme"
+            title="Switch to dark theme">
+            <svg class="theme-icon icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+            <svg class="theme-icon icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"></circle>
+              <line x1="12" y1="2" x2="12" y2="5"></line>
+              <line x1="12" y1="19" x2="12" y2="22"></line>
+              <line x1="4.93" y1="4.93" x2="7.05" y2="7.05"></line>
+              <line x1="16.95" y1="16.95" x2="19.07" y2="19.07"></line>
+              <line x1="2" y1="12" x2="5" y2="12"></line>
+              <line x1="19" y1="12" x2="22" y2="12"></line>
+              <line x1="4.93" y1="19.07" x2="7.05" y2="16.95"></line>
+              <line x1="16.95" y1="7.05" x2="19.07" y2="4.93"></line>
+            </svg>
+            <span class="theme-label d-none d-sm-inline" data-theme-label data-i18n="theme.dark">Dark</span>
+          </button>
+
+          <button
+            class="navbar-toggler"
+            type="button"
+            data-bs-toggle="collapse"
+            data-bs-target="#mainNav"
+            aria-controls="mainNav"
+            aria-expanded="false"
+            aria-label="Toggle navigation"
+            data-i18n-attr="aria-label:nav.toggle">
+            <span class="navbar-toggler-icon"></span>
+          </button>
+        </div>
+
+        <div class="collapse navbar-collapse order-lg-2" id="mainNav">
           <ul class="navbar-nav me-auto mb-2 mb-lg-0">
             <li class="nav-item">
               <a class="nav-link" href="#features" data-i18n="nav.features">Features</a>
             </li>
             <li class="nav-item">
+              <a class="nav-link" href="#rendering" data-i18n="nav.rendering">Rendering</a>
+            </li>
+            <li class="nav-item">
               <a class="nav-link" href="#workflow" data-i18n="nav.workflow">Workflow</a>
             </li>
             <li class="nav-item">
-              <a class="nav-link" href="#stack" data-i18n="nav.stack">Stack &amp; Platforms</a>
+              <a class="nav-link" href="#docs" data-i18n="nav.docs">Docs</a>
+            </li>
+            <li class="nav-item">
+              <a class="nav-link" href="#stack" data-i18n="nav.stack">Stack</a>
             </li>
             <li class="nav-item">
               <a class="nav-link" href="#download" data-i18n="nav.download">Download</a>
             </li>
-            <li class="nav-item">
-              <a class="nav-link" href="#license" data-i18n="nav.license">License</a>
-            </li>
           </ul>
-          <div class="d-flex flex-wrap gap-2">
+          <div class="d-flex flex-wrap gap-2 mt-2 mt-lg-0">
             <a
-              class="btn btn-sm btn-outline-dark"
+              class="btn btn-sm btn-outline-secondary"
               href="https://github.com/auzne/modular-render"
               target="_blank"
               rel="noopener noreferrer"
@@ -78,14 +124,14 @@
   <main>
     <section class="hero-section py-5">
       <div class="container py-lg-4">
-        <div class="row">
+        <div class="row align-items-center g-4">
           <div class="col-lg-9">
-            <p class="eyebrow mb-2" data-i18n="hero.eyebrow">Open-Source 3D Rendering &amp; Scene-Creation Studio</p>
-            <h1 class="display-5 fw-semibold text-dark mb-3">modular-render</h1>
-            <p class="lead text-secondary mb-4" data-i18n-html="hero.lead">
-              A cross-platform 3D studio featuring built-in modular animations, multi-format
-              character rigging, deterministic physics, and zero-script scene creation powered by a
-              <strong>Node Graph + Timeline Hybrid</strong> workflow.
+            <p class="eyebrow mb-2" data-i18n="hero.eyebrow">Open-Source 3D Animation &amp; Rendering Studio</p>
+            <h1 class="display-5 fw-semibold mb-3 hero-title">modular-render</h1>
+            <p class="lead hero-lead mb-4" data-i18n-html="hero.lead">
+              A cross-platform 3D studio built around a <strong>Node Graph + Timeline Hybrid</strong> workflow.
+              Chain modular animations, import characters and mocap, simulate deterministic physics and VFX,
+              and render video, 3D scenes, or path-traced shots without writing code.
             </p>
 
             <div class="d-flex flex-wrap gap-2 mb-4">
@@ -98,12 +144,20 @@
                 Download Latest Release
               </a>
               <a
-                class="btn btn-outline-dark"
+                class="btn btn-outline-secondary"
                 href="https://github.com/auzne/modular-render"
                 target="_blank"
                 rel="noopener noreferrer"
                 data-i18n="hero.viewRepository">
                 View Repository
+              </a>
+              <a
+                class="btn btn-outline-secondary"
+                href="https://github.com/auzne/modular-render/blob/master/docs/README.md"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-i18n="hero.documentation">
+                Documentation
               </a>
               <a
                 class="btn btn-outline-secondary"
@@ -124,7 +178,7 @@
                 target="_blank"
                 rel="noopener noreferrer">
                 <img
-                  src="https://img.shields.io/github/v/release/auzne/modular-render?style=flat-square&amp;label=release&amp;color=0d6efd"
+                  src="https://img.shields.io/github/v/release/auzne/modular-render?style=flat-square&amp;label=release&amp;color=0969da"
                   alt="Latest release"
                   data-i18n-attr="alt:badges.releaseAlt">
               </a>
@@ -178,7 +232,7 @@
                 target="_blank"
                 rel="noopener noreferrer">
                 <img
-                  src="https://img.shields.io/github/license/auzne/modular-render?style=flat-square&amp;label=license&amp;color=198754"
+                  src="https://img.shields.io/github/license/auzne/modular-render?style=flat-square&amp;label=license&amp;color=1a7f37"
                   alt="Repository license"
                   data-i18n-attr="alt:badges.licenseAlt">
               </a>
@@ -188,147 +242,374 @@
       </div>
     </section>
 
-    <section id="features" class="py-5">
+    <section class="highlights-bar border-bottom" aria-label="Project highlights" data-i18n-attr="aria-label:highlights.ariaLabel">
       <div class="container">
-        <div class="mb-4">
-          <p class="eyebrow mb-1" data-i18n="features.eyebrow">Capabilities</p>
-          <h2 class="section-heading mb-2" data-i18n="features.heading">Key Features</h2>
-          <p class="text-secondary mb-0" data-i18n="features.subtitle">
-            Designed around a decoupled pure-C# animation and physics core with a Godot 4 (.NET) desktop studio.
-          </p>
-        </div>
-
-        <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
-          <div class="col">
-            <div class="card feature-card h-100">
-              <div class="card-body">
-                <h3 class="card-title" data-i18n="features.graph.title">Modular Animation Graph</h3>
-                <p class="card-text mb-0" data-i18n="features.graph.body">
-                  Chain modular animations visually with automatic enter/exit transitions,
-                  multi-point neutral switching, typed parameters, smart shortest-path auto-bridging,
-                  pose continuity checks, and transition ghost previews.
-                </p>
-              </div>
-            </div>
+        <div class="row row-cols-2 row-cols-lg-4 g-0">
+          <div class="col highlight-cell">
+            <div class="highlight-value" data-i18n="highlights.tiersValue">3 Render Tiers</div>
+            <div class="highlight-label" data-i18n="highlights.tiersLabel">Stylized, Real-Time PBR &amp; Cycles</div>
           </div>
-
-          <div class="col">
-            <div class="card feature-card h-100">
-              <div class="card-body">
-                <h3 class="card-title" data-i18n="features.timeline.title">Multi-Layer Timeline &amp; Lip-Sync</h3>
-                <p class="card-text mb-0" data-i18n="features.timeline.body">
-                  Coordinate multiple characters with ordered body-part mask layers, timed part and
-                  physics cues, deterministic WAV and Rhubarb Lip Sync audio analysis, and Director
-                  Assist smart cameras targeting posed bones.
-                </p>
-              </div>
-            </div>
+          <div class="col highlight-cell">
+            <div class="highlight-value" data-i18n="highlights.formatsValue">Multi-Format I/O</div>
+            <div class="highlight-label" data-i18n="highlights.formatsLabel">glTF, FBX, VRM, MMD, BVH &amp; USD</div>
           </div>
-
-          <div class="col">
-            <div class="card feature-card h-100">
-              <div class="card-body">
-                <h3 class="card-title" data-i18n="features.rigging.title">Multi-Format Rigging &amp; Props</h3>
-                <p class="card-text mb-0" data-i18n-html="features.rigging.body">
-                  Ships with CC0 characters and animation packs plus native runtime import for
-                  glTF 2.0, VRM 0.x/1.0, pure-C# MMD (<code>.pmx</code>/<code>.pmd</code>), and
-                  Autodesk <code>.fbx</code>, alongside prop anchors, Contact IK, and Blender-style
-                  <code>G</code>/<code>R</code>/<code>S</code> transforms.
-                </p>
-              </div>
-            </div>
+          <div class="col highlight-cell">
+            <div class="highlight-value" data-i18n="highlights.coreValue">Deterministic Core</div>
+            <div class="highlight-label" data-i18n="highlights.coreLabel">Pure C# (.NET 11) + Godot 4.8+</div>
           </div>
-
-          <div class="col">
-            <div class="card feature-card h-100">
-              <div class="card-body">
-                <h3 class="card-title" data-i18n="features.physics.title">Deterministic Physics</h3>
-                <p class="card-text mb-0" data-i18n="features.physics.body">
-                  Fixed-timestep Verlet SpringBone hair and cloth simulation and XPBD articulated
-                  humanoid ragdoll spans auto-baked into a shared pose cache for bit-identical
-                  timeline scrubbing and rendering.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div class="col">
-            <div class="card feature-card h-100">
-              <div class="card-body">
-                <h3 class="card-title" data-i18n="features.rendering.title">Stylized &amp; Real-Time PBR</h3>
-                <p class="card-text mb-0" data-i18n="features.rendering.body">
-                  Switch live between lightweight stylized Lookbook presets (Anime Cel, Clay
-                  Mannequin) and Real-Time PBR lighting presets (Soft Studio PBR, Golden Hour Rim,
-                  High-Contrast Noir) without restarting.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div class="col">
-            <div class="card feature-card h-100">
-              <div class="card-body">
-                <h3 class="card-title" data-i18n="features.export.title">Deterministic Export &amp; CLI</h3>
-                <p class="card-text mb-0" data-i18n-html="features.export.body">
-                  Save portable <code>.mrender</code> ZIP archives and export <code>PNG</code>,
-                  <code>EXR</code>, or FFmpeg-piped <code>MP4</code>, <code>WebM</code>, and
-                  <code>MKV</code> interactively or via headless CLI batch rendering.
-                </p>
-              </div>
-            </div>
+          <div class="col highlight-cell">
+            <div class="highlight-value" data-i18n="highlights.licenseValue">GPL-3.0 + CC0</div>
+            <div class="highlight-label" data-i18n="highlights.licenseLabel">Open code &amp; public-domain packs</div>
           </div>
         </div>
       </div>
     </section>
 
-    <section id="workflow" class="section-subtle py-5">
+    <section id="features" class="py-5">
+      <div class="container">
+        <div class="section-header mb-4">
+          <p class="eyebrow mb-1" data-i18n="features.eyebrow">Capabilities</p>
+          <h2 class="section-heading mb-2" data-i18n="features.heading">Key Features</h2>
+          <p class="section-subtitle mb-0" data-i18n="features.subtitle">
+            Built on a decoupled pure-C# animation, rigging, and physics core paired with a Godot 4.8+ (.NET) desktop studio.
+          </p>
+        </div>
+
+        <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-3 g-lg-4">
+          <div class="col">
+            <article class="card feature-card h-100">
+              <div class="card-body">
+                <div class="card-icon mb-3" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+                    <rect x="3" y="3" width="6" height="6"></rect>
+                    <rect x="15" y="9" width="6" height="6"></rect>
+                    <rect x="3" y="15" width="6" height="6"></rect>
+                    <path d="M9 6h3v12H9M12 12h3"></path>
+                  </svg>
+                </div>
+                <h3 class="card-title" data-i18n="features.graph.title">Modular Animation Graph</h3>
+                <p class="card-text mb-0" data-i18n-html="features.graph.body">
+                  Chain modular animations vertically with automatic enter/exit transitions, animation
+                  inheritance (<code>inherits_from</code>), typed parameters, auto-bridging, pose
+                  continuity checks, onion-skin previews, and directional locomotion for slopes and
+                  vertical movement.
+                </p>
+              </div>
+            </article>
+          </div>
+
+          <div class="col">
+            <article class="card feature-card h-100">
+              <div class="card-body">
+                <div class="card-icon mb-3" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+                    <line x1="3" y1="6" x2="21" y2="6"></line>
+                    <line x1="3" y1="12" x2="21" y2="12"></line>
+                    <line x1="3" y1="18" x2="21" y2="18"></line>
+                    <rect x="6" y="4" width="6" height="4" fill="currentColor"></rect>
+                    <rect x="11" y="10" width="7" height="4" fill="currentColor"></rect>
+                    <rect x="4" y="16" width="9" height="4" fill="currentColor"></rect>
+                  </svg>
+                </div>
+                <h3 class="card-title" data-i18n="features.timeline.title">Timeline, Cameras &amp; Lip-Sync</h3>
+                <p class="card-text mb-0" data-i18n="features.timeline.body">
+                  Layer ordered body-part masks across multiple characters with audio waveforms and
+                  beat markers, WAV and Rhubarb lip-sync, facial expressions, eye look-at and blinks,
+                  3D path splines for characters, props, and camera dollies, plus reusable scene prefabs.
+                </p>
+              </div>
+            </article>
+          </div>
+
+          <div class="col">
+            <article class="card feature-card h-100">
+              <div class="card-body">
+                <div class="card-icon mb-3" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+                    <circle cx="12" cy="5" r="3"></circle>
+                    <path d="M12 8v7M7 11h10M12 15l-4 6M12 15l4 6"></path>
+                  </svg>
+                </div>
+                <h3 class="card-title" data-i18n="features.rigging.title">Characters, Rigging &amp; Mocap</h3>
+                <p class="card-text mb-0" data-i18n-html="features.rigging.body">
+                  Ships with CC0 characters and packs plus runtime import for glTF 2.0,
+                  <code>.fbx</code>, VRM 0.x/1.0, pure-C# MMD (<code>.pmx</code>/<code>.pmd</code>/<code>.vpd</code>/<code>.vmd</code>),
+                  and <code>.bvh</code> mocap with webcam/video pose capture, clip trimmer, loop slicer,
+                  and visual bone remapper.
+                </p>
+              </div>
+            </article>
+          </div>
+
+          <div class="col">
+            <article class="card feature-card h-100">
+              <div class="card-body">
+                <div class="card-icon mb-3" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+                    <circle cx="8" cy="14" r="4"></circle>
+                    <circle cx="16" cy="9" r="3"></circle>
+                    <path d="M3 20h18M11 11.5l2.5-1.5"></path>
+                  </svg>
+                </div>
+                <h3 class="card-title" data-i18n="features.physics.title">Physics, Liquids &amp; VFX</h3>
+                <p class="card-text mb-0" data-i18n="features.physics.body">
+                  Fixed-timestep Verlet SpringBone hair and cloth, XPBD humanoid ragdoll spans,
+                  character-to-character contact physics, soft-tissue deformation, Contact IK,
+                  deformable props, liquid surfaces and Mantaflow/Alembic caches, and deterministic
+                  particle VFX emitters.
+                </p>
+              </div>
+            </article>
+          </div>
+
+          <div class="col">
+            <article class="card feature-card h-100">
+              <div class="card-body">
+                <div class="card-icon mb-3" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+                    <polygon points="12 2 22 8 22 16 12 22 2 16 2 8 12 2"></polygon>
+                    <path d="M12 22V12M22 8l-10 4L2 8"></path>
+                  </svg>
+                </div>
+                <h3 class="card-title" data-i18n="features.lookbooks.title">Lookbooks, Color &amp; Shaders</h3>
+                <p class="card-text mb-0" data-i18n-html="features.lookbooks.body">
+                  Switch presets from the compact Lookbook menu, place Point, Spot, and Area lights
+                  with timed cues, load custom <code>.hdr</code>/<code>.exr</code> skyboxes, apply
+                  <code>.cube</code> LUT color grading and Post-FX curves, and attach custom
+                  <code>.gdshader</code> overrides.
+                </p>
+              </div>
+            </article>
+          </div>
+
+          <div class="col">
+            <article class="card feature-card h-100">
+              <div class="card-body">
+                <div class="card-icon mb-3" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+                    <rect x="3" y="4" width="18" height="16"></rect>
+                    <path d="M3 9h18M9 9v11M13 13h5M13 16h3"></path>
+                  </svg>
+                </div>
+                <h3 class="card-title" data-i18n="features.studio.title">Studio Workflow &amp; Exports</h3>
+                <p class="card-text mb-0" data-i18n-html="features.studio.body">
+                  Dark and Light themes, customizable shortcuts, Command Palette (<code>Ctrl+Shift+P</code>),
+                  right-click creation at cursor, multi-object selection and batch editing, auto-save
+                  recovery, batch render queue, video export, and <code>glTF</code>/<code>OpenUSD</code>/<code>FBX</code>
+                  scene export.
+                </p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="rendering" class="section-subtle py-5">
+      <div class="container">
+        <div class="section-header mb-4">
+          <p class="eyebrow mb-1" data-i18n="rendering.eyebrow">Rendering Pipeline</p>
+          <h2 class="section-heading mb-2" data-i18n="rendering.heading">Three Rendering Tiers</h2>
+          <p class="section-subtitle mb-0" data-i18n="rendering.subtitle">
+            Author a scene once and choose the visual tier that fits your hardware or final delivery.
+          </p>
+        </div>
+
+        <div class="row row-cols-1 row-cols-md-3 g-3 g-lg-4">
+          <div class="col">
+            <article class="card tier-card h-100">
+              <div class="card-body">
+                <span class="tier-tag mb-2" data-i18n="rendering.stylized.tag">Tier 01</span>
+                <h3 class="card-title" data-i18n="rendering.stylized.title">Lightweight / Stylized</h3>
+                <p class="card-text mb-0" data-i18n="rendering.stylized.body">
+                  Fast stepped cel shading (Anime Cel + Ink Outlines) and matte Clay Mannequin
+                  previews for smooth blocking and stylized output on modest GPUs.
+                </p>
+              </div>
+            </article>
+          </div>
+
+          <div class="col">
+            <article class="card tier-card h-100">
+              <div class="card-body">
+                <span class="tier-tag mb-2" data-i18n="rendering.pbr.tag">Tier 02</span>
+                <h3 class="card-title" data-i18n="rendering.pbr.title">Real-Time PBR</h3>
+                <p class="card-text mb-0" data-i18n="rendering.pbr.body">
+                  Godot 4 Forward+ (Vulkan, with optional OpenGL Compatibility) studio lighting:
+                  Soft Studio PBR, Golden Hour Rim, and High-Contrast Noir.
+                </p>
+              </div>
+            </article>
+          </div>
+
+          <div class="col">
+            <article class="card tier-card h-100">
+              <div class="card-body">
+                <span class="tier-tag mb-2" data-i18n="rendering.cycles.tag">Tier 03</span>
+                <h3 class="card-title" data-i18n="rendering.cycles.title">Offline Path-Tracing</h3>
+                <p class="card-text mb-0" data-i18n-html="rendering.cycles.body">
+                  Headless Blender Cycles bridge with GPU/CPU rendering, OIDN/OptiX denoising,
+                  AgX color management, motion blur, transparent backgrounds, and optional packed
+                  <code>.blend</code> output.
+                </p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="workflow" class="py-5">
       <div class="container">
         <div class="row g-4 align-items-start">
           <div class="col-lg-6">
             <p class="eyebrow mb-1" data-i18n="workflow.eyebrow">Workflow</p>
             <h2 class="section-heading mb-3" data-i18n="workflow.heading">Node Graph + Timeline Hybrid</h2>
-            <p class="text-secondary mb-3" data-i18n="workflow.subtitle">
-              Assemble character performances without scripting, then refine timing, cameras,
-              interactions, and physics on a unified deterministic timeline.
+            <p class="section-subtitle mb-3" data-i18n="workflow.subtitle">
+              Assemble performances visually without scripting, then refine timing, cameras, lights,
+              physics, and exports on a deterministic timeline.
             </p>
-            <ul class="list-group list-group-flush border rounded-1 bg-white">
+            <ul class="list-group list-group-flush workflow-list border rounded-1">
               <li class="list-group-item">
                 <span class="step-index">01</span>
-                <span data-i18n="workflow.step1">Import characters, props, scenery, or built-in CC0 packs from the Asset Browser.</span>
+                <span data-i18n="workflow.step1">Import characters, props, sceneries, or CC0 packs — or right-click the viewport to spawn objects directly at the cursor.</span>
               </li>
               <li class="list-group-item">
                 <span class="step-index">02</span>
-                <span data-i18n="workflow.step2">Connect modular animation nodes and auto-bridge incompatible stances visually.</span>
+                <span data-i18n="workflow.step2">Connect modular animation nodes, inherit variants, set travel slopes, and auto-bridge incompatible stances.</span>
               </li>
               <li class="list-group-item">
                 <span class="step-index">03</span>
-                <span data-i18n="workflow.step3">Layer upper-body clips, audio lip-sync, prop interactions, ragdoll spans, and camera tracks.</span>
+                <span data-i18n="workflow.step3">Layer body-part masks, lip-sync, facial tracks, path splines, custom lights, LUTs, ragdoll spans, and VFX emitters.</span>
               </li>
               <li class="list-group-item">
                 <span class="step-index">04</span>
-                <span data-i18n="workflow.step4">Export frames or hardware-accelerated video directly from the studio or via CLI.</span>
+                <span data-i18n="workflow.step4">Render PNG/EXR, GPU-accelerated video, Blender Cycles shots, 3D scene exports, or multi-shot batch queues.</span>
               </li>
             </ul>
           </div>
 
           <div class="col-lg-6">
             <p class="eyebrow mb-1" data-i18n="cli.eyebrow">Automation</p>
-            <h2 class="section-heading mb-3" data-i18n="cli.heading">Headless CLI Rendering</h2>
-            <p class="text-secondary mb-3" data-i18n-html="cli.subtitle">
-              Render portable <code>.mrender</code> projects without a desktop UI for batch jobs,
-              render scripts, or automated validation.
+            <h2 class="section-heading mb-3" data-i18n="cli.heading">Headless CLI &amp; Batch Rendering</h2>
+            <p class="section-subtitle mb-3" data-i18n-html="cli.subtitle">
+              Render portable <code>.mrender</code> projects, offline Cycles passes, or multi-shot
+              queues without a desktop UI for render scripts and CI validation.
             </p>
-            <pre class="code-block mb-3"><code>./modular-render.x86_64 --headless -- \
+            <pre class="code-block mb-3"><code># Real-time Godot video export
+./modular-render.x86_64 --headless -- \
   --render path/to/scene.mrender \
   --out renders/final_cut.mp4 \
-  --fps 30 --width 1920 --height 1080 --crf 18</code></pre>
+  --fps 30 --width 1920 --height 1080 --crf 18
+
+# Offline Blender Cycles path-tracing
+./modular-render.x86_64 --headless -- \
+  --render path/to/scene.mrender \
+  --out renders/cycles_shot.mp4 \
+  --engine cycles --cycles-preset balanced \
+  --denoiser oidn --color-management agx</code></pre>
             <a
-              class="btn btn-sm btn-outline-dark"
+              class="btn btn-sm btn-outline-secondary"
               href="https://github.com/auzne/modular-render/blob/master/docs/export-and-packaging.md"
               target="_blank"
               rel="noopener noreferrer"
               data-i18n="cli.docsButton">
               Read Export &amp; CLI Documentation
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="docs" class="section-subtle py-5">
+      <div class="container">
+        <div class="section-header mb-4">
+          <p class="eyebrow mb-1" data-i18n="docs.eyebrow">Documentation</p>
+          <h2 class="section-heading mb-2" data-i18n="docs.heading">Guides &amp; Reference</h2>
+          <p class="section-subtitle mb-0" data-i18n="docs.subtitle">
+            Explore the full documentation hub on GitHub, covering everything from your first scene to CLI automation.
+          </p>
+        </div>
+
+        <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-3">
+          <div class="col">
+            <a
+              class="doc-tile h-100"
+              href="https://github.com/auzne/modular-render/blob/master/docs/getting-started.md"
+              target="_blank"
+              rel="noopener noreferrer">
+              <span class="doc-tile-title" data-i18n="docs.gettingStarted.title">Getting Started</span>
+              <span class="doc-tile-desc" data-i18n="docs.gettingStarted.desc">Install, launch, and build your first scene.</span>
+            </a>
+          </div>
+          <div class="col">
+            <a
+              class="doc-tile h-100"
+              href="https://github.com/auzne/modular-render/blob/master/docs/modular-animations.md"
+              target="_blank"
+              rel="noopener noreferrer">
+              <span class="doc-tile-title" data-i18n="docs.animations.title">Modular Animations</span>
+              <span class="doc-tile-desc" data-i18n="docs.animations.desc">Node graph, transitions, inheritance, and packs.</span>
+            </a>
+          </div>
+          <div class="col">
+            <a
+              class="doc-tile h-100"
+              href="https://github.com/auzne/modular-render/blob/master/docs/timeline-and-scene-authoring.md"
+              target="_blank"
+              rel="noopener noreferrer">
+              <span class="doc-tile-title" data-i18n="docs.timeline.title">Timeline &amp; Authoring</span>
+              <span class="doc-tile-desc" data-i18n="docs.timeline.desc">Cameras, splines, lip-sync, expressions, and prefabs.</span>
+            </a>
+          </div>
+          <div class="col">
+            <a
+              class="doc-tile h-100"
+              href="https://github.com/auzne/modular-render/blob/master/docs/characters-rigging-and-mocap.md"
+              target="_blank"
+              rel="noopener noreferrer">
+              <span class="doc-tile-title" data-i18n="docs.characters.title">Characters &amp; Mocap</span>
+              <span class="doc-tile-desc" data-i18n="docs.characters.desc">glTF, FBX, VRM, MMD, BVH, and webcam capture.</span>
+            </a>
+          </div>
+          <div class="col">
+            <a
+              class="doc-tile h-100"
+              href="https://github.com/auzne/modular-render/blob/master/docs/physics-and-vfx.md"
+              target="_blank"
+              rel="noopener noreferrer">
+              <span class="doc-tile-title" data-i18n="docs.physics.title">Physics &amp; VFX</span>
+              <span class="doc-tile-desc" data-i18n="docs.physics.desc">SpringBone, ragdoll, soft-tissue, liquids, and particles.</span>
+            </a>
+          </div>
+          <div class="col">
+            <a
+              class="doc-tile h-100"
+              href="https://github.com/auzne/modular-render/blob/master/docs/lighting-lookbooks-and-shaders.md"
+              target="_blank"
+              rel="noopener noreferrer">
+              <span class="doc-tile-title" data-i18n="docs.lighting.title">Lookbooks &amp; Shaders</span>
+              <span class="doc-tile-desc" data-i18n="docs.lighting.desc">Lights, HDRIs, .cube LUTs, Post-FX, and .gdshader.</span>
+            </a>
+          </div>
+          <div class="col">
+            <a
+              class="doc-tile h-100"
+              href="https://github.com/auzne/modular-render/blob/master/docs/export-and-packaging.md"
+              target="_blank"
+              rel="noopener noreferrer">
+              <span class="doc-tile-title" data-i18n="docs.export.title">Export &amp; CLI</span>
+              <span class="doc-tile-desc" data-i18n="docs.export.desc">Video, Cycles, glTF/USD/FBX, batch queue, and verification.</span>
+            </a>
+          </div>
+          <div class="col">
+            <a
+              class="doc-tile h-100"
+              href="https://github.com/auzne/modular-render/blob/master/docs/shortcuts-and-settings.md"
+              target="_blank"
+              rel="noopener noreferrer">
+              <span class="doc-tile-title" data-i18n="docs.shortcuts.title">Shortcuts &amp; Settings</span>
+              <span class="doc-tile-desc" data-i18n="docs.shortcuts.desc">Command Palette, themes, keymaps, and localization.</span>
             </a>
           </div>
         </div>
@@ -342,26 +623,30 @@
             <p class="eyebrow mb-1" data-i18n="stack.eyebrow">Architecture</p>
             <h2 class="section-heading mb-3" data-i18n="stack.heading">Technology Stack</h2>
             <div class="table-responsive">
-              <table class="table table-bordered align-middle mb-0">
+              <table class="table table-bordered align-middle mb-0 spec-table">
                 <tbody>
                   <tr>
-                    <th scope="row" class="bg-light spec-label" data-i18n="stack.engineLabel">Engine</th>
-                    <td data-i18n="stack.engineValue">Godot 4.7+ (.NET)</td>
+                    <th scope="row" class="spec-label" data-i18n="stack.engineLabel">Engine</th>
+                    <td data-i18n="stack.engineValue">Godot 4.8+ (.NET)</td>
                   </tr>
                   <tr>
-                    <th scope="row" class="bg-light" data-i18n="stack.languagesLabel">Languages</th>
-                    <td data-i18n="stack.languagesValue">C# (.NET 10) primary, C++ (GDExtension) for future native modules</td>
+                    <th scope="row" data-i18n="stack.languagesLabel">Languages</th>
+                    <td data-i18n="stack.languagesValue">C# (.NET 11) primary, optional C++ (GDExtension) for future native modules</td>
                   </tr>
                   <tr>
-                    <th scope="row" class="bg-light" data-i18n="stack.formatsLabel">3D Formats</th>
-                    <td data-i18n-html="stack.formatsValue">glTF 2.0 (<code>.glb</code>/<code>.gltf</code>), VRM 0.x &amp; 1.0, MMD (<code>.pmx</code>/<code>.pmd</code>), Autodesk <code>.fbx</code></td>
+                    <th scope="row" data-i18n="stack.formatsLabel">Import Formats</th>
+                    <td data-i18n-html="stack.formatsValue">glTF 2.0 (<code>.glb</code>/<code>.gltf</code>), <code>.fbx</code>, VRM 0.x/1.0, MMD (<code>.pmx</code>/<code>.pmd</code>/<code>.vpd</code>/<code>.vmd</code>), <code>.bvh</code>, <code>.hdr</code>/<code>.exr</code>, <code>.cube</code>, <code>.gdshader</code></td>
                   </tr>
                   <tr>
-                    <th scope="row" class="bg-light" data-i18n="stack.exportLabel">Export Formats</th>
-                    <td data-i18n-html="stack.exportValue"><code>PNG</code>, <code>EXR</code>, <code>MP4</code>, <code>WebM</code>, <code>MKV</code> (via FFmpeg)</td>
+                    <th scope="row" data-i18n="stack.exportLabel">Video &amp; Image</th>
+                    <td data-i18n-html="stack.exportValue"><code>PNG</code>, <code>EXR</code>, <code>MP4</code>, <code>WebM</code>, <code>MKV</code> (FFmpeg CPU/GPU) &amp; Blender Cycles</td>
                   </tr>
                   <tr>
-                    <th scope="row" class="bg-light" data-i18n="stack.localizationLabel">Localization</th>
+                    <th scope="row" data-i18n="stack.sceneExportLabel">3D Export</th>
+                    <td data-i18n-html="stack.sceneExportValue">glTF 2.0 (<code>.glb</code>/<code>.gltf</code>), OpenUSD (<code>.usda</code>/<code>.usdz</code>), Binary FBX 7.4 (<code>.fbx</code>)</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" data-i18n="stack.localizationLabel">Localization</th>
                     <td data-i18n-html="stack.localizationValue">English (<code>en</code>) and Brazilian Portuguese (<code>pt-BR</code>)</td>
                   </tr>
                 </tbody>
@@ -371,29 +656,32 @@
 
           <div class="col-lg-6">
             <p class="eyebrow mb-1" data-i18n="platforms.eyebrow">Targets &amp; Direction</p>
-            <h2 class="section-heading mb-3" data-i18n="platforms.heading">Platforms &amp; Roadmap</h2>
+            <h2 class="section-heading mb-3" data-i18n="platforms.heading">Platforms &amp; Backlog</h2>
             <div class="card feature-card mb-3">
               <div class="card-body">
                 <h3 class="card-title" data-i18n="platforms.supportedTitle">Supported Platforms</h3>
-                <ul class="mb-0 text-secondary">
+                <ul class="mb-2 spec-list">
                   <li data-i18n-html="platforms.linux">Linux (<code>x86_64</code>)</li>
                   <li data-i18n-html="platforms.windows">Windows (<code>x86_64</code>)</li>
-                  <li data-i18n-html="platforms.macos">macOS Universal (<code>arm64</code> + <code>x86_64</code>) experimental unsigned alpha builds</li>
+                  <li data-i18n-html="platforms.macos">macOS (<code>arm64</code>, Apple Silicon)</li>
                 </ul>
+                <p class="small mb-0 card-meta" data-i18n-html="platforms.verification">
+                  Releases publish <code>SHA256SUMS.txt</code>, optional GPG signatures, and GitHub Build Provenance Attestations.
+                </p>
               </div>
             </div>
             <div class="card feature-card">
               <div class="card-body">
-                <h3 class="card-title" data-i18n="roadmap.title">Upcoming Phase 4 Roadmap</h3>
-                <ul class="mb-3 text-secondary">
-                  <li data-i18n-html="roadmap.item1">Custom runtime shaders (<code>.gdshader</code>)</li>
-                  <li data-i18n-html="roadmap.item2">3D scene and animation export (<code>glTF</code>, <code>USD</code>, <code>FBX</code>)</li>
-                  <li data-i18n="roadmap.item3">Offline photorealistic render bridge (headless Blender Cycles)</li>
-                  <li data-i18n="roadmap.item4">Liquid simulation support and community pack marketplace</li>
+                <h3 class="card-title" data-i18n="roadmap.title">Planned Backlog Ideas</h3>
+                <ul class="mb-3 spec-list">
+                  <li data-i18n="roadmap.item1">User-created plugins with an opt-in trust model</li>
+                  <li data-i18n="roadmap.item2">Custom JSON themes and an accessibility High-Contrast preset</li>
+                  <li data-i18n-html="roadmap.item3">AI toolkit / MCP server (<code>ModularRender.Mcp</code>)</li>
+                  <li data-i18n="roadmap.item4">Community pack marketplace and additional translations</li>
                 </ul>
                 <a
                   class="btn btn-sm btn-outline-secondary"
-                  href="https://github.com/auzne/modular-render/blob/master/memory-bank/roadmap.md"
+                  href="https://github.com/auzne/modular-render/blob/master/.memory-bank/roadmap.md"
                   target="_blank"
                   rel="noopener noreferrer"
                   data-i18n="roadmap.button">
@@ -412,9 +700,9 @@
           <div class="col-lg-7">
             <p class="eyebrow mb-1" data-i18n="download.eyebrow">Get modular-render</p>
             <h2 class="section-heading mb-2" data-i18n="download.heading">Download or Build from Source</h2>
-            <p class="text-secondary mb-0" data-i18n-html="download.body">
-              Grab prebuilt alpha binaries from GitHub Releases or explore the source code,
-              documentation, and issue tracker on the <code>master</code> branch.
+            <p class="section-subtitle mb-0" data-i18n-html="download.body">
+              Grab prebuilt binaries from GitHub Releases or explore the source code, documentation,
+              and issue tracker on the <code>master</code> branch.
             </p>
           </div>
           <div class="col-lg-5 d-flex flex-wrap gap-2 justify-content-lg-end">
@@ -427,7 +715,7 @@
               Latest Release
             </a>
             <a
-              class="btn btn-outline-dark"
+              class="btn btn-outline-secondary"
               href="https://github.com/auzne/modular-render/releases"
               target="_blank"
               rel="noopener noreferrer"
@@ -453,9 +741,9 @@
           <p class="eyebrow mb-1" data-i18n="license.eyebrow">Open Source</p>
           <h2 class="section-heading mb-0" data-i18n="license.heading">Licensing</h2>
         </div>
-        <div class="row g-4">
+        <div class="row g-3 g-lg-4">
           <div class="col-md-6">
-            <div class="card feature-card h-100">
+            <article class="card feature-card h-100">
               <div class="card-body">
                 <h3 class="card-title" data-i18n="license.codeTitle">Source Code (GPL-3.0)</h3>
                 <p class="card-text" data-i18n-html="license.codeBody">
@@ -464,7 +752,7 @@
                   <code>modular-render</code> are 100% yours and are not placed under GPL-3.0.
                 </p>
                 <a
-                  class="btn btn-sm btn-outline-dark"
+                  class="btn btn-sm btn-outline-secondary"
                   href="https://github.com/auzne/modular-render/blob/master/LICENSE"
                   target="_blank"
                   rel="noopener noreferrer"
@@ -472,10 +760,10 @@
                   View LICENSE
                 </a>
               </div>
-            </div>
+            </article>
           </div>
           <div class="col-md-6">
-            <div class="card feature-card h-100">
+            <article class="card feature-card h-100">
               <div class="card-body">
                 <h3 class="card-title" data-i18n="license.assetsTitle">Built-in Assets (CC0 1.0 Universal)</h3>
                 <p class="card-text" data-i18n="license.assetsBody">
@@ -484,7 +772,7 @@
                   commercial renders without attribution requirements.
                 </p>
                 <a
-                  class="btn btn-sm btn-outline-dark"
+                  class="btn btn-sm btn-outline-secondary"
                   href="https://github.com/auzne/modular-render/blob/master/ASSETS_LICENSE.md"
                   target="_blank"
                   rel="noopener noreferrer"
@@ -492,19 +780,19 @@
                   View ASSETS_LICENSE.md
                 </a>
               </div>
-            </div>
+            </article>
           </div>
         </div>
       </div>
     </section>
   </main>
 
-  <footer class="site-footer py-4">
+  <footer class="site-footer py-4" data-bs-theme="dark">
     <div class="container">
       <div class="row align-items-center g-3">
         <div class="col-md-6">
-          <span class="fw-semibold text-white font-monospace">modular-render</span>
-          <span class="ms-2 small" data-i18n="footer.tagline">Open-source 3D rendering and scene-creation studio.</span>
+          <span class="fw-semibold footer-brand font-monospace">modular-render</span>
+          <span class="ms-2 small" data-i18n="footer.tagline">Open-source 3D animation and rendering studio.</span>
         </div>
         <div class="col-md-6">
           <ul class="list-inline mb-0 text-md-end small">
@@ -515,10 +803,10 @@
               <a href="https://github.com/auzne/modular-render/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="footer.latestRelease">Latest Release</a>
             </li>
             <li class="list-inline-item">
-              <a href="https://github.com/auzne/modular-render/blob/master/CHANGELOG.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.changelog">Changelog</a>
+              <a href="https://github.com/auzne/modular-render/blob/master/docs/README.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.docs">Docs</a>
             </li>
             <li class="list-inline-item">
-              <a href="https://github.com/auzne/modular-render/blob/master/docs/export-and-packaging.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.docs">Docs</a>
+              <a href="https://github.com/auzne/modular-render/blob/master/CHANGELOG.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.changelog">Changelog</a>
             </li>
             <li class="list-inline-item">
               <a href="https://github.com/auzne/modular-render/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.issues">Issues</a>
@@ -529,25 +817,22 @@
 
       <div class="footer-divider pt-3 mt-3 d-flex flex-wrap justify-content-between align-items-center gap-2 small">
         <span>auzne/modular-render</span>
-        <nav
+        <div
           class="lang-switcher"
           aria-label="Language selector"
           data-i18n-attr="aria-label:footer.languageAriaLabel">
-          <span data-i18n="footer.languageLabel">Language:</span>
-          <a
-            class="lang-link active"
-            href="?lang=en"
-            data-lang-option="en"
-            hreflang="en"
-            lang="en"
-            aria-current="true">English</a>
-          <a
-            class="lang-link"
-            href="?lang=pt-br"
-            data-lang-option="pt-BR"
-            hreflang="pt-BR"
-            lang="pt-BR">Português (Brasil)</a>
-        </nav>
+          <label for="lang-select" class="mb-0" data-i18n="footer.languageLabel">Language:</label>
+          <select
+            id="lang-select"
+            class="form-select form-select-sm lang-select"
+            data-lang-select
+            aria-label="Language"
+            data-i18n-attr="aria-label:footer.languageAriaLabel">
+            <option value="en" lang="en">English</option>
+            <option value="pt-BR" lang="pt-BR">Português (Brasil)</option>
+          </select>
+          <span class="lang-status" data-lang-status role="status" aria-live="polite" hidden></span>
+        </div>
       </div>
     </div>
   </footer>
@@ -556,6 +841,7 @@
     src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js"
     integrity="sha384-WyOxWvTyr1QaMPfiPJSv76iReVthorl5uWlFtZPyK0IEB0hGzo9y5Bp9mYanr8Bu"
     crossorigin="anonymous"></script>
-  <script src="js/i18n.js"></script>
+  <script src="js/theme.js?v=2"></script>
+  <script src="js/i18n.js?v=2"></script>
 </body>
 </html>
