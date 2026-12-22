@@ -576,6 +576,42 @@ public partial class MainWorkspace
             isEnabled: !_isPlaying && _graphController is not null,
             priority: 10);
 
+        // --- Multi-Object Selection ---
+        Add("cmd.select.all_objects", catEdit, Loc.T("multi_select.cmd_select_all_objects"), () =>
+            {
+                _sequencerPanel?.SetMultiSelection(BatchSceneObjectUpdater.GetAllSceneObjects(_project));
+            },
+            keywords: "select all objects batch scale resize multi models characters props lights sceneries",
+            isEnabled: _sequencerPanel is not null && BatchSceneObjectUpdater.GetAllSceneObjects(_project).Count > 0,
+            priority: 18);
+        Add("cmd.select.all_characters", catEdit, Loc.T("multi_select.cmd_select_all_chars"), () =>
+            {
+                var chars = _project.CharacterTracks
+                    .Select(c => new SceneObjectRef(SceneObjectKind.Character, c.TrackId))
+                    .ToList();
+                _sequencerPanel?.SetMultiSelection(chars);
+            },
+            keywords: "select all characters actors models batch scale resize multi",
+            isEnabled: _sequencerPanel is not null && _project.CharacterTracks.Count > 0,
+            priority: 16);
+        Add("cmd.select.all_props", catEdit, Loc.T("multi_select.cmd_select_all_props"), () =>
+            {
+                var props = _project.Props
+                    .Select(p => new SceneObjectRef(SceneObjectKind.Prop, p.PropId))
+                    .ToList();
+                _sequencerPanel?.SetMultiSelection(props);
+            },
+            keywords: "select all props objects furniture batch scale resize multi",
+            isEnabled: _sequencerPanel is not null && _project.Props.Count > 0,
+            priority: 14);
+        Add("cmd.select.clear", catEdit, Loc.T("multi_select.cmd_clear_selection"), () =>
+            {
+                _sequencerPanel?.SetMultiSelection([]);
+            },
+            keywords: "clear deselect selection multi objects",
+            isEnabled: _sequencerPanel is not null && (_sequencerPanel.SelectedObjects.Count > 0 || _sequencerPanel.CurrentSelection.Kind != SequencerSelectionKind.None),
+            priority: 10);
+
         // --- Playback & Camera ---
         Add("cmd.playback.toggle", catPlayback, Loc.T("shortcuts.action_play_pause"), TogglePlayPause,
             subtitle: _isPlaying ? Loc.T("transport.pause") : Loc.T("transport.play"),

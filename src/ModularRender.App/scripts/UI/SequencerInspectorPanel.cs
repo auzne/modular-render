@@ -53,6 +53,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
     private SceneProject? _project;
     private SequencerSelection _selection;
+    private IReadOnlyList<SceneObjectRef> _multiSelection = [];
     private bool _suppressEvents;
 
     private readonly VBoxContainer _rootBox;
@@ -122,6 +123,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         BuildTransformCueSection(root);
         BuildPathSplineSection(root);
         BuildMarkerSection(root);
+        BuildMultiSelectSection(root);
 
         WorkspaceDockHost.ApplyResponsiveSizing(root);
     }
@@ -195,6 +197,18 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     {
         _project = project;
         _selection = selection;
+        _multiSelection = [];
+        Refresh();
+    }
+
+    public void BindMultiSelection(
+        SceneProject? project,
+        SequencerSelection primarySelection,
+        IReadOnlyList<SceneObjectRef> selectedObjects)
+    {
+        _project = project;
+        _selection = primarySelection;
+        _multiSelection = selectedObjects ?? [];
         Refresh();
     }
 
@@ -219,7 +233,14 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
             _envBox.Visible = false;
             _audioBox.Visible = false;
             _markerBox.Visible = false;
+            _multiSelectBox.Visible = false;
             _emptyLabel.Visible = false;
+
+            if (_project is not null && _multiSelection.Count >= 2)
+            {
+                RefreshMultiSelectInspector();
+                return;
+            }
 
             if (_project is null || _selection.Kind == SequencerSelectionKind.None)
             {

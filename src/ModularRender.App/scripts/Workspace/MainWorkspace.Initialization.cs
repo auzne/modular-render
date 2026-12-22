@@ -219,6 +219,8 @@ public partial class MainWorkspace
             getPlayheadTime: () => _playbackTime,
             lightStage: _lightStage);
         _viewportTransform.ShortcutMapProvider = () => _shortcuts;
+        _viewportTransform.MultiSelectionProvider = () => _sequencerPanel?.SelectedObjects ?? [];
+        _viewportTransform.ToggleSelectItem = sel => _sequencerPanel?.ToggleObjectInSelection(sel);
         _pathSplineViewport = new PathSplineViewportController(
             viewportContainer,
             sceneViewport,
@@ -567,7 +569,12 @@ public partial class MainWorkspace
         _sequencerPanel.ActiveGraphChanged += SwitchActiveGraph;
         _sequencerPanel.SelectionChanged += selection =>
         {
-            _selectionHighlight?.SetSelection(selection);
+            _selectionHighlight?.SetMultiSelection(selection, _sequencerPanel.SelectedObjects);
+            _pathSplineViewport?.UpdateVisuals(_playbackTime);
+        };
+        _sequencerPanel.MultiSelectionChanged += selectedObjects =>
+        {
+            _selectionHighlight?.SetMultiSelection(_sequencerPanel.CurrentSelection, selectedObjects);
             _pathSplineViewport?.UpdateVisuals(_playbackTime);
         };
         _sequencerPanel.InspectorPanel.PathWaypointSelected += (ownerKind, ownerId, pathId, wpIdx) =>

@@ -506,6 +506,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         {
             ApplySelection(default);
         };
+        _inspector.MultiSelectionChangedRequested += SetMultiSelection;
     }
 
     public SequencerInspectorPanel InspectorPanel => _inspector;
@@ -531,6 +532,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     public event Action? ImportSceneryRequested;
     public event Action<bool>? CameraFollowChanged;
     public event Action<SequencerSelection>? SelectionChanged;
+    public event Action<IReadOnlyList<SceneObjectRef>>? MultiSelectionChanged;
     public event Action<string>? RebakeSecondaryMotionRequested;
     public event Action<string>? RebakeSoftTissueRequested;
     public event Action<string>? RebakeRagdollRequested;
@@ -652,6 +654,117 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         _addMarkerButton.Disabled = locked;
     }
 
+    private readonly List<SceneObjectRef> _selectedObjects = [];
+
+    public IReadOnlyList<SceneObjectRef> SelectedObjects => _selectedObjects;
+
+    public static bool TryToSceneObjectRef(SequencerSelection selection, out SceneObjectRef objRef)
+    {
+        switch (selection.Kind)
+        {
+            case SequencerSelectionKind.CharacterTrack or SequencerSelectionKind.CharacterLayer
+                when !string.IsNullOrWhiteSpace(selection.TrackId):
+                objRef = new SceneObjectRef(SceneObjectKind.Character, selection.TrackId);
+                return true;
+            case SequencerSelectionKind.SceneProp when !string.IsNullOrWhiteSpace(selection.ItemId):
+                objRef = new SceneObjectRef(SceneObjectKind.Prop, selection.ItemId);
+                return true;
+            case SequencerSelectionKind.SceneScenery when !string.IsNullOrWhiteSpace(selection.ItemId):
+                objRef = new SceneObjectRef(SceneObjectKind.Scenery, selection.ItemId);
+                return true;
+            case SequencerSelectionKind.SceneLight when !string.IsNullOrWhiteSpace(selection.ItemId):
+                objRef = new SceneObjectRef(SceneObjectKind.Light, selection.ItemId);
+                return true;
+            default:
+                objRef = default;
+                return false;
+        }
+    }
+
+    public static SequencerSelection FromSceneObjectRef(SceneObjectRef objRef) => objRef.Kind switch
+    {
+        SceneObjectKind.Character => new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: objRef.ObjectId),
+        SceneObjectKind.Prop => new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: objRef.ObjectId),
+        SceneObjectKind.Scenery => new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: objRef.ObjectId),
+        SceneObjectKind.Light => new SequencerSelection(SequencerSelectionKind.SceneLight, ItemId: objRef.ObjectId),
+        _ => default
+    };
+
+    public bool IsSceneObjectSelected(SceneObjectKind kind, string objectId)
+    {
+        if (string.IsNullOrWhiteSpace(objectId))
+            return false;
+
+        var target = new SceneObjectRef(kind, objectId);
+        if (_selectedObjects.Contains(target))
+            return true;
+
+        return TryToSceneObjectRef(_selection, out var single) && single == target;
+    }
+
+    public void ToggleObjectInSelection(SequencerSelection selection)
+    {
+        if (_project is null)
+            return;
+
+        if (!TryToSceneObjectRef(selection, out var clicked))
+        {
+            SelectItem(selection);
+            return;
+        }
+
+        // Seed existing single-selected top-level object if _selectedObjects was empty.
+        if (_selectedObjects.Count == 0 && TryToSceneObjectRef(_selection, out var existing))
+            _selectedObjects.Add(existing);
+
+        var existingIdx = _selectedObjects.IndexOf(clicked);
+        if (existingIdx >= 0)
+            _selectedObjects.RemoveAt(existingIdx);
+        else
+            _selectedObjects.Add(clicked);
+
+        SetMultiSelection([.. _selectedObjects]);
+    }
+
+    public void SetMultiSelection(IReadOnlyList<SceneObjectRef> objects)
+    {
+        if (_project is null)
+            return;
+
+        var filtered = BatchSceneObjectUpdater.FilterExisting(_project, objects ?? []);
+        _selectedObjects.Clear();
+        _selectedObjects.AddRange(filtered);
+
+        if (_selectedObjects.Count == 0)
+        {
+            ApplySelection(default);
+            RebuildHeadersAndRows();
+            return;
+        }
+
+        if (_selectedObjects.Count == 1)
+        {
+            var singleSel = FromSceneObjectRef(_selectedObjects[0]);
+            SelectItem(singleSel);
+            return;
+        }
+
+        var last = _selectedObjects[^1];
+        _selection = FromSceneObjectRef(last);
+        if (last.Kind == SceneObjectKind.Character)
+        {
+            _activeCharacterTrackId = last.ObjectId;
+            if (_project.TryGetCharacterTrack(last.ObjectId) is CharacterTrack ct)
+                _activeLayerId = ct.EffectiveTimelines[0].LayerId;
+        }
+
+        _canvas.SetSelection(_selection);
+        _inspector.BindMultiSelection(_project, _selection, _selectedObjects);
+        RebuildHeadersAndRows();
+        SelectionChanged?.Invoke(_selection);
+        MultiSelectionChanged?.Invoke(_selectedObjects);
+    }
+
     public void SelectItem(SequencerSelection selection)
     {
         if (_project is null)
@@ -763,9 +876,14 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
     private void ApplySelection(SequencerSelection selection)
     {
         _selection = selection;
+        _selectedObjects.Clear();
+        if (TryToSceneObjectRef(selection, out var singleObj))
+            _selectedObjects.Add(singleObj);
+
         _canvas.SetSelection(_selection);
         _inspector.Bind(_project, _selection);
         SelectionChanged?.Invoke(_selection);
+        MultiSelectionChanged?.Invoke(_selectedObjects);
     }
 
     public void SetCameraFollowToggleVisual(bool followingCameraTrack)
@@ -813,8 +931,18 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
 
         ValidateSelection();
         RebuildHeadersAndRows();
-        _inspector.Bind(_project, _selection);
-        SelectionChanged?.Invoke(_selection);
+        if (_selectedObjects.Count >= 2)
+        {
+            _inspector.BindMultiSelection(_project, _selection, _selectedObjects);
+            SelectionChanged?.Invoke(_selection);
+            MultiSelectionChanged?.Invoke(_selectedObjects);
+        }
+        else
+        {
+            _inspector.Bind(_project, _selection);
+            SelectionChanged?.Invoke(_selection);
+            MultiSelectionChanged?.Invoke(_selectedObjects);
+        }
     }
 
     public void SetPlayheadTime(float timeSeconds, int frameIndex)
@@ -896,7 +1024,25 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         if (_project is null)
         {
             _selection = default;
+            _selectedObjects.Clear();
             return;
+        }
+
+        if (_selectedObjects.Count > 0)
+        {
+            var surviving = BatchSceneObjectUpdater.FilterExisting(_project, _selectedObjects);
+            _selectedObjects.Clear();
+            _selectedObjects.AddRange(surviving);
+            if (_selectedObjects.Count >= 2)
+            {
+                _selection = FromSceneObjectRef(_selectedObjects[^1]);
+                return;
+            }
+            if (_selectedObjects.Count == 1)
+            {
+                _selection = FromSceneObjectRef(_selectedObjects[0]);
+                return;
+            }
         }
 
         var valid = _selection.Kind switch

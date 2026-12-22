@@ -86,6 +86,16 @@ public sealed class ViewportTransformController
     private SceneTransformCueTargetKind _cueTargetKind;
     private string _cueTargetId = string.Empty;
     private IReadOnlyList<SceneTransformCue> _originalCues = [];
+    private sealed record BatchTransformEntry(
+        SceneObjectRef ObjectRef,
+        SequencerSelection Selection,
+        SceneTransform OriginalTransform,
+        Quaternion OriginalRotation,
+        SceneTransformCueTargetKind CueKind,
+        string CueTargetId,
+        IReadOnlyList<SceneTransformCue> OriginalCues);
+
+    private readonly List<BatchTransformEntry> _batchEntries = [];
     private Vector3 _pivotWorld;
     private Vector3 _startWorldHit;
     private Vector2 _pivotScreen;
@@ -229,18 +239,22 @@ public sealed class ViewportTransformController
                 return false;
             }
 
-            // Left click inside viewport selects characters, props, or sceneries under cursor
-            // (and clears highlight when clicking empty background).
+            // Left click inside viewport selects characters, props, sceneries, or lights under cursor.
+            // Shift+Click or Ctrl+Click toggles objects in/out of the multi-object selection.
             if (mb.ButtonIndex == MouseButton.Left && !mb.AltPressed)
             {
                 _viewportContainer.GrabFocus();
+                var additive = mb.ShiftPressed || mb.IsCommandOrControlPressed();
                 if (TryPickObject(mb.Position, out var picked))
                 {
-                    _selectItem(picked);
+                    if (additive && ToggleSelectItem is not null)
+                        ToggleSelectItem(picked);
+                    else
+                        _selectItem(picked);
                     return true;
                 }
 
-                if (_getSelection().Kind != SequencerSelectionKind.None)
+                if (!additive && (_getSelection().Kind != SequencerSelectionKind.None || (MultiSelectionProvider?.Invoke().Count ?? 0) > 0))
                 {
                     _selectItem(new SequencerSelection(SequencerSelectionKind.None));
                     return true;
@@ -252,6 +266,10 @@ public sealed class ViewportTransformController
     }
 
     public Func<ModularRender.Core.Settings.KeyboardShortcutMap>? ShortcutMapProvider { get; set; }
+
+    public Func<IReadOnlyList<SceneObjectRef>>? MultiSelectionProvider { get; set; }
+
+    public Action<SequencerSelection>? ToggleSelectItem { get; set; }
 
     /// <summary>
     /// Handles Blender-style hotkeys (rebindable Move/Rotate/Scale triggers, plus <c>X/Y/Z</c> axis locks,
@@ -293,12 +311,71 @@ public sealed class ViewportTransformController
             return false;
         }
 
-        if (!TryReadTargetTransform(_getSelection(), out var sel, out var name, out var currentT, out var pivotWorld, out var cueKind, out var cueTargetId))
-            return false;
-
+        _batchEntries.Clear();
         var playhead = _getPlayheadTime?.Invoke() ?? 0f;
         _keyCueTimeSeconds = TransformCueEvaluator.NormalizeCueTime(playhead);
         _isKeyingTransformCue = _keyCueTimeSeconds > 0f;
+
+        var multi = MultiSelectionProvider?.Invoke();
+        if (multi is { Count: >= 2 })
+        {
+            var project = _getProject();
+            var pivotSum = Vector3.Zero;
+            foreach (var obj in multi)
+            {
+                var objSel = obj.Kind switch
+                {
+                    SceneObjectKind.Character => new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: obj.ObjectId),
+                    SceneObjectKind.Prop => new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: obj.ObjectId),
+                    SceneObjectKind.Scenery => new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: obj.ObjectId),
+                    SceneObjectKind.Light => new SequencerSelection(SequencerSelectionKind.SceneLight, ItemId: obj.ObjectId),
+                    _ => default
+                };
+                if (!TryReadTargetTransform(objSel, out var resolvedSel, out _, out var objT, out var objPivot, out var objCueKind, out var objCueId))
+                    continue;
+
+                var objRot = Basis.FromEuler(
+                        new Vector3(
+                            Mathf.DegToRad(objT.PitchDegrees),
+                            Mathf.DegToRad(objT.YawDegrees),
+                            Mathf.DegToRad(objT.RollDegrees)),
+                        EulerOrder.Yxz)
+                    .GetRotationQuaternion()
+                    .Normalized();
+                _batchEntries.Add(new BatchTransformEntry(
+                    obj,
+                    resolvedSel,
+                    objT,
+                    objRot,
+                    objCueKind,
+                    objCueId,
+                    project.GetTransformCues(objCueKind, objCueId)));
+                pivotSum += objPivot;
+            }
+
+            if (_batchEntries.Count >= 2)
+            {
+                var centroid = pivotSum / _batchEntries.Count;
+                _mode = mode;
+                _constraint = AxisConstraint.PlaneXZ;
+                _rotationConstraint = RotationConstraint.ViewAxis;
+                _targetSelection = _batchEntries[0].Selection;
+                _targetName = $"{_batchEntries.Count} objects";
+                _originalTransform = new SceneTransform(new SceneVec3(centroid.X, centroid.Y, centroid.Z), 0f, 1.0f);
+                _currentTransform = _originalTransform;
+                _originalRotation = Quaternion.Identity;
+                _pivotWorld = centroid;
+                _numericBuffer = string.Empty;
+                InitializeModalCursorState();
+                return true;
+            }
+
+            _batchEntries.Clear();
+        }
+
+        if (!TryReadTargetTransform(_getSelection(), out var sel, out var name, out var currentT, out var pivotWorld, out var cueKind, out var cueTargetId))
+            return false;
+
         _cueTargetKind = cueKind;
         _cueTargetId = cueTargetId;
         _originalCues = _getProject().GetTransformCues(cueKind, cueTargetId);
@@ -320,7 +397,12 @@ public sealed class ViewportTransformController
             .Normalized();
         _pivotWorld = pivotWorld;
         _numericBuffer = string.Empty;
+        InitializeModalCursorState();
+        return true;
+    }
 
+    private void InitializeModalCursorState()
+    {
         var localMouse = _viewportContainer.GetLocalMousePosition();
         if (localMouse.X >= 0f && localMouse.Y >= 0f &&
             localMouse.X <= _viewportContainer.Size.X && localMouse.Y <= _viewportContainer.Size.Y)
@@ -345,7 +427,6 @@ public sealed class ViewportTransformController
         UpdateGuideVisual();
         UpdateHudText();
         _hudPanel.Visible = true;
-        return true;
     }
 
     public void ConfirmTransform()
@@ -363,9 +444,79 @@ public sealed class ViewportTransformController
         var cueTargetId = _cueTargetId;
         var origCues = _originalCues;
 
+        var batchSnapshot = _batchEntries.Count >= 2 ? new List<BatchTransformEntry>(_batchEntries) : null;
+        var pivotWorldSnapshot = _pivotWorld;
+
         EndModalState();
 
         var project = _getProject();
+
+        if (batchSnapshot is not null)
+        {
+            // Restore originals momentarily, then commit a single atomic CompositeCommand across all selected objects.
+            foreach (var entry in batchSnapshot)
+            {
+                if (wasCueMode)
+                    project.SetTransformCues(entry.CueKind, entry.CueTargetId, entry.OriginalCues);
+                else
+                    ApplySingleLivePreviewTransform(entry.Selection, entry.OriginalTransform, isCueMode: false, finishedMode, cueTime, entry.CueKind, entry.CueTargetId, entry.OriginalCues);
+            }
+
+            if (finalTransform == origTransform)
+            {
+                _refreshLiveViewport();
+                return;
+            }
+
+            if (wasCueMode)
+            {
+                var cueCmds = new List<IEditCommand>();
+                foreach (var entry in batchSnapshot)
+                {
+                    var t = ComputeBatchEntryTransform(entry, origTransform, finalTransform, finishedMode, pivotWorldSnapshot);
+                    var posChannel = finishedMode is TransformMode.Move or TransformMode.Rotate ? t.Position : (SceneVec3?)null;
+                    var pitchChannel = finishedMode == TransformMode.Rotate ? t.PitchDegrees : (float?)null;
+                    var yawChannel = finishedMode == TransformMode.Rotate ? t.YawDegrees : (float?)null;
+                    var rollChannel = finishedMode == TransformMode.Rotate ? t.RollDegrees : (float?)null;
+                    var scaleChannel = finishedMode == TransformMode.Scale ? t.Scale : (float?)null;
+                    cueCmds.Add(new UpsertTransformCueCommand(
+                        project,
+                        entry.CueKind,
+                        entry.CueTargetId,
+                        cueTime,
+                        position: posChannel,
+                        yawDegrees: yawChannel,
+                        scale: scaleChannel,
+                        pitchDegrees: pitchChannel,
+                        rollDegrees: rollChannel));
+                }
+
+                if (cueCmds.Count > 0)
+                {
+                    _history.Execute(new CompositeCommand($"Key {finishedMode} on {cueCmds.Count} objects @ {cueTime:0.00}s", cueCmds), allowMerge: false);
+                    _reportStatus?.Invoke($"Keyed {finishedMode} on {cueCmds.Count} objects @ {cueTime:0.00}s.", false);
+                }
+
+                return;
+            }
+
+            var updates = new List<(SceneObjectRef Ref, SceneTransform NewTransform)>(batchSnapshot.Count);
+            foreach (var entry in batchSnapshot)
+            {
+                var t = ComputeBatchEntryTransform(entry, origTransform, finalTransform, finishedMode, pivotWorldSnapshot);
+                updates.Add((entry.ObjectRef, t));
+            }
+
+            var batchCmd = BatchSceneObjectUpdater.BuildCommitBatchTransformsCommand(
+                project,
+                updates,
+                $"{finishedMode} {updates.Count} selected objects");
+            if (batchCmd is not null)
+                _history.Execute(batchCmd, allowMerge: false);
+            else
+                _refreshLiveViewport();
+            return;
+        }
 
         // Restore original momentarily, then execute a single reversible Undo/Redo command.
         if (wasCueMode)
@@ -439,7 +590,23 @@ public sealed class ViewportTransformController
         var cueKind = _cueTargetKind;
         var cueTargetId = _cueTargetId;
         var origCues = _originalCues;
+        var batchSnapshot = _batchEntries.Count >= 2 ? new List<BatchTransformEntry>(_batchEntries) : null;
         EndModalState();
+
+        if (batchSnapshot is not null)
+        {
+            var project = _getProject();
+            foreach (var entry in batchSnapshot)
+            {
+                if (wasCueMode)
+                    project.SetTransformCues(entry.CueKind, entry.CueTargetId, entry.OriginalCues);
+                else
+                    ApplySingleLivePreviewTransform(entry.Selection, entry.OriginalTransform, isCueMode: false, mode, cueTime, entry.CueKind, entry.CueTargetId, entry.OriginalCues);
+            }
+
+            _refreshLiveViewport();
+            return;
+        }
 
         if (wasCueMode)
             _getProject().SetTransformCues(cueKind, cueTargetId, origCues);
@@ -452,6 +619,7 @@ public sealed class ViewportTransformController
     {
         _mode = TransformMode.None;
         _numericBuffer = string.Empty;
+        _batchEntries.Clear();
         _guideRoot.Visible = false;
         _hudPanel.Visible = false;
     }
@@ -1026,6 +1194,101 @@ public sealed class ViewportTransformController
     }
 
     private void ApplyLivePreviewTransform(
+        SequencerSelection sel,
+        SceneTransform transform,
+        bool isCueMode,
+        TransformMode activeMode,
+        float cueTimeSeconds,
+        SceneTransformCueTargetKind cueKind,
+        string cueTargetId,
+        IReadOnlyList<SceneTransformCue> originalCues)
+    {
+        if (_batchEntries.Count >= 2)
+        {
+            foreach (var entry in _batchEntries)
+            {
+                var entryTransform = ComputeBatchEntryTransform(entry, _originalTransform, transform, activeMode, _pivotWorld);
+                ApplySingleLivePreviewTransform(
+                    entry.Selection,
+                    entryTransform,
+                    isCueMode,
+                    activeMode,
+                    cueTimeSeconds,
+                    entry.CueKind,
+                    entry.CueTargetId,
+                    entry.OriginalCues);
+            }
+
+            return;
+        }
+
+        ApplySingleLivePreviewTransform(sel, transform, isCueMode, activeMode, cueTimeSeconds, cueKind, cueTargetId, originalCues);
+    }
+
+    private static SceneTransform ComputeBatchEntryTransform(
+        BatchTransformEntry entry,
+        SceneTransform groupOriginal,
+        SceneTransform groupCurrent,
+        TransformMode mode,
+        Vector3 pivotWorld)
+    {
+        var orig = entry.OriginalTransform;
+        if (mode == TransformMode.Move)
+        {
+            var dx = groupCurrent.Position.X - groupOriginal.Position.X;
+            var dy = groupCurrent.Position.Y - groupOriginal.Position.Y;
+            var dz = groupCurrent.Position.Z - groupOriginal.Position.Z;
+            return orig with
+            {
+                Position = new SceneVec3(
+                    MathF.Round(orig.Position.X + dx, 3),
+                    MathF.Round(orig.Position.Y + dy, 3),
+                    MathF.Round(orig.Position.Z + dz, 3))
+            };
+        }
+
+        if (mode == TransformMode.Scale)
+        {
+            if (entry.ObjectRef.Kind == SceneObjectKind.Light)
+                return orig;
+
+            var factor = groupOriginal.Scale > 1e-5f ? groupCurrent.Scale / groupOriginal.Scale : 1f;
+            var baseScale = float.IsFinite(orig.Scale) && orig.Scale > 0f ? orig.Scale : 1f;
+            var clamped = BatchSceneObjectUpdater.ClampScale(entry.ObjectRef.Kind, baseScale * factor);
+            return orig with { Scale = MathF.Round(clamped, 3) };
+        }
+
+        if (mode == TransformMode.Rotate)
+        {
+            var deltaQuat = Basis.FromEuler(
+                    new Vector3(
+                        Mathf.DegToRad(groupCurrent.PitchDegrees),
+                        Mathf.DegToRad(groupCurrent.YawDegrees),
+                        Mathf.DegToRad(groupCurrent.RollDegrees)),
+                    EulerOrder.Yxz)
+                .GetRotationQuaternion()
+                .Normalized();
+
+            var origPos = new Vector3(orig.Position.X, orig.Position.Y, orig.Position.Z);
+            var rotatedPos = pivotWorld + (deltaQuat * (origPos - pivotWorld));
+            var finalRot = (deltaQuat * entry.OriginalRotation).Normalized();
+            var eulerRad = new Basis(finalRot).GetEuler(EulerOrder.Yxz);
+            return orig with
+            {
+                Position = new SceneVec3(
+                    MathF.Round(rotatedPos.X, 3),
+                    MathF.Round(rotatedPos.Y, 3),
+                    MathF.Round(rotatedPos.Z, 3)),
+                PitchDegrees = CleanDisplayDegrees(Mathf.RadToDeg(eulerRad.X)),
+                YawDegrees = CleanDisplayDegrees(Mathf.RadToDeg(eulerRad.Y)),
+                RollDegrees = CleanDisplayDegrees(Mathf.RadToDeg(eulerRad.Z))
+            };
+        }
+
+        return orig;
+    }
+
+    private void ApplySingleLivePreviewTransform(
         SequencerSelection sel,
         SceneTransform transform,
         bool isCueMode,

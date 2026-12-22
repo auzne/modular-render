@@ -19,6 +19,17 @@ public sealed partial class TimelineSequencerPanel
         if (_project is null || _isPlaybackLocked)
             return false;
 
+        if (_selectedObjects.Count >= 2)
+        {
+            var batchCmd = BatchSceneObjectUpdater.BuildDeleteSelectedCommand(_project, _selectedObjects);
+            if (batchCmd is null)
+                return false;
+
+            _history.Execute(batchCmd, allowMerge: false);
+            ApplySelection(default);
+            return true;
+        }
+
         switch (_selection.Kind)
         {
             case SequencerSelectionKind.CharacterTrack when _selection.TrackId is string charId:

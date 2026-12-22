@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 using ModularRender.App.UI;
 using ModularRender.Core.Interactions;
@@ -7,19 +8,142 @@ using ModularRender.Core.Timeline;
 namespace ModularRender.App.Viewport;
 
 /// <summary>
-/// Renders an editor-only 3D selection highlight (ground ring, corner ticks, subtle silhouette halo,
-/// and overhead marker) around the currently selected character or prop when selected from the
-/// Timeline, Inspector, or Viewport. Automatically hidden during video/image export.
+/// Renders editor-only 3D selection highlights (ground ring, corner ticks, subtle silhouette halo,
+/// and overhead marker) around one or more currently selected characters, props, sceneries, or lights
+/// when selected from the Timeline, Inspector, or Viewport. Automatically hidden during video/image export.
 /// </summary>
 public sealed class SelectionHighlightController
 {
+    private sealed class HighlightRig
+    {
+        public Node3D Root { get; }
+        public MeshInstance3D RingMesh { get; }
+        public MeshInstance3D HaloMesh { get; }
+        public MeshInstance3D BeaconMesh { get; }
+        public Node3D TicksRoot { get; }
+        public StandardMaterial3D PrimaryMat { get; }
+        public StandardMaterial3D HaloMat { get; }
+
+        public HighlightRig(Node parent, int index)
+        {
+            Root = new Node3D
+            {
+                Name = $"SelectionHighlightRig_{index}",
+                Visible = false
+            };
+            parent.AddChild(Root);
+
+            PrimaryMat = new StandardMaterial3D
+            {
+                AlbedoColor = CharacterAccent,
+                EmissionEnabled = true,
+                Emission = CharacterAccent,
+                EmissionEnergyMultiplier = 1.35f,
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                NoDepthTest = false
+            };
+
+            HaloMat = new StandardMaterial3D
+            {
+                AlbedoColor = CharacterHalo,
+                EmissionEnabled = true,
+                Emission = CharacterAccent,
+                EmissionEnergyMultiplier = 0.55f,
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                CullMode = BaseMaterial3D.CullModeEnum.Disabled
+            };
+
+            RingMesh = new MeshInstance3D
+            {
+                Name = "SelectionRing",
+                Mesh = new TorusMesh
+                {
+                    InnerRadius = 0.92f,
+                    OuterRadius = 1.0f,
+                    Rings = 36,
+                    RingSegments = 12
+                },
+                Position = new Vector3(0f, 0.018f, 0f),
+                MaterialOverride = PrimaryMat
+            };
+            Root.AddChild(RingMesh);
+
+            HaloMesh = new MeshInstance3D
+            {
+                Name = "SelectionHalo",
+                Mesh = new CylinderMesh
+                {
+                    TopRadius = 0.96f,
+                    BottomRadius = 0.96f,
+                    Height = 1.0f,
+                    RadialSegments = 32,
+                    CapTop = false,
+                    CapBottom = false
+                },
+                MaterialOverride = HaloMat
+            };
+            Root.AddChild(HaloMesh);
+
+            TicksRoot = new Node3D { Name = "SelectionTicks" };
+            for (var i = 0; i < 4; i++)
+            {
+                var angle = (i * Mathf.Pi * 0.5f) + (Mathf.Pi * 0.25f);
+                var tick = new MeshInstance3D
+                {
+                    Mesh = new BoxMesh { Size = new Vector3(0.05f, 0.025f, 0.22f) },
+                    Position = new Vector3(Mathf.Sin(angle) * 1.12f, 0.022f, Mathf.Cos(angle) * 1.12f),
+                    Rotation = new Vector3(0f, angle, 0f),
+                    MaterialOverride = PrimaryMat
+                };
+                TicksRoot.AddChild(tick);
+            }
+            Root.AddChild(TicksRoot);
+
+            BeaconMesh = new MeshInstance3D
+            {
+                Name = "SelectionBeacon",
+                Mesh = new BoxMesh { Size = new Vector3(0.11f, 0.11f, 0.11f) },
+                Rotation = new Vector3(Mathf.DegToRad(45f), 0f, Mathf.DegToRad(45f)),
+                MaterialOverride = PrimaryMat
+            };
+            Root.AddChild(BeaconMesh);
+        }
+
+        public void Apply(
+            Vector3 position,
+            float yawDegrees,
+            float radius,
+            float height,
+            Color accent,
+            Color halo)
+        {
+            var r = MathF.Max(0.25f, radius);
+            var h = MathF.Max(0.35f, height);
+
+            PrimaryMat.AlbedoColor = accent;
+            PrimaryMat.Emission = accent;
+            HaloMat.AlbedoColor = halo;
+            HaloMat.Emission = accent;
+
+            var basis = Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(yawDegrees), 0f));
+            Root.Transform = new Transform3D(basis, position);
+
+            RingMesh.Scale = new Vector3(r, 1f, r);
+            TicksRoot.Scale = new Vector3(r, 1f, r);
+
+            var haloHeight = h * 0.24f;
+            HaloMesh.Scale = new Vector3(r, haloHeight, r);
+            HaloMesh.Position = new Vector3(0f, haloHeight * 0.5f + 0.02f, 0f);
+
+            BeaconMesh.Position = new Vector3(0f, h + 0.24f, 0f);
+            Root.Visible = true;
+        }
+    }
+
     private readonly Node3D _root;
-    private readonly MeshInstance3D _ringMesh;
-    private readonly MeshInstance3D _haloMesh;
-    private readonly MeshInstance3D _beaconMesh;
-    private readonly Node3D _ticksRoot;
-    private readonly StandardMaterial3D _primaryMat;
-    private readonly StandardMaterial3D _haloMat;
+    private readonly List<HighlightRig> _rigs = [];
 
     private static readonly Color CharacterAccent = new(0.22f, 0.88f, 1.00f, 0.94f);
     private static readonly Color CharacterHalo = new(0.18f, 0.78f, 0.98f, 0.14f);
@@ -31,6 +155,7 @@ public sealed class SelectionHighlightController
     private readonly Func<string, Aabb?>? _getPropWorldBounds;
     private readonly Func<string, Aabb?>? _getSceneryWorldBounds;
     private SequencerSelection _selection;
+    private IReadOnlyList<SceneObjectRef> _multiSelection = [];
     private bool _enabled = true;
     private TimelineEvaluationSample? _lastSample;
     private SceneProject? _lastProject;
@@ -50,83 +175,7 @@ public sealed class SelectionHighlightController
             Visible = false
         };
         sceneParent.AddChild(_root);
-
-        _primaryMat = new StandardMaterial3D
-        {
-            AlbedoColor = CharacterAccent,
-            EmissionEnabled = true,
-            Emission = CharacterAccent,
-            EmissionEnergyMultiplier = 1.35f,
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            NoDepthTest = false
-        };
-
-        _haloMat = new StandardMaterial3D
-        {
-            AlbedoColor = CharacterHalo,
-            EmissionEnabled = true,
-            Emission = CharacterAccent,
-            EmissionEnergyMultiplier = 0.55f,
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled
-        };
-
-        _ringMesh = new MeshInstance3D
-        {
-            Name = "SelectionRing",
-            Mesh = new TorusMesh
-            {
-                InnerRadius = 0.92f,
-                OuterRadius = 1.0f,
-                Rings = 36,
-                RingSegments = 12
-            },
-            Position = new Vector3(0f, 0.018f, 0f),
-            MaterialOverride = _primaryMat
-        };
-        _root.AddChild(_ringMesh);
-
-        _haloMesh = new MeshInstance3D
-        {
-            Name = "SelectionHalo",
-            Mesh = new CylinderMesh
-            {
-                TopRadius = 0.96f,
-                BottomRadius = 0.96f,
-                Height = 1.0f,
-                RadialSegments = 32,
-                CapTop = false,
-                CapBottom = false
-            },
-            MaterialOverride = _haloMat
-        };
-        _root.AddChild(_haloMesh);
-
-        _ticksRoot = new Node3D { Name = "SelectionTicks" };
-        for (var i = 0; i < 4; i++)
-        {
-            var angle = (i * Mathf.Pi * 0.5f) + (Mathf.Pi * 0.25f);
-            var tick = new MeshInstance3D
-            {
-                Mesh = new BoxMesh { Size = new Vector3(0.05f, 0.025f, 0.22f) },
-                Position = new Vector3(Mathf.Sin(angle) * 1.12f, 0.022f, Mathf.Cos(angle) * 1.12f),
-                Rotation = new Vector3(0f, angle, 0f),
-                MaterialOverride = _primaryMat
-            };
-            _ticksRoot.AddChild(tick);
-        }
-        _root.AddChild(_ticksRoot);
-
-        _beaconMesh = new MeshInstance3D
-        {
-            Name = "SelectionBeacon",
-            Mesh = new BoxMesh { Size = new Vector3(0.11f, 0.11f, 0.11f) },
-            Rotation = new Vector3(Mathf.DegToRad(45f), 0f, Mathf.DegToRad(45f)),
-            MaterialOverride = _primaryMat
-        };
-        _root.AddChild(_beaconMesh);
+        _rigs.Add(new HighlightRig(_root, 0));
     }
 
     public bool Enabled
@@ -136,7 +185,7 @@ public sealed class SelectionHighlightController
         {
             _enabled = value;
             if (!_enabled)
-                _root.Visible = false;
+                HideAllRigs();
             else
                 Update(_lastSample, _lastProject);
         }
@@ -145,6 +194,14 @@ public sealed class SelectionHighlightController
     public void SetSelection(SequencerSelection selection)
     {
         _selection = selection;
+        _multiSelection = [];
+        Update(_lastSample, _lastProject);
+    }
+
+    public void SetMultiSelection(SequencerSelection primarySelection, IReadOnlyList<SceneObjectRef> selectedObjects)
+    {
+        _selection = primarySelection;
+        _multiSelection = selectedObjects ?? [];
         Update(_lastSample, _lastProject);
     }
 
@@ -155,11 +212,68 @@ public sealed class SelectionHighlightController
 
         if (!_enabled || project is null)
         {
-            _root.Visible = false;
+            HideAllRigs();
             return;
         }
 
-        var effectiveSel = _selection;
+        if (_multiSelection.Count >= 2)
+        {
+            var rigIndex = 0;
+            foreach (var obj in _multiSelection)
+            {
+                var sel = obj.Kind switch
+                {
+                    SceneObjectKind.Character => new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: obj.ObjectId),
+                    SceneObjectKind.Prop => new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: obj.ObjectId),
+                    SceneObjectKind.Scenery => new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: obj.ObjectId),
+                    SceneObjectKind.Light => new SequencerSelection(SequencerSelectionKind.SceneLight, ItemId: obj.ObjectId),
+                    _ => default
+                };
+
+                var rig = GetOrCreateRig(rigIndex);
+                if (TryApplySelectionToRig(rig, sel, sample, project))
+                    rigIndex++;
+            }
+
+            for (var i = rigIndex; i < _rigs.Count; i++)
+                _rigs[i].Root.Visible = false;
+
+            _root.Visible = rigIndex > 0;
+            return;
+        }
+
+        var primaryRig = GetOrCreateRig(0);
+        var visible = TryApplySelectionToRig(primaryRig, _selection, sample, project);
+        if (!visible)
+            primaryRig.Root.Visible = false;
+
+        for (var i = 1; i < _rigs.Count; i++)
+            _rigs[i].Root.Visible = false;
+
+        _root.Visible = visible;
+    }
+
+    private HighlightRig GetOrCreateRig(int index)
+    {
+        while (_rigs.Count <= index)
+            _rigs.Add(new HighlightRig(_root, _rigs.Count));
+        return _rigs[index];
+    }
+
+    private void HideAllRigs()
+    {
+        _root.Visible = false;
+        foreach (var rig in _rigs)
+            rig.Root.Visible = false;
+    }
+
+    private bool TryApplySelectionToRig(
+        HighlightRig rig,
+        SequencerSelection selection,
+        TimelineEvaluationSample? sample,
+        SceneProject project)
+    {
+        var effectiveSel = selection;
         if (effectiveSel.Kind == SequencerSelectionKind.TransformCue && effectiveSel.TrackId is string cueOwnerId)
         {
             effectiveSel = effectiveSel.TargetKind switch
@@ -191,34 +305,27 @@ public sealed class SelectionHighlightController
                 }
                 else
                 {
-                    _root.Visible = false;
-                    return;
+                    return false;
                 }
 
                 if (!visible)
-                {
-                    _root.Visible = false;
-                    return;
-                }
+                    return false;
 
                 var scale = float.IsFinite(wt.Scale) && wt.Scale > 0f ? wt.Scale : 1f;
-                ApplyHighlight(
+                rig.Apply(
                     position: new Vector3(wt.Position.X, wt.Position.Y, wt.Position.Z),
                     yawDegrees: wt.YawDegrees,
                     radius: 0.52f * scale,
                     height: 1.72f * scale,
                     accent: CharacterAccent,
                     halo: CharacterHalo);
-                return;
+                return true;
             }
 
             case SequencerSelectionKind.SceneProp when effectiveSel.ItemId is string propId:
             {
                 if (project.TryGetProp(propId) is not SceneProp prop || !prop.Visible)
-                {
-                    _root.Visible = false;
-                    return;
-                }
+                    return false;
 
                 var evalPropTransform = sample is not null && sample.PropTransformsById.TryGetValue(propId, out var pt)
                     ? pt
@@ -263,23 +370,20 @@ public sealed class SelectionHighlightController
                     height = baseHeight * scale;
                 }
 
-                ApplyHighlight(
+                rig.Apply(
                     position: pos,
                     yawDegrees: evalPropTransform.YawDegrees,
                     radius: radius,
                     height: height,
                     accent: PropAccent,
                     halo: PropHalo);
-                return;
+                return true;
             }
 
             case SequencerSelectionKind.SceneScenery when effectiveSel.ItemId is string sceneryId:
             {
                 if (project.TryGetScenery(sceneryId) is not SceneScenery scenery || !scenery.Visible)
-                {
-                    _root.Visible = false;
-                    return;
-                }
+                    return false;
 
                 var pos = new Vector3(scenery.Transform.Position.X, scenery.Transform.Position.Y, scenery.Transform.Position.Z);
                 var scale = float.IsFinite(scenery.Transform.Scale) && scenery.Transform.Scale > 0f ? scenery.Transform.Scale : 1f;
@@ -300,20 +404,19 @@ public sealed class SelectionHighlightController
                     }
                     else
                     {
-                        // Enormous sky/weather domes stay anchored visibly around the scenery transform pivot.
                         radius = 2.4f;
                         height = 1.8f;
                     }
                 }
 
-                ApplyHighlight(
+                rig.Apply(
                     position: pos,
                     yawDegrees: scenery.Transform.YawDegrees,
                     radius: radius,
                     height: height,
                     accent: SceneryAccent,
                     halo: SceneryHalo);
-                return;
+                return true;
             }
 
             case SequencerSelectionKind.SceneLight:
@@ -323,10 +426,7 @@ public sealed class SelectionHighlightController
                     ? effectiveSel.TrackId
                     : effectiveSel.ItemId;
                 if (string.IsNullOrWhiteSpace(lightId) || project.TryGetLight(lightId) is not SceneLight light)
-                {
-                    _root.Visible = false;
-                    return;
-                }
+                    return false;
 
                 var evalLight = sample is not null && sample.LightsById.TryGetValue(lightId, out var ev)
                     ? ev
@@ -338,49 +438,18 @@ public sealed class SelectionHighlightController
                     MathF.Max(0.45f, evalLight.Color.B),
                     0.95f);
                 var halo = new Color(accent.R, accent.G, accent.B, 0.16f);
-                ApplyHighlight(
+                rig.Apply(
                     position: pos,
                     yawDegrees: evalLight.WorldTransform.YawDegrees,
                     radius: 0.42f,
                     height: 0.55f,
                     accent: accent,
                     halo: halo);
-                return;
+                return true;
             }
 
             default:
-                _root.Visible = false;
-                return;
+                return false;
         }
-    }
-
-    private void ApplyHighlight(
-        Vector3 position,
-        float yawDegrees,
-        float radius,
-        float height,
-        Color accent,
-        Color halo)
-    {
-        var r = MathF.Max(0.25f, radius);
-        var h = MathF.Max(0.35f, height);
-
-        _primaryMat.AlbedoColor = accent;
-        _primaryMat.Emission = accent;
-        _haloMat.AlbedoColor = halo;
-        _haloMat.Emission = accent;
-
-        var basis = Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(yawDegrees), 0f));
-        _root.Transform = new Transform3D(basis, position);
-
-        _ringMesh.Scale = new Vector3(r, 1f, r);
-        _ticksRoot.Scale = new Vector3(r, 1f, r);
-
-        var haloHeight = h * 0.24f;
-        _haloMesh.Scale = new Vector3(r, haloHeight, r);
-        _haloMesh.Position = new Vector3(0f, haloHeight * 0.5f + 0.02f, 0f);
-
-        _beaconMesh.Position = new Vector3(0f, h + 0.24f, 0f);
-        _root.Visible = true;
     }
 }

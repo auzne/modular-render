@@ -91,8 +91,8 @@ public sealed partial class TimelineSequencerPanel
             var ct = compiledChar.Track;
             var isActiveChar = string.Equals(ct.TrackId, _activeCharacterTrackId, StringComparison.Ordinal);
             var isMultiLayer = compiledChar.Layers.Count > 1;
-            var isSelectedCharHeader = _selection.Kind == SequencerSelectionKind.CharacterTrack &&
-                                       string.Equals(_selection.TrackId, ct.TrackId, StringComparison.Ordinal);
+            var isSelectedCharHeader = IsSceneObjectSelected(SceneObjectKind.Character, ct.TrackId) &&
+                                       (_selectedObjects.Count >= 2 || _selection.Kind == SequencerSelectionKind.CharacterTrack);
             var capturedTrackId = ct.TrackId;
 
             var charBg = isSelectedCharHeader
@@ -119,7 +119,10 @@ public sealed partial class TimelineSequencerPanel
             };
             selectBtn.Pressed += () =>
             {
-                SelectActiveCharacter(capturedTrackId, selectInInspector: true);
+                if (IsMultiSelectModifierHeld())
+                    ToggleObjectInSelection(new SequencerSelection(SequencerSelectionKind.CharacterTrack, TrackId: capturedTrackId));
+                else
+                    SelectActiveCharacter(capturedTrackId, selectInInspector: true);
                 _canvas.GrabFocus();
             };
             selectBtn.GuiInput += @event =>
@@ -435,15 +438,16 @@ public sealed partial class TimelineSequencerPanel
         foreach (var prop in _project.Props)
         {
             var capturedPropId = prop.PropId;
-            var isSelectedProp = _selection.Kind == SequencerSelectionKind.SceneProp &&
-                                 string.Equals(_selection.ItemId, prop.PropId, StringComparison.Ordinal);
+            var isSelectedProp = IsSceneObjectSelected(SceneObjectKind.Prop, prop.PropId);
             var propCell = CreateHeaderCell(TrackRowHeight, isSelectedProp ? palette.ButtonPressed : palette.SurfacePanel);
             var propRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
             propCell.AddChild(propRow);
 
             var propBtn = new Button
             {
-                Text = Loc.Format("timeline.prop_row", prop.DisplayName),
+                Text = isSelectedProp && _selectedObjects.Count >= 2
+                    ? $"* {Loc.Format("timeline.prop_row", prop.DisplayName)}"
+                    : Loc.Format("timeline.prop_row", prop.DisplayName),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 Alignment = HorizontalAlignment.Left,
                 ClipText = true,
@@ -452,8 +456,16 @@ public sealed partial class TimelineSequencerPanel
             };
             propBtn.Pressed += () =>
             {
-                ApplySelection(new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: capturedPropId));
-                RebuildHeadersAndRows();
+                var propSel = new SequencerSelection(SequencerSelectionKind.SceneProp, ItemId: capturedPropId);
+                if (IsMultiSelectModifierHeld())
+                {
+                    ToggleObjectInSelection(propSel);
+                }
+                else
+                {
+                    ApplySelection(propSel);
+                    RebuildHeadersAndRows();
+                }
                 _canvas.GrabFocus();
             };
             propBtn.GuiInput += @event =>
@@ -510,15 +522,16 @@ public sealed partial class TimelineSequencerPanel
         foreach (var scenery in _project.Sceneries)
         {
             var capturedSceneryId = scenery.SceneryId;
-            var isSelectedScenery = _selection.Kind == SequencerSelectionKind.SceneScenery &&
-                                    string.Equals(_selection.ItemId, scenery.SceneryId, StringComparison.Ordinal);
+            var isSelectedScenery = IsSceneObjectSelected(SceneObjectKind.Scenery, scenery.SceneryId);
             var scCell = CreateHeaderCell(TrackRowHeight, isSelectedScenery ? palette.ButtonPressed : palette.TimelineHeaderBgScenery);
             var scRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
             scCell.AddChild(scRow);
 
             var scBtn = new Button
             {
-                Text = Loc.Format("timeline.scenery_row", scenery.DisplayName),
+                Text = isSelectedScenery && _selectedObjects.Count >= 2
+                    ? $"* {Loc.Format("timeline.scenery_row", scenery.DisplayName)}"
+                    : Loc.Format("timeline.scenery_row", scenery.DisplayName),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 Alignment = HorizontalAlignment.Left,
                 ClipText = true,
@@ -529,8 +542,16 @@ public sealed partial class TimelineSequencerPanel
             scBtn.AddThemeColorOverride("font_hover_color", palette.TimelineHeaderTextScenery);
             scBtn.Pressed += () =>
             {
-                ApplySelection(new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: capturedSceneryId));
-                RebuildHeadersAndRows();
+                var scSel = new SequencerSelection(SequencerSelectionKind.SceneScenery, ItemId: capturedSceneryId);
+                if (IsMultiSelectModifierHeld())
+                {
+                    ToggleObjectInSelection(scSel);
+                }
+                else
+                {
+                    ApplySelection(scSel);
+                    RebuildHeadersAndRows();
+                }
                 _canvas.GrabFocus();
             };
             scBtn.GuiInput += @event =>
@@ -577,8 +598,7 @@ public sealed partial class TimelineSequencerPanel
         foreach (var light in _project.Lights)
         {
             var capturedLightId = light.LightId;
-            var isSelectedLight = (_selection.Kind == SequencerSelectionKind.SceneLight &&
-                                   string.Equals(_selection.ItemId, light.LightId, StringComparison.Ordinal)) ||
+            var isSelectedLight = IsSceneObjectSelected(SceneObjectKind.Light, light.LightId) ||
                                   (_selection.Kind == SequencerSelectionKind.SceneLightCue &&
                                    string.Equals(_selection.TrackId, light.LightId, StringComparison.Ordinal));
             var lightCell = CreateHeaderCell(TrackRowHeight, isSelectedLight ? palette.ButtonPressed : palette.SurfacePanel);
@@ -587,7 +607,9 @@ public sealed partial class TimelineSequencerPanel
 
             var lightBtn = new Button
             {
-                Text = Loc.Format("timeline.light_row", light.DisplayName),
+                Text = isSelectedLight && _selectedObjects.Count >= 2
+                    ? $"* {Loc.Format("timeline.light_row", light.DisplayName)}"
+                    : Loc.Format("timeline.light_row", light.DisplayName),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 Alignment = HorizontalAlignment.Left,
                 ClipText = true,
@@ -596,8 +618,16 @@ public sealed partial class TimelineSequencerPanel
             };
             lightBtn.Pressed += () =>
             {
-                ApplySelection(new SequencerSelection(SequencerSelectionKind.SceneLight, ItemId: capturedLightId));
-                RebuildHeadersAndRows();
+                var lightSel = new SequencerSelection(SequencerSelectionKind.SceneLight, ItemId: capturedLightId);
+                if (IsMultiSelectModifierHeld())
+                {
+                    ToggleObjectInSelection(lightSel);
+                }
+                else
+                {
+                    ApplySelection(lightSel);
+                    RebuildHeadersAndRows();
+                }
                 _canvas.GrabFocus();
             };
             lightBtn.GuiInput += @event =>
@@ -879,4 +909,7 @@ public sealed partial class TimelineSequencerPanel
             ownerId,
             TransformTargetKind: targetKind));
     }
+
+    private static bool IsMultiSelectModifierHeld() =>
+        Input.IsKeyPressed(Key.Shift) || Input.IsKeyPressed(Key.Ctrl) || Input.IsKeyPressed(Key.Meta);
 }
