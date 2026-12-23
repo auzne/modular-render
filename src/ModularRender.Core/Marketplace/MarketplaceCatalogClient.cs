@@ -223,6 +223,12 @@ public sealed class MarketplaceCatalogClient : IDisposable
                 if (query?.Category is MarketplaceCategory catFilter && category != catFilter)
                     continue;
 
+                if (!string.IsNullOrWhiteSpace(query?.Author) &&
+                    !string.Equals(item.Author?.Trim(), query.Author.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
                 if (!TryResolveAssetUri(feedUri, item.DownloadUrl, out var downloadUri) || downloadUri is null)
                     continue;
 
@@ -260,6 +266,98 @@ public sealed class MarketplaceCatalogClient : IDisposable
             return cmp != 0 ? cmp : string.Compare(a.Item.Id, b.Item.Id, StringComparison.OrdinalIgnoreCase);
         });
         return results;
+    }
+
+    /// <summary>
+    /// Groups all loaded items across enabled feeds by contributor author, enriching with
+    /// optional <see cref="MarketplaceIndex.Authors"/> profile metadata and live install/update counts.
+    /// </summary>
+    public IReadOnlyList<MarketplaceAuthorGroup> GetAuthors(string? feedId = null, string? authorNameFilter = null)
+    {
+        var allEntries = Search(new MarketplaceSearchQuery { FeedId = feedId });
+
+        var profileLookup = new Dictionary<string, MarketplaceAuthorSummary>(StringComparer.OrdinalIgnoreCase);
+        foreach (var feed in _feedStore.Feeds)
+        {
+            if (!feed.Enabled)
+                continue;
+            if (!string.IsNullOrWhiteSpace(feedId) &&
+                !string.Equals(feed.Id, feedId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            if (_loadedIndexes.TryGetValue(feed.Id, out var idx) && idx.Authors is not null)
+            {
+                foreach (var authorSummary in idx.Authors)
+                {
+                    if (!string.IsNullOrWhiteSpace(authorSummary.Author))
+                        profileLookup.TryAdd(authorSummary.Author.Trim(), authorSummary);
+                }
+            }
+        }
+
+        var grouped = new Dictionary<string, (string RawAuthor, int Total, int Installed, int Updates, Dictionary<MarketplaceCategory, int> Cats)>(
+            StringComparer.OrdinalIgnoreCase);
+
+        foreach (var entry in allEntries)
+        {
+            var authorKey = string.IsNullOrWhiteSpace(entry.Item.Author) ? "unknown" : entry.Item.Author.Trim();
+            if (!grouped.TryGetValue(authorKey, out var agg))
+                agg = (authorKey, 0, 0, 0, new Dictionary<MarketplaceCategory, int>());
+
+            agg.Total++;
+            if (entry.Installed is not null)
+                agg.Installed++;
+            if (entry.State == MarketplaceItemState.UpdateAvailable)
+                agg.Updates++;
+            agg.Cats[entry.Category] = agg.Cats.TryGetValue(entry.Category, out var c) ? c + 1 : 1;
+            grouped[authorKey] = agg;
+        }
+
+        var trimmedFilter = authorNameFilter?.Trim();
+        var list = new List<MarketplaceAuthorGroup>(grouped.Count);
+        foreach (var (_, agg) in grouped)
+        {
+            profileLookup.TryGetValue(agg.RawAuthor, out var profile);
+            var displayName = !string.IsNullOrWhiteSpace(profile?.DisplayName)
+                ? profile.DisplayName.Trim()
+                : agg.RawAuthor;
+
+            if (!string.IsNullOrEmpty(trimmedFilter) &&
+                !agg.RawAuthor.Contains(trimmedFilter, StringComparison.OrdinalIgnoreCase) &&
+                !displayName.Contains(trimmedFilter, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            list.Add(new MarketplaceAuthorGroup
+            {
+                Author = agg.RawAuthor,
+                DisplayName = displayName,
+                Bio = profile?.Bio,
+                HomepageUrl = profile?.HomepageUrl,
+                ItemCount = agg.Total,
+                InstalledCount = agg.Installed,
+                UpdateCount = agg.Updates,
+                CategoryCounts = agg.Cats
+            });
+        }
+
+        list.Sort((a, b) => string.Compare(a.DisplayName, b.DisplayName, StringComparison.OrdinalIgnoreCase));
+        return list;
+    }
+
+    /// <summary>
+    /// Computes per-category item counts for the supplied query (ignoring <see cref="MarketplaceSearchQuery.Category"/>).
+    /// </summary>
+    public IReadOnlyDictionary<MarketplaceCategory, int> GetCategoryCounts(MarketplaceSearchQuery? query = null)
+    {
+        var baseQuery = (query ?? new MarketplaceSearchQuery()) with { Category = null };
+        var matches = Search(baseQuery);
+        var counts = new Dictionary<MarketplaceCategory, int>();
+        foreach (var entry in matches)
+            counts[entry.Category] = counts.TryGetValue(entry.Category, out var c) ? c + 1 : 1;
+        return counts;
     }
 
     public async Task<MarketplaceInstallResult> DownloadAndInstallAsync(
@@ -398,6 +496,7 @@ public sealed class MarketplaceCatalogClient : IDisposable
                 (item.Description?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (item.License?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (item.Format?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (item.Subcategory?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (feed.Name?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (item.Tags is not null && item.Tags.Any(t => t.Contains(term, StringComparison.OrdinalIgnoreCase))) ||
                 (item.BodyTypes is not null && item.BodyTypes.Any(b => b.Contains(term, StringComparison.OrdinalIgnoreCase)));
@@ -563,8 +662,15 @@ public sealed class MarketplaceCatalogClient : IDisposable
     {
         MarketplaceCategory.Pack => "packs",
         MarketplaceCategory.Model => "models",
+        MarketplaceCategory.Prop => "props",
         MarketplaceCategory.Scene => "scenes",
+        MarketplaceCategory.Prefab => "prefabs",
         MarketplaceCategory.Animation => "animations",
+        MarketplaceCategory.Shader => "shaders",
+        MarketplaceCategory.Lut => "luts",
+        MarketplaceCategory.Theme => "themes",
+        MarketplaceCategory.Skybox => "skyboxes",
+        MarketplaceCategory.Audio => "audio",
         _ => "packs"
     };
 

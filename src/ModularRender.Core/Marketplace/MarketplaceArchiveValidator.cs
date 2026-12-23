@@ -20,14 +20,21 @@ public static class MarketplaceArchiveValidator
     public const double MaxZipCompressionRatio = 20.0;
     private const long MinRatioCheckCompressedBytes = 1024;
 
-    private static readonly string[] CompoundExtensions = [".mrprefab.json", ".mrpose.json"];
+    private static readonly string[] CompoundExtensions = [".mrprefab.json", ".mrpose.json", ".mrtheme.json", ".rhubarb.json"];
 
     private static readonly Dictionary<MarketplaceCategory, HashSet<string>> AllowedExtensions = new()
     {
         [MarketplaceCategory.Pack] = new(StringComparer.OrdinalIgnoreCase) { ".mrpack", ".mranim" },
         [MarketplaceCategory.Model] = new(StringComparer.OrdinalIgnoreCase) { ".glb", ".gltf", ".vrm", ".fbx", ".pmx", ".pmd", ".dae" },
+        [MarketplaceCategory.Prop] = new(StringComparer.OrdinalIgnoreCase) { ".glb", ".gltf", ".fbx", ".pmx", ".pmd", ".dae", ".mrprefab.json" },
         [MarketplaceCategory.Scene] = new(StringComparer.OrdinalIgnoreCase) { ".mrender", ".mrprefab.json" },
-        [MarketplaceCategory.Animation] = new(StringComparer.OrdinalIgnoreCase) { ".bvh", ".vmd", ".vpd", ".mrpose.json", ".mranim" }
+        [MarketplaceCategory.Prefab] = new(StringComparer.OrdinalIgnoreCase) { ".mrprefab.json" },
+        [MarketplaceCategory.Animation] = new(StringComparer.OrdinalIgnoreCase) { ".bvh", ".vmd", ".vpd", ".mrpose.json", ".mranim" },
+        [MarketplaceCategory.Shader] = new(StringComparer.OrdinalIgnoreCase) { ".gdshader" },
+        [MarketplaceCategory.Lut] = new(StringComparer.OrdinalIgnoreCase) { ".cube" },
+        [MarketplaceCategory.Theme] = new(StringComparer.OrdinalIgnoreCase) { ".mrtheme.json" },
+        [MarketplaceCategory.Skybox] = new(StringComparer.OrdinalIgnoreCase) { ".hdr", ".exr" },
+        [MarketplaceCategory.Audio] = new(StringComparer.OrdinalIgnoreCase) { ".wav", ".ogg", ".mp3", ".flac", ".rhubarb.json" }
     };
 
     private static readonly HashSet<string> AllowedInnerZipExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -181,6 +188,26 @@ public static class MarketplaceArchiveValidator
             case ".vmd":
                 if (!header.StartsWith("Vocaloid Motion Data"u8))
                     errors.Add("Expected MMD VMD header.");
+                break;
+            case ".wav":
+                if (header.Length < 12 || !header[..4].SequenceEqual("RIFF"u8) || !header[8..12].SequenceEqual("WAVE"u8))
+                    errors.Add("Expected WAV RIFF/WAVE header.");
+                break;
+            case ".ogg":
+                if (!header.StartsWith("OggS"u8))
+                    errors.Add("Expected OGG header.");
+                break;
+            case ".flac":
+                if (!header.StartsWith("fLaC"u8))
+                    errors.Add("Expected FLAC header.");
+                break;
+            case ".exr":
+                if (header.Length < 4 || header[0] != 0x76 || header[1] != 0x2F || header[2] != 0x31 || header[3] != 0x01)
+                    errors.Add("Expected OpenEXR header.");
+                break;
+            case ".hdr":
+                if (!header.StartsWith("#?RADIANCE"u8) && !header.StartsWith("#?RGBE"u8))
+                    errors.Add("Expected Radiance HDR header.");
                 break;
         }
     }

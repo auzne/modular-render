@@ -14,7 +14,14 @@ public enum MarketplaceCategory
     Pack = 0,
     Model = 1,
     Scene = 2,
-    Animation = 3
+    Animation = 3,
+    Prop = 4,
+    Prefab = 5,
+    Shader = 6,
+    Lut = 7,
+    Theme = 8,
+    Skybox = 9,
+    Audio = 10
 }
 
 /// <summary>
@@ -66,6 +73,57 @@ public sealed record MarketplaceFeedConfig
 }
 
 /// <summary>
+/// Optional author directory entry inside a marketplace <c>index.json</c> feed.
+/// </summary>
+public sealed record MarketplaceAuthorSummary
+{
+    [JsonPropertyName("author")]
+    public required string Author { get; init; }
+
+    [JsonPropertyName("display_name")]
+    public string? DisplayName { get; init; }
+
+    [JsonPropertyName("bio")]
+    public string? Bio { get; init; }
+
+    [JsonPropertyName("homepage_url")]
+    public string? HomepageUrl { get; init; }
+
+    [JsonPropertyName("avatar_url")]
+    public string? AvatarUrl { get; init; }
+
+    [JsonPropertyName("item_count")]
+    public int ItemCount { get; init; }
+
+    [JsonPropertyName("categories")]
+    public IReadOnlyDictionary<string, int>? Categories { get; init; }
+
+    [JsonPropertyName("total_size_bytes")]
+    public long TotalSizeBytes { get; init; }
+
+    [JsonPropertyName("updated_utc")]
+    public string? UpdatedUtc { get; init; }
+
+    [JsonPropertyName("shard_url")]
+    public string? ShardUrl { get; init; }
+}
+
+/// <summary>
+/// Live aggregated author group computed across enabled feeds for the left author sidebar.
+/// </summary>
+public sealed record MarketplaceAuthorGroup
+{
+    public required string Author { get; init; }
+    public required string DisplayName { get; init; }
+    public string? Bio { get; init; }
+    public string? HomepageUrl { get; init; }
+    public int ItemCount { get; init; }
+    public int InstalledCount { get; init; }
+    public int UpdateCount { get; init; }
+    public IReadOnlyDictionary<MarketplaceCategory, int> CategoryCounts { get; init; } = new Dictionary<MarketplaceCategory, int>();
+}
+
+/// <summary>
 /// Root document schema (<c>schema_version: 1</c>) of a marketplace <c>index.json</c> feed.
 /// </summary>
 public sealed record MarketplaceIndex
@@ -90,6 +148,12 @@ public sealed record MarketplaceIndex
     [JsonPropertyName("updated_utc")]
     public string? UpdatedUtc { get; init; }
 
+    [JsonPropertyName("categories")]
+    public IReadOnlyDictionary<string, int>? Categories { get; init; }
+
+    [JsonPropertyName("authors")]
+    public IReadOnlyList<MarketplaceAuthorSummary>? Authors { get; init; }
+
     [JsonPropertyName("items")]
     public IReadOnlyList<MarketplaceItem> Items { get; init; } = [];
 }
@@ -107,6 +171,9 @@ public sealed record MarketplaceItem
 
     [JsonPropertyName("category")]
     public string Category { get; init; } = "pack";
+
+    [JsonPropertyName("subcategory")]
+    public string? Subcategory { get; init; }
 
     [JsonPropertyName("name")]
     public required string Name { get; init; }
@@ -160,15 +227,44 @@ public sealed record MarketplaceItem
                 return true;
             case "model":
             case "models":
+            case "character":
+            case "characters":
                 category = MarketplaceCategory.Model;
+                return true;
+            case "prop":
+            case "props":
+                category = MarketplaceCategory.Prop;
                 return true;
             case "scene":
             case "scenes":
                 category = MarketplaceCategory.Scene;
                 return true;
+            case "prefab":
+            case "prefabs":
+                category = MarketplaceCategory.Prefab;
+                return true;
             case "animation":
             case "animations":
                 category = MarketplaceCategory.Animation;
+                return true;
+            case "shader":
+            case "shaders":
+                category = MarketplaceCategory.Shader;
+                return true;
+            case "lut":
+            case "luts":
+                category = MarketplaceCategory.Lut;
+                return true;
+            case "theme":
+            case "themes":
+                category = MarketplaceCategory.Theme;
+                return true;
+            case "skybox":
+            case "skyboxes":
+                category = MarketplaceCategory.Skybox;
+                return true;
+            case "audio":
+                category = MarketplaceCategory.Audio;
                 return true;
             default:
                 category = MarketplaceCategory.Pack;
@@ -245,6 +341,7 @@ public sealed record MarketplaceFeedRefreshResult
 public sealed record MarketplaceSearchQuery
 {
     public string? Text { get; init; }
+    public string? Author { get; init; }
     public MarketplaceCategory? Category { get; init; }
     public string? FeedId { get; init; }
     public MarketplaceItemState? StateFilter { get; init; }

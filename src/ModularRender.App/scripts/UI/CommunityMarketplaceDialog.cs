@@ -10,23 +10,58 @@ namespace ModularRender.App.UI;
 
 /// <summary>
 /// Floating studio dialog for browsing, searching, downloading, SHA-256 verifying,
-/// updating, and uninstalling optional community packs, models, scenes, and animations
-/// across the official community feed and any user-configured third-party feeds.
+/// updating, and uninstalling optional community assets across the official community feed
+/// and user-configured third-party feeds.
+/// Layout:
+/// - Left (Orange + Red): Author-only search bar above vertical sidebar with pinned scopes
+///   (All Authors, Installed, Updates Available) and per-author groups.
+/// - Right Top (Global Search + Green): Global search across all users, Feed selector,
+///   Refresh/Manage Feeds, and dynamic horizontal category filter tabs.
+/// - Right Main (Blue + Details): Scrollable asset list with double-click install/update
+///   paired with the selected item's detail &amp; action pane.
 /// </summary>
 public sealed partial class CommunityMarketplaceDialog : Window
 {
+    private enum SidebarScope
+    {
+        AllAuthors = 0,
+        Installed = 1,
+        UpdatesAvailable = 2,
+        Author = 3
+    }
+
+    private static readonly MarketplaceCategory[] CategoryDisplayOrder =
+    [
+        MarketplaceCategory.Pack,
+        MarketplaceCategory.Model,
+        MarketplaceCategory.Prop,
+        MarketplaceCategory.Animation,
+        MarketplaceCategory.Scene,
+        MarketplaceCategory.Prefab,
+        MarketplaceCategory.Shader,
+        MarketplaceCategory.Lut,
+        MarketplaceCategory.Theme,
+        MarketplaceCategory.Skybox,
+        MarketplaceCategory.Audio
+    ];
+
     private readonly MarketplaceCatalogClient _client;
 
-    private readonly LineEdit _searchEdit;
-    private readonly OptionButton _categoryOption;
+    // Left panel: Author search (Orange) + Vertical Author/Scope sidebar (Red)
+    private readonly LineEdit _authorSearchEdit;
+    private readonly VBoxContainer _authorListBox;
+
+    // Right top: Global search + Feed/Actions + Category pills (Green)
+    private readonly LineEdit _globalSearchEdit;
     private readonly OptionButton _feedOption;
-    private readonly OptionButton _stateOption;
     private readonly Button _refreshBtn;
     private readonly Button _manageFeedsBtn;
+    private readonly HFlowContainer _categoryBar;
 
     private readonly PanelContainer _statusBanner;
     private readonly Label _statusBannerLabel;
 
+    // Right main: Asset list (Blue) + Details pane
     private readonly Label _resultsCountLabel;
     private readonly VBoxContainer _listBox;
 
@@ -41,6 +76,10 @@ public sealed partial class CommunityMarketplaceDialog : Window
     private readonly Button _uninstallBtn;
 
     private readonly List<string?> _feedFilterIds = [];
+    private SidebarScope _activeScope = SidebarScope.AllAuthors;
+    private string? _selectedAuthor;
+    private MarketplaceCategory? _selectedCategory;
+
     private IReadOnlyList<MarketplaceCatalogEntry> _currentEntries = [];
     private MarketplaceCatalogEntry? _selectedEntry;
     private bool _hasRefreshedOnce;
@@ -57,8 +96,8 @@ public sealed partial class CommunityMarketplaceDialog : Window
         _client = client ?? throw new ArgumentNullException(nameof(client));
 
         Title = Loc.T("marketplace.title");
-        Size = new Vector2I(980, 640);
-        MinSize = new Vector2I(740, 480);
+        Size = new Vector2I(1240, 780);
+        MinSize = new Vector2I(940, 580);
         WrapControls = false;
         Exclusive = false;
         Transient = true;
@@ -85,53 +124,88 @@ public sealed partial class CommunityMarketplaceDialog : Window
         margin.AddThemeConstantOverride("margin_bottom", 12);
         rootPanel.AddChild(margin);
 
-        var rootVBox = new VBoxContainer
+        // Outer horizontal split: Left Author/Scope Sidebar (Orange + Red) | Right Content (Green + Blue + Details)
+        var outerSplit = new HSplitContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+            SplitOffsets = [255]
+        };
+        margin.AddChild(outerSplit);
+
+        // --- LEFT COLUMN: Author Search (Orange) + Vertical Sidebar (Red) ---
+        var leftSidebarCol = new VBoxContainer
+        {
+            CustomMinimumSize = new Vector2(220, 0),
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
+        };
+        leftSidebarCol.AddThemeConstantOverride("separation", 8);
+        outerSplit.AddChild(leftSidebarCol);
+
+        _authorSearchEdit = new LineEdit
+        {
+            PlaceholderText = Loc.T("marketplace.search_authors_placeholder"),
+            ClearButtonEnabled = true,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+        };
+        _authorSearchEdit.TextChanged += _ => RebuildAuthorSidebar();
+        leftSidebarCol.AddChild(_authorSearchEdit);
+
+        var sidebarPanel = new PanelContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+            ThemeTypeVariation = WorkspaceThemeVariations.CardPanel
+        };
+        leftSidebarCol.AddChild(sidebarPanel);
+
+        var authorScroll = new ScrollContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+        };
+        sidebarPanel.AddChild(authorScroll);
+
+        _authorListBox = new VBoxContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+        };
+        _authorListBox.AddThemeConstantOverride("separation", 4);
+        authorScroll.AddChild(_authorListBox);
+
+        // --- RIGHT COLUMN: Global Search + Category Bar (Green) + Asset List (Blue) + Details ---
+        var rightMainCol = new VBoxContainer
         {
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill
         };
-        rootVBox.AddThemeConstantOverride("separation", 10);
-        margin.AddChild(rootVBox);
+        rightMainCol.AddThemeConstantOverride("separation", 8);
+        outerSplit.AddChild(rightMainCol);
 
-        // 1. Top Toolbar: Search + Filters + Refresh + Manage Feeds
-        var toolbar = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        toolbar.AddThemeConstantOverride("separation", 8);
-        rootVBox.AddChild(toolbar);
+        // Top toolbar: Global Search (searches all users) + Feed Selector + Refresh + Manage Feeds
+        var topToolbar = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        topToolbar.AddThemeConstantOverride("separation", 8);
+        rightMainCol.AddChild(topToolbar);
 
-        _searchEdit = new LineEdit
+        _globalSearchEdit = new LineEdit
         {
             PlaceholderText = Loc.T("marketplace.search_placeholder"),
             ClearButtonEnabled = true,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
         };
-        _searchEdit.TextChanged += _ => RebuildCatalogList();
-        toolbar.AddChild(_searchEdit);
-
-        _categoryOption = new OptionButton { CustomMinimumSize = new Vector2(125, 0) };
-        _categoryOption.AddItem(Loc.T("marketplace.cat_all"), 0);
-        _categoryOption.AddItem(Loc.T("marketplace.cat_packs"), 1);
-        _categoryOption.AddItem(Loc.T("marketplace.cat_models"), 2);
-        _categoryOption.AddItem(Loc.T("marketplace.cat_scenes"), 3);
-        _categoryOption.AddItem(Loc.T("marketplace.cat_animations"), 4);
-        _categoryOption.ItemSelected += _ => RebuildCatalogList();
-        toolbar.AddChild(_categoryOption);
+        _globalSearchEdit.TextChanged += _ => RefreshViewFromLocalState();
+        topToolbar.AddChild(_globalSearchEdit);
 
         _feedOption = new OptionButton
         {
-            CustomMinimumSize = new Vector2(150, 0),
+            CustomMinimumSize = new Vector2(160, 0),
             ClipText = true,
             FitToLongestItem = false,
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
         };
-        _feedOption.ItemSelected += _ => RebuildCatalogList();
-        toolbar.AddChild(_feedOption);
-
-        _stateOption = new OptionButton { CustomMinimumSize = new Vector2(125, 0) };
-        _stateOption.AddItem(Loc.T("marketplace.state_all"), 0);
-        _stateOption.AddItem(Loc.T("marketplace.state_installed"), 1);
-        _stateOption.AddItem(Loc.T("marketplace.state_updates"), 2);
-        _stateOption.ItemSelected += _ => RebuildCatalogList();
-        toolbar.AddChild(_stateOption);
+        _feedOption.ItemSelected += _ => RefreshViewFromLocalState();
+        topToolbar.AddChild(_feedOption);
 
         _refreshBtn = new Button
         {
@@ -139,7 +213,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
             TooltipText = Loc.T("marketplace.refresh_tooltip")
         };
         _refreshBtn.Pressed += TriggerRefreshFeeds;
-        toolbar.AddChild(_refreshBtn);
+        topToolbar.AddChild(_refreshBtn);
 
         _manageFeedsBtn = new Button
         {
@@ -147,9 +221,15 @@ public sealed partial class CommunityMarketplaceDialog : Window
             TooltipText = Loc.T("marketplace.manage_feeds_tooltip")
         };
         _manageFeedsBtn.Pressed += () => ManageFeedsRequested?.Invoke();
-        toolbar.AddChild(_manageFeedsBtn);
+        topToolbar.AddChild(_manageFeedsBtn);
 
-        // 2. Non-blocking Status / Offline Banner
+        // Category Filter Bar (Green)
+        _categoryBar = new HFlowContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _categoryBar.AddThemeConstantOverride("h_separation", 6);
+        _categoryBar.AddThemeConstantOverride("v_separation", 6);
+        rightMainCol.AddChild(_categoryBar);
+
+        // Non-blocking Status / Offline Banner
         _statusBanner = new PanelContainer
         {
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
@@ -164,25 +244,25 @@ public sealed partial class CommunityMarketplaceDialog : Window
         };
         _statusBannerLabel.AddThemeFontSizeOverride("font_size", 12);
         _statusBanner.AddChild(_statusBannerLabel);
-        rootVBox.AddChild(_statusBanner);
+        rightMainCol.AddChild(_statusBanner);
 
-        // 3. Main Split: Catalog List (left) + Selected Asset Details (right)
-        var split = new HSplitContainer
+        // Inner split: Asset List (Blue) | Selected Item Details Pane
+        var contentSplit = new HSplitContainer
         {
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill,
-            SplitOffsets = [520]
+            SplitOffsets = [610]
         };
-        rootVBox.AddChild(split);
+        rightMainCol.AddChild(contentSplit);
 
-        var leftCol = new VBoxContainer
+        var assetListCol = new VBoxContainer
         {
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(360, 0)
+            CustomMinimumSize = new Vector2(380, 0)
         };
-        leftCol.AddThemeConstantOverride("separation", 6);
-        split.AddChild(leftCol);
+        assetListCol.AddThemeConstantOverride("separation", 6);
+        contentSplit.AddChild(assetListCol);
 
         _resultsCountLabel = new Label
         {
@@ -190,7 +270,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
             ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel
         };
         _resultsCountLabel.AddThemeFontSizeOverride("font_size", 12);
-        leftCol.AddChild(_resultsCountLabel);
+        assetListCol.AddChild(_resultsCountLabel);
 
         var listScroll = new ScrollContainer
         {
@@ -198,7 +278,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
             SizeFlagsVertical = Control.SizeFlags.ExpandFill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
         };
-        leftCol.AddChild(listScroll);
+        assetListCol.AddChild(listScroll);
 
         _listBox = new VBoxContainer
         {
@@ -207,6 +287,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
         _listBox.AddThemeConstantOverride("separation", 6);
         listScroll.AddChild(_listBox);
 
+        // Details Pane
         var detailPanel = new PanelContainer
         {
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
@@ -214,7 +295,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
             CustomMinimumSize = new Vector2(300, 0),
             ThemeTypeVariation = WorkspaceThemeVariations.CardPanel
         };
-        split.AddChild(detailPanel);
+        contentSplit.AddChild(detailPanel);
 
         var detailMargin = new MarginContainer
         {
@@ -312,7 +393,11 @@ public sealed partial class CommunityMarketplaceDialog : Window
             Text = Loc.T("marketplace.install_btn"),
             Disabled = true
         };
-        _installOrUpdateBtn.Pressed += TriggerInstallSelected;
+        _installOrUpdateBtn.Pressed += () =>
+        {
+            if (_selectedEntry is not null)
+                TriggerInstallEntry(_selectedEntry);
+        };
         actionRow.AddChild(_installOrUpdateBtn);
 
         _openSceneBtn = new Button
@@ -342,7 +427,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
     {
         RebuildFeedFilterOptions();
         _client.LoadCachedFeeds();
-        RebuildCatalogList();
+        RefreshViewFromLocalState();
 
         PopupCentered();
         GrabFocus();
@@ -358,11 +443,68 @@ public sealed partial class CommunityMarketplaceDialog : Window
             TriggerRefreshFeeds();
     }
 
-    private void RebuildFeedFilterOptions()
-    {
-        var previousSelection = _feedOption.Selected >= 0 && _feedOption.Selected < _feedFilterIds.Count
+    private string? GetSelectedFeedId() =>
+        _feedOption.Selected >= 0 && _feedOption.Selected < _feedFilterIds.Count
             ? _feedFilterIds[_feedOption.Selected]
             : null;
+
+    private bool IsGlobalSearchActive() => !string.IsNullOrWhiteSpace(_globalSearchEdit.Text);
+
+    private MarketplaceSearchQuery BuildBaseQueryWithoutCategory()
+    {
+        var feedId = GetSelectedFeedId();
+        var globalText = _globalSearchEdit.Text?.Trim();
+
+        // Global search always searches across ALL users (overriding single-author scope).
+        if (!string.IsNullOrEmpty(globalText))
+        {
+            return new MarketplaceSearchQuery
+            {
+                Text = globalText,
+                FeedId = feedId,
+                StateFilter = _activeScope switch
+                {
+                    SidebarScope.Installed => MarketplaceItemState.Installed,
+                    SidebarScope.UpdatesAvailable => MarketplaceItemState.UpdateAvailable,
+                    _ => null
+                }
+            };
+        }
+
+        return _activeScope switch
+        {
+            SidebarScope.Installed => new MarketplaceSearchQuery
+            {
+                FeedId = feedId,
+                StateFilter = MarketplaceItemState.Installed
+            },
+            SidebarScope.UpdatesAvailable => new MarketplaceSearchQuery
+            {
+                FeedId = feedId,
+                StateFilter = MarketplaceItemState.UpdateAvailable
+            },
+            SidebarScope.Author when !string.IsNullOrWhiteSpace(_selectedAuthor) => new MarketplaceSearchQuery
+            {
+                FeedId = feedId,
+                Author = _selectedAuthor
+            },
+            _ => new MarketplaceSearchQuery
+            {
+                FeedId = feedId
+            }
+        };
+    }
+
+    private void RefreshViewFromLocalState()
+    {
+        RebuildAuthorSidebar();
+        RebuildCategoryBar();
+        RebuildCatalogList();
+    }
+
+    private void RebuildFeedFilterOptions()
+    {
+        var previousSelection = GetSelectedFeedId();
 
         _feedOption.Clear();
         _feedFilterIds.Clear();
@@ -383,6 +525,154 @@ public sealed partial class CommunityMarketplaceDialog : Window
         }
 
         _feedOption.Select(selectIdx);
+    }
+
+    private void RebuildAuthorSidebar()
+    {
+        foreach (var child in _authorListBox.GetChildren())
+        {
+            _authorListBox.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        var feedId = GetSelectedFeedId();
+        var allFeedItems = _client.Search(new MarketplaceSearchQuery { FeedId = feedId });
+        var totalCount = allFeedItems.Count;
+        var installedCount = allFeedItems.Count(e => e.Installed is not null);
+        var updatesCount = allFeedItems.Count(e => e.State == MarketplaceItemState.UpdateAvailable);
+
+        // Pinned scopes at the top of the Red vertical sidebar
+        AddScopeButton(
+            Loc.Format("marketplace.scope_all_authors", totalCount),
+            isSelected: _activeScope == SidebarScope.AllAuthors && !IsGlobalSearchActive(),
+            onClick: () => SelectScope(SidebarScope.AllAuthors, null));
+
+        AddScopeButton(
+            Loc.Format("marketplace.scope_installed", installedCount),
+            isSelected: _activeScope == SidebarScope.Installed,
+            onClick: () => SelectScope(SidebarScope.Installed, null));
+
+        AddScopeButton(
+            Loc.Format("marketplace.scope_updates", updatesCount),
+            isSelected: _activeScope == SidebarScope.UpdatesAvailable,
+            onClick: () => SelectScope(SidebarScope.UpdatesAvailable, null));
+
+        _authorListBox.AddChild(new HSeparator());
+
+        // Authors filtered ONLY by the Orange author search bar
+        var authors = _client.GetAuthors(feedId, _authorSearchEdit.Text);
+        if (authors.Count == 0)
+        {
+            _authorListBox.AddChild(new Label
+            {
+                Text = Loc.T("marketplace.no_authors_match"),
+                AutowrapMode = TextServer.AutowrapMode.WordSmart,
+                ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel
+            });
+            return;
+        }
+
+        foreach (var author in authors)
+        {
+            var isSelected = _activeScope == SidebarScope.Author &&
+                             !IsGlobalSearchActive() &&
+                             string.Equals(_selectedAuthor, author.Author, StringComparison.OrdinalIgnoreCase);
+
+            var badgeSuffix = author.UpdateCount > 0
+                ? $" [↑{author.UpdateCount}]"
+                : author.InstalledCount > 0
+                    ? $" [✓{author.InstalledCount}]"
+                    : string.Empty;
+
+            var label = Loc.Format("marketplace.author_row", author.DisplayName, author.ItemCount) + badgeSuffix;
+            var capturedAuthor = author.Author;
+            var btn = AddScopeButton(
+                label,
+                isSelected: isSelected,
+                onClick: () => SelectScope(SidebarScope.Author, capturedAuthor));
+
+            if (!string.IsNullOrWhiteSpace(author.Bio))
+                btn.TooltipText = author.Bio;
+        }
+    }
+
+    private Button AddScopeButton(string text, bool isSelected, Action onClick)
+    {
+        var btn = new Button
+        {
+            Text = text,
+            Alignment = HorizontalAlignment.Left,
+            ToggleMode = true,
+            ButtonPressed = isSelected,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
+        btn.Pressed += onClick;
+        _authorListBox.AddChild(btn);
+        return btn;
+    }
+
+    private void SelectScope(SidebarScope scope, string? author)
+    {
+        _activeScope = scope;
+        _selectedAuthor = author;
+
+        // Selecting a specific author clears global search so that author's catalog is shown immediately.
+        if (scope == SidebarScope.Author && !string.IsNullOrEmpty(_globalSearchEdit.Text))
+            _globalSearchEdit.Text = string.Empty;
+
+        RefreshViewFromLocalState();
+    }
+
+    private void RebuildCategoryBar()
+    {
+        foreach (var child in _categoryBar.GetChildren())
+        {
+            _categoryBar.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        var baseQuery = BuildBaseQueryWithoutCategory();
+        var counts = _client.GetCategoryCounts(baseQuery);
+        var totalForScope = counts.Values.Sum();
+
+        // If previously selected category has 0 items in the newly chosen author/scope, reset to All.
+        if (_selectedCategory is MarketplaceCategory activeCat &&
+            (!counts.TryGetValue(activeCat, out var activeCount) || activeCount == 0))
+        {
+            _selectedCategory = null;
+        }
+
+        AddCategoryPill(
+            $"{Loc.T("marketplace.cat_all")} ({totalForScope})",
+            category: null);
+
+        // Hide 0-count categories so the Green bar stays clean and focused.
+        foreach (var cat in CategoryDisplayOrder)
+        {
+            if (!counts.TryGetValue(cat, out var count) || count <= 0)
+                continue;
+
+            AddCategoryPill($"{FormatCategoryPlural(cat)} ({count})", cat);
+        }
+    }
+
+    private void AddCategoryPill(string label, MarketplaceCategory? category)
+    {
+        var btn = new Button
+        {
+            Text = label,
+            ToggleMode = true,
+            ButtonPressed = _selectedCategory == category
+        };
+        btn.Pressed += () =>
+        {
+            _selectedCategory = category;
+            RebuildCategoryBar();
+            RebuildCatalogList();
+        };
+        _categoryBar.AddChild(btn);
     }
 
     private void TriggerRefreshFeeds()
@@ -443,38 +733,18 @@ public sealed partial class CommunityMarketplaceDialog : Window
             }
         }
 
-        RebuildCatalogList();
+        RefreshViewFromLocalState();
     }
 
     private void RebuildCatalogList()
     {
-        var query = new MarketplaceSearchQuery
-        {
-            Text = _searchEdit.Text,
-            Category = _categoryOption.Selected switch
-            {
-                1 => MarketplaceCategory.Pack,
-                2 => MarketplaceCategory.Model,
-                3 => MarketplaceCategory.Scene,
-                4 => MarketplaceCategory.Animation,
-                _ => null
-            },
-            FeedId = _feedOption.Selected >= 0 && _feedOption.Selected < _feedFilterIds.Count
-                ? _feedFilterIds[_feedOption.Selected]
-                : null,
-            StateFilter = _stateOption.Selected switch
-            {
-                1 => MarketplaceItemState.Installed,
-                2 => MarketplaceItemState.UpdateAvailable,
-                _ => null
-            }
-        };
+        var query = BuildBaseQueryWithoutCategory() with { Category = _selectedCategory };
 
         var prevSelectedId = _selectedEntry?.Item.Id;
         var prevSelectedFeed = _selectedEntry?.Feed.Id;
 
         _currentEntries = _client.Search(query);
-        _resultsCountLabel.Text = Loc.Format("marketplace.items_count", _currentEntries.Count);
+        _resultsCountLabel.Text = BuildResultsHeaderText(_currentEntries.Count);
 
         foreach (var child in _listBox.GetChildren())
         {
@@ -513,6 +783,23 @@ public sealed partial class CommunityMarketplaceDialog : Window
         SelectEntry(restoredSelection ?? _currentEntries.FirstOrDefault());
     }
 
+    private string BuildResultsHeaderText(int count)
+    {
+        var hint = Loc.T("marketplace.double_click_hint");
+        if (IsGlobalSearchActive())
+            return $"{Loc.Format("marketplace.results_global_search", count)} • {hint}";
+
+        var scopeLabel = _activeScope switch
+        {
+            SidebarScope.Installed => Loc.T("marketplace.state_installed"),
+            SidebarScope.UpdatesAvailable => Loc.T("marketplace.state_updates"),
+            SidebarScope.Author when !string.IsNullOrWhiteSpace(_selectedAuthor) => _selectedAuthor!,
+            _ => Loc.T("marketplace.cat_all")
+        };
+
+        return $"{Loc.Format("marketplace.results_scope_header", scopeLabel, count)} • {hint}";
+    }
+
     private Button BuildItemRow(MarketplaceCatalogEntry entry)
     {
         var stateTag = entry.State switch
@@ -526,18 +813,59 @@ public sealed partial class CommunityMarketplaceDialog : Window
             ? Loc.T("marketplace.license_unspecified")
             : entry.Item.License.Trim();
 
-        var catLabel = FormatCategory(entry.Category);
+        var catLabel = FormatCategorySingular(entry.Category);
+        var subTag = string.IsNullOrWhiteSpace(entry.Item.Subcategory)
+            ? string.Empty
+            : $" ({entry.Item.Subcategory.Replace('_', ' ')})";
         var sizeText = MarketplaceVersionHelper.FormatBytes(entry.Item.SizeBytes);
+
+        var tooltip = entry.State switch
+        {
+            MarketplaceItemState.NotInstalled => Loc.T("marketplace.double_click_install_tooltip"),
+            MarketplaceItemState.UpdateAvailable => Loc.T("marketplace.double_click_update_tooltip"),
+            _ when entry.Category == MarketplaceCategory.Scene &&
+                   entry.Installed?.LocalPath.EndsWith(".mrender", StringComparison.OrdinalIgnoreCase) == true
+                => Loc.T("marketplace.double_click_open_tooltip"),
+            _ => Loc.T("marketplace.badge_installed")
+        };
 
         var btn = new Button
         {
             Alignment = HorizontalAlignment.Left,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             ClipText = false,
-            Text = $"{entry.Item.Name}{stateTag}\n{catLabel} • v{entry.Item.Version} • {entry.Item.Author} • {licenseText} • {sizeText}"
+            TooltipText = tooltip,
+            Text = $"{entry.Item.Name}{stateTag}\n{catLabel}{subTag} • v{entry.Item.Version} • {entry.Item.Author} • {licenseText} • {sizeText}"
         };
+
         btn.Pressed += () => SelectEntry(entry);
+        btn.GuiInput += @event =>
+        {
+            if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, DoubleClick: true })
+            {
+                SelectEntry(entry);
+                HandleItemDoubleClicked(entry);
+                btn.AcceptEvent();
+            }
+        };
         return btn;
+    }
+
+    private void HandleItemDoubleClicked(MarketplaceCatalogEntry entry)
+    {
+        if (_isBusy)
+            return;
+
+        if (entry.State is MarketplaceItemState.NotInstalled or MarketplaceItemState.UpdateAvailable)
+        {
+            TriggerInstallEntry(entry);
+        }
+        else if (entry.Category == MarketplaceCategory.Scene &&
+                 entry.Installed is InstalledMarketplaceItemRecord rec &&
+                 rec.LocalPath.EndsWith(".mrender", StringComparison.OrdinalIgnoreCase))
+        {
+            OpenSceneRequested?.Invoke(rec);
+        }
     }
 
     private void SelectEntry(MarketplaceCatalogEntry? entry)
@@ -563,10 +891,14 @@ public sealed partial class CommunityMarketplaceDialog : Window
             ? Loc.T("marketplace.license_unspecified")
             : item.License.Trim();
 
+        var catDisplay = FormatCategorySingular(entry.Category);
+        if (!string.IsNullOrWhiteSpace(item.Subcategory))
+            catDisplay = $"{catDisplay} / {item.Subcategory.Replace('_', ' ')}";
+
         _detailTitleLabel.Text = item.Name;
         _detailMetaLabel.Text = Loc.Format(
             "marketplace.detail_meta",
-            FormatCategory(entry.Category),
+            catDisplay,
             item.Version,
             string.IsNullOrWhiteSpace(item.Author) ? Loc.T("marketplace.author_unknown") : item.Author,
             licenseText);
@@ -611,12 +943,11 @@ public sealed partial class CommunityMarketplaceDialog : Window
         _openSceneBtn.Disabled = _isBusy;
     }
 
-    private void TriggerInstallSelected()
+    private void TriggerInstallEntry(MarketplaceCatalogEntry targetEntry)
     {
-        if (_isBusy || _selectedEntry is null)
+        if (_isBusy)
             return;
 
-        var targetEntry = _selectedEntry;
         SetBusy(true);
         _downloadProgress.Visible = true;
         _downloadProgress.Value = 0;
@@ -650,7 +981,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
         }
 
         ItemInstalled?.Invoke(result.Record);
-        RebuildCatalogList();
+        RefreshViewFromLocalState();
         SetActionStatus(Loc.Format("marketplace.status_installed", entry.Item.Name, entry.Item.Version), isError: false);
     }
 
@@ -663,7 +994,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
         if (_client.Uninstall(entry.Feed.Id, entry.Item.Id, out var removed) && removed is not null)
         {
             ItemUninstalled?.Invoke(removed);
-            RebuildCatalogList();
+            RefreshViewFromLocalState();
             SetActionStatus(Loc.Format("marketplace.status_uninstalled", entry.Item.Name), isError: false);
         }
     }
@@ -696,12 +1027,35 @@ public sealed partial class CommunityMarketplaceDialog : Window
         _actionStatusLabel.Visible = !string.IsNullOrWhiteSpace(message);
     }
 
-    private static string FormatCategory(MarketplaceCategory category) => category switch
+    private static string FormatCategoryPlural(MarketplaceCategory category) => category switch
+    {
+        MarketplaceCategory.Pack => Loc.T("marketplace.cat_packs"),
+        MarketplaceCategory.Model => Loc.T("marketplace.cat_models"),
+        MarketplaceCategory.Prop => Loc.T("marketplace.cat_props"),
+        MarketplaceCategory.Animation => Loc.T("marketplace.cat_animations"),
+        MarketplaceCategory.Scene => Loc.T("marketplace.cat_scenes"),
+        MarketplaceCategory.Prefab => Loc.T("marketplace.cat_prefabs"),
+        MarketplaceCategory.Shader => Loc.T("marketplace.cat_shaders"),
+        MarketplaceCategory.Lut => Loc.T("marketplace.cat_luts"),
+        MarketplaceCategory.Theme => Loc.T("marketplace.cat_themes"),
+        MarketplaceCategory.Skybox => Loc.T("marketplace.cat_skyboxes"),
+        MarketplaceCategory.Audio => Loc.T("marketplace.cat_audio"),
+        _ => category.ToString()
+    };
+
+    private static string FormatCategorySingular(MarketplaceCategory category) => category switch
     {
         MarketplaceCategory.Pack => Loc.T("marketplace.cat_pack_singular"),
         MarketplaceCategory.Model => Loc.T("marketplace.cat_model_singular"),
-        MarketplaceCategory.Scene => Loc.T("marketplace.cat_scene_singular"),
+        MarketplaceCategory.Prop => Loc.T("marketplace.cat_prop_singular"),
         MarketplaceCategory.Animation => Loc.T("marketplace.cat_animation_singular"),
+        MarketplaceCategory.Scene => Loc.T("marketplace.cat_scene_singular"),
+        MarketplaceCategory.Prefab => Loc.T("marketplace.cat_prefab_singular"),
+        MarketplaceCategory.Shader => Loc.T("marketplace.cat_shader_singular"),
+        MarketplaceCategory.Lut => Loc.T("marketplace.cat_lut_singular"),
+        MarketplaceCategory.Theme => Loc.T("marketplace.cat_theme_singular"),
+        MarketplaceCategory.Skybox => Loc.T("marketplace.cat_skybox_singular"),
+        MarketplaceCategory.Audio => Loc.T("marketplace.cat_audio_singular"),
         _ => category.ToString()
     };
 

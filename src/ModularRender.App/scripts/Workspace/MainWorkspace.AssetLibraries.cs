@@ -12,6 +12,7 @@ using ModularRender.Core.Packs;
 using ModularRender.Core.Physics;
 using ModularRender.Core.Rigging;
 using ModularRender.Core.SceneGraph;
+using ModularRender.Core.Settings;
 using ModularRender.Core.Timeline;
 
 namespace ModularRender.App;
@@ -1556,6 +1557,39 @@ public partial class MainWorkspace
                 }
                 break;
             }
+            case MarketplaceCategory.Prop:
+            {
+                if (record.LocalPath.EndsWith(ScenePrefabDocument.FileExtension, StringComparison.OrdinalIgnoreCase))
+                {
+                    ImportScenePrefabFromFile(record.LocalPath);
+                }
+                else
+                {
+                    var ext = Path.GetExtension(record.LocalPath).TrimStart('.').ToUpperInvariant();
+                    _userPropLibrary?.Upsert(
+                        record.LocalPath,
+                        record.Name,
+                        ImportedPropRole.Prop,
+                        scale: 1.0f,
+                        formatLabel: string.IsNullOrWhiteSpace(ext) ? "PROP" : ext);
+                    _assetBrowserPanel?.Refresh();
+                }
+                break;
+            }
+            case MarketplaceCategory.Prefab:
+            {
+                if (record.LocalPath.EndsWith(ScenePrefabDocument.FileExtension, StringComparison.OrdinalIgnoreCase))
+                    ImportScenePrefabFromFile(record.LocalPath);
+                break;
+            }
+            case MarketplaceCategory.Theme:
+            {
+                var themesDir = AppPaths.GetUserThemesDirectory();
+                Directory.CreateDirectory(themesDir);
+                var dest = Path.Combine(themesDir, Path.GetFileName(record.LocalPath));
+                File.Copy(record.LocalPath, dest, overwrite: true);
+                break;
+            }
             case MarketplaceCategory.Scene:
             {
                 if (record.LocalPath.EndsWith(ScenePrefabDocument.FileExtension, StringComparison.OrdinalIgnoreCase))
@@ -1589,6 +1623,19 @@ public partial class MainWorkspace
             {
                 if (_userCharacterLibrary?.Remove(record.LocalPath) == true)
                     _assetBrowserPanel?.Refresh();
+                break;
+            }
+            case MarketplaceCategory.Prop:
+            {
+                if (_userPropLibrary?.Remove(record.LocalPath) == true)
+                    _assetBrowserPanel?.Refresh();
+                break;
+            }
+            case MarketplaceCategory.Theme:
+            {
+                var themeFile = Path.Combine(AppPaths.GetUserThemesDirectory(), Path.GetFileName(record.LocalPath));
+                if (File.Exists(themeFile))
+                    File.Delete(themeFile);
                 break;
             }
             case MarketplaceCategory.Animation:

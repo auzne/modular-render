@@ -186,6 +186,129 @@ public sealed class MarketplaceTests : IDisposable
         Assert.Equal(MarketplaceItemState.NotInstalled, client.Search().Single().State);
     }
 
+    [Fact]
+    public async Task CatalogClient_GroupsAuthorsComputesCategoryCountsAndValidatesExpandedFormats()
+    {
+        var feedDir = Path.Combine(_tempRoot, "multi_author_feed");
+        Directory.CreateDirectory(feedDir);
+
+        var shaderPath = Path.Combine(feedDir, "rim.gdshader");
+        File.WriteAllText(shaderPath, "shader_type spatial;\nvoid fragment() {}\n");
+        var shaderSha = MarketplaceArchiveValidator.ComputeFileSha256(shaderPath);
+
+        var lutPath = Path.Combine(feedDir, "warm.cube");
+        File.WriteAllText(lutPath, "LUT_1D_SIZE 2\n0 0 0\n1 1 1\n");
+        var lutSha = MarketplaceArchiveValidator.ComputeFileSha256(lutPath);
+
+        var prefabPath = Path.Combine(feedDir, "chair.mrprefab.json");
+        File.WriteAllText(prefabPath, "{\"prefab_id\":\"chair\",\"name\":\"Chair\"}");
+        var prefabSha = MarketplaceArchiveValidator.ComputeFileSha256(prefabPath);
+
+        var indexPath = Path.Combine(feedDir, "index.json");
+        var doc = new
+        {
+            schema_version = 1,
+            feed_id = "multi_feed",
+            name = "Multi Author Feed",
+            updated_utc = "2026-12-23T12:00:00Z",
+            authors = new[]
+            {
+                new { author = "alice", display_name = "Alice Studio", bio = "Shaders & LUTs", item_count = 2 },
+                new { author = "bob", display_name = "Bob Props", bio = "Furniture", item_count = 1 }
+            },
+            items = new object[]
+            {
+                new
+                {
+                    id = "alice/shaders/rim",
+                    author = "alice",
+                    category = "shader",
+                    name = "Rim Glow Shader",
+                    version = "1.0.0",
+                    format = "gdshader",
+                    download_url = "rim.gdshader",
+                    sha256 = shaderSha,
+                    size_bytes = new FileInfo(shaderPath).Length
+                },
+                new
+                {
+                    id = "alice/luts/warm",
+                    author = "alice",
+                    category = "lut",
+                    name = "Warm Cinema LUT",
+                    version = "1.0.0",
+                    format = "cube",
+                    download_url = "warm.cube",
+                    sha256 = lutSha,
+                    size_bytes = new FileInfo(lutPath).Length
+                },
+                new
+                {
+                    id = "bob/props/chair",
+                    author = "bob",
+                    category = "prop",
+                    subcategory = "furniture",
+                    name = "Studio Chair",
+                    version = "1.0.0",
+                    format = "mrprefab.json",
+                    download_url = "chair.mrprefab.json",
+                    sha256 = prefabSha,
+                    size_bytes = new FileInfo(prefabPath).Length
+                }
+            }
+        };
+        File.WriteAllText(indexPath, JsonSerializer.Serialize(doc, new JsonSerializerOptions { WriteIndented = true }));
+
+        var feedStore = new MarketplaceFeedStore(Path.Combine(_tempRoot, "feeds_multi.json"));
+        feedStore.SetEnabled(MarketplaceFeedConfig.OfficialFeedId, false);
+        Assert.True(feedStore.TryAddCustomFeed("Multi", new Uri(indexPath).AbsoluteUri, out _, out _));
+
+        using var client = new MarketplaceCatalogClient(
+            feedStore,
+            new MarketplaceInstalledStore(Path.Combine(_tempRoot, "installed_multi.json")),
+            Path.Combine(_tempRoot, "cache_multi"),
+            Path.Combine(_tempRoot, "assets_multi"));
+
+        await client.RefreshAllEnabledFeedsAsync();
+
+        // Author grouping & Orange author-only filter
+        var allAuthors = client.GetAuthors();
+        Assert.Equal(2, allAuthors.Count);
+        Assert.Equal("Alice Studio", allAuthors[0].DisplayName);
+        Assert.Equal(2, allAuthors[0].ItemCount);
+        Assert.Equal("Bob Props", allAuthors[1].DisplayName);
+        Assert.Equal(1, allAuthors[1].ItemCount);
+
+        var filteredAuthors = client.GetAuthors(authorNameFilter: "bob");
+        Assert.Single(filteredAuthors);
+        Assert.Equal("bob", filteredAuthors[0].Author);
+
+        // Per-author category counts (Green bar)
+        var aliceCounts = client.GetCategoryCounts(new MarketplaceSearchQuery { Author = "alice" });
+        Assert.Equal(2, aliceCounts.Count);
+        Assert.Equal(1, aliceCounts[MarketplaceCategory.Shader]);
+        Assert.Equal(1, aliceCounts[MarketplaceCategory.Lut]);
+        Assert.False(aliceCounts.ContainsKey(MarketplaceCategory.Prop));
+
+        // Author-filtered search vs Global search across all authors
+        var bobItems = client.Search(new MarketplaceSearchQuery { Author = "bob" });
+        Assert.Single(bobItems);
+        Assert.Equal(MarketplaceCategory.Prop, bobItems[0].Category);
+        Assert.Equal("furniture", bobItems[0].Item.Subcategory);
+
+        var globalChair = client.Search(new MarketplaceSearchQuery { Text = "furniture" });
+        Assert.Single(globalChair);
+        Assert.Equal("bob/props/chair", globalChair[0].Item.Id);
+
+        // Install a shader and verify installed count updates per author
+        var shaderEntry = client.Search(new MarketplaceSearchQuery { Category = MarketplaceCategory.Shader }).Single();
+        var installRes = await client.DownloadAndInstallAsync(shaderEntry);
+        Assert.True(installRes.Success, installRes.ErrorMessage);
+
+        var updatedAlice = client.GetAuthors(authorNameFilter: "alice").Single();
+        Assert.Equal(1, updatedAlice.InstalledCount);
+    }
+
     private static void CreateValidMrpack(string outputPath, string packId, string name, string version)
     {
         if (File.Exists(outputPath))

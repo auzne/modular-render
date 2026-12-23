@@ -3,11 +3,11 @@
 ## Current Stage
 **Phase 7 Complete (`v1.9.0`)**:
 - **`[Unreleased]`**:
-  - **Community Pack Marketplace / Repository**: Pure-C# multi-feed client (`ModularRender.Core/Marketplace/` — `MarketplaceFeedStore`, `MarketplaceInstalledStore`, `MarketplaceArchiveValidator`, `MarketplaceCatalogClient`) with opt-in refresh (zero startup network calls), SHA-256 verification, SemVer update tracking, `CommunityMarketplaceDialog`, **Settings → Community** (`AppSettingsOverlay.Community`), Asset Browser + Command Palette entry points, `en`/`pt-BR` parity, `MarketplaceTests`, plus companion `modular-render-community` repo scaffolding (PR validator, auto-retarget to `user/<username>`, sharded `index.json` workflows, and GitHub Ruleset JSON templates).
-- For all released versions (`v0.1.0`–`v1.8.2`), see [`CHANGELOG.md`](../CHANGELOG.md).
+  - **Community Marketplace UX & Expanded Categories**: Larger `CommunityMarketplaceDialog` (`1240×780`) with dedicated author-only search + vertical sidebar (**All Authors**, **Installed**, **Updates Available**, per-author groups), global all-user search bar, dynamic horizontal category filter pills (hiding 0-count tabs), double-click install/update, 11 supported asset categories (`pack`, `model`, `prop`, `animation`, `scene`, `prefab`, `shader`, `lut`, `theme`, `skybox`, `audio`), backward-compatible `authors[]`/`categories{}`/`subcategory`/`shard_url` index summaries, and reorganized `auzne` catalog on `modular-render-community` (`pack: 2`, `prefab: 13`, `prop: 7`, `scene: 1`).
+- For all released versions (`v0.1.0`–`v1.9.0`), see [`CHANGELOG.md`](../CHANGELOG.md).
 
 ## Active Focus / Next Up
-- Community Pack Marketplace core, `modular-render-community` live GitHub pipeline (PR #1 → `user/auzne` → PR #2 → `master/index.json`), and starter asset migration out of `modular-render` are complete! Ready to test the live feed in the app or cut `v1.9.0` via `./tools/bump_version.py minor`.
+- Marketplace UX overhaul and 11-category expansion are complete across both repositories; ready to test interactively in Modular Render or cut `v1.10.0` / `v1.9.1` via `./tools/bump_version.py`.
 
 ## Working Notes & Non-Obvious Constraints
 - **Build & Test**: `dotnet build ModularRender.sln` builds `ModularRender.Core`, `ModularRender.Core.Tests`, and `ModularRender.App` cleanly (0 warnings/errors). `dotnet test` enforces 100% `en.json` ↔ `pt-BR.json` localization key & format-placeholder parity (`LocalizationCatalogTests`) and bans `Loc.FormatFallback`.

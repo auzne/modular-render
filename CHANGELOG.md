@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Community Marketplace UX Overhaul & Expanded Asset Categories (`MarketplaceModels`, `MarketplaceArchiveValidator`, `MarketplaceCatalogClient`, `CommunityMarketplaceDialog`, `MainWorkspace.AssetLibraries`, `en.json`, `pt-BR.json`, `MarketplaceTests`)**:
+  - Expanded supported community asset categories from 4 to 11 (`pack`, `model`, `prop`, `animation`, `scene`, `prefab`, `shader`, `lut`, `theme`, `skybox`, `audio`) with client-side magic-byte/extension validation, automatic library registration (`UserPropLibrary`, `UserScenePrefabLibrary`, `UserThemeLibrary`), and backward-compatible `authors[]`, `categories{}`, `subcategory`, and `shard_url` index summaries.
+  - Redesigned `CommunityMarketplaceDialog` (`1240×780`, min `940×580`) with a dedicated left author-only search bar above a vertical sidebar grouping **All Authors**, **Installed**, **Updates Available**, and individual creators, a top-right global search bar searching across all authors, dynamic horizontal category filter pills hiding 0-count categories, and double-click to install/update/open items.
+  - Expanded `modular-render-community` validation/indexing for all 11 directories + optional `profile.json` and reorganized `auzne`'s prefabs (`prefabs/`) and studio furniture props (`props/`).
+
 ## [1.9.0] - 2026-12-22
 
 ### Added
