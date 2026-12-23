@@ -459,6 +459,114 @@ public sealed class MarketplaceCatalogClient : IDisposable
         return true;
     }
 
+    /// <summary>
+    /// Recursively resolves missing dependencies for <paramref name="target"/> across all loaded
+    /// enabled feeds (cycle-safe, ordered prerequisites-first).
+    /// </summary>
+    public MarketplaceDependencyPlan ResolveDependencies(MarketplaceCatalogEntry target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+
+        var allEntries = Search();
+        var lookup = new Dictionary<string, MarketplaceCatalogEntry>(StringComparer.OrdinalIgnoreCase);
+        // Prefer same-feed items first when multiple feeds share an ID.
+        foreach (var e in allEntries)
+        {
+            if (string.Equals(e.Feed.Id, target.Feed.Id, StringComparison.OrdinalIgnoreCase))
+                lookup.TryAdd(e.Item.Id, e);
+        }
+        foreach (var e in allEntries)
+            lookup.TryAdd(e.Item.Id, e);
+
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { target.Item.Id };
+        var missingOrdered = new List<MarketplaceCatalogEntry>();
+        var unresolved = new List<string>();
+        var unresolvedSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void Visit(MarketplaceCatalogEntry current)
+        {
+            if (current.Item.Dependencies is null || current.Item.Dependencies.Count == 0)
+                return;
+
+            foreach (var rawDepId in current.Item.Dependencies)
+            {
+                if (string.IsNullOrWhiteSpace(rawDepId))
+                    continue;
+                var depId = rawDepId.Trim();
+                if (!visited.Add(depId))
+                    continue;
+
+                if (!lookup.TryGetValue(depId, out var depEntry))
+                {
+                    if (unresolvedSeen.Add(depId))
+                        unresolved.Add(depId);
+                    continue;
+                }
+
+                // Recurse first so transitive prerequisites are installed before dependents.
+                Visit(depEntry);
+
+                if (depEntry.State != MarketplaceItemState.Installed)
+                    missingOrdered.Add(depEntry);
+            }
+        }
+
+        Visit(target);
+
+        long totalMissingBytes = 0;
+        foreach (var dep in missingOrdered)
+            totalMissingBytes += Math.Max(0L, dep.Item.SizeBytes);
+
+        return new MarketplaceDependencyPlan
+        {
+            TargetEntry = target,
+            MissingDependencies = missingOrdered,
+            UnresolvedDependencyIds = unresolved,
+            TotalMissingBytes = totalMissingBytes
+        };
+    }
+
+    /// <summary>
+    /// Downloads, SHA-256 verifies, and installs a sequence of items in order (e.g. dependencies then target).
+    /// Stops on the first failure and returns all records that succeeded prior to failure.
+    /// </summary>
+    public async Task<MarketplaceBatchInstallResult> DownloadAndInstallBatchAsync(
+        IReadOnlyList<MarketplaceCatalogEntry> entries,
+        IProgress<(int Index, int Total, string Name, double ItemProgress)>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        var installed = new List<InstalledMarketplaceItemRecord>(entries.Count);
+
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var entry = entries[i];
+            var idx = i;
+            var itemProgress = new Progress<double>(pct =>
+                progress?.Report((idx, entries.Count, entry.Item.Name, pct)));
+
+            var res = await DownloadAndInstallAsync(entry, itemProgress, cancellationToken).ConfigureAwait(false);
+            if (!res.Success || res.Record is null)
+            {
+                return new MarketplaceBatchInstallResult
+                {
+                    Success = false,
+                    InstalledRecords = installed,
+                    FailedItemName = entry.Item.Name,
+                    ErrorMessage = res.ErrorMessage ?? "Install failed."
+                };
+            }
+
+            installed.Add(res.Record);
+        }
+
+        return new MarketplaceBatchInstallResult
+        {
+            Success = true,
+            InstalledRecords = installed
+        };
+    }
+
     public static bool TryResolveAssetUri(Uri feedIndexUri, string rawAssetUrl, out Uri? resolvedUri)
     {
         resolvedUri = null;

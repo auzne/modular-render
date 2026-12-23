@@ -61,6 +61,7 @@
       "cat_timeline_clips": "Timeline Clips & Tints",
       "cat_graph": "Scene Flow Graph",
       "cat_map": "Compatibility Map",
+      "cat_marketplace": "Community Marketplace",
       "hex_tooltip": "Enter #RRGGBB or #RRGGBBAA hex color",
       "reset_token_tooltip": "Reset this token to the base preset color",
       "copy_name_format": "{0} (Custom)",
@@ -2561,7 +2562,21 @@
       "status_installed": "Installed '{0}' (v{1}) after SHA-256 verification.",
       "status_uninstalled": "Uninstalled '{0}'.",
       "workspace_installed_status": "Installed community asset '{0}' (v{1}).",
-      "workspace_uninstalled_status": "Removed community asset '{0}'."
+      "workspace_uninstalled_status": "Removed community asset '{0}'.",
+      "deps_badge": "{0} dep(s)",
+      "deps_dialog_title": "Missing Dependencies",
+      "deps_warning_header": "'{0}' depends on other community item(s) that are not installed yet:",
+      "deps_unresolved_warning": "Not found in enabled feeds: {0}",
+      "deps_install_only_btn": "Install Selected Only",
+      "deps_install_only_named": "Install Only '{0}'",
+      "deps_install_all_btn": "Install All",
+      "deps_install_all_summary": "Install All ({0} items, {1})",
+      "deps_status_installed": "Installed",
+      "deps_status_missing": "Missing",
+      "deps_status_unresolved": "Not in feeds",
+      "detail_dependencies": "Dependencies: {0}",
+      "status_downloading_batch": "Downloading ({0}/{1}): '{2}'...",
+      "status_installed_batch": "Installed {0} item(s) including '{1}'."
     }
   }
 }

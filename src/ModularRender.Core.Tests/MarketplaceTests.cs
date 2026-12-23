@@ -309,6 +309,110 @@ public sealed class MarketplaceTests : IDisposable
         Assert.Equal(1, updatedAlice.InstalledCount);
     }
 
+    [Fact]
+    public async Task CatalogClient_ResolvesTransitiveDependenciesHandlesCyclesAndBatchInstalls()
+    {
+        var feedDir = Path.Combine(_tempRoot, "deps_feed");
+        Directory.CreateDirectory(feedDir);
+
+        var packA = Path.Combine(feedDir, "base.mrpack");
+        CreateValidMrpack(packA, "base_pack", "Base Pack", "1.0.0");
+        var shaA = MarketplaceArchiveValidator.ComputeFileSha256(packA);
+
+        var packB = Path.Combine(feedDir, "addon.mrpack");
+        CreateValidMrpack(packB, "addon_pack", "Addon Pack", "1.0.0");
+        var shaB = MarketplaceArchiveValidator.ComputeFileSha256(packB);
+
+        var prefabPath = Path.Combine(feedDir, "scene.mrprefab.json");
+        File.WriteAllText(prefabPath, "{\"prefab_id\":\"s\",\"name\":\"Demo Prefab\"}");
+        var shaPrefab = MarketplaceArchiveValidator.ComputeFileSha256(prefabPath);
+
+        var indexPath = Path.Combine(feedDir, "index.json");
+        var doc = new
+        {
+            schema_version = 1,
+            feed_id = "deps_test",
+            name = "Deps Feed",
+            items = new object[]
+            {
+                new
+                {
+                    id = "alice/packs/base",
+                    author = "alice",
+                    category = "pack",
+                    name = "Base Pack",
+                    version = "1.0.0",
+                    format = "mrpack",
+                    dependencies = new[] { "alice/packs/addon" }, // intentional cycle with addon -> base
+                    download_url = "base.mrpack",
+                    sha256 = shaA,
+                    size_bytes = new FileInfo(packA).Length
+                },
+                new
+                {
+                    id = "alice/packs/addon",
+                    author = "alice",
+                    category = "pack",
+                    name = "Addon Pack",
+                    version = "1.0.0",
+                    format = "mrpack",
+                    dependencies = new[] { "alice/packs/base" },
+                    download_url = "addon.mrpack",
+                    sha256 = shaB,
+                    size_bytes = new FileInfo(packB).Length
+                },
+                new
+                {
+                    id = "alice/prefabs/demo",
+                    author = "alice",
+                    category = "prefab",
+                    name = "Demo Prefab",
+                    version = "1.0.0",
+                    format = "mrprefab.json",
+                    dependencies = new[] { "alice/packs/addon", "unknown/packs/missing" },
+                    download_url = "scene.mrprefab.json",
+                    sha256 = shaPrefab,
+                    size_bytes = new FileInfo(prefabPath).Length
+                }
+            }
+        };
+        File.WriteAllText(indexPath, JsonSerializer.Serialize(doc, new JsonSerializerOptions { WriteIndented = true }));
+
+        var feedStore = new MarketplaceFeedStore(Path.Combine(_tempRoot, "feeds_deps.json"));
+        feedStore.SetEnabled(MarketplaceFeedConfig.OfficialFeedId, false);
+        Assert.True(feedStore.TryAddCustomFeed("Deps", new Uri(indexPath).AbsoluteUri, out _, out _));
+
+        using var client = new MarketplaceCatalogClient(
+            feedStore,
+            new MarketplaceInstalledStore(Path.Combine(_tempRoot, "installed_deps.json")),
+            Path.Combine(_tempRoot, "cache_deps"),
+            Path.Combine(_tempRoot, "assets_deps"));
+
+        await client.RefreshAllEnabledFeedsAsync();
+
+        var demoEntry = client.Search(new MarketplaceSearchQuery { Category = MarketplaceCategory.Prefab }).Single();
+        var plan = client.ResolveDependencies(demoEntry);
+
+        Assert.True(plan.HasWarnings);
+        Assert.Equal(2, plan.MissingDependencies.Count);
+        // Base is a prerequisite of Addon, so Base comes first.
+        Assert.Equal("alice/packs/base", plan.MissingDependencies[0].Item.Id);
+        Assert.Equal("alice/packs/addon", plan.MissingDependencies[1].Item.Id);
+        Assert.Single(plan.UnresolvedDependencyIds);
+        Assert.Equal("unknown/packs/missing", plan.UnresolvedDependencyIds[0]);
+
+        // Batch install prerequisites + target
+        var batch = plan.MissingDependencies.Append(demoEntry).ToList();
+        var batchRes = await client.DownloadAndInstallBatchAsync(batch);
+        Assert.True(batchRes.Success, batchRes.ErrorMessage);
+        Assert.Equal(3, batchRes.InstalledRecords.Count);
+
+        // Once base & addon are installed, MissingDependencies is empty (only unresolved remains).
+        var afterPlan = client.ResolveDependencies(client.Search(new MarketplaceSearchQuery { Category = MarketplaceCategory.Prefab }).Single());
+        Assert.Empty(afterPlan.MissingDependencies);
+        Assert.Single(afterPlan.UnresolvedDependencyIds);
+    }
+
     private static void CreateValidMrpack(string outputPath, string packId, string name, string version)
     {
         if (File.Exists(outputPath))

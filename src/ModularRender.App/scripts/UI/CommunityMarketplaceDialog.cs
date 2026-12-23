@@ -16,9 +16,9 @@ namespace ModularRender.App.UI;
 /// - Left (Orange + Red): Author-only search bar above vertical sidebar with pinned scopes
 ///   (All Authors, Installed, Updates Available) and per-author groups.
 /// - Right Top (Global Search + Green): Global search across all users, Feed selector,
-///   Refresh/Manage Feeds, and dynamic horizontal category filter tabs.
-/// - Right Main (Blue + Details): Scrollable asset list with double-click install/update
-///   paired with the selected item's detail &amp; action pane.
+///   Refresh/Manage Feeds, and theme-colored horizontal category filter tabs.
+/// - Right Main (Blue + Details): Scrollable color-coded asset cards with double-click
+///   install/update (with dependency warning dialog) paired with the detail &amp; action pane.
 /// </summary>
 public sealed partial class CommunityMarketplaceDialog : Window
 {
@@ -64,8 +64,10 @@ public sealed partial class CommunityMarketplaceDialog : Window
     // Right main: Asset list (Blue) + Details pane
     private readonly Label _resultsCountLabel;
     private readonly VBoxContainer _listBox;
+    private readonly Dictionary<string, PanelContainer> _itemCardMap = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly Label _detailTitleLabel;
+    private readonly Label _detailCategoryLabel;
     private readonly Label _detailMetaLabel;
     private readonly Label _detailDescLabel;
     private readonly Label _detailExtraLabel;
@@ -74,6 +76,15 @@ public sealed partial class CommunityMarketplaceDialog : Window
     private readonly Button _installOrUpdateBtn;
     private readonly Button _openSceneBtn;
     private readonly Button _uninstallBtn;
+
+    // Dependency warning dialog
+    private readonly Window _depsDialog;
+    private readonly Label _depsHeaderLabel;
+    private readonly VBoxContainer _depsListBox;
+    private readonly Label _depsUnresolvedLabel;
+    private readonly Button _depsInstallOnlyBtn;
+    private readonly Button _depsInstallAllBtn;
+    private MarketplaceDependencyPlan? _pendingDepPlan;
 
     private readonly List<string?> _feedFilterIds = [];
     private SidebarScope _activeScope = SidebarScope.AllAuthors;
@@ -313,7 +324,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill
         };
-        detailVBox.AddThemeConstantOverride("separation", 8);
+        detailVBox.AddThemeConstantOverride("separation", 6);
         detailMargin.AddChild(detailVBox);
 
         _detailTitleLabel = new Label
@@ -323,6 +334,14 @@ public sealed partial class CommunityMarketplaceDialog : Window
         };
         _detailTitleLabel.AddThemeFontSizeOverride("font_size", 16);
         detailVBox.AddChild(_detailTitleLabel);
+
+        _detailCategoryLabel = new Label
+        {
+            Text = string.Empty,
+            Visible = false
+        };
+        _detailCategoryLabel.AddThemeFontSizeOverride("font_size", 12);
+        detailVBox.AddChild(_detailCategoryLabel);
 
         _detailMetaLabel = new Label
         {
@@ -396,7 +415,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
         _installOrUpdateBtn.Pressed += () =>
         {
             if (_selectedEntry is not null)
-                TriggerInstallEntry(_selectedEntry);
+                RequestInstallWithDependencyCheck(_selectedEntry);
         };
         actionRow.AddChild(_installOrUpdateBtn);
 
@@ -420,6 +439,126 @@ public sealed partial class CommunityMarketplaceDialog : Window
         _uninstallBtn.Pressed += UninstallSelected;
         actionRow.AddChild(_uninstallBtn);
 
+        // --- Dependency Warning Dialog ---
+        _depsDialog = new Window
+        {
+            Title = Loc.T("marketplace.deps_dialog_title"),
+            Size = new Vector2I(540, 380),
+            MinSize = new Vector2I(440, 280),
+            Exclusive = true,
+            Transient = true,
+            Visible = false
+        };
+        _depsDialog.CloseRequested += () =>
+        {
+            _pendingDepPlan = null;
+            _depsDialog.Hide();
+        };
+        AddChild(_depsDialog);
+
+        var depsPanel = new PanelContainer();
+        depsPanel.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        _depsDialog.AddChild(depsPanel);
+
+        var depsMargin = new MarginContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
+        };
+        depsMargin.AddThemeConstantOverride("margin_left", 14);
+        depsMargin.AddThemeConstantOverride("margin_right", 14);
+        depsMargin.AddThemeConstantOverride("margin_top", 12);
+        depsMargin.AddThemeConstantOverride("margin_bottom", 12);
+        depsPanel.AddChild(depsMargin);
+
+        var depsVBox = new VBoxContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
+        };
+        depsVBox.AddThemeConstantOverride("separation", 10);
+        depsMargin.AddChild(depsVBox);
+
+        _depsHeaderLabel = new Label
+        {
+            Text = string.Empty,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart
+        };
+        depsVBox.AddChild(_depsHeaderLabel);
+
+        var depsScroll = new ScrollContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+        };
+        depsVBox.AddChild(depsScroll);
+
+        _depsListBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _depsListBox.AddThemeConstantOverride("separation", 6);
+        depsScroll.AddChild(_depsListBox);
+
+        _depsUnresolvedLabel = new Label
+        {
+            Text = string.Empty,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            ThemeTypeVariation = WorkspaceThemeVariations.WarningLabel,
+            Visible = false
+        };
+        _depsUnresolvedLabel.AddThemeFontSizeOverride("font_size", 12);
+        depsVBox.AddChild(_depsUnresolvedLabel);
+
+        var depsBtnRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        depsBtnRow.AddThemeConstantOverride("separation", 8);
+        depsVBox.AddChild(depsBtnRow);
+
+        var depsCancelBtn = new Button { Text = Loc.T("common.cancel") };
+        depsCancelBtn.Pressed += () =>
+        {
+            _pendingDepPlan = null;
+            _depsDialog.Hide();
+        };
+        depsBtnRow.AddChild(depsCancelBtn);
+
+        depsBtnRow.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
+
+        _depsInstallOnlyBtn = new Button { Text = Loc.T("marketplace.deps_install_only_btn") };
+        _depsInstallOnlyBtn.Pressed += () =>
+        {
+            var plan = _pendingDepPlan;
+            _pendingDepPlan = null;
+            _depsDialog.Hide();
+            if (plan is not null)
+                TriggerInstallBatch([plan.TargetEntry]);
+        };
+        depsBtnRow.AddChild(_depsInstallOnlyBtn);
+
+        _depsInstallAllBtn = new Button
+        {
+            Text = Loc.T("marketplace.deps_install_all_btn"),
+            ThemeTypeVariation = WorkspaceThemeVariations.AccentButton
+        };
+        _depsInstallAllBtn.Pressed += () =>
+        {
+            var plan = _pendingDepPlan;
+            _pendingDepPlan = null;
+            _depsDialog.Hide();
+            if (plan is not null)
+            {
+                var batch = new List<MarketplaceCatalogEntry>(plan.MissingDependencies.Count + 1);
+                batch.AddRange(plan.MissingDependencies);
+                batch.Add(plan.TargetEntry);
+                TriggerInstallBatch(batch);
+            }
+        };
+        depsBtnRow.AddChild(_depsInstallAllBtn);
+
+        WorkspaceThemeManager.ThemeChanged += _ =>
+        {
+            if (Visible)
+                RefreshViewFromLocalState();
+        };
+
         RebuildFeedFilterOptions();
     }
 
@@ -441,6 +580,26 @@ public sealed partial class CommunityMarketplaceDialog : Window
         RebuildFeedFilterOptions();
         if (Visible)
             TriggerRefreshFeeds();
+    }
+
+    private static Color GetCategoryColor(MarketplaceCategory category)
+    {
+        var p = WorkspaceThemeManager.CurrentPalette;
+        return category switch
+        {
+            MarketplaceCategory.Pack => p.MarketplacePack,
+            MarketplaceCategory.Model => p.MarketplaceModel,
+            MarketplaceCategory.Prop => p.MarketplaceProp,
+            MarketplaceCategory.Animation => p.MarketplaceAnimation,
+            MarketplaceCategory.Scene => p.MarketplaceScene,
+            MarketplaceCategory.Prefab => p.MarketplacePrefab,
+            MarketplaceCategory.Shader => p.MarketplaceShader,
+            MarketplaceCategory.Lut => p.MarketplaceLut,
+            MarketplaceCategory.Theme => p.MarketplaceTheme,
+            MarketplaceCategory.Skybox => p.MarketplaceSkybox,
+            MarketplaceCategory.Audio => p.MarketplaceAudio,
+            _ => p.AccentPrimary
+        };
     }
 
     private string? GetSelectedFeedId() =>
@@ -541,7 +700,6 @@ public sealed partial class CommunityMarketplaceDialog : Window
         var installedCount = allFeedItems.Count(e => e.Installed is not null);
         var updatesCount = allFeedItems.Count(e => e.State == MarketplaceItemState.UpdateAvailable);
 
-        // Pinned scopes at the top of the Red vertical sidebar
         AddScopeButton(
             Loc.Format("marketplace.scope_all_authors", totalCount),
             isSelected: _activeScope == SidebarScope.AllAuthors && !IsGlobalSearchActive(),
@@ -559,7 +717,6 @@ public sealed partial class CommunityMarketplaceDialog : Window
 
         _authorListBox.AddChild(new HSeparator());
 
-        // Authors filtered ONLY by the Orange author search bar
         var authors = _client.GetAuthors(feedId, _authorSearchEdit.Text);
         if (authors.Count == 0)
         {
@@ -618,7 +775,6 @@ public sealed partial class CommunityMarketplaceDialog : Window
         _activeScope = scope;
         _selectedAuthor = author;
 
-        // Selecting a specific author clears global search so that author's catalog is shown immediately.
         if (scope == SidebarScope.Author && !string.IsNullOrEmpty(_globalSearchEdit.Text))
             _globalSearchEdit.Text = string.Empty;
 
@@ -637,7 +793,6 @@ public sealed partial class CommunityMarketplaceDialog : Window
         var counts = _client.GetCategoryCounts(baseQuery);
         var totalForScope = counts.Values.Sum();
 
-        // If previously selected category has 0 items in the newly chosen author/scope, reset to All.
         if (_selectedCategory is MarketplaceCategory activeCat &&
             (!counts.TryGetValue(activeCat, out var activeCount) || activeCount == 0))
         {
@@ -648,13 +803,12 @@ public sealed partial class CommunityMarketplaceDialog : Window
             $"{Loc.T("marketplace.cat_all")} ({totalForScope})",
             category: null);
 
-        // Hide 0-count categories so the Green bar stays clean and focused.
         foreach (var cat in CategoryDisplayOrder)
         {
             if (!counts.TryGetValue(cat, out var count) || count <= 0)
                 continue;
 
-            AddCategoryPill($"{FormatCategoryPlural(cat)} ({count})", cat);
+            AddCategoryPill($"● {FormatCategoryPlural(cat)} ({count})", cat);
         }
     }
 
@@ -666,6 +820,16 @@ public sealed partial class CommunityMarketplaceDialog : Window
             ToggleMode = true,
             ButtonPressed = _selectedCategory == category
         };
+
+        if (category is MarketplaceCategory cat)
+        {
+            var catColor = GetCategoryColor(cat);
+            btn.AddThemeColorOverride("font_color", catColor);
+            btn.AddThemeColorOverride("font_hover_color", catColor);
+            btn.AddThemeColorOverride("font_pressed_color", catColor);
+            btn.AddThemeColorOverride("font_focus_color", catColor);
+        }
+
         btn.Pressed += () =>
         {
             _selectedCategory = category;
@@ -746,6 +910,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
         _currentEntries = _client.Search(query);
         _resultsCountLabel.Text = BuildResultsHeaderText(_currentEntries.Count);
 
+        _itemCardMap.Clear();
         foreach (var child in _listBox.GetChildren())
         {
             _listBox.RemoveChild(child);
@@ -768,8 +933,9 @@ public sealed partial class CommunityMarketplaceDialog : Window
         {
             foreach (var entry in _currentEntries)
             {
-                var card = BuildItemRow(entry);
+                var card = BuildItemCard(entry);
                 _listBox.AddChild(card);
+                _itemCardMap[MakeEntryKey(entry)] = card;
 
                 if (prevSelectedId is not null &&
                     string.Equals(entry.Item.Id, prevSelectedId, StringComparison.OrdinalIgnoreCase) &&
@@ -782,6 +948,8 @@ public sealed partial class CommunityMarketplaceDialog : Window
 
         SelectEntry(restoredSelection ?? _currentEntries.FirstOrDefault());
     }
+
+    private static string MakeEntryKey(MarketplaceCatalogEntry entry) => $"{entry.Feed.Id}::{entry.Item.Id}";
 
     private string BuildResultsHeaderText(int count)
     {
@@ -800,14 +968,10 @@ public sealed partial class CommunityMarketplaceDialog : Window
         return $"{Loc.Format("marketplace.results_scope_header", scopeLabel, count)} • {hint}";
     }
 
-    private Button BuildItemRow(MarketplaceCatalogEntry entry)
+    private PanelContainer BuildItemCard(MarketplaceCatalogEntry entry)
     {
-        var stateTag = entry.State switch
-        {
-            MarketplaceItemState.Installed => $" [{Loc.T("marketplace.badge_installed")}]",
-            MarketplaceItemState.UpdateAvailable => $" [{Loc.T("marketplace.badge_update")}]",
-            _ => string.Empty
-        };
+        var palette = WorkspaceThemeManager.CurrentPalette;
+        var catColor = GetCategoryColor(entry.Category);
 
         var licenseText = string.IsNullOrWhiteSpace(entry.Item.License)
             ? Loc.T("marketplace.license_unspecified")
@@ -829,26 +993,154 @@ public sealed partial class CommunityMarketplaceDialog : Window
             _ => Loc.T("marketplace.badge_installed")
         };
 
-        var btn = new Button
+        var card = new PanelContainer
         {
-            Alignment = HorizontalAlignment.Left,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            ClipText = false,
-            TooltipText = tooltip,
-            Text = $"{entry.Item.Name}{stateTag}\n{catLabel}{subTag} • v{entry.Item.Version} • {entry.Item.Author} • {licenseText} • {sizeText}"
+            ThemeTypeVariation = WorkspaceThemeVariations.CardPanel,
+            MouseFilter = Control.MouseFilterEnum.Stop,
+            MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+            TooltipText = tooltip
         };
 
-        btn.Pressed += () => SelectEntry(entry);
-        btn.GuiInput += @event =>
+        var innerMargin = new MarginContainer
         {
-            if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, DoubleClick: true })
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+        innerMargin.AddThemeConstantOverride("margin_left", 8);
+        innerMargin.AddThemeConstantOverride("margin_right", 8);
+        innerMargin.AddThemeConstantOverride("margin_top", 6);
+        innerMargin.AddThemeConstantOverride("margin_bottom", 6);
+        card.AddChild(innerMargin);
+
+        var vbox = new VBoxContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+        vbox.AddThemeConstantOverride("separation", 3);
+        innerMargin.AddChild(vbox);
+
+        // Row 1: Item Name + Optional Deps Badge + Install/Update Badge
+        var topRow = new HBoxContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+        topRow.AddThemeConstantOverride("separation", 6);
+        vbox.AddChild(topRow);
+
+        var titleLbl = new Label
+        {
+            Text = entry.Item.Name,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+        topRow.AddChild(titleLbl);
+
+        if (entry.Item.Dependencies is { Count: > 0 })
+        {
+            var depsLbl = new Label
+            {
+                Text = $"[{Loc.Format("marketplace.deps_badge", entry.Item.Dependencies.Count)}]",
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            depsLbl.AddThemeFontSizeOverride("font_size", 11);
+            WorkspaceThemeManager.SetLabelColor(depsLbl, palette.SeverityWarning);
+            topRow.AddChild(depsLbl);
+        }
+
+        if (entry.State is MarketplaceItemState.Installed or MarketplaceItemState.UpdateAvailable)
+        {
+            var badgeLbl = new Label
+            {
+                Text = entry.State == MarketplaceItemState.UpdateAvailable
+                    ? $"[{Loc.T("marketplace.badge_update")}]"
+                    : $"[{Loc.T("marketplace.badge_installed")}]",
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            badgeLbl.AddThemeFontSizeOverride("font_size", 11);
+            WorkspaceThemeManager.SetLabelColor(
+                badgeLbl,
+                entry.State == MarketplaceItemState.UpdateAvailable ? palette.SeverityInfo : palette.SeveritySuccess);
+            topRow.AddChild(badgeLbl);
+        }
+
+        // Row 2: Color-coded Category Name + Metadata
+        var metaRow = new HBoxContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+        metaRow.AddThemeConstantOverride("separation", 6);
+        vbox.AddChild(metaRow);
+
+        var catLbl = new Label
+        {
+            Text = $"{catLabel}{subTag}",
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+        catLbl.AddThemeFontSizeOverride("font_size", 12);
+        WorkspaceThemeManager.SetLabelColor(catLbl, catColor);
+        metaRow.AddChild(catLbl);
+
+        var metaLbl = new Label
+        {
+            Text = $"• v{entry.Item.Version} • {entry.Item.Author} • {licenseText} • {sizeText}",
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel,
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+        metaLbl.AddThemeFontSizeOverride("font_size", 12);
+        metaRow.AddChild(metaLbl);
+
+        card.GuiInput += @event =>
+        {
+            if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } mb)
             {
                 SelectEntry(entry);
-                HandleItemDoubleClicked(entry);
-                btn.AcceptEvent();
+                if (mb.DoubleClick)
+                    HandleItemDoubleClicked(entry);
+                card.AcceptEvent();
             }
         };
-        return btn;
+
+        return card;
+    }
+
+    private void ApplyCardSelectionVisuals()
+    {
+        var palette = WorkspaceThemeManager.CurrentPalette;
+        var selectedKey = _selectedEntry is not null ? MakeEntryKey(_selectedEntry) : null;
+
+        foreach (var (key, card) in _itemCardMap)
+        {
+            if (string.Equals(key, selectedKey, StringComparison.OrdinalIgnoreCase))
+            {
+                var style = new StyleBoxFlat
+                {
+                    BgColor = palette.SelectionFill,
+                    BorderColor = palette.SelectionBorder,
+                    BorderWidthLeft = 1,
+                    BorderWidthTop = 1,
+                    BorderWidthRight = 1,
+                    BorderWidthBottom = 1,
+                    CornerRadiusTopLeft = 6,
+                    CornerRadiusTopRight = 6,
+                    CornerRadiusBottomLeft = 6,
+                    CornerRadiusBottomRight = 6
+                };
+                card.AddThemeStyleboxOverride("panel", style);
+            }
+            else
+            {
+                card.RemoveThemeStyleboxOverride("panel");
+            }
+        }
     }
 
     private void HandleItemDoubleClicked(MarketplaceCatalogEntry entry)
@@ -858,7 +1150,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
 
         if (entry.State is MarketplaceItemState.NotInstalled or MarketplaceItemState.UpdateAvailable)
         {
-            TriggerInstallEntry(entry);
+            RequestInstallWithDependencyCheck(entry);
         }
         else if (entry.Category == MarketplaceCategory.Scene &&
                  entry.Installed is InstalledMarketplaceItemRecord rec &&
@@ -872,10 +1164,12 @@ public sealed partial class CommunityMarketplaceDialog : Window
     {
         _selectedEntry = entry;
         _actionStatusLabel.Visible = false;
+        ApplyCardSelectionVisuals();
 
         if (entry is null)
         {
             _detailTitleLabel.Text = Loc.T("marketplace.select_item_hint");
+            _detailCategoryLabel.Visible = false;
             _detailMetaLabel.Text = string.Empty;
             _detailDescLabel.Text = string.Empty;
             _detailExtraLabel.Text = string.Empty;
@@ -896,6 +1190,10 @@ public sealed partial class CommunityMarketplaceDialog : Window
             catDisplay = $"{catDisplay} / {item.Subcategory.Replace('_', ' ')}";
 
         _detailTitleLabel.Text = item.Name;
+        _detailCategoryLabel.Text = $"● {catDisplay}";
+        _detailCategoryLabel.Visible = true;
+        WorkspaceThemeManager.SetLabelColor(_detailCategoryLabel, GetCategoryColor(entry.Category));
+
         _detailMetaLabel.Text = Loc.Format(
             "marketplace.detail_meta",
             catDisplay,
@@ -916,6 +1214,25 @@ public sealed partial class CommunityMarketplaceDialog : Window
 
         if (entry.Installed is not null)
             extraLines.Add(Loc.Format("marketplace.detail_installed_version", entry.Installed.InstalledVersion));
+
+        if (item.Dependencies is { Count: > 0 })
+        {
+            var depPlan = _client.ResolveDependencies(entry);
+            var missingIds = new HashSet<string>(depPlan.MissingDependencies.Select(d => d.Item.Id), StringComparer.OrdinalIgnoreCase);
+            var unresolvedIds = new HashSet<string>(depPlan.UnresolvedDependencyIds, StringComparer.OrdinalIgnoreCase);
+
+            var depParts = new List<string>(item.Dependencies.Count);
+            foreach (var depId in item.Dependencies)
+            {
+                var status = unresolvedIds.Contains(depId)
+                    ? Loc.T("marketplace.deps_status_unresolved")
+                    : missingIds.Contains(depId)
+                        ? Loc.T("marketplace.deps_status_missing")
+                        : Loc.T("marketplace.deps_status_installed");
+                depParts.Add($"{depId} ({status})");
+            }
+            extraLines.Add(Loc.Format("marketplace.detail_dependencies", string.Join(", ", depParts)));
+        }
 
         if (item.Tags is { Count: > 0 })
             extraLines.Add(Loc.Format("marketplace.detail_tags", string.Join(", ", item.Tags)));
@@ -943,46 +1260,139 @@ public sealed partial class CommunityMarketplaceDialog : Window
         _openSceneBtn.Disabled = _isBusy;
     }
 
-    private void TriggerInstallEntry(MarketplaceCatalogEntry targetEntry)
+    private void RequestInstallWithDependencyCheck(MarketplaceCatalogEntry targetEntry)
     {
         if (_isBusy)
+            return;
+
+        var plan = _client.ResolveDependencies(targetEntry);
+        if (!plan.HasWarnings)
+        {
+            TriggerInstallBatch([targetEntry]);
+            return;
+        }
+
+        ShowDependencyWarningDialog(plan);
+    }
+
+    private void ShowDependencyWarningDialog(MarketplaceDependencyPlan plan)
+    {
+        _pendingDepPlan = plan;
+        _depsHeaderLabel.Text = Loc.Format("marketplace.deps_warning_header", plan.TargetEntry.Item.Name);
+
+        foreach (var child in _depsListBox.GetChildren())
+        {
+            _depsListBox.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        foreach (var dep in plan.MissingDependencies)
+        {
+            var row = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            row.AddThemeConstantOverride("separation", 6);
+            _depsListBox.AddChild(row);
+
+            var catLbl = new Label { Text = $"[{FormatCategorySingular(dep.Category)}]" };
+            catLbl.AddThemeFontSizeOverride("font_size", 12);
+            WorkspaceThemeManager.SetLabelColor(catLbl, GetCategoryColor(dep.Category));
+            row.AddChild(catLbl);
+
+            var infoLbl = new Label
+            {
+                Text = $"{dep.Item.Name} (v{dep.Item.Version} • {dep.Item.Author} • {MarketplaceVersionHelper.FormatBytes(dep.Item.SizeBytes)})",
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                ClipText = true,
+                TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+            };
+            infoLbl.AddThemeFontSizeOverride("font_size", 12);
+            row.AddChild(infoLbl);
+        }
+
+        if (plan.UnresolvedDependencyIds.Count > 0)
+        {
+            _depsUnresolvedLabel.Text = Loc.Format(
+                "marketplace.deps_unresolved_warning",
+                string.Join(", ", plan.UnresolvedDependencyIds));
+            _depsUnresolvedLabel.Visible = true;
+        }
+        else
+        {
+            _depsUnresolvedLabel.Visible = false;
+        }
+
+        _depsInstallOnlyBtn.Text = Loc.Format("marketplace.deps_install_only_named", plan.TargetEntry.Item.Name);
+        var totalCount = plan.MissingDependencies.Count + 1;
+        var totalBytes = plan.TotalMissingBytes + Math.Max(0L, plan.TargetEntry.Item.SizeBytes);
+        _depsInstallAllBtn.Text = Loc.Format(
+            "marketplace.deps_install_all_summary",
+            totalCount,
+            MarketplaceVersionHelper.FormatBytes(totalBytes));
+        _depsInstallAllBtn.Visible = plan.MissingDependencies.Count > 0;
+
+        _depsDialog.PopupCentered();
+        _depsDialog.GrabFocus();
+    }
+
+    private void TriggerInstallBatch(IReadOnlyList<MarketplaceCatalogEntry> batch)
+    {
+        if (_isBusy || batch.Count == 0)
             return;
 
         SetBusy(true);
         _downloadProgress.Visible = true;
         _downloadProgress.Value = 0;
-        SetActionStatus(Loc.Format("marketplace.status_downloading", targetEntry.Item.Name), isError: false);
+        SetActionStatus(Loc.Format("marketplace.status_downloading", batch[0].Item.Name), isError: false);
 
         CancelActiveOperation();
         _activeCts = new CancellationTokenSource();
         var token = _activeCts.Token;
 
-        var progress = new Progress<double>(pct =>
+        var progress = new Progress<(int Index, int Total, string Name, double ItemProgress)>(p =>
         {
-            Callable.From(() => _downloadProgress.Value = Math.Clamp(pct * 100.0, 0.0, 100.0)).CallDeferred();
+            Callable.From(() =>
+            {
+                var overall = (p.Index + Math.Clamp(p.ItemProgress, 0.0, 1.0)) / Math.Max(1, p.Total);
+                _downloadProgress.Value = Math.Clamp(overall * 100.0, 0.0, 100.0);
+                if (p.Total > 1)
+                    SetActionStatus(Loc.Format("marketplace.status_downloading_batch", p.Index + 1, p.Total, p.Name), isError: false);
+            }).CallDeferred();
         });
 
         _ = Task.Run(async () =>
         {
-            var result = await _client.DownloadAndInstallAsync(targetEntry, progress, token).ConfigureAwait(false);
-            Callable.From(() => OnInstallCompleted(targetEntry, result)).CallDeferred();
+            var result = await _client.DownloadAndInstallBatchAsync(batch, progress, token).ConfigureAwait(false);
+            Callable.From(() => OnBatchInstallCompleted(batch, result)).CallDeferred();
         });
     }
 
-    private void OnInstallCompleted(MarketplaceCatalogEntry entry, MarketplaceInstallResult result)
+    private void OnBatchInstallCompleted(IReadOnlyList<MarketplaceCatalogEntry> batch, MarketplaceBatchInstallResult result)
     {
         SetBusy(false);
         _downloadProgress.Visible = false;
 
-        if (!result.Success || result.Record is null)
+        foreach (var rec in result.InstalledRecords)
+            ItemInstalled?.Invoke(rec);
+
+        RefreshViewFromLocalState();
+
+        if (!result.Success)
         {
-            SetActionStatus(Loc.Format("marketplace.status_install_failed", result.ErrorMessage ?? "Unknown error"), isError: true);
+            SetActionStatus(
+                Loc.Format("marketplace.status_install_failed", $"{result.FailedItemName}: {result.ErrorMessage ?? "Unknown error"}"),
+                isError: true);
             return;
         }
 
-        ItemInstalled?.Invoke(result.Record);
-        RefreshViewFromLocalState();
-        SetActionStatus(Loc.Format("marketplace.status_installed", entry.Item.Name, entry.Item.Version), isError: false);
+        if (batch.Count == 1)
+        {
+            SetActionStatus(Loc.Format("marketplace.status_installed", batch[0].Item.Name, batch[0].Item.Version), isError: false);
+        }
+        else
+        {
+            SetActionStatus(
+                Loc.Format("marketplace.status_installed_batch", batch.Count, batch[^1].Item.Name),
+                isError: false);
+        }
     }
 
     private void UninstallSelected()

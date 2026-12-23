@@ -199,6 +199,9 @@ public sealed record MarketplaceItem
     [JsonPropertyName("body_types")]
     public IReadOnlyList<string> BodyTypes { get; init; } = [];
 
+    [JsonPropertyName("dependencies")]
+    public IReadOnlyList<string> Dependencies { get; init; } = [];
+
     [JsonPropertyName("download_url")]
     public required string DownloadUrl { get; init; }
 
@@ -345,6 +348,39 @@ public sealed record MarketplaceSearchQuery
     public MarketplaceCategory? Category { get; init; }
     public string? FeedId { get; init; }
     public MarketplaceItemState? StateFilter { get; init; }
+}
+
+/// <summary>
+/// Resolved dependency plan for installing a marketplace item.
+/// </summary>
+public sealed record MarketplaceDependencyPlan
+{
+    public required MarketplaceCatalogEntry TargetEntry { get; init; }
+
+    /// <summary>
+    /// Missing or outdated dependencies ordered so prerequisites are installed first.
+    /// </summary>
+    public IReadOnlyList<MarketplaceCatalogEntry> MissingDependencies { get; init; } = [];
+
+    /// <summary>
+    /// Declared dependency IDs that could not be found in any enabled feed.
+    /// </summary>
+    public IReadOnlyList<string> UnresolvedDependencyIds { get; init; } = [];
+
+    public long TotalMissingBytes { get; init; }
+
+    public bool HasWarnings => MissingDependencies.Count > 0 || UnresolvedDependencyIds.Count > 0;
+}
+
+/// <summary>
+/// Result of downloading, verifying, and installing a batch of marketplace items (e.g. dependencies + target).
+/// </summary>
+public sealed record MarketplaceBatchInstallResult
+{
+    public bool Success { get; init; }
+    public IReadOnlyList<InstalledMarketplaceItemRecord> InstalledRecords { get; init; } = [];
+    public string? FailedItemName { get; init; }
+    public string? ErrorMessage { get; init; }
 }
 
 /// <summary>

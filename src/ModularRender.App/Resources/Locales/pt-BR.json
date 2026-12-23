@@ -61,6 +61,7 @@
       "cat_timeline_clips": "Clipes e Tons da Timeline",
       "cat_graph": "Grafo de Fluxo de Cena",
       "cat_map": "Mapa de Compatibilidade",
+      "cat_marketplace": "Marketplace da Comunidade",
       "hex_tooltip": "Digite a cor hexadecimal #RRGGBB ou #RRGGBBAA",
       "reset_token_tooltip": "Redefinir este token para a cor da predefinição base",
       "copy_name_format": "{0} (Personalizado)",
@@ -2561,7 +2562,21 @@
       "status_installed": "'{0}' (v{1}) instalado após verificação SHA-256.",
       "status_uninstalled": "'{0}' desinstalado.",
       "workspace_installed_status": "Recurso da comunidade '{0}' (v{1}) instalado.",
-      "workspace_uninstalled_status": "Recurso da comunidade '{0}' removido."
+      "workspace_uninstalled_status": "Recurso da comunidade '{0}' removido.",
+      "deps_badge": "{0} dep.",
+      "deps_dialog_title": "Dependências Ausentes",
+      "deps_warning_header": "'{0}' depende de outros itens da comunidade que ainda não estão instalados:",
+      "deps_unresolved_warning": "Não encontrados nos feeds ativos: {0}",
+      "deps_install_only_btn": "Instalar Apenas Selecionado",
+      "deps_install_only_named": "Instalar Apenas '{0}'",
+      "deps_install_all_btn": "Instalar Tudo",
+      "deps_install_all_summary": "Instalar Tudo ({0} itens, {1})",
+      "deps_status_installed": "Instalado",
+      "deps_status_missing": "Ausente",
+      "deps_status_unresolved": "Fora dos feeds",
+      "detail_dependencies": "Dependências: {0}",
+      "status_downloading_batch": "Baixando ({0}/{1}): '{2}'...",
+      "status_installed_batch": "{0} item(ns) instalado(s), incluindo '{1}'."
     }
   }
 }

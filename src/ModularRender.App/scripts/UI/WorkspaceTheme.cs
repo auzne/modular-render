@@ -192,6 +192,19 @@ public sealed record WorkspaceThemePalette
     public required Color MapEdgeWarning { get; init; }
     public required Color MapEdgeRoute { get; init; }
 
+    // Community Marketplace Asset Category Colors
+    public required Color MarketplacePack { get; init; }
+    public required Color MarketplaceModel { get; init; }
+    public required Color MarketplaceProp { get; init; }
+    public required Color MarketplaceAnimation { get; init; }
+    public required Color MarketplaceScene { get; init; }
+    public required Color MarketplacePrefab { get; init; }
+    public required Color MarketplaceShader { get; init; }
+    public required Color MarketplaceLut { get; init; }
+    public required Color MarketplaceTheme { get; init; }
+    public required Color MarketplaceSkybox { get; init; }
+    public required Color MarketplaceAudio { get; init; }
+
     public static Color ToGodotColor(ThemeRgbaColor c) => new(c.R, c.G, c.B, c.A);
     public static ThemeRgbaColor ToCoreColor(Color c) => new(c.R, c.G, c.B, c.A);
 
@@ -341,7 +354,19 @@ public sealed record WorkspaceThemePalette
             MapEdgeParent = ToGodotColor(p.MapEdgeParent),
             MapEdgeDirect = ToGodotColor(p.MapEdgeDirect),
             MapEdgeWarning = ToGodotColor(p.MapEdgeWarning),
-            MapEdgeRoute = ToGodotColor(p.MapEdgeRoute)
+            MapEdgeRoute = ToGodotColor(p.MapEdgeRoute),
+
+            MarketplacePack = ToGodotColor(p.MarketplacePack),
+            MarketplaceModel = ToGodotColor(p.MarketplaceModel),
+            MarketplaceProp = ToGodotColor(p.MarketplaceProp),
+            MarketplaceAnimation = ToGodotColor(p.MarketplaceAnimation),
+            MarketplaceScene = ToGodotColor(p.MarketplaceScene),
+            MarketplacePrefab = ToGodotColor(p.MarketplacePrefab),
+            MarketplaceShader = ToGodotColor(p.MarketplaceShader),
+            MarketplaceLut = ToGodotColor(p.MarketplaceLut),
+            MarketplaceTheme = ToGodotColor(p.MarketplaceTheme),
+            MarketplaceSkybox = ToGodotColor(p.MarketplaceSkybox),
+            MarketplaceAudio = ToGodotColor(p.MarketplaceAudio)
         };
     }
 
@@ -488,7 +513,19 @@ public sealed record WorkspaceThemePalette
             MapEdgeParent = ToCoreColor(MapEdgeParent),
             MapEdgeDirect = ToCoreColor(MapEdgeDirect),
             MapEdgeWarning = ToCoreColor(MapEdgeWarning),
-            MapEdgeRoute = ToCoreColor(MapEdgeRoute)
+            MapEdgeRoute = ToCoreColor(MapEdgeRoute),
+
+            MarketplacePack = ToCoreColor(MarketplacePack),
+            MarketplaceModel = ToCoreColor(MarketplaceModel),
+            MarketplaceProp = ToCoreColor(MarketplaceProp),
+            MarketplaceAnimation = ToCoreColor(MarketplaceAnimation),
+            MarketplaceScene = ToCoreColor(MarketplaceScene),
+            MarketplacePrefab = ToCoreColor(MarketplacePrefab),
+            MarketplaceShader = ToCoreColor(MarketplaceShader),
+            MarketplaceLut = ToCoreColor(MarketplaceLut),
+            MarketplaceTheme = ToCoreColor(MarketplaceTheme),
+            MarketplaceSkybox = ToCoreColor(MarketplaceSkybox),
+            MarketplaceAudio = ToCoreColor(MarketplaceAudio)
         }
     };
 }

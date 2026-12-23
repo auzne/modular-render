@@ -3,7 +3,7 @@
 ## Current Stage
 **Phase 7 Complete (`v1.9.0`)**:
 - **`[Unreleased]`**:
-  - **Community Marketplace UX & Expanded Categories**: Larger `CommunityMarketplaceDialog` (`1240×780`) with dedicated author-only search + vertical sidebar (**All Authors**, **Installed**, **Updates Available**, per-author groups), global all-user search bar, dynamic horizontal category filter pills (hiding 0-count tabs), double-click install/update, 11 supported asset categories (`pack`, `model`, `prop`, `animation`, `scene`, `prefab`, `shader`, `lut`, `theme`, `skybox`, `audio`), backward-compatible `authors[]`/`categories{}`/`subcategory`/`shard_url` index summaries, and reorganized `auzne` catalog on `modular-render-community` (`pack: 2`, `prefab: 13`, `prop: 7`, `scene: 1`).
+  - **Community Marketplace UX, Dependencies & Category Colors**: Larger `CommunityMarketplaceDialog` (`1240×780`) with dedicated author-only search + vertical sidebar (**All Authors**, **Installed**, **Updates Available**, per-author groups), global all-user search bar, theme-colored horizontal category pills (11 categories with 11 theme tokens integrated into Dark/Light/High Contrast & Theme Editor), color-coded asset cards with double-click install/update, optional dependency resolution (explicit + auto-inferred pack dependencies in `modular-render-community` with an in-app warning dialog to install selected item only or all dependencies), and reorganized `auzne` catalog on `modular-render-community` (`pack: 2`, `prefab: 13`, `prop: 7`, `scene: 1`, 5 items with auto-inferred dependencies).
 - For all released versions (`v0.1.0`–`v1.9.0`), see [`CHANGELOG.md`](../CHANGELOG.md).
 
 ## Active Focus / Next Up

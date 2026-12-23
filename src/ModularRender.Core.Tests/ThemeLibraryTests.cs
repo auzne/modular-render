@@ -54,9 +54,9 @@ public sealed class ThemeLibraryTests
     }
 
     [Fact]
-    public void TokenCatalog_CoversAll116TokensAndRoundTripsDiffsCleanly()
+    public void TokenCatalog_CoversAll127TokensAndRoundTripsDiffsCleanly()
     {
-        Assert.Equal(116, WorkspaceThemeTokenCatalog.All.Count);
+        Assert.Equal(127, WorkspaceThemeTokenCatalog.All.Count);
         Assert.True(WorkspaceThemeTokenCatalog.CoreTokens.Count >= 18);
 
         // Lookup supports PascalCase, case-insensitive, and snake_case aliases

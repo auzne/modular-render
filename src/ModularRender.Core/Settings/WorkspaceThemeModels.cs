@@ -157,7 +157,8 @@ public enum ThemeTokenCategory
     TimelineChrome = 5,
     TimelineClips = 6,
     SceneFlowGraph = 7,
-    CompatibilityMap = 8
+    CompatibilityMap = 8,
+    Marketplace = 9
 }
 
 /// <summary>
@@ -308,6 +309,19 @@ public sealed record WorkspaceThemePaletteData
     public required ThemeRgbaColor MapEdgeDirect { get; init; }
     public required ThemeRgbaColor MapEdgeWarning { get; init; }
     public required ThemeRgbaColor MapEdgeRoute { get; init; }
+
+    // Community Marketplace Asset Category Colors (optional defaults for v1.x *.mrtheme.json compatibility)
+    public ThemeRgbaColor MarketplacePack { get; init; } = ThemeRgbaColor.FromHex("#9B8CFF");
+    public ThemeRgbaColor MarketplaceModel { get; init; } = ThemeRgbaColor.FromHex("#5EC2FF");
+    public ThemeRgbaColor MarketplaceProp { get; init; } = ThemeRgbaColor.FromHex("#7DD3FC");
+    public ThemeRgbaColor MarketplaceAnimation { get; init; } = ThemeRgbaColor.FromHex("#5AD69D");
+    public ThemeRgbaColor MarketplaceScene { get; init; } = ThemeRgbaColor.FromHex("#F5B951");
+    public ThemeRgbaColor MarketplacePrefab { get; init; } = ThemeRgbaColor.FromHex("#56D4C8");
+    public ThemeRgbaColor MarketplaceShader { get; init; } = ThemeRgbaColor.FromHex("#E580FF");
+    public ThemeRgbaColor MarketplaceLut { get; init; } = ThemeRgbaColor.FromHex("#FF9671");
+    public ThemeRgbaColor MarketplaceTheme { get; init; } = ThemeRgbaColor.FromHex("#F472B6");
+    public ThemeRgbaColor MarketplaceSkybox { get; init; } = ThemeRgbaColor.FromHex("#93A8FF");
+    public ThemeRgbaColor MarketplaceAudio { get; init; } = ThemeRgbaColor.FromHex("#A3E635");
 }
 
 /// <summary>
@@ -605,7 +619,20 @@ public static class WorkspaceThemeTokenCatalog
         Token("MapEdgeParent", "Map Edge Parent", ThemeTokenCategory.CompatibilityMap, false, p => p.MapEdgeParent, (p, c) => p with { MapEdgeParent = c }),
         Token("MapEdgeDirect", "Map Edge Direct", ThemeTokenCategory.CompatibilityMap, false, p => p.MapEdgeDirect, (p, c) => p with { MapEdgeDirect = c }),
         Token("MapEdgeWarning", "Map Edge Warning", ThemeTokenCategory.CompatibilityMap, false, p => p.MapEdgeWarning, (p, c) => p with { MapEdgeWarning = c }),
-        Token("MapEdgeRoute", "Map Edge Route", ThemeTokenCategory.CompatibilityMap, false, p => p.MapEdgeRoute, (p, c) => p with { MapEdgeRoute = c })
+        Token("MapEdgeRoute", "Map Edge Route", ThemeTokenCategory.CompatibilityMap, false, p => p.MapEdgeRoute, (p, c) => p with { MapEdgeRoute = c }),
+
+        // Community Marketplace Category Colors
+        Token("MarketplacePack", "Marketplace: Pack", ThemeTokenCategory.Marketplace, false, p => p.MarketplacePack, (p, c) => p with { MarketplacePack = c }),
+        Token("MarketplaceModel", "Marketplace: Model", ThemeTokenCategory.Marketplace, false, p => p.MarketplaceModel, (p, c) => p with { MarketplaceModel = c }),
+        Token("MarketplaceProp", "Marketplace: Prop", ThemeTokenCategory.Marketplace, false, p => p.MarketplaceProp, (p, c) => p with { MarketplaceProp = c }),
+        Token("MarketplaceAnimation", "Marketplace: Animation", ThemeTokenCategory.Marketplace, false, p => p.MarketplaceAnimation, (p, c) => p with { MarketplaceAnimation = c }),
+        Token("MarketplaceScene", "Marketplace: Scene", ThemeTokenCategory.Marketplace, false, p => p.MarketplaceScene, (p, c) => p with { MarketplaceScene = c }),
+        Token("MarketplacePrefab", "Marketplace: Prefab", ThemeTokenCategory.Marketplace, false, p => p.MarketplacePrefab, (p, c) => p with { MarketplacePrefab = c }),
+        Token("MarketplaceShader", "Marketplace: Shader", ThemeTokenCategory.Marketplace, false, p => p.MarketplaceShader, (p, c) => p with { MarketplaceShader = c }),
+        Token("MarketplaceLut", "Marketplace: LUT", ThemeTokenCategory.Marketplace, false, p => p.MarketplaceLut, (p, c) => p with { MarketplaceLut = c }),
+        Token("MarketplaceTheme", "Marketplace: Theme", ThemeTokenCategory.Marketplace, false, p => p.MarketplaceTheme, (p, c) => p with { MarketplaceTheme = c }),
+        Token("MarketplaceSkybox", "Marketplace: Skybox", ThemeTokenCategory.Marketplace, false, p => p.MarketplaceSkybox, (p, c) => p with { MarketplaceSkybox = c }),
+        Token("MarketplaceAudio", "Marketplace: Audio", ThemeTokenCategory.Marketplace, false, p => p.MarketplaceAudio, (p, c) => p with { MarketplaceAudio = c })
     ];
 }
 
@@ -760,7 +787,19 @@ public static class BuiltInWorkspaceThemes
             MapEdgeParent = new(0.36f, 0.62f, 0.86f, 0.50f),
             MapEdgeDirect = new(0.36f, 0.86f, 0.70f, 0.90f),
             MapEdgeWarning = new(0.93f, 0.64f, 0.26f, 0.82f),
-            MapEdgeRoute = new(0.98f, 0.82f, 0.30f, 0.98f)
+            MapEdgeRoute = new(0.98f, 0.82f, 0.30f, 0.98f),
+
+            MarketplacePack = ThemeRgbaColor.FromHex("#9B8CFF"),
+            MarketplaceModel = ThemeRgbaColor.FromHex("#5EC2FF"),
+            MarketplaceProp = ThemeRgbaColor.FromHex("#7DD3FC"),
+            MarketplaceAnimation = ThemeRgbaColor.FromHex("#5AD69D"),
+            MarketplaceScene = ThemeRgbaColor.FromHex("#F5B951"),
+            MarketplacePrefab = ThemeRgbaColor.FromHex("#56D4C8"),
+            MarketplaceShader = ThemeRgbaColor.FromHex("#E580FF"),
+            MarketplaceLut = ThemeRgbaColor.FromHex("#FF9671"),
+            MarketplaceTheme = ThemeRgbaColor.FromHex("#F472B6"),
+            MarketplaceSkybox = ThemeRgbaColor.FromHex("#93A8FF"),
+            MarketplaceAudio = ThemeRgbaColor.FromHex("#A3E635")
         }
     };
 
@@ -906,7 +945,19 @@ public static class BuiltInWorkspaceThemes
             MapEdgeParent = new(0.18f, 0.48f, 0.82f, 0.64f),
             MapEdgeDirect = new(0.12f, 0.58f, 0.40f, 0.92f),
             MapEdgeWarning = new(0.80f, 0.45f, 0.08f, 0.88f),
-            MapEdgeRoute = new(0.86f, 0.54f, 0.04f, 0.98f)
+            MapEdgeRoute = new(0.86f, 0.54f, 0.04f, 0.98f),
+
+            MarketplacePack = ThemeRgbaColor.FromHex("#5B46D9"),
+            MarketplaceModel = ThemeRgbaColor.FromHex("#0B6FB8"),
+            MarketplaceProp = ThemeRgbaColor.FromHex("#0284C7"),
+            MarketplaceAnimation = ThemeRgbaColor.FromHex("#0E7A4D"),
+            MarketplaceScene = ThemeRgbaColor.FromHex("#9A6300"),
+            MarketplacePrefab = ThemeRgbaColor.FromHex("#0F766E"),
+            MarketplaceShader = ThemeRgbaColor.FromHex("#9333EA"),
+            MarketplaceLut = ThemeRgbaColor.FromHex("#C2410C"),
+            MarketplaceTheme = ThemeRgbaColor.FromHex("#BE185D"),
+            MarketplaceSkybox = ThemeRgbaColor.FromHex("#3B5BDB"),
+            MarketplaceAudio = ThemeRgbaColor.FromHex("#4D7C0F")
         }
     };
 
@@ -1069,7 +1120,20 @@ public static class BuiltInWorkspaceThemes
             MapEdgeParent = ThemeRgbaColor.FromHex("#5CC2FF"),
             MapEdgeDirect = ThemeRgbaColor.FromHex("#5CE68A"),
             MapEdgeWarning = ThemeRgbaColor.FromHex("#FFD43B"),
-            MapEdgeRoute = ThemeRgbaColor.FromHex("#FFE047")
+            MapEdgeRoute = ThemeRgbaColor.FromHex("#FFE047"),
+
+            // Community Marketplace (WCAG AAA contrast on obsidian surfaces)
+            MarketplacePack = ThemeRgbaColor.FromHex("#B8ACFF"),
+            MarketplaceModel = ThemeRgbaColor.FromHex("#7AD2FF"),
+            MarketplaceProp = ThemeRgbaColor.FromHex("#A5F3FC"),
+            MarketplaceAnimation = ThemeRgbaColor.FromHex("#7AF0B8"),
+            MarketplaceScene = ThemeRgbaColor.FromHex("#FFD166"),
+            MarketplacePrefab = ThemeRgbaColor.FromHex("#7CF5E8"),
+            MarketplaceShader = ThemeRgbaColor.FromHex("#F0A3FF"),
+            MarketplaceLut = ThemeRgbaColor.FromHex("#FFB090"),
+            MarketplaceTheme = ThemeRgbaColor.FromHex("#FF99CC"),
+            MarketplaceSkybox = ThemeRgbaColor.FromHex("#B4C5FF"),
+            MarketplaceAudio = ThemeRgbaColor.FromHex("#C4FF5C")
         }
     };
 

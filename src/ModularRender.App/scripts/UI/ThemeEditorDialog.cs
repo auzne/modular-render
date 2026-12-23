@@ -505,6 +505,7 @@ public sealed partial class ThemeEditorDialog : Window
         ThemeTokenCategory.TimelineClips => Loc.T("theme_editor.cat_timeline_clips"),
         ThemeTokenCategory.SceneFlowGraph => Loc.T("theme_editor.cat_graph"),
         ThemeTokenCategory.CompatibilityMap => Loc.T("theme_editor.cat_map"),
+        ThemeTokenCategory.Marketplace => Loc.T("theme_editor.cat_marketplace"),
         _ => category.ToString()
     };
 
