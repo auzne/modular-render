@@ -161,7 +161,7 @@ public partial class MainWorkspace
         _userPackLibrary = new UserPackLibrary(ResolveConfigFilePath("imported_packs.json"));
         foreach (var rememberedPack in _userPackLibrary.Entries)
         {
-            if (_builtinPackIds.Contains(rememberedPack.PackId) || !File.Exists(rememberedPack.FilePath))
+            if (!rememberedPack.Enabled || _builtinPackIds.Contains(rememberedPack.PackId) || !File.Exists(rememberedPack.FilePath))
                 continue;
 
             var importedPackResult = AnimationPackLoader.LoadFromArchive(rememberedPack.FilePath, verifyReferencedFiles: true);
@@ -488,6 +488,7 @@ public partial class MainWorkspace
         _assetBrowserPanel.RenameImportedPackRequested += PromptRenameImportedPack;
         _assetBrowserPanel.LocateImportedPackRequested += PromptLocateImportedPack;
         _assetBrowserPanel.RemoveImportedPackRequested += RemoveImportedPackFromLibrary;
+        _assetBrowserPanel.SetImportedPackEnabledRequested += SetImportedPackEnabled;
         _assetBrowserPanel.TrimImportedMotionRequested += PromptTrimImportedMotion;
         _assetBrowserPanel.RenameImportedMotionRequested += PromptRenameImportedMotion;
         _assetBrowserPanel.LocateImportedMotionRequested += PromptLocateImportedMotion;
@@ -969,7 +970,10 @@ public partial class MainWorkspace
                 AppPaths.GetMarketplaceCacheDirectory(),
                 AppPaths.GetCommunityAssetsDirectory());
 
-            _communityMarketplaceDialog = new CommunityMarketplaceDialog(_marketplaceClient);
+            _communityMarketplaceDialog = new CommunityMarketplaceDialog(_marketplaceClient)
+            {
+                IncludeNsfwProvider = () => _appSettingsStore?.Current.ShowNsfwCommunityContent ?? false
+            };
             _communityMarketplaceDialog.ItemInstalled += OnMarketplaceItemInstalled;
             _communityMarketplaceDialog.ItemUninstalled += OnMarketplaceItemUninstalled;
             _communityMarketplaceDialog.OpenSceneRequested += OnMarketplaceOpenSceneRequested;
@@ -1827,6 +1831,7 @@ public partial class MainWorkspace
         if (_sceneViewport is not null)
             _sceneViewport.Msaa3D = targetMsaa;
         _assetBrowserPanel?.SetPreviewMsaa(targetMsaa);
+        _communityMarketplaceDialog?.NotifySettingsChanged();
 
         if (!_isHeadless)
         {

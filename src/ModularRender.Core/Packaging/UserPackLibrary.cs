@@ -18,6 +18,7 @@ public sealed record ImportedPackRecord
     public string? Version { get; init; }
     public int AnimationCount { get; init; }
     public int CharacterCount { get; init; }
+    public bool Enabled { get; init; } = true;
     public DateTime ImportedUtc { get; init; }
 }
 
@@ -84,6 +85,7 @@ public sealed class UserPackLibrary
             Version = string.IsNullOrWhiteSpace(version) ? null : version.Trim(),
             AnimationCount = Math.Max(0, animationCount),
             CharacterCount = Math.Max(0, characterCount),
+            Enabled = true,
             ImportedUtc = DateTime.UtcNow
         };
 
@@ -109,6 +111,22 @@ public sealed class UserPackLibrary
             return false;
 
         _entries[idx] = _entries[idx] with { DisplayName = cleanName };
+        Save();
+        return true;
+    }
+
+    public bool SetEnabled(string idOrPackId, bool enabled)
+    {
+        if (string.IsNullOrWhiteSpace(idOrPackId))
+            return false;
+
+        var idx = _entries.FindIndex(e =>
+            string.Equals(e.Id, idOrPackId, StringComparison.Ordinal) ||
+            string.Equals(e.PackId, idOrPackId, StringComparison.Ordinal));
+        if (idx < 0 || _entries[idx].Enabled == enabled)
+            return false;
+
+        _entries[idx] = _entries[idx] with { Enabled = enabled };
         Save();
         return true;
     }

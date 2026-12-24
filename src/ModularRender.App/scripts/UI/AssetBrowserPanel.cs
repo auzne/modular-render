@@ -297,6 +297,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
     public event Action<ImportedPackRecord>? RenameImportedPackRequested;
     public event Action<ImportedPackRecord>? LocateImportedPackRequested;
     public event Action<ImportedPackRecord>? RemoveImportedPackRequested;
+    public event Action<ImportedPackRecord, bool>? SetImportedPackEnabledRequested;
     public event Action<ImportedMotionRecord>? TrimImportedMotionRequested;
     public event Action<ImportedMotionRecord>? RenameImportedMotionRequested;
     public event Action<ImportedMotionRecord>? LocateImportedMotionRequested;
@@ -1273,13 +1274,13 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                     }
                 };
 
-                var removeBtn = new Button
+                var disableBtn = new Button
                 {
-                    Text = "x",
-                    TooltipText = Loc.T("browser.remove_pack_tooltip")
+                    Text = Loc.T("browser.disable_pack_btn"),
+                    TooltipText = Loc.T("browser.disable_pack_tooltip")
                 };
-                removeBtn.Pressed += () => RemoveImportedPackRequested?.Invoke(capturedRecord);
-                top.AddChild(removeBtn);
+                disableBtn.Pressed += () => SetImportedPackEnabledRequested?.Invoke(capturedRecord, false);
+                top.AddChild(disableBtn);
             }
 
             vbox.AddChild(new Label
@@ -1311,7 +1312,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             _listBox.AddChild(card);
         }
 
-        // Surface any remembered imported packs whose archive file is currently missing on disk.
+        // Surface disabled remembered packs (1-click re-enable) and missing-file packs.
         if (_userPacks is not null)
         {
             foreach (var record in _userPacks.Entries)
@@ -1326,6 +1327,9 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 }
 
                 var capturedRecord = record;
+                var fileExists = File.Exists(record.FilePath);
+                var isDisabled = !record.Enabled && fileExists;
+
                 var card = CreateCardShell();
                 card.GuiInput += @event =>
                 {
@@ -1344,29 +1348,42 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 var top = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
                 vbox.AddChild(top);
 
-                top.AddChild(new Label
+                if (isDisabled)
                 {
-                    Text = Loc.Format("browser.missing_label", record.DisplayName),
-                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                    ClipText = true,
-                    ThemeTypeVariation = WorkspaceThemeVariations.WarningLabel
-                });
+                    top.AddChild(new Label
+                    {
+                        Text = Loc.Format("browser.disabled_pack_label", record.DisplayName),
+                        SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                        ClipText = true,
+                        ThemeTypeVariation = WorkspaceThemeVariations.MutedLabel
+                    });
 
-                var locateBtn = new Button
+                    var enableBtn = new Button
+                    {
+                        Text = Loc.T("browser.enable_pack_btn"),
+                        TooltipText = Loc.T("browser.enable_pack_tooltip")
+                    };
+                    enableBtn.Pressed += () => SetImportedPackEnabledRequested?.Invoke(capturedRecord, true);
+                    top.AddChild(enableBtn);
+                }
+                else
                 {
-                    Text = Loc.T("browser.locate_btn"),
-                    TooltipText = Loc.T("browser.locate_pack_tooltip")
-                };
-                locateBtn.Pressed += () => LocateImportedPackRequested?.Invoke(capturedRecord);
-                top.AddChild(locateBtn);
+                    top.AddChild(new Label
+                    {
+                        Text = Loc.Format("browser.missing_label", record.DisplayName),
+                        SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                        ClipText = true,
+                        ThemeTypeVariation = WorkspaceThemeVariations.WarningLabel
+                    });
 
-                var removeBtn = new Button
-                {
-                    Text = "x",
-                    TooltipText = Loc.T("browser.forget_pack_tooltip")
-                };
-                removeBtn.Pressed += () => RemoveImportedPackRequested?.Invoke(capturedRecord);
-                top.AddChild(removeBtn);
+                    var locateBtn = new Button
+                    {
+                        Text = Loc.T("browser.locate_btn"),
+                        TooltipText = Loc.T("browser.locate_pack_tooltip")
+                    };
+                    locateBtn.Pressed += () => LocateImportedPackRequested?.Invoke(capturedRecord);
+                    top.AddChild(locateBtn);
+                }
 
                 vbox.AddChild(new Label
                 {
@@ -1599,17 +1616,6 @@ public sealed partial class AssetBrowserPanel : PanelContainer
                 top.AddChild(spawnBtn);
                 break;
             }
-        }
-
-        if (!prefab.IsBuiltIn)
-        {
-            var removeBtn = new Button
-            {
-                Text = "x",
-                TooltipText = Loc.T("browser.remove_prefab_tooltip")
-            };
-            removeBtn.Pressed += () => RemoveScenePrefabRequested?.Invoke(captured);
-            top.AddChild(removeBtn);
         }
 
         var metaParts = new List<string>();

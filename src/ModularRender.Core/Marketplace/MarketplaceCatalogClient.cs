@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -115,10 +117,23 @@ public sealed class MarketplaceCatalogClient : IDisposable
 
         try
         {
-            var json = await ReadTextFromUriAsync(uri, MaxIndexBytes, cancellationToken).ConfigureAwait(false);
-            var index = ParseIndex(json);
+            var cachedEtag = ReadCachedEtag(feed.Id);
+            var fetch = await ReadTextFromUriAsync(uri, MaxIndexBytes, cachedEtag, cancellationToken).ConfigureAwait(false);
+            if (fetch.NotModified && TryReadCachedIndex(feed.Id, out var cachedIndex) && cachedIndex is not null)
+            {
+                _loadedIndexes[feed.Id] = cachedIndex;
+                return new MarketplaceFeedRefreshResult
+                {
+                    Feed = feed,
+                    Success = true,
+                    FromCache = true,
+                    Index = cachedIndex
+                };
+            }
+
+            var index = ParseIndex(fetch.Content ?? string.Empty);
             _loadedIndexes[feed.Id] = index;
-            WriteCachedIndex(feed.Id, json);
+            WriteCachedIndex(feed.Id, fetch.Content ?? string.Empty, fetch.ETag);
 
             return new MarketplaceFeedRefreshResult
             {
@@ -178,6 +193,8 @@ public sealed class MarketplaceCatalogClient : IDisposable
             {
                 foreach (var file in Directory.GetFiles(_cacheDirectory, "*.json"))
                     File.Delete(file);
+                foreach (var file in Directory.GetFiles(_cacheDirectory, "*.etag"))
+                    File.Delete(file);
             }
         }
         catch (Exception)
@@ -216,6 +233,8 @@ public sealed class MarketplaceCatalogClient : IDisposable
             foreach (var item in index.Items)
             {
                 if (item is null || string.IsNullOrWhiteSpace(item.Id) || string.IsNullOrWhiteSpace(item.DownloadUrl))
+                    continue;
+                if (item.Nsfw && query?.IncludeNsfw != true)
                     continue;
                 if (!item.TryGetCategory(out var category))
                     continue;
@@ -260,9 +279,23 @@ public sealed class MarketplaceCatalogClient : IDisposable
             }
         }
 
+        var sortOrder = query?.SortOrder ?? MarketplaceSortOrder.NameAsc;
         results.Sort((a, b) =>
         {
-            var cmp = string.Compare(a.Item.Name, b.Item.Name, StringComparison.OrdinalIgnoreCase);
+            int cmp = sortOrder switch
+            {
+                MarketplaceSortOrder.RecentlyUpdated => string.Compare(
+                    b.Item.UpdatedUtc ?? string.Empty,
+                    a.Item.UpdatedUtc ?? string.Empty,
+                    StringComparison.Ordinal),
+                MarketplaceSortOrder.SmallestFirst => a.Item.SizeBytes.CompareTo(b.Item.SizeBytes),
+                MarketplaceSortOrder.LargestFirst => b.Item.SizeBytes.CompareTo(a.Item.SizeBytes),
+                _ => string.Compare(a.Item.Name, b.Item.Name, StringComparison.OrdinalIgnoreCase)
+            };
+            if (cmp != 0)
+                return cmp;
+
+            cmp = string.Compare(a.Item.Name, b.Item.Name, StringComparison.OrdinalIgnoreCase);
             return cmp != 0 ? cmp : string.Compare(a.Item.Id, b.Item.Id, StringComparison.OrdinalIgnoreCase);
         });
         return results;
@@ -272,9 +305,12 @@ public sealed class MarketplaceCatalogClient : IDisposable
     /// Groups all loaded items across enabled feeds by contributor author, enriching with
     /// optional <see cref="MarketplaceIndex.Authors"/> profile metadata and live install/update counts.
     /// </summary>
-    public IReadOnlyList<MarketplaceAuthorGroup> GetAuthors(string? feedId = null, string? authorNameFilter = null)
+    public IReadOnlyList<MarketplaceAuthorGroup> GetAuthors(
+        string? feedId = null,
+        string? authorNameFilter = null,
+        bool includeNsfw = false)
     {
-        var allEntries = Search(new MarketplaceSearchQuery { FeedId = feedId });
+        var allEntries = Search(new MarketplaceSearchQuery { FeedId = feedId, IncludeNsfw = includeNsfw });
 
         var profileLookup = new Dictionary<string, MarketplaceAuthorSummary>(StringComparer.OrdinalIgnoreCase);
         foreach (var feed in _feedStore.Feeds)
@@ -296,16 +332,18 @@ public sealed class MarketplaceCatalogClient : IDisposable
             }
         }
 
-        var grouped = new Dictionary<string, (string RawAuthor, int Total, int Installed, int Updates, Dictionary<MarketplaceCategory, int> Cats)>(
+        var grouped = new Dictionary<string, (string RawAuthor, int Total, int Nsfw, int Installed, int Updates, Dictionary<MarketplaceCategory, int> Cats)>(
             StringComparer.OrdinalIgnoreCase);
 
         foreach (var entry in allEntries)
         {
             var authorKey = string.IsNullOrWhiteSpace(entry.Item.Author) ? "unknown" : entry.Item.Author.Trim();
             if (!grouped.TryGetValue(authorKey, out var agg))
-                agg = (authorKey, 0, 0, 0, new Dictionary<MarketplaceCategory, int>());
+                agg = (authorKey, 0, 0, 0, 0, new Dictionary<MarketplaceCategory, int>());
 
             agg.Total++;
+            if (entry.Item.Nsfw)
+                agg.Nsfw++;
             if (entry.Installed is not null)
                 agg.Installed++;
             if (entry.State == MarketplaceItemState.UpdateAvailable)
@@ -337,6 +375,7 @@ public sealed class MarketplaceCatalogClient : IDisposable
                 Bio = profile?.Bio,
                 HomepageUrl = profile?.HomepageUrl,
                 ItemCount = agg.Total,
+                NsfwCount = agg.Nsfw,
                 InstalledCount = agg.Installed,
                 UpdateCount = agg.Updates,
                 CategoryCounts = agg.Cats
@@ -463,11 +502,11 @@ public sealed class MarketplaceCatalogClient : IDisposable
     /// Recursively resolves missing dependencies for <paramref name="target"/> across all loaded
     /// enabled feeds (cycle-safe, ordered prerequisites-first).
     /// </summary>
-    public MarketplaceDependencyPlan ResolveDependencies(MarketplaceCatalogEntry target)
+    public MarketplaceDependencyPlan ResolveDependencies(MarketplaceCatalogEntry target, bool includeNsfw = false)
     {
         ArgumentNullException.ThrowIfNull(target);
 
-        var allEntries = Search();
+        var allEntries = Search(new MarketplaceSearchQuery { IncludeNsfw = includeNsfw });
         var lookup = new Dictionary<string, MarketplaceCatalogEntry>(StringComparer.OrdinalIgnoreCase);
         // Prefer same-feed items first when multiple feeds share an ID.
         foreach (var e in allEntries)
@@ -624,7 +663,13 @@ public sealed class MarketplaceCatalogClient : IDisposable
         return parsed;
     }
 
-    private async Task<string> ReadTextFromUriAsync(Uri uri, long maxBytes, CancellationToken ct)
+    private readonly record struct FetchTextResult(bool NotModified, string? Content, string? ETag);
+
+    private async Task<FetchTextResult> ReadTextFromUriAsync(
+        Uri uri,
+        long maxBytes,
+        string? cachedEtag,
+        CancellationToken ct)
     {
         if (uri.IsFile)
         {
@@ -634,10 +679,21 @@ public sealed class MarketplaceCatalogClient : IDisposable
             var info = new FileInfo(localPath);
             if (info.Length > maxBytes)
                 throw new InvalidDataException($"Feed file exceeds {maxBytes / (1024 * 1024)} MB size limit.");
-            return await File.ReadAllTextAsync(localPath, Encoding.UTF8, ct).ConfigureAwait(false);
+            var text = await File.ReadAllTextAsync(localPath, Encoding.UTF8, ct).ConfigureAwait(false);
+            return new FetchTextResult(false, text, null);
         }
 
-        using var response = await _httpClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        if (!string.IsNullOrWhiteSpace(cachedEtag) &&
+            EntityTagHeaderValue.TryParse(cachedEtag.Trim(), out var etagHeader))
+        {
+            request.Headers.IfNoneMatch.Add(etagHeader);
+        }
+
+        using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.NotModified)
+            return new FetchTextResult(true, null, cachedEtag);
+
         response.EnsureSuccessStatusCode();
 
         if (response.Content.Headers.ContentLength is long contentLen && contentLen > maxBytes)
@@ -656,7 +712,8 @@ public sealed class MarketplaceCatalogClient : IDisposable
             ms.Write(buffer, 0, read);
         }
 
-        return Encoding.UTF8.GetString(ms.ToArray());
+        var responseEtag = response.Headers.ETag?.ToString();
+        return new FetchTextResult(false, Encoding.UTF8.GetString(ms.ToArray()), responseEtag);
     }
 
     private async Task DownloadToFileAsync(
@@ -720,12 +777,33 @@ public sealed class MarketplaceCatalogClient : IDisposable
     private string GetCacheFilePath(string feedId)
         => Path.Combine(_cacheDirectory, $"{SanitizePathSegment(feedId)}.index.json");
 
-    private void WriteCachedIndex(string feedId, string json)
+    private string GetEtagFilePath(string feedId)
+        => Path.Combine(_cacheDirectory, $"{SanitizePathSegment(feedId)}.etag");
+
+    private string? ReadCachedEtag(string feedId)
+    {
+        try
+        {
+            var path = GetEtagFilePath(feedId);
+            return File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8).Trim() : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private void WriteCachedIndex(string feedId, string json, string? etag)
     {
         try
         {
             Directory.CreateDirectory(_cacheDirectory);
             File.WriteAllText(GetCacheFilePath(feedId), json, Encoding.UTF8);
+            var etagPath = GetEtagFilePath(feedId);
+            if (!string.IsNullOrWhiteSpace(etag))
+                File.WriteAllText(etagPath, etag.Trim(), Encoding.UTF8);
+            else if (File.Exists(etagPath))
+                File.Delete(etagPath);
         }
         catch (Exception)
         {

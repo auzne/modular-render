@@ -51,8 +51,9 @@ public sealed partial class CommunityMarketplaceDialog : Window
     private readonly LineEdit _authorSearchEdit;
     private readonly VBoxContainer _authorListBox;
 
-    // Right top: Global search + Feed/Actions + Category pills (Green)
+    // Right top: Global search + Sort + Feed/Actions + Category pills (Green)
     private readonly LineEdit _globalSearchEdit;
+    private readonly OptionButton _sortOption;
     private readonly OptionButton _feedOption;
     private readonly Button _refreshBtn;
     private readonly Button _manageFeedsBtn;
@@ -96,6 +97,8 @@ public sealed partial class CommunityMarketplaceDialog : Window
     private bool _hasRefreshedOnce;
     private bool _isBusy;
     private CancellationTokenSource? _activeCts;
+
+    public Func<bool>? IncludeNsfwProvider { get; set; }
 
     public event Action<InstalledMarketplaceItemRecord>? ItemInstalled;
     public event Action<InstalledMarketplaceItemRecord>? ItemUninstalled;
@@ -207,6 +210,18 @@ public sealed partial class CommunityMarketplaceDialog : Window
         };
         _globalSearchEdit.TextChanged += _ => RefreshViewFromLocalState();
         topToolbar.AddChild(_globalSearchEdit);
+
+        _sortOption = new OptionButton
+        {
+            CustomMinimumSize = new Vector2(145, 0),
+            TooltipText = Loc.T("marketplace.sort_tooltip")
+        };
+        _sortOption.AddItem(Loc.T("marketplace.sort_name"), (int)MarketplaceSortOrder.NameAsc);
+        _sortOption.AddItem(Loc.T("marketplace.sort_recent"), (int)MarketplaceSortOrder.RecentlyUpdated);
+        _sortOption.AddItem(Loc.T("marketplace.sort_smallest"), (int)MarketplaceSortOrder.SmallestFirst);
+        _sortOption.AddItem(Loc.T("marketplace.sort_largest"), (int)MarketplaceSortOrder.LargestFirst);
+        _sortOption.ItemSelected += _ => RefreshViewFromLocalState();
+        topToolbar.AddChild(_sortOption);
 
         _feedOption = new OptionButton
         {
@@ -443,8 +458,8 @@ public sealed partial class CommunityMarketplaceDialog : Window
         _depsDialog = new Window
         {
             Title = Loc.T("marketplace.deps_dialog_title"),
-            Size = new Vector2I(540, 380),
-            MinSize = new Vector2I(440, 280),
+            Size = new Vector2I(720, 480),
+            MinSize = new Vector2I(600, 380),
             Exclusive = true,
             Transient = true,
             Visible = false
@@ -582,6 +597,19 @@ public sealed partial class CommunityMarketplaceDialog : Window
             TriggerRefreshFeeds();
     }
 
+    public void NotifySettingsChanged()
+    {
+        if (Visible)
+            RefreshViewFromLocalState();
+    }
+
+    private bool IncludeNsfwEnabled() => IncludeNsfwProvider?.Invoke() ?? false;
+
+    private MarketplaceSortOrder GetSelectedSortOrder() =>
+        _sortOption.Selected >= 0 && _sortOption.Selected < _sortOption.ItemCount
+            ? (MarketplaceSortOrder)_sortOption.GetItemId(_sortOption.Selected)
+            : MarketplaceSortOrder.NameAsc;
+
     private static Color GetCategoryColor(MarketplaceCategory category)
     {
         var p = WorkspaceThemeManager.CurrentPalette;
@@ -613,6 +641,8 @@ public sealed partial class CommunityMarketplaceDialog : Window
     {
         var feedId = GetSelectedFeedId();
         var globalText = _globalSearchEdit.Text?.Trim();
+        var includeNsfw = IncludeNsfwEnabled();
+        var sortOrder = GetSelectedSortOrder();
 
         // Global search always searches across ALL users (overriding single-author scope).
         if (!string.IsNullOrEmpty(globalText))
@@ -621,6 +651,8 @@ public sealed partial class CommunityMarketplaceDialog : Window
             {
                 Text = globalText,
                 FeedId = feedId,
+                IncludeNsfw = includeNsfw,
+                SortOrder = sortOrder,
                 StateFilter = _activeScope switch
                 {
                     SidebarScope.Installed => MarketplaceItemState.Installed,
@@ -635,21 +667,29 @@ public sealed partial class CommunityMarketplaceDialog : Window
             SidebarScope.Installed => new MarketplaceSearchQuery
             {
                 FeedId = feedId,
+                IncludeNsfw = includeNsfw,
+                SortOrder = sortOrder,
                 StateFilter = MarketplaceItemState.Installed
             },
             SidebarScope.UpdatesAvailable => new MarketplaceSearchQuery
             {
                 FeedId = feedId,
+                IncludeNsfw = includeNsfw,
+                SortOrder = sortOrder,
                 StateFilter = MarketplaceItemState.UpdateAvailable
             },
             SidebarScope.Author when !string.IsNullOrWhiteSpace(_selectedAuthor) => new MarketplaceSearchQuery
             {
                 FeedId = feedId,
+                IncludeNsfw = includeNsfw,
+                SortOrder = sortOrder,
                 Author = _selectedAuthor
             },
             _ => new MarketplaceSearchQuery
             {
-                FeedId = feedId
+                FeedId = feedId,
+                IncludeNsfw = includeNsfw,
+                SortOrder = sortOrder
             }
         };
     }
@@ -695,7 +735,8 @@ public sealed partial class CommunityMarketplaceDialog : Window
         }
 
         var feedId = GetSelectedFeedId();
-        var allFeedItems = _client.Search(new MarketplaceSearchQuery { FeedId = feedId });
+        var includeNsfw = IncludeNsfwEnabled();
+        var allFeedItems = _client.Search(new MarketplaceSearchQuery { FeedId = feedId, IncludeNsfw = includeNsfw });
         var totalCount = allFeedItems.Count;
         var installedCount = allFeedItems.Count(e => e.Installed is not null);
         var updatesCount = allFeedItems.Count(e => e.State == MarketplaceItemState.UpdateAvailable);
@@ -717,7 +758,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
 
         _authorListBox.AddChild(new HSeparator());
 
-        var authors = _client.GetAuthors(feedId, _authorSearchEdit.Text);
+        var authors = _client.GetAuthors(feedId, _authorSearchEdit.Text, includeNsfw);
         if (authors.Count == 0)
         {
             _authorListBox.AddChild(new Label
@@ -1040,6 +1081,18 @@ public sealed partial class CommunityMarketplaceDialog : Window
         };
         topRow.AddChild(titleLbl);
 
+        if (entry.Item.Nsfw)
+        {
+            var nsfwLbl = new Label
+            {
+                Text = $"[{Loc.T("marketplace.badge_nsfw")}]",
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            nsfwLbl.AddThemeFontSizeOverride("font_size", 11);
+            WorkspaceThemeManager.SetLabelColor(nsfwLbl, palette.SeverityError);
+            topRow.AddChild(nsfwLbl);
+        }
+
         if (entry.Item.Dependencies is { Count: > 0 })
         {
             var depsLbl = new Label
@@ -1215,9 +1268,17 @@ public sealed partial class CommunityMarketplaceDialog : Window
         if (entry.Installed is not null)
             extraLines.Add(Loc.Format("marketplace.detail_installed_version", entry.Installed.InstalledVersion));
 
+        if (item.Nsfw)
+        {
+            var warnText = item.ContentWarnings is { Count: > 0 }
+                ? Loc.Format("marketplace.detail_nsfw_warnings", string.Join(", ", item.ContentWarnings))
+                : Loc.T("marketplace.detail_nsfw_marked");
+            extraLines.Add(warnText);
+        }
+
         if (item.Dependencies is { Count: > 0 })
         {
-            var depPlan = _client.ResolveDependencies(entry);
+            var depPlan = _client.ResolveDependencies(entry, IncludeNsfwEnabled());
             var missingIds = new HashSet<string>(depPlan.MissingDependencies.Select(d => d.Item.Id), StringComparer.OrdinalIgnoreCase);
             var unresolvedIds = new HashSet<string>(depPlan.UnresolvedDependencyIds, StringComparer.OrdinalIgnoreCase);
 
@@ -1265,7 +1326,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
         if (_isBusy)
             return;
 
-        var plan = _client.ResolveDependencies(targetEntry);
+        var plan = _client.ResolveDependencies(targetEntry, IncludeNsfwEnabled());
         if (!plan.HasWarnings)
         {
             TriggerInstallBatch([targetEntry]);
@@ -1301,8 +1362,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
             {
                 Text = $"{dep.Item.Name} (v{dep.Item.Version} • {dep.Item.Author} • {MarketplaceVersionHelper.FormatBytes(dep.Item.SizeBytes)})",
                 SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-                ClipText = true,
-                TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+                AutowrapMode = TextServer.AutowrapMode.WordSmart
             };
             infoLbl.AddThemeFontSizeOverride("font_size", 12);
             row.AddChild(infoLbl);
@@ -1320,7 +1380,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
             _depsUnresolvedLabel.Visible = false;
         }
 
-        _depsInstallOnlyBtn.Text = Loc.Format("marketplace.deps_install_only_named", plan.TargetEntry.Item.Name);
+        _depsInstallOnlyBtn.Text = Loc.T("marketplace.deps_install_only_btn");
         var totalCount = plan.MissingDependencies.Count + 1;
         var totalBytes = plan.TotalMissingBytes + Math.Max(0L, plan.TargetEntry.Item.SizeBytes);
         _depsInstallAllBtn.Text = Loc.Format(

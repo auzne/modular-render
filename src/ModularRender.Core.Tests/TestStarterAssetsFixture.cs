@@ -36,12 +36,12 @@ internal static class TestStarterAssetsFixture
         var tempAssets = Path.Combine(Path.GetTempPath(), $"mrender_test_assets_{Environment.ProcessId}");
         Directory.CreateDirectory(tempAssets);
 
-        var toolsDir = Path.Combine(repoRoot, "tools");
+        var generatorsDir = Path.Combine(repoRoot, "src", "ModularRender.Core.Tests", "Fixtures", "Generators");
         var pythonExe = FindPythonExecutable();
 
-        RunScript(pythonExe, Path.Combine(toolsDir, "generate_starter_pack.py"), tempAssets);
-        RunScript(pythonExe, Path.Combine(toolsDir, "generate_library_packs.py"), tempAssets);
-        RunScript(pythonExe, Path.Combine(toolsDir, "generate_starter_demo.py"), tempAssets);
+        RunScript(pythonExe, Path.Combine(generatorsDir, "generate_starter_pack.py"), tempAssets);
+        RunScript(pythonExe, Path.Combine(generatorsDir, "generate_library_packs.py"), tempAssets);
+        RunScript(pythonExe, Path.Combine(generatorsDir, "generate_starter_demo.py"), tempAssets);
 
         return tempAssets;
     }

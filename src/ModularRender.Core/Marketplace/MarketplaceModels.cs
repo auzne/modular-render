@@ -35,6 +35,17 @@ public enum MarketplaceItemState
 }
 
 /// <summary>
+/// Sort order options for displaying marketplace catalog results.
+/// </summary>
+public enum MarketplaceSortOrder
+{
+    NameAsc = 0,
+    RecentlyUpdated = 1,
+    SmallestFirst = 2,
+    LargestFirst = 3
+}
+
+/// <summary>
 /// Persisted configuration for a single community or third-party marketplace feed (<c>index.json</c>).
 /// </summary>
 public sealed record MarketplaceFeedConfig
@@ -95,6 +106,9 @@ public sealed record MarketplaceAuthorSummary
     [JsonPropertyName("item_count")]
     public int ItemCount { get; init; }
 
+    [JsonPropertyName("nsfw_count")]
+    public int NsfwCount { get; init; }
+
     [JsonPropertyName("categories")]
     public IReadOnlyDictionary<string, int>? Categories { get; init; }
 
@@ -109,6 +123,24 @@ public sealed record MarketplaceAuthorSummary
 }
 
 /// <summary>
+/// Aggregate catalog statistics embedded in <c>schema_version: 2</c> marketplace feeds.
+/// </summary>
+public sealed record MarketplaceIndexStats
+{
+    [JsonPropertyName("total_items")]
+    public int TotalItems { get; init; }
+
+    [JsonPropertyName("total_authors")]
+    public int TotalAuthors { get; init; }
+
+    [JsonPropertyName("nsfw_items")]
+    public int NsfwItems { get; init; }
+
+    [JsonPropertyName("total_size_bytes")]
+    public long TotalSizeBytes { get; init; }
+}
+
+/// <summary>
 /// Live aggregated author group computed across enabled feeds for the left author sidebar.
 /// </summary>
 public sealed record MarketplaceAuthorGroup
@@ -118,17 +150,18 @@ public sealed record MarketplaceAuthorGroup
     public string? Bio { get; init; }
     public string? HomepageUrl { get; init; }
     public int ItemCount { get; init; }
+    public int NsfwCount { get; init; }
     public int InstalledCount { get; init; }
     public int UpdateCount { get; init; }
     public IReadOnlyDictionary<MarketplaceCategory, int> CategoryCounts { get; init; } = new Dictionary<MarketplaceCategory, int>();
 }
 
 /// <summary>
-/// Root document schema (<c>schema_version: 1</c>) of a marketplace <c>index.json</c> feed.
+/// Root document schema (<c>schema_version: 2</c>, backward-compatible with <c>1</c>) of a marketplace <c>index.json</c> feed.
 /// </summary>
 public sealed record MarketplaceIndex
 {
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
 
     [JsonPropertyName("schema_version")]
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
@@ -145,8 +178,14 @@ public sealed record MarketplaceIndex
     [JsonPropertyName("homepage_url")]
     public string? HomepageUrl { get; init; }
 
+    [JsonPropertyName("guidelines_url")]
+    public string? GuidelinesUrl { get; init; }
+
     [JsonPropertyName("updated_utc")]
     public string? UpdatedUtc { get; init; }
+
+    [JsonPropertyName("stats")]
+    public MarketplaceIndexStats? Stats { get; init; }
 
     [JsonPropertyName("categories")]
     public IReadOnlyDictionary<string, int>? Categories { get; init; }
@@ -201,6 +240,12 @@ public sealed record MarketplaceItem
 
     [JsonPropertyName("dependencies")]
     public IReadOnlyList<string> Dependencies { get; init; } = [];
+
+    [JsonPropertyName("nsfw")]
+    public bool Nsfw { get; init; }
+
+    [JsonPropertyName("content_warnings")]
+    public IReadOnlyList<string> ContentWarnings { get; init; } = [];
 
     [JsonPropertyName("download_url")]
     public required string DownloadUrl { get; init; }
@@ -348,6 +393,8 @@ public sealed record MarketplaceSearchQuery
     public MarketplaceCategory? Category { get; init; }
     public string? FeedId { get; init; }
     public MarketplaceItemState? StateFilter { get; init; }
+    public bool IncludeNsfw { get; init; } = false;
+    public MarketplaceSortOrder SortOrder { get; init; } = MarketplaceSortOrder.NameAsc;
 }
 
 /// <summary>

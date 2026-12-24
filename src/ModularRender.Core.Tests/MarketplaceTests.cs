@@ -5,6 +5,8 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using ModularRender.Core.Marketplace;
+using ModularRender.Core.Packaging;
+using ModularRender.Core.Settings;
 using Xunit;
 
 namespace ModularRender.Core.Tests;
@@ -411,6 +413,125 @@ public sealed class MarketplaceTests : IDisposable
         var afterPlan = client.ResolveDependencies(client.Search(new MarketplaceSearchQuery { Category = MarketplaceCategory.Prefab }).Single());
         Assert.Empty(afterPlan.MissingDependencies);
         Assert.Single(afterPlan.UnresolvedDependencyIds);
+    }
+
+    [Fact]
+    public async Task CatalogClient_FiltersNsfwByDefaultSupportsSortingAndUserPackTogglePersists()
+    {
+        // AppSettings disables NSFW community content by default.
+        Assert.False(AppSettings.Defaults.ShowNsfwCommunityContent);
+
+        // UserPackLibrary persists Enabled toggle cleanly.
+        var packStorePath = Path.Combine(_tempRoot, "imported_packs.json");
+        var packLib = new UserPackLibrary(packStorePath);
+        var rec = packLib.Upsert(Path.Combine(_tempRoot, "demo.mrpack"), "demo_pack", "Demo Pack");
+        Assert.True(rec.Enabled);
+        Assert.True(packLib.SetEnabled(rec.Id, false));
+        var reloadedPacks = new UserPackLibrary(packStorePath);
+        Assert.False(reloadedPacks.Entries[0].Enabled);
+        Assert.True(reloadedPacks.SetEnabled(rec.Id, true));
+        Assert.True(new UserPackLibrary(packStorePath).Entries[0].Enabled);
+
+        // Marketplace NSFW filtering + schema_version 2 + sort orders.
+        var feedDir = Path.Combine(_tempRoot, "nsfw_sort_feed");
+        Directory.CreateDirectory(feedDir);
+        var glb = Path.Combine(feedDir, "a.glb");
+        File.WriteAllBytes(glb, [0x67, 0x6C, 0x54, 0x46, 0x02, 0x00, 0x00, 0x00, 0x0C, 0x00, 0x00, 0x00]);
+        var sha = MarketplaceArchiveValidator.ComputeFileSha256(glb);
+
+        var indexPath = Path.Combine(feedDir, "index.json");
+        var doc = new
+        {
+            schema_version = 2,
+            feed_id = "v2_test",
+            name = "V2 Feed",
+            stats = new { total_items = 3, total_authors = 2, nsfw_items = 1, total_size_bytes = 3500L },
+            items = new object[]
+            {
+                new
+                {
+                    id = "alice/models/alpha",
+                    author = "alice",
+                    category = "model",
+                    name = "Alpha SFW",
+                    version = "1.0.0",
+                    format = "glb",
+                    nsfw = false,
+                    download_url = "a.glb",
+                    sha256 = sha,
+                    size_bytes = 1000L,
+                    updated_utc = "2026-12-20T00:00:00Z"
+                },
+                new
+                {
+                    id = "alice/models/zeta",
+                    author = "alice",
+                    category = "model",
+                    name = "Zeta SFW",
+                    version = "1.0.0",
+                    format = "glb",
+                    nsfw = false,
+                    download_url = "a.glb",
+                    sha256 = sha,
+                    size_bytes = 500L,
+                    updated_utc = "2026-12-24T12:00:00Z"
+                },
+                new
+                {
+                    id = "bob/models/mature",
+                    author = "bob",
+                    category = "model",
+                    name = "Mature Asset",
+                    version = "1.0.0",
+                    format = "glb",
+                    nsfw = true,
+                    content_warnings = new[] { "nudity" },
+                    download_url = "a.glb",
+                    sha256 = sha,
+                    size_bytes = 2000L,
+                    updated_utc = "2026-12-23T00:00:00Z"
+                }
+            }
+        };
+        File.WriteAllText(indexPath, JsonSerializer.Serialize(doc, new JsonSerializerOptions { WriteIndented = true }));
+
+        var feedStore = new MarketplaceFeedStore(Path.Combine(_tempRoot, "feeds_nsfw.json"));
+        feedStore.SetEnabled(MarketplaceFeedConfig.OfficialFeedId, false);
+        Assert.True(feedStore.TryAddCustomFeed("V2", new Uri(indexPath).AbsoluteUri, out _, out _));
+
+        using var client = new MarketplaceCatalogClient(
+            feedStore,
+            new MarketplaceInstalledStore(Path.Combine(_tempRoot, "installed_nsfw.json")),
+            Path.Combine(_tempRoot, "cache_nsfw"),
+            Path.Combine(_tempRoot, "assets_nsfw"));
+
+        await client.RefreshAllEnabledFeedsAsync();
+
+        // Default (IncludeNsfw = false): Bob (NSFW-only author) and Mature Asset are hidden.
+        var sfwItems = client.Search();
+        Assert.Equal(2, sfwItems.Count);
+        Assert.DoesNotContain(sfwItems, e => e.Item.Nsfw);
+        var sfwAuthors = client.GetAuthors(includeNsfw: false);
+        Assert.Single(sfwAuthors);
+        Assert.Equal("alice", sfwAuthors[0].Author);
+
+        // Opt-in (IncludeNsfw = true): all 3 items and both authors visible.
+        var allItems = client.Search(new MarketplaceSearchQuery { IncludeNsfw = true });
+        Assert.Equal(3, allItems.Count);
+        Assert.Equal(2, client.GetAuthors(includeNsfw: true).Count);
+        var nsfwItem = Assert.Single(allItems, e => e.Item.Nsfw);
+        Assert.Equal(["nudity"], nsfwItem.Item.ContentWarnings);
+
+        // Sort orders: RecentlyUpdated, SmallestFirst, LargestFirst
+        var byRecent = client.Search(new MarketplaceSearchQuery { IncludeNsfw = true, SortOrder = MarketplaceSortOrder.RecentlyUpdated });
+        Assert.Equal("alice/models/zeta", byRecent[0].Item.Id);
+        Assert.Equal("bob/models/mature", byRecent[1].Item.Id);
+
+        var bySmall = client.Search(new MarketplaceSearchQuery { IncludeNsfw = true, SortOrder = MarketplaceSortOrder.SmallestFirst });
+        Assert.Equal("alice/models/zeta", bySmall[0].Item.Id);
+
+        var byLarge = client.Search(new MarketplaceSearchQuery { IncludeNsfw = true, SortOrder = MarketplaceSortOrder.LargestFirst });
+        Assert.Equal("bob/models/mature", byLarge[0].Item.Id);
     }
 
     private static void CreateValidMrpack(string outputPath, string packId, string name, string version)

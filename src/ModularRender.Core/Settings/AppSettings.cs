@@ -174,6 +174,13 @@ public sealed record AppSettings
     /// </summary>
     public bool PreferNativeLibavEncoder { get; init; } = true;
 
+    // --- Community Marketplace ---
+    /// <summary>
+    /// When <c>true</c>, displays community marketplace items explicitly marked <c>nsfw: true</c>.
+    /// Disabled (<c>false</c>) by default.
+    /// </summary>
+    public bool ShowNsfwCommunityContent { get; init; } = false;
+
     public static AppSettings Defaults => new();
 
     public AppSettings Normalize()

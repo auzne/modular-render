@@ -23,7 +23,7 @@ modular-render/
 ├── assets/
 │   ├── builtin-packs/            # CC0 starter-humanoid & studio-expressive packs
 │   └── examples/                 # Portable demo archive (starter_demo.mrender)
-├── tools/                        # bump_version.py & CC0 asset/demo generators
+├── tools/                        # bump_version.py (release version bumper)
 └── docs/                         # Pack format, export & packaging guides
 ```
 

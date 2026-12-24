@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Expanded `modular-render-community` validation/indexing for all 11 directories + optional `profile.json` and reorganized `auzne`'s prefabs (`prefabs/`) and studio furniture props (`props/`).
   - Added an optional **Dependency System** (explicit `dependencies[]` + automatic pack-dependency inference for `.mrender` scenes & `.mrprefab.json` prefabs in `modular-render-community`, cycle-safe `MarketplaceCatalogClient.ResolveDependencies` + `DownloadAndInstallBatchAsync`, and an in-app **Missing Dependencies** dialog letting users choose **Cancel**, **Install Only**, or **Install All**).
   - Added 11 theme-integrated marketplace category color tokens (`MarketplacePack`..`MarketplaceAudio`) across Dark Studio, Light Studio, High Contrast, and the Live Theme Editor (`WorkspaceThemeModels`, `WorkspaceTheme`, `ThemeEditorDialog`), applied to category filter pills, color-coded asset cards, and the details pane.
+  - Added **NSFW community content controls** (`AppSettings.ShowNsfwCommunityContent`, disabled by default, toggleable under **Settings → Community** with `[NSFW]` badges and `content_warnings`), **HTTP `ETag` / `304 Not Modified`** feed caching, catalog **sort controls** (`Name A–Z`, `Recently Updated`, `Smallest`, `Largest`), `schema_version: 2` community index support (with deterministic per-item `updated_utc` and `stats`), and `CONTRIBUTING.md` / `CODE_OF_CONDUCT.md` (+ `COMMUNITY_GUIDELINES.md` in `modular-render-community`) disallowing human-rights violations and copyrighted assets while requiring explicit NSFW marking.
+
+### Changed
+- **Asset Browser Packs/Prefabs & Cleanup (`UserPackLibrary`, `AssetBrowserPanel`, `MainWorkspace`, `CommunityMarketplaceDialog`, `tools/`, `ci.yml`)**:
+  - Replaced the inline `"x"` remove button on Pack cards with a non-destructive **Enable / Disable** workspace toggle (persisted via `ImportedPackRecord.Enabled`) and removed the inline `"x"` button from Prefab cards (keeping Remove safely in the right-click context menu & Marketplace Uninstall).
+  - Enlarged the Missing Dependencies dialog (`720×480`, min `600×380`) with wrapped dependency rows and crisp button labels.
+  - Moved the 3 synthetic test fixture generators (`generate_starter_pack.py`, `generate_library_packs.py`, `generate_starter_demo.py`) out of `tools/` into `src/ModularRender.Core.Tests/Fixtures/Generators/` so `tools/` strictly contains `bump_version.py`.
 
 ## [1.9.0] - 2026-12-22
 

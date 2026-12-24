@@ -20,6 +20,7 @@ public sealed partial class AppSettingsOverlay
     private Label _communityStatusLabel = null!;
     private LineEdit _newFeedNameEdit = null!;
     private LineEdit _newFeedUrlEdit = null!;
+    private CheckBox _showNsfwCommunityCheck = null!;
     private readonly List<SettingItemEntry> _dynamicCommunitySearchEntries = [];
 
     public void BindMarketplace(
@@ -115,6 +116,27 @@ public sealed partial class AppSettingsOverlay
             SetCommunityStatus(Loc.T("settings.community_status_cache_cleared"), isError: false);
         };
         actionsRow.AddChild(clearCacheBtn);
+
+        // NSFW / Adult content visibility toggle (disabled by default)
+        _showNsfwCommunityCheck = new CheckBox
+        {
+            Text = Loc.T("settings.community_show_nsfw_toggle"),
+            ButtonPressed = false
+        };
+        _showNsfwCommunityCheck.Toggled += _ =>
+        {
+            if (_suppressUiEvents)
+                return;
+            CommitFromUi();
+            _communityFeedsChangedAction?.Invoke();
+        };
+        AddSettingRow(
+            communityBox,
+            categoryIndex: CommunityCategoryIndex,
+            Loc.T("settings.community_show_nsfw_label"),
+            Loc.T("settings.community_show_nsfw_desc"),
+            _showNsfwCommunityCheck,
+            "community marketplace nsfw adult 18+ filter mature content");
 
         // Add Custom Feed form
         var addCard = new PanelContainer

@@ -1446,6 +1446,8 @@ public sealed partial class AppSettingsOverlay : Control
 
             _uncapExportFpsCheck.ButtonPressed = settings.UncapFpsDuringExport;
             _preferNativeLibavCheck.ButtonPressed = settings.PreferNativeLibavEncoder;
+            if (_showNsfwCommunityCheck is not null)
+                _showNsfwCommunityCheck.ButtonPressed = settings.ShowNsfwCommunityContent;
             _asyncExportCheck.ButtonPressed = settings.AsyncExportPipeline;
             _asyncQueueCapacitySpin.Value = settings.AsyncExportQueueCapacity;
             _asyncQueueCapacitySpin.Editable = settings.AsyncExportPipeline;
@@ -1514,6 +1516,7 @@ public sealed partial class AppSettingsOverlay : Control
             DefaultExportDirectory = _defaultExportDirEdit.Text.Trim(),
             UncapFpsDuringExport = _uncapExportFpsCheck.ButtonPressed,
             PreferNativeLibavEncoder = _preferNativeLibavCheck.ButtonPressed,
+            ShowNsfwCommunityContent = _showNsfwCommunityCheck?.ButtonPressed ?? false,
             AsyncExportPipeline = _asyncExportCheck.ButtonPressed,
             PreferredVideoEncoder = (VideoEncoderBackend)_videoEncoderOption.GetSelectedId(),
             AsyncExportQueueCapacity = (int)Math.Round(_asyncQueueCapacitySpin.Value)

@@ -479,6 +479,47 @@ public partial class MainWorkspace
         }
     }
 
+    private void SetImportedPackEnabled(ImportedPackRecord record, bool enabled)
+    {
+        if (_userPackLibrary is null || _builtinPackIds.Contains(record.PackId))
+            return;
+
+        if (enabled)
+        {
+            if (!File.Exists(record.FilePath))
+            {
+                SetStatus(Loc.Format("workspace.pack_enable_missing", record.DisplayName), isError: true);
+                return;
+            }
+
+            var loadResult = AnimationPackLoader.LoadFromArchive(record.FilePath, verifyReferencedFiles: true);
+            if (!loadResult.IsSuccess || loadResult.Manifest is null)
+            {
+                SetStatus(Loc.Format("workspace.pack_enable_failed", record.DisplayName, string.Join("; ", loadResult.Errors)), isError: true);
+                return;
+            }
+
+            var manifestToRegister = !string.IsNullOrWhiteSpace(record.DisplayName) &&
+                                     !string.Equals(record.DisplayName, loadResult.Manifest.Name, StringComparison.Ordinal)
+                ? loadResult.Manifest with { Name = record.DisplayName }
+                : loadResult.Manifest;
+
+            _userPackLibrary.SetEnabled(record.Id, true);
+            _animationLibrary.RegisterOrReplacePack(manifestToRegister);
+            _assetResolver.RegisterArchivePack(manifestToRegister.PackId, record.FilePath);
+            RebuildCompatibilityGraphAndRefresh();
+            SetStatus(Loc.Format("workspace.enabled_pack", record.DisplayName), isError: false);
+        }
+        else
+        {
+            _userPackLibrary.SetEnabled(record.Id, false);
+            _animationLibrary.UnregisterPack(record.PackId);
+            _assetResolver.UnregisterPack(record.PackId);
+            RebuildCompatibilityGraphAndRefresh();
+            SetStatus(Loc.Format("workspace.disabled_pack", record.DisplayName), isError: false);
+        }
+    }
+
     private void PromptImportScenery() => PromptImportScenery(preservePendingViewportSpawn: false);
 
     private void PromptImportScenery(bool preservePendingViewportSpawn)
