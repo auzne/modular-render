@@ -1,7 +1,7 @@
 # Active Context
 
 ## Current Stage
-**Phase 7 Complete (`v1.9.0`)**:
+**Phase 7 Complete (`v1.10.0`)**:
 - **`[Unreleased]`**:
   - **Community Marketplace UX, Dependencies, NSFW Controls & Index v2**: Larger `CommunityMarketplaceDialog` (`1240×780`) + larger Missing Dependencies dialog (`720×480`), author-only search + vertical sidebar, global all-user search, sort dropdown (`Name`, `Recently Updated`, `Smallest`, `Largest`), 11 theme-colored asset categories, cycle-safe dependency resolution, opt-in NSFW filtering (`AppSettings.ShowNsfwCommunityContent = false` by default + `[NSFW]` badges), HTTP `ETag`/`304` feed caching, Pack **Enable/Disable** toggle (replacing inline `"x"`), removed Prefab inline `"x"`, moved test generators out of `tools/` into `src/ModularRender.Core.Tests/Fixtures/Generators/`, added `CONTRIBUTING.md` / `CODE_OF_CONDUCT.md` / `COMMUNITY_GUIDELINES.md`, and upgraded `modular-render-community` to `schema_version: 2` with deterministic per-item timestamps.
 - For all released versions (`v0.1.0`–`v1.9.0`), see [`CHANGELOG.md`](../CHANGELOG.md).

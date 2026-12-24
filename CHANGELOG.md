@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-24
+
 ### Added
 - **Community Marketplace UX Overhaul & Expanded Asset Categories (`MarketplaceModels`, `MarketplaceArchiveValidator`, `MarketplaceCatalogClient`, `CommunityMarketplaceDialog`, `MainWorkspace.AssetLibraries`, `en.json`, `pt-BR.json`, `MarketplaceTests`)**:
   - Expanded supported community asset categories from 4 to 11 (`pack`, `model`, `prop`, `animation`, `scene`, `prefab`, `shader`, `lut`, `theme`, `skybox`, `audio`) with client-side magic-byte/extension validation, automatic library registration (`UserPropLibrary`, `UserScenePrefabLibrary`, `UserThemeLibrary`), and backward-compatible `authors[]`, `categories{}`, `subcategory`, and `shard_url` index summaries.
