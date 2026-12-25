@@ -837,6 +837,6 @@ public sealed class McpServer
             return plusIdx > 0 ? ver[..plusIdx] : ver;
         }
 
-        return Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.10.0";
+        return Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.10.1";
     }
 }

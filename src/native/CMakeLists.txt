@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(modular_render_native VERSION 1.10.0 LANGUAGES CXX)
+project(modular_render_native VERSION 1.10.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

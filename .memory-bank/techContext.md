@@ -23,3 +23,7 @@
 ## Verified Dev Toolchain
 - `godot-mono` `4.8` (`Godot.NET.Sdk 4.8.0`), `.NET SDK 11.0.x`, `g++`, `make`/`scons`/`cmake`, `ffmpeg`, `python3`, `git`.
 - *(Note: Remote cloud dev VMs may lack `godot-mono`; verify compilation via `dotnet build ModularRender.sln` and unit tests via `dotnet test`.)*
+
+## Compatibility & Migration Policy (v1.0.0+)
+- Backward compatibility is maintained for `.mrender` projects, `.mrpack`/`.mranim` packs, settings, and CLI contracts within the same MAJOR version; MAJOR bumps may break it (confirm with the user first).
+- When a MAJOR release breaks file compatibility, always propose a migration process for users: versioned schema detection, an automatic or one-click migrator (in-app and CLI), a backup of the original file before converting, a migration report of changes/warnings, and migration notes in `CHANGELOG.md`/docs. Present the migration design to the user for confirmation before implementing.

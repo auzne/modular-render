@@ -178,7 +178,7 @@ public partial class MainWorkspace : Control
     private bool _isRebuildingProjectState;
     private bool _isRenderingExport;
     private bool _hasActiveUserSession;
-    private string _appVersion = "1.10.0";
+    private string _appVersion = "1.10.1";
     private bool _isHeadless;
     private bool _isCliBatchMode;
     private AutoSaveManager? _autoSaveManager;
@@ -224,7 +224,7 @@ public partial class MainWorkspace : Control
             WorkspaceThemeManager.SetTheme(WorkspaceThemeManager.DarkThemeId, this);
         WorkspaceThemeManager.ThemeChanged += OnWorkspaceThemeChanged;
 
-        _appVersion = ProjectSettings.GetSetting("application/config/version", "1.10.0").AsString();
+        _appVersion = ProjectSettings.GetSetting("application/config/version", "1.10.1").AsString();
         GD.Print($"Modular Render v{_appVersion} initialized (ModularAnimation schema v{ModularAnimation.CurrentSchemaVersion}).");
 
         var nativeCaps = NativeModuleRuntime.Initialize();

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-25
+
 ### Added
 - **Project Doctor Diagnostics (`ProjectHealthChecker`, `ModularRenderToolkit`, `McpServer`, `ProjectHealthCheckerTests`)**: Added engine-agnostic `ProjectHealthChecker.Inspect(...)` and the `check_project_health` MCP tool to detect missing packs, broken asset/skybox/LUT paths, timeline compile errors, and scene authoring advisories with actionable fix suggestions.
 - **Native C++20 CTest Suite (`src/native/tests/mr_native_tests.cpp`, `src/native/CMakeLists.txt`, `.github/workflows/ci.yml`)**: Added standalone C++20 ABI tests covering SPH bounded grid allocation, time clamping, null/invalid args, and `libav` config validation, wired into CI via `ctest`.
