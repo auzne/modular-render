@@ -26,6 +26,9 @@ DIRECTORY_BUILD_PROPS = REPO_ROOT / "Directory.Build.props"
 PROJECT_GODOT = REPO_ROOT / "src/ModularRender.App/project.godot"
 MAIN_WORKSPACE = REPO_ROOT / "src/ModularRender.App/scripts/MainWorkspace.cs"
 APP_SETTINGS_OVERLAY = REPO_ROOT / "src/ModularRender.App/scripts/UI/AppSettingsOverlay.cs"
+NATIVE_CMAKE = REPO_ROOT / "src/native/CMakeLists.txt"
+MCP_SERVER = REPO_ROOT / "src/ModularRender.Mcp/McpServer.cs"
+MCP_PROGRAM = REPO_ROOT / "src/ModularRender.Mcp/Program.cs"
 CHANGELOG = REPO_ROOT / "CHANGELOG.md"
 README = REPO_ROOT / "README.md"
 ACTIVE_CONTEXT = REPO_ROOT / ".memory-bank/activeContext.md"
@@ -37,6 +40,9 @@ MANAGED_FILES = [
     PROJECT_GODOT,
     MAIN_WORKSPACE,
     APP_SETTINGS_OVERLAY,
+    NATIVE_CMAKE,
+    MCP_SERVER,
+    MCP_PROGRAM,
     CHANGELOG,
     README,
     ACTIVE_CONTEXT,
@@ -134,6 +140,24 @@ def update_app_settings_overlay(text: str, old_ver: str, new_ver: str) -> str:
     )
 
 
+def update_native_cmake(text: str, old_ver: str, new_ver: str) -> str:
+    return replace_exact(
+        text,
+        rf'(project\(modular_render_native VERSION ){re.escape(old_ver)}( LANGUAGES CXX\))',
+        rf"\g<1>{new_ver}\g<2>",
+        "src/native/CMakeLists.txt VERSION",
+    )
+
+
+def update_mcp_fallback(text: str, old_ver: str, new_ver: str, label: str) -> str:
+    return replace_exact(
+        text,
+        rf'(GetName\(\)\.Version\?\.ToString\(3\) \?\? "){re.escape(old_ver)}(";)',
+        rf"\g<1>{new_ver}\g<2>",
+        label,
+    )
+
+
 def update_readme(text: str, old_ver: str, new_ver: str) -> str:
     return replace_exact(
         text,
@@ -162,7 +186,7 @@ def update_active_context(text: str, old_ver: str, new_ver: str) -> str:
     )
     # 2. Promote top [Unreleased] bullet to vNEW if present.
     text = re.sub(
-        r"^- \*\*`?\[Unreleased\]`?(\s*\()",
+        r"^- \*\*`?\[Unreleased\]`?(\s*\(|\*\*:)",
         f"- **v{new_ver}\\1",
         text,
         count=1,
@@ -181,7 +205,7 @@ def update_roadmap(text: str, new_ver: str, release_date: str) -> str:
     """Promote any `[Unreleased]` CHANGELOG links and range labels in roadmap.md to `v{new_ver}`."""
     anchor = changelog_version_anchor(new_ver, release_date)
     text = re.sub(
-        r"\[`?Unreleased`?\]\(\.\./CHANGELOG\.md#unreleased\)",
+        r"\[`?\[?Unreleased\]?`?\]\(\.\./CHANGELOG\.md#unreleased\)",
         f"[`v{new_ver}`](../CHANGELOG.md#{anchor})",
         text,
         flags=re.IGNORECASE,
@@ -297,6 +321,13 @@ def main(argv: list[str]) -> int:
             MAIN_WORKSPACE: update_main_workspace(MAIN_WORKSPACE.read_text(encoding="utf-8"), current_ver, new_ver),
             APP_SETTINGS_OVERLAY: update_app_settings_overlay(
                 APP_SETTINGS_OVERLAY.read_text(encoding="utf-8"), current_ver, new_ver
+            ),
+            NATIVE_CMAKE: update_native_cmake(NATIVE_CMAKE.read_text(encoding="utf-8"), current_ver, new_ver),
+            MCP_SERVER: update_mcp_fallback(
+                MCP_SERVER.read_text(encoding="utf-8"), current_ver, new_ver, "McpServer fallback version"
+            ),
+            MCP_PROGRAM: update_mcp_fallback(
+                MCP_PROGRAM.read_text(encoding="utf-8"), current_ver, new_ver, "Program fallback version"
             ),
             README: update_readme(README.read_text(encoding="utf-8"), current_ver, new_ver),
             PROJECT_BRIEF: update_project_brief(PROJECT_BRIEF.read_text(encoding="utf-8"), current_ver, new_ver),

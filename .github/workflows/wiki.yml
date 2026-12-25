@@ -21,6 +21,7 @@ jobs:
   sync-wiki:
     name: Publish docs/ to GitHub Wiki
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}
       WIKI_URL: https://github.com/${{ github.repository }}.wiki.git

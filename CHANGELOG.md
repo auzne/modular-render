@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Security & Sandboxing (`ModularRenderToolkit`, `PluginCatalogManager`, `PluginTrustStore`, `MarketplaceCatalogClient`, `MarketplaceArchiveValidator`, `BlenderAlembicBridge`, `BlenderCyclesBridge`, `NativeModuleRuntime`, `SecurityHardeningTests`)**:
+  - Enforced workspace path sandboxing in MCP `apply_prefab` when loading `.mrprefab.json` file paths.
+  - Blocked path traversal in `PluginCatalogManager.UninstallPlugin`, added uncompressed byte/entry caps and symlink checks to `.mrplugin` archive extraction, made plugin directory replacement rollback-safe, and guarded `PluginTrustStore.TrySetEnabled` against blank IDs.
+  - Blocked remote HTTPS marketplace feeds from referencing `file://`, loopback, or HTTP downgrade asset URLs, enforced validated manual redirect handling, added streaming decompressed byte caps in `MarketplaceArchiveValidator`, fixed `304 Not Modified` recovery when the cached index file is missing, and synchronized `_loadedIndexes`.
+  - Fixed Python f-string interpolation injection in `BlenderAlembicBridge` and newline escaping in `BlenderCyclesBridge`.
+  - Hardened `NativeModuleRuntime` with P/Invoke buffer-length bounds checks, volatile double-checked locking, handle cleanup on reload, `CoTaskMem` leak guards, and removed untrusted CWD native library probing.
+- **Reliability, Concurrency & Data Integrity (`AtomicFileWriter`, `ProjectPackage`, `AnimationPackLoader`, `FfmpegHardwareEncoders`, `FfmpegCliVideoEncoder`, `WebcamMocapBridge`, `BlenderCliExporter`, `BlenderCyclesBridge`, `HeadlessProcessRunner`, `AssetDirectoryScanner`, `LibavNativeVideoEncoder`, `SphLiquidSimulation`)**:
+  - Added atomic temp-file + move writes (`AtomicFileWriter`) for `.mrender` projects, `.mrpack` archives, settings, and all user/marketplace/plugin JSON stores, and switched `ProjectPackage` and `PluginTrustStore` hashing to streaming I/O.
+  - Fixed FFmpeg/Python subprocess pipe deadlocks by draining redirected streams, avoided caching cancelled GPU hardware probes, terminated Blender subprocess trees on cancellation/timeout, guarded `HeadlessProcessRunner` & `WebcamMocapBridge` log buffers with locks and size caps, skipped symlinks in `AssetDirectoryScanner`, and added finalizers for native SPH/`libav` handles.
+- **Native C++20 GDExtension & CMake (`mr_native_api.cpp`, `mr_sph_solver.cpp`, `mr_gdextension_entry.cpp`, `mr_libav_encoder.cpp`, `src/native/CMakeLists.txt`)**:
+  - Wrapped all `extern "C"` entry points in `try/catch`, capped SPH spatial grid allocation (`<= 2M` cells), fixed `evaluate_at_time` float-to-int clamping and unsigned fountain indexing, added null-checks and non-copyable RAII guards in GDExtension, fixed `libav` `oformat` null-checks, VP8/VP9 explicit bitrate override, and dimension bounds, and fixed CMake multi-config/Debug optimization flags.
+- **Godot App Lifecycle, Memory & Scene Evaluation (`SceneStageEvaluator`, `MainWorkspace`, `PropStageController`, `CharacterStageController`, `CommunityMarketplaceDialog`, `DeterministicSceneRenderer`, `Scene3DExporter`, `ExportRenderDialog`, `BatchRenderQueueDialog`, `Export3DSceneDialog`, `WebcamMocapDialog`)**:
+  - Extracted unified `SceneStageEvaluator` replacing 4× duplicated 2-pass scene evaluation (skipping redundant pass-2 evaluations when unused) and reused `actorWorldTransforms` buffer per frame.
+  - Fixed static `ThemeChanged` leak and unhandled `TriggerInstallBatch` errors in `CommunityMarketplaceDialog`, disposed `_marketplaceClient` & `_propStage` in `MainWorkspace._ExitTree()`, added `_ExitTree()` CTS cleanup and `try/catch` guards to `async void` export/CLI/Alembic handlers, and disposed temporary Godot `Image` buffers.
+- **CI/CD, Release Tooling & Documentation (`ci.yml`, `cd.yml`, `wiki.yml`, `tools/bump_version.py`, `README.md`, `ASSETS_LICENSE.md`, `.memory-bank/`)**:
+  - Fixed Linux CI cache-hit missing `libav` runtime libraries so `NativeModulesTests` always execute, scoped `cd.yml` permissions and moved untrusted/dynamic inputs into `env:`, pre-seeded `extension_list.cfg` on Windows CD, fixed `bump_version.py` regexes and added `CMakeLists.txt` + MCP fallback version management, and updated docs for the Community Marketplace asset layout.
+
 ## [1.10.0] - 2026-12-24
 
 ### Added

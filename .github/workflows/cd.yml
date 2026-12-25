@@ -25,7 +25,7 @@ on:
         type: boolean
 
 permissions:
-  contents: write
+  contents: read
   actions: read
 
 env:
@@ -49,6 +49,7 @@ jobs:
        github.event.workflow_run.head_repository.full_name == github.repository &&
        github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       should_package: ${{ steps.resolve.outputs.should_package }}
       is_tag: ${{ steps.resolve.outputs.is_tag }}
@@ -66,6 +67,13 @@ jobs:
       - name: Resolve version tag and CI artifact source
         id: resolve
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
+          INPUT_CI_RUN_ID: ${{ github.event.inputs.ci_run_id }}
+          INPUT_RELEASE_TAG: ${{ github.event.inputs.release_tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           HEAD_SHA="$(git rev-parse HEAD)"
@@ -82,8 +90,8 @@ jobs:
             exit 0
           }
 
-          if [ "${{ github.event_name }}" = "workflow_run" ]; then
-            CI_RUN_ID="${{ github.event.workflow_run.id }}"
+          if [ "${EVENT_NAME}" = "workflow_run" ]; then
+            CI_RUN_ID="${WORKFLOW_RUN_ID}"
             RAW_TAG="$(git tag --points-at HEAD --list 'v*' --sort=-v:refname | head -n 1 || true)"
             if [ -z "$RAW_TAG" ] || [[ ! "$RAW_TAG" =~ $SEMVER_REGEX ]]; then
               skip_cd "No valid SemVer v* tag points at ${HEAD_SHA}; skipping CD packaging."
@@ -96,15 +104,15 @@ jobs:
             echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
             echo "ci_run_id=${CI_RUN_ID}" >> "$GITHUB_OUTPUT"
           else
-            CI_RUN_ID="${{ github.event.inputs.ci_run_id }}"
+            CI_RUN_ID="${INPUT_CI_RUN_ID}"
             if [[ ! "$CI_RUN_ID" =~ ^[0-9]+$ ]]; then
               echo "ERROR: ci_run_id must be a numeric CI workflow run ID (got '${CI_RUN_ID}')." >&2
               exit 1
             fi
 
-            RAW_TAG="${{ github.event.inputs.release_tag }}"
-            if [ -z "$RAW_TAG" ] && [ "${{ github.ref_type }}" = "tag" ]; then
-              RAW_TAG="${{ github.ref_name }}"
+            RAW_TAG="${INPUT_RELEASE_TAG}"
+            if [ -z "$RAW_TAG" ] && [ "${REF_TYPE}" = "tag" ]; then
+              RAW_TAG="${REF_NAME}"
             fi
 
             if [ -z "$RAW_TAG" ] || [[ ! "$RAW_TAG" =~ $SEMVER_REGEX ]]; then
@@ -113,7 +121,7 @@ jobs:
 
             TAG="v${RAW_TAG#v}"
             IS_TAG="false"
-            if ( [ "${{ github.ref_type }}" = "tag" ] && [ "${{ github.ref_name }}" = "$TAG" ] ) || \
+            if ( [ "${REF_TYPE}" = "tag" ] && [ "${REF_NAME}" = "$TAG" ] ) || \
                [ -n "$(git tag --points-at HEAD --list "$TAG")" ]; then
               IS_TAG="true"
             fi
@@ -153,6 +161,13 @@ jobs:
             ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
             ${{ runner.os }}-nuget-
 
+      - name: Cache Native C++ GDExtension binary
+        if: needs.resolve-release.outputs.ci_run_id == ''
+        uses: actions/cache@v5
+        with:
+          path: src/ModularRender.App/addons/modular_render_native/bin
+          key: ${{ runner.os }}-native-gdext-${{ hashFiles('src/native/CMakeLists.txt', 'src/native/src/**', 'src/native/include/**') }}
+
       - name: Reuse Release build artifacts from CI
         if: needs.resolve-release.outputs.ci_run_id != ''
         uses: actions/download-artifact@v7
@@ -161,12 +176,6 @@ jobs:
           run-id: ${{ needs.resolve-release.outputs.ci_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: src
-
-      - name: Cache Native C++ GDExtension binary
-        uses: actions/cache@v5
-        with:
-          path: src/ModularRender.App/addons/modular_render_native/bin
-          key: ${{ runner.os }}-native-gdext-${{ hashFiles('src/native/CMakeLists.txt', 'src/native/src/**', 'src/native/include/**') }}
 
       - name: Cache Godot .NET binary (shared with CI)
         id: cache-godot-bin
@@ -209,6 +218,8 @@ jobs:
 
       - name: Generate CI export_presets.cfg and export Linux x86_64 binary
         shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
         run: |
           set -euo pipefail
           CACHE_DIR="$HOME/.cache/godot-mono-${GODOT_VERSION}"
@@ -229,7 +240,7 @@ jobs:
             dotnet build src/ModularRender.App/ModularRender.App.csproj --no-restore --configuration Release
           fi
 
-          TAG="${{ needs.resolve-release.outputs.tag }}"
+          TAG="${RELEASE_TAG}"
           STAGE_DIR="$GITHUB_WORKSPACE/dist/modular-render-${TAG}-linux-x86_64"
           mkdir -p "$STAGE_DIR"
 
@@ -339,6 +350,13 @@ jobs:
             ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
             ${{ runner.os }}-nuget-
 
+      - name: Cache Native C++ GDExtension binary
+        if: needs.resolve-release.outputs.ci_run_id == ''
+        uses: actions/cache@v5
+        with:
+          path: src/ModularRender.App/addons/modular_render_native/bin
+          key: ${{ runner.os }}-native-gdext-${{ hashFiles('src/native/CMakeLists.txt', 'src/native/src/**', 'src/native/include/**') }}
+
       - name: Reuse Release build artifacts from CI
         if: needs.resolve-release.outputs.ci_run_id != ''
         uses: actions/download-artifact@v7
@@ -347,12 +365,6 @@ jobs:
           run-id: ${{ needs.resolve-release.outputs.ci_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: src
-
-      - name: Cache Native C++ GDExtension binary
-        uses: actions/cache@v5
-        with:
-          path: src/ModularRender.App/addons/modular_render_native/bin
-          key: ${{ runner.os }}-native-gdext-${{ hashFiles('src/native/CMakeLists.txt', 'src/native/src/**', 'src/native/include/**') }}
 
       - name: Cache Godot .NET binary and export templates
         id: cache-godot
@@ -389,6 +401,8 @@ jobs:
 
       - name: Generate CI export_presets.cfg and export Windows x86_64 binary
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
         run: |
           $ErrorActionPreference = "Stop"
           $cacheDir = Join-Path $env:USERPROFILE ".cache\godot-mono-$env:GODOT_VERSION"
@@ -409,7 +423,7 @@ jobs:
             dotnet build src/ModularRender.App/ModularRender.App.csproj --no-restore --configuration Release
           }
 
-          $tag = "${{ needs.resolve-release.outputs.tag }}"
+          $tag = $env:RELEASE_TAG
           $stageDir = Join-Path $env:GITHUB_WORKSPACE "dist\modular-render-$tag-windows-x86_64"
           New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
           $exportExe = (Join-Path $stageDir "modular-render.exe").Replace("\", "/")
@@ -434,6 +448,8 @@ jobs:
             cmake --build src/native/build --config Release --parallel
           }
 
+          New-Item -ItemType Directory -Force -Path "src/ModularRender.App/.godot" | Out-Null
+          "res://addons/modular_render_native/modular_render_native.gdextension" | Out-File -FilePath "src/ModularRender.App/.godot/extension_list.cfg" -Encoding ascii
           & $godotBin --headless --path src/ModularRender.App --import --quit
           & $godotBin --headless --path src/ModularRender.App --export-release "Windows Desktop" "$exportExe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -481,6 +497,7 @@ jobs:
     needs: [resolve-release, package-linux, package-windows]
     if: needs.resolve-release.outputs.is_tag == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
       actions: read

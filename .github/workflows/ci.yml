@@ -7,7 +7,6 @@ on:
       - main
     paths:
       - "src/**"
-      - "assets/**"
       - "ModularRender.sln"
       - "*.props"
       - "*.targets"
@@ -20,7 +19,6 @@ on:
       - main
     paths:
       - "src/**"
-      - "assets/**"
       - "ModularRender.sln"
       - "*.props"
       - "*.targets"
@@ -85,6 +83,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
+
+      - name: Install native C++ libav runtime libraries (Linux cache hit)
+        if: matrix.os == 'ubuntu-latest' && steps.cache-native.outputs.cache-hit == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
 
       - name: Build Native C++ GDExtension (Release)
         if: steps.cache-native.outputs.cache-hit != 'true'

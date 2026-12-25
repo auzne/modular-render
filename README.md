@@ -6,7 +6,7 @@ An open-source, cross-platform 3D animation and rendering studio built around a 
 
 ## Key Features
 - **Modular Animation Graph & Timeline**: Chain animations vertically in a node graph with automatic transitions, animation inheritance, directional locomotion (up/down/slopes), typed parameters, pose continuity checks, onion-skin previews, and multi-layer timeline blending.
-- **Characters & Motion Formats**: Built-in CC0 characters and modular animations, plus import for **glTF 2.0** (`.glb`/`.gltf`), **FBX** (`.fbx`), **VRM 0.x/1.0** (`.vrm`), **MMD** (`.pmx`/`.pmd`/`.vpd`/`.vmd`), **COLLADA 1.4.1** (`.dae`), and **BVH** (`.bvh`) mocap with webcam/video pose capture.
+- **Characters & Motion Formats**: Community Marketplace CC0 characters and modular animations (`auzne/modular-render-community`), plus local import for **glTF 2.0** (`.glb`/`.gltf`), **FBX** (`.fbx`), **VRM 0.x/1.0** (`.vrm`), **MMD** (`.pmx`/`.pmd`/`.vpd`/`.vmd`), **COLLADA 1.4.1** (`.dae`), and **BVH** (`.bvh`) mocap with webcam/video pose capture.
 - **Props, IK & Physics**: Interactive props and scenery, viewport right-click creation, multi-object selection & batch updates, Contact IK, object deformation, multi-character sync, deterministic **SpringBone** hair/cloth, **XPBD Ragdoll**, contact and soft-tissue physics, liquid surfaces/caches, a 3D **SPH liquid solver** (C++20 GDExtension + C# fallback), and particle VFX emitters.
 - **Lookbooks, Shaders & Color**: Live switching between stylized and PBR presets (compact Lookbook menu), custom `.gdshader` material/post-processing overrides, placeable lights, `.hdr`/`.exr` skyboxes, and `.cube` LUT color grading.
 - **Studio Workflow & Extensibility**: Dark Studio, Light Studio, **High Contrast** (WCAG AAA), and user-defined JSON themes (`*.mrtheme.json` + Live Theme Editor); opt-in **User Plugins** (`.mrplugin` / C# / declarative JSON with SHA-256 trust pinning); customizable shortcuts; Command Palette (`Ctrl+Shift+P`); auto-save crash recovery; reusable scene prefabs; clip trimmer & bone remapper; batch render queue; and **English (`en`) / Portuguese (`pt-BR`)** localization.
@@ -23,8 +23,6 @@ An open-source, cross-platform 3D animation and rendering studio built around a 
 - `src/ModularRender.App/` — Godot 4 (.NET) desktop app and headless CLI runner.
 - `src/ModularRender.Mcp/` — Zero-dependency MCP JSON-RPC 2.0 `stdio` server & JSON CLI (`modular-render-mcp`).
 - `src/native/` — C++20 GDExtension library (3D SPH liquid solver & optional in-process `libav` video encoder).
-- `assets/builtin-packs/` — Built-in CC0 characters and modular animation packs.
-- `assets/examples/` — Standalone showcase scene (`starter_demo.mrender`).
 - `docs/` — Documentation hub ([docs/README.md](docs/README.md)), [plugins guide](docs/plugins-and-extensions.md), [AI/MCP guide](docs/ai-toolkit-and-mcp.md), and [export/packaging guide](docs/export-and-packaging.md).
 - `.memory-bank/` — Project specs, architecture notes, and roadmap.
 
@@ -37,14 +35,14 @@ An open-source, cross-platform 3D animation and rendering studio built around a 
    dotnet build ModularRender.sln --configuration Release
    dotnet test src/ModularRender.Core.Tests/ModularRender.Core.Tests.csproj --configuration Release
    ```
-5. Optional headless render smoke test:
+5. Optional headless render smoke test (pass any `.mrender` project, e.g. a scene installed from the Community Marketplace):
    ```bash
    godot-mono --headless --path src/ModularRender.App -- \
-     --render assets/examples/starter_demo.mrender --out /tmp/demo.mp4 --fps 30 --width 1280 --height 720 --lookbook anime_cel
+     --render path/to/project.mrender --out /tmp/demo.mp4 --fps 30 --width 1280 --height 720 --lookbook anime_cel
    ```
 
 ## Licensing
 - **Source Code**: [GPL-3.0](LICENSE). Creative outputs (scenes, images, videos) created with `modular-render` remain 100% yours.
-- **Built-in Assets** (`assets/builtin-packs/`): [CC0 1.0 Universal](ASSETS_LICENSE.md).
+- **Official Community & Starter Assets**: [CC0 1.0 Universal](ASSETS_LICENSE.md) (distributed via [`auzne/modular-render-community`](https://github.com/auzne/modular-render-community)).
 
 > Automated releases include `SHA256SUMS.txt`, optional GPG signatures, and GitHub Build Provenance Attestations — see [docs/export-and-packaging.md](docs/export-and-packaging.md) for verification instructions.

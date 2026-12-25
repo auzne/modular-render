@@ -5,7 +5,7 @@ An open-source 3D rendering and scene-creation studio featuring built-in CC0 mod
 
 ## Core Scope
 - **No-Code Authoring**: Vertical Scene Flow Graph for modular animations & smart transitions + multi-track Timeline for characters, cameras, lights, props, VFX, sceneries, and audio.
-- **Built-In & Imported Assets**: Ships with CC0 sculpted characters & modular animations; imports custom characters (`.glb`/`.gltf`, `.fbx`, `.vrm`, `.pmx`/`.pmd`), motions/poses (`.bvh`, `.vmd`/`.vpd`, `.glb`/`.fbx`, webcam/video pose-to-BVH), props/sceneries, liquid caches, `.cube` LUTs, `.hdr`/`.exr` skyboxes, `.gdshader` shaders, and portable `.mranim`/`.mrpack` packs.
+- **Community & Imported Assets**: Installs optional CC0 starter packs, characters, props, prefabs, and scenes via the multi-feed **Community Marketplace** (`auzne/modular-render-community`); imports custom characters (`.glb`/`.gltf`, `.fbx`, `.vrm`, `.pmx`/`.pmd`, `.dae`), motions/poses (`.bvh`, `.vmd`/`.vpd`, `.glb`/`.fbx`, webcam/video pose-to-BVH), props/sceneries, liquid caches, `.cube` LUTs, `.hdr`/`.exr` skyboxes, `.gdshader` shaders, and portable `.mranim`/`.mrpack` packs.
 - **Three Rendering Tiers**:
   1. **Lightweight / Stylized 3D**: Fast NPR/cel/low-poly presets for modest hardware.
   2. **Real-Time PBR**: Godot 4 Forward+ viewport preview and quick video/sequence export.

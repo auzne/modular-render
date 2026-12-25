@@ -20,9 +20,6 @@ modular-render/
 │   ├── ModularRender.App/        # Godot 4 (.NET) desktop app & Resources/Locales/{en,pt-BR}.json
 │   ├── ModularRender.Mcp/        # Zero-dependency MCP JSON-RPC 2.0 stdio server & JSON CLI (modular-render-mcp)
 │   └── native/                   # C++20 GDExtension library (3D SPH liquid solver & optional libav encoder)
-├── assets/
-│   ├── builtin-packs/            # CC0 starter-humanoid & studio-expressive packs
-│   └── examples/                 # Portable demo archive (starter_demo.mrender)
 ├── tools/                        # bump_version.py (release version bumper)
 └── docs/                         # Pack format, export & packaging guides
 ```
