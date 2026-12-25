@@ -1,8 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Text;
-using System.Text.Json;
+using ModularRender.Core.Packaging;
 
 namespace ModularRender.Core.Marketplace;
 
@@ -13,18 +12,12 @@ public sealed class MarketplaceFeedStore
 {
     private const int MaxFeeds = 64;
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true
-    };
-
-    private readonly string _filePath;
+    private readonly AtomicJsonStore<List<MarketplaceFeedConfig>> _store;
     private readonly List<MarketplaceFeedConfig> _feeds = [];
 
     public MarketplaceFeedStore(string filePath)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
-        _filePath = filePath;
+        _store = new AtomicJsonStore<List<MarketplaceFeedConfig>>(filePath);
         Load();
         EnsureOfficialFeedPresent();
     }
@@ -257,55 +250,29 @@ public sealed class MarketplaceFeedStore
     private void Load()
     {
         _feeds.Clear();
-        try
+        if (!_store.TryLoad(out var parsed) || parsed is null)
+            return;
+
+        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var feed in parsed)
         {
-            if (!File.Exists(_filePath))
-                return;
+            if (string.IsNullOrWhiteSpace(feed.Id) || string.IsNullOrWhiteSpace(feed.IndexUrl))
+                continue;
+            if (!TryValidateFeedUrl(feed.IndexUrl, out _, out _))
+                continue;
+            if (!seenIds.Add(feed.Id.Trim()))
+                continue;
 
-            var json = File.ReadAllText(_filePath);
-            var parsed = JsonSerializer.Deserialize<List<MarketplaceFeedConfig>>(json, JsonOptions);
-            if (parsed is null)
-                return;
-
-            var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var feed in parsed)
+            _feeds.Add(feed with
             {
-                if (string.IsNullOrWhiteSpace(feed.Id) || string.IsNullOrWhiteSpace(feed.IndexUrl))
-                    continue;
-                if (!TryValidateFeedUrl(feed.IndexUrl, out _, out _))
-                    continue;
-                if (!seenIds.Add(feed.Id.Trim()))
-                    continue;
-
-                _feeds.Add(feed with
-                {
-                    Id = feed.Id.Trim(),
-                    Name = string.IsNullOrWhiteSpace(feed.Name) ? feed.Id.Trim() : feed.Name.Trim(),
-                    IndexUrl = feed.IndexUrl.Trim()
-                });
-                if (_feeds.Count >= MaxFeeds)
-                    break;
-            }
-        }
-        catch (Exception)
-        {
-            // Ignore unreadable or corrupt feed stores; official default will be seeded.
+                Id = feed.Id.Trim(),
+                Name = string.IsNullOrWhiteSpace(feed.Name) ? feed.Id.Trim() : feed.Name.Trim(),
+                IndexUrl = feed.IndexUrl.Trim()
+            });
+            if (_feeds.Count >= MaxFeeds)
+                break;
         }
     }
 
-    private void Save()
-    {
-        try
-        {
-            var dir = Path.GetDirectoryName(_filePath);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
-
-            ModularRender.Core.Packaging.AtomicFileWriter.WriteAllText(_filePath, JsonSerializer.Serialize(_feeds, JsonOptions));
-        }
-        catch (Exception)
-        {
-            // Ignore persistence failures in read-only or headless environments.
-        }
-    }
+    private void Save() => _store.TrySave(_feeds);
 }
