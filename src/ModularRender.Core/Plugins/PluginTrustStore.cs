@@ -135,7 +135,7 @@ public sealed class PluginTrustStore
         "desktop.ini"
     };
 
-    private readonly string _trustFilePath;
+    private readonly ModularRender.Core.Packaging.AtomicJsonStore<PluginTrustStoreDocument> _store;
     private readonly Dictionary<string, PluginTrustRecord> _records = new(StringComparer.Ordinal);
 
     public PluginTrustStore(string trustFilePath)
@@ -143,64 +143,40 @@ public sealed class PluginTrustStore
         if (string.IsNullOrWhiteSpace(trustFilePath))
             throw new ArgumentException("Trust file path is required.", nameof(trustFilePath));
 
-        _trustFilePath = trustFilePath;
+        _store = new ModularRender.Core.Packaging.AtomicJsonStore<PluginTrustStoreDocument>(trustFilePath, JsonOptions);
     }
 
-    public string TrustFilePath => _trustFilePath;
+    public string TrustFilePath => _store.FilePath;
     public IReadOnlyCollection<PluginTrustRecord> Records => _records.Values;
 
     public void Load()
     {
         _records.Clear();
-        if (!File.Exists(_trustFilePath))
+        if (!_store.TryLoad(out var doc) || doc?.Records is null)
             return;
 
-        try
+        foreach (var rec in doc.Records)
         {
-            var json = File.ReadAllText(_trustFilePath);
-            var doc = JsonSerializer.Deserialize<PluginTrustStoreDocument>(json, JsonOptions);
-            if (doc?.Records is null)
-                return;
+            if (string.IsNullOrWhiteSpace(rec.PluginId) || string.IsNullOrWhiteSpace(rec.TrustedSha256))
+                continue;
 
-            foreach (var rec in doc.Records)
+            var id = rec.PluginId.Trim().ToLowerInvariant();
+            _records[id] = rec with
             {
-                if (string.IsNullOrWhiteSpace(rec.PluginId) || string.IsNullOrWhiteSpace(rec.TrustedSha256))
-                    continue;
-
-                var id = rec.PluginId.Trim().ToLowerInvariant();
-                _records[id] = rec with
-                {
-                    PluginId = id,
-                    TrustedSha256 = rec.TrustedSha256.Trim().ToLowerInvariant()
-                };
-            }
-        }
-        catch (Exception)
-        {
-            // Corrupted trust store fails closed: all plugins become untrusted/disabled.
-            _records.Clear();
+                PluginId = id,
+                TrustedSha256 = rec.TrustedSha256.Trim().ToLowerInvariant()
+            };
         }
     }
 
     public void Save()
     {
-        try
+        var doc = new PluginTrustStoreDocument
         {
-            var dir = Path.GetDirectoryName(_trustFilePath);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
-
-            var doc = new PluginTrustStoreDocument
-            {
-                SchemaVersion = PluginTrustStoreDocument.CurrentSchemaVersion,
-                Records = _records.Values.OrderBy(r => r.PluginId, StringComparer.Ordinal).ToList()
-            };
-            ModularRender.Core.Packaging.AtomicFileWriter.WriteAllText(_trustFilePath, JsonSerializer.Serialize(doc, JsonOptions));
-        }
-        catch (Exception)
-        {
-            // Ignore read-only environments gracefully.
-        }
+            SchemaVersion = PluginTrustStoreDocument.CurrentSchemaVersion,
+            Records = _records.Values.OrderBy(r => r.PluginId, StringComparer.Ordinal).ToList()
+        };
+        _store.TrySave(doc);
     }
 
     public PluginTrustRecord? TryGetRecord(string pluginId)
