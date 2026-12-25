@@ -69,4 +69,4 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 - [x] **Live Foot-Locking IK Pass**: Hook `FootLockingSolver` + `CharacterTrack.FootLocking` into `CharacterStageController` so planted feet are actively pinned in the 3D viewport and exports → [`Unreleased`](../CHANGELOG.md#unreleased).
 - [x] **Audio-Reactive Post-FX & Shader Uniforms**: Extend `AudioReactiveBinding` beyond lights to modulate bloom/glow, exposure, camera FOV pulse, and custom `.gdshader` uniforms → [`Unreleased`](../CHANGELOG.md#unreleased).
 - [x] **Golden-Frame CI Visual Regression Test**: Wire `ImageRegressionComparer` into the Linux `godot-headless-smoke` job to render a tiny synthetic scene (`320×180`) and fail on visual/shader drift → [`Unreleased`](../CHANGELOG.md#unreleased).
-- [ ] **Project Doctor Quick-Fixes**: Add one-click "Relink File..." and "Install Missing Pack" actions per issue card inside `ProjectDoctorDialog`.
+- [x] **Project Doctor Quick-Fixes**: Add one-click "Relink File..." and "Install Missing Pack" actions per issue card inside `ProjectDoctorDialog` → [`Unreleased`](../CHANGELOG.md#unreleased).

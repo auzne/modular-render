@@ -16,6 +16,16 @@ public enum ProjectHealthSeverity
     Error = 2
 }
 
+/// <summary>
+/// Actionable one-click quick-fix kind surfaced on issue cards inside <c>ProjectDoctorDialog</c>.
+/// </summary>
+public enum ProjectHealthQuickFixKind
+{
+    None = 0,
+    RelinkFile = 1,
+    InstallMissingPack = 2
+}
+
 public sealed record ProjectHealthIssue
 {
     public required ProjectHealthSeverity Severity { get; init; }
@@ -24,6 +34,8 @@ public sealed record ProjectHealthIssue
     public required string Message { get; init; }
     public string? TargetPathOrId { get; init; }
     public string? SuggestedFix { get; init; }
+    public ProjectHealthQuickFixKind QuickFixKind { get; init; } = ProjectHealthQuickFixKind.None;
+    public string? QuickFixTargetId { get; init; }
 }
 
 public sealed record ProjectHealthReport
@@ -60,7 +72,7 @@ public static class ProjectHealthChecker
         var issues = new List<ProjectHealthIssue>();
         var missingPacks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // 1. Check referenced packs against installed AnimationLibrary.
+        // 1. Check referenced packs against installed AnimationLibrary (character tracks, sceneries, and graph nodes).
         foreach (var charTrack in project.CharacterTracks)
         {
             if (!string.IsNullOrWhiteSpace(charTrack.PackId) && !library.Packs.ContainsKey(charTrack.PackId))
@@ -74,7 +86,62 @@ public static class ProjectHealthChecker
                         Category = "Packs",
                         Message = $"Character track '{charTrack.DisplayName}' references uninstalled pack '{charTrack.PackId}'.",
                         TargetPathOrId = charTrack.PackId,
-                        SuggestedFix = $"Install pack '{charTrack.PackId}' from the Community Marketplace or import its .mrpack file."
+                        SuggestedFix = $"Install pack '{charTrack.PackId}' from the Community Marketplace or import its .mrpack file.",
+                        QuickFixKind = ProjectHealthQuickFixKind.InstallMissingPack,
+                        QuickFixTargetId = charTrack.PackId
+                    });
+                }
+            }
+        }
+
+        foreach (var scenery in project.Sceneries)
+        {
+            if (!string.IsNullOrWhiteSpace(scenery.PackId) && !library.Packs.ContainsKey(scenery.PackId))
+            {
+                if (missingPacks.Add(scenery.PackId))
+                {
+                    issues.Add(new ProjectHealthIssue
+                    {
+                        Severity = ProjectHealthSeverity.Error,
+                        Code = "MISSING_PACK",
+                        Category = "Packs",
+                        Message = $"Scenery '{scenery.DisplayName}' references uninstalled pack '{scenery.PackId}'.",
+                        TargetPathOrId = scenery.PackId,
+                        SuggestedFix = $"Install pack '{scenery.PackId}' from the Community Marketplace or import its .mrpack file.",
+                        QuickFixKind = ProjectHealthQuickFixKind.InstallMissingPack,
+                        QuickFixTargetId = scenery.PackId
+                    });
+                }
+            }
+        }
+
+        foreach (var graph in project.CharacterGraphs.Values)
+        {
+            foreach (var node in graph.Nodes.Values)
+            {
+                var slash = node.AnimationId.IndexOf('/');
+                if (slash <= 0)
+                    continue;
+                var packId = node.AnimationId[..slash];
+                if (string.IsNullOrWhiteSpace(packId) ||
+                    string.Equals(packId, "user_motions", StringComparison.OrdinalIgnoreCase) ||
+                    library.Packs.ContainsKey(packId))
+                {
+                    continue;
+                }
+
+                if (missingPacks.Add(packId))
+                {
+                    issues.Add(new ProjectHealthIssue
+                    {
+                        Severity = ProjectHealthSeverity.Error,
+                        Code = "MISSING_PACK",
+                        Category = "Packs",
+                        Message = $"Animation node '{node.Label}' references uninstalled pack '{packId}'.",
+                        TargetPathOrId = packId,
+                        SuggestedFix = $"Install pack '{packId}' from the Community Marketplace or import its .mrpack file.",
+                        QuickFixKind = ProjectHealthQuickFixKind.InstallMissingPack,
+                        QuickFixTargetId = packId
                     });
                 }
             }
@@ -86,6 +153,7 @@ public static class ProjectHealthChecker
         {
             if (!entry.Exists)
             {
+                var isUninstalledPack = !string.IsNullOrWhiteSpace(entry.PackId) && !library.Packs.ContainsKey(entry.PackId);
                 if (entry.Category == ProjectFileCategory.Packs && !string.IsNullOrWhiteSpace(entry.PackId))
                     missingPacks.Add(entry.PackId);
 
@@ -98,7 +166,13 @@ public static class ProjectHealthChecker
                     TargetPathOrId = entry.AbsolutePath,
                     SuggestedFix = !string.IsNullOrWhiteSpace(entry.PackId)
                         ? $"Install or enable pack '{entry.PackId}' from the Community Marketplace."
-                        : "Relink the missing file or re-import the asset."
+                        : "Relink the missing file or re-import the asset.",
+                    QuickFixKind = isUninstalledPack
+                        ? ProjectHealthQuickFixKind.InstallMissingPack
+                        : (entry.Category != ProjectFileCategory.Packs ? ProjectHealthQuickFixKind.RelinkFile : ProjectHealthQuickFixKind.None),
+                    QuickFixTargetId = isUninstalledPack
+                        ? entry.PackId
+                        : (entry.Category != ProjectFileCategory.Packs ? entry.AbsolutePath : null)
                 });
             }
 
@@ -130,7 +204,9 @@ public static class ProjectHealthChecker
                 Category = "Environment",
                 Message = $"Custom skybox file not found: '{skyboxPath}'.",
                 TargetPathOrId = skyboxPath,
-                SuggestedFix = "Select an existing .hdr/.exr skybox or switch back to the procedural sky."
+                SuggestedFix = "Select an existing .hdr/.exr skybox or switch back to the procedural sky.",
+                QuickFixKind = ProjectHealthQuickFixKind.RelinkFile,
+                QuickFixTargetId = skyboxPath
             });
         }
 
@@ -144,7 +220,9 @@ public static class ProjectHealthChecker
                 Category = "Environment",
                 Message = $"Custom color-grading LUT file not found: '{lutPath}'.",
                 TargetPathOrId = lutPath,
-                SuggestedFix = "Relink the .cube LUT file or switch to a built-in LUT."
+                SuggestedFix = "Relink the .cube LUT file or switch to a built-in LUT.",
+                QuickFixKind = ProjectHealthQuickFixKind.RelinkFile,
+                QuickFixTargetId = lutPath
             });
         }
 

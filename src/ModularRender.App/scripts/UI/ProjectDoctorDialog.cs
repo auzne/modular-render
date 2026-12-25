@@ -13,6 +13,8 @@ public sealed partial class ProjectDoctorDialog : Window
 {
     private readonly Func<ProjectHealthReport> _runCheck;
     private readonly Action? _openMarketplace;
+    private readonly Action<ProjectHealthIssue, Action>? _relinkFile;
+    private readonly Action<string>? _installMissingPack;
 
     private readonly Label _summaryLabel;
     private readonly PanelContainer _missingPacksBanner;
@@ -23,10 +25,14 @@ public sealed partial class ProjectDoctorDialog : Window
 
     public ProjectDoctorDialog(
         Func<ProjectHealthReport> runCheck,
-        Action? openMarketplace = null)
+        Action? openMarketplace = null,
+        Action<ProjectHealthIssue, Action>? relinkFile = null,
+        Action<string>? installMissingPack = null)
     {
         _runCheck = runCheck ?? throw new ArgumentNullException(nameof(runCheck));
         _openMarketplace = openMarketplace;
+        _relinkFile = relinkFile;
+        _installMissingPack = installMissingPack;
 
         Title = Loc.T("project_doctor.title");
         Size = new Vector2I(760, 540);
@@ -96,12 +102,14 @@ public sealed partial class ProjectDoctorDialog : Window
         _openMarketplaceBtn = new Button
         {
             Text = Loc.T("project_doctor.open_marketplace"),
-            Visible = _openMarketplace is not null
+            Visible = _openMarketplace is not null || _installMissingPack is not null
         };
         _openMarketplaceBtn.Pressed += () =>
         {
-            Hide();
-            _openMarketplace?.Invoke();
+            if (_lastReport is { MissingPackIds.Count: 1 } && _installMissingPack is not null)
+                _installMissingPack(_lastReport.MissingPackIds[0]);
+            else
+                _openMarketplace?.Invoke();
         };
         bannerRow.AddChild(_openMarketplaceBtn);
         root.AddChild(_missingPacksBanner);
@@ -154,6 +162,12 @@ public sealed partial class ProjectDoctorDialog : Window
         RefreshReport();
         PopupCentered();
         GrabFocus();
+    }
+
+    public void RefreshIfVisible()
+    {
+        if (IsInsideTree() && Visible)
+            RefreshReport();
     }
 
     private void OnThemeChanged(WorkspaceThemePalette _)
@@ -263,6 +277,39 @@ public sealed partial class ProjectDoctorDialog : Window
                     ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
                 };
                 v.AddChild(fixLabel);
+            }
+
+            if (issue.QuickFixKind == ProjectHealthQuickFixKind.RelinkFile &&
+                _relinkFile is not null &&
+                !string.IsNullOrWhiteSpace(issue.QuickFixTargetId))
+            {
+                var capturedIssue = issue;
+                var actionRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+                actionRow.AddThemeConstantOverride("separation", 6);
+                var relinkBtn = new Button
+                {
+                    Text = Loc.T("project_doctor.relink_file"),
+                    TooltipText = Loc.Format("project_doctor.relink_file_tooltip", capturedIssue.QuickFixTargetId!)
+                };
+                relinkBtn.Pressed += () => _relinkFile(capturedIssue, RefreshReport);
+                actionRow.AddChild(relinkBtn);
+                v.AddChild(actionRow);
+            }
+            else if (issue.QuickFixKind == ProjectHealthQuickFixKind.InstallMissingPack &&
+                     _installMissingPack is not null &&
+                     !string.IsNullOrWhiteSpace(issue.QuickFixTargetId))
+            {
+                var packId = issue.QuickFixTargetId!;
+                var actionRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+                actionRow.AddThemeConstantOverride("separation", 6);
+                var installBtn = new Button
+                {
+                    Text = Loc.Format("project_doctor.install_missing_pack", packId),
+                    TooltipText = Loc.Format("project_doctor.install_missing_pack_tooltip", packId)
+                };
+                installBtn.Pressed += () => _installMissingPack(packId);
+                actionRow.AddChild(installBtn);
+                v.AddChild(actionRow);
             }
 
             _issuesBox.AddChild(card);

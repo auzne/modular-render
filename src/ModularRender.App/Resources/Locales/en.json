@@ -2638,6 +2638,13 @@
       "open_marketplace": "Open Marketplace",
       "no_issues": "No problems found! All packs, files, and timeline nodes look healthy.",
       "suggested_fix": "Suggested fix: {0}",
+      "relink_file": "Relink File...",
+      "relink_file_tooltip": "Browse for a replacement file for '{0}'",
+      "relink_dialog_title": "Relink Missing File — {0}",
+      "relink_done": "Relinked {1} reference(s) to '{0}'.",
+      "relink_no_match": "No matching project references found to relink for '{0}'.",
+      "install_missing_pack": "Install Missing Pack ({0})",
+      "install_missing_pack_tooltip": "Open Community Marketplace filtered to pack '{0}'",
       "rescan": "Re-Scan",
       "copy_report": "Copy Report"
     }

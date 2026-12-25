@@ -2638,6 +2638,13 @@
       "open_marketplace": "Abrir Marketplace",
       "no_issues": "Nenhum problema encontrado! Todos os pacotes, arquivos e nós da timeline estão saudáveis.",
       "suggested_fix": "Correção sugerida: {0}",
+      "relink_file": "Revincular Arquivo...",
+      "relink_file_tooltip": "Procurar um arquivo substituto para '{0}'",
+      "relink_dialog_title": "Revincular Arquivo Ausente — {0}",
+      "relink_done": "{1} referência(s) revinculada(s) para '{0}'.",
+      "relink_no_match": "Nenhuma referência correspondente no projeto foi encontrada para revincular '{0}'.",
+      "install_missing_pack": "Instalar Pacote Ausente ({0})",
+      "install_missing_pack_tooltip": "Abrir o Marketplace da Comunidade filtrado para o pacote '{0}'",
       "rescan": "Verificar Novamente",
       "copy_report": "Copiar Relatório"
     }

@@ -1393,6 +1393,11 @@ public partial class MainWorkspace
         _communityMarketplaceDialog?.OpenMarketplace();
     }
 
+    private void OpenCommunityMarketplaceForPack(string packId)
+    {
+        _communityMarketplaceDialog?.OpenMarketplaceForPack(packId);
+    }
+
     private void OnMarketplaceItemInstalled(InstalledMarketplaceItemRecord record)
     {
         if (string.IsNullOrWhiteSpace(record.LocalPath) || !File.Exists(record.LocalPath))
@@ -1488,6 +1493,7 @@ public partial class MainWorkspace
         }
 
         SetStatus(Loc.Format("marketplace.workspace_installed_status", record.Name, record.InstalledVersion), isError: false);
+        _projectDoctorDialog?.RefreshIfVisible();
     }
 
     private void OnMarketplaceItemUninstalled(InstalledMarketplaceItemRecord record)
@@ -1542,6 +1548,7 @@ public partial class MainWorkspace
         }
 
         SetStatus(Loc.Format("marketplace.workspace_uninstalled_status", record.Name), isError: false);
+        _projectDoctorDialog?.RefreshIfVisible();
     }
 
     private void OnMarketplaceOpenSceneRequested(InstalledMarketplaceItemRecord record)

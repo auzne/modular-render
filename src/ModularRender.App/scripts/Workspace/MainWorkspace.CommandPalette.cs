@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Godot;
 using ModularRender.App.UI;
@@ -49,11 +50,42 @@ public partial class MainWorkspace
         {
             _projectDoctorDialog = new ProjectDoctorDialog(
                 () => ProjectHealthChecker.Inspect(_project, _animationLibrary, _assetResolver, _packageController?.CurrentProjectPath),
-                openMarketplace: OpenCommunityMarketplace);
+                openMarketplace: OpenCommunityMarketplace,
+                relinkFile: RelinkProjectDoctorFile,
+                installMissingPack: OpenCommunityMarketplaceForPack);
             AddChild(_projectDoctorDialog);
         }
 
         _projectDoctorDialog.OpenDoctor();
+    }
+
+    private void RelinkProjectDoctorFile(ProjectHealthIssue issue, Action onRelinked)
+    {
+        var brokenPath = issue.QuickFixTargetId ?? issue.TargetPathOrId;
+        if (string.IsNullOrWhiteSpace(brokenPath))
+            return;
+
+        var title = Loc.Format("project_doctor.relink_dialog_title", Path.GetFileName(brokenPath));
+        var filters = ProjectAssetRelinker.GetSuggestedFileFilters(issue);
+        OpenLocateFileDialog(title, filters, brokenPath, selectedPath =>
+        {
+            var cmd = ProjectAssetRelinker.BuildRelinkCommand(
+                _project,
+                brokenPath,
+                selectedPath,
+                out var updatedCount,
+                _assetResolver);
+            if (cmd is null || updatedCount == 0)
+            {
+                SetStatus(Loc.Format("project_doctor.relink_no_match", Path.GetFileName(brokenPath)), isError: true);
+                return;
+            }
+
+            _commandHistory.Execute(cmd, allowMerge: false);
+            _customShaderStage?.ForceReloadShaderFiles();
+            SetStatus(Loc.Format("project_doctor.relink_done", Path.GetFileName(selectedPath), updatedCount), isError: false);
+            onRelinked();
+        });
     }
 
     private void OpenCommandPalette(string? initialQuery = null)

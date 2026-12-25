@@ -97,6 +97,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
     private bool _hasRefreshedOnce;
     private bool _isBusy;
     private CancellationTokenSource? _activeCts;
+    private string? _pendingHighlightItemId;
 
     public Func<bool>? IncludeNsfwProvider { get; set; }
 
@@ -587,6 +588,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
 
     public void OpenMarketplace()
     {
+        _pendingHighlightItemId = null;
         RebuildFeedFilterOptions();
         _client.LoadCachedFeeds();
         RefreshViewFromLocalState();
@@ -595,6 +597,37 @@ public sealed partial class CommunityMarketplaceDialog : Window
         GrabFocus();
 
         if (!_hasRefreshedOnce)
+            TriggerRefreshFeeds();
+    }
+
+    /// <summary>
+    /// Opens the Community Marketplace pre-filtered to a missing pack/asset ID from Project Doctor
+    /// and automatically highlights the matching catalog entry once feeds are loaded.
+    /// </summary>
+    public void OpenMarketplaceForPack(string packId)
+    {
+        if (string.IsNullOrWhiteSpace(packId))
+        {
+            OpenMarketplace();
+            return;
+        }
+
+        var trimmed = packId.Trim();
+        _pendingHighlightItemId = trimmed;
+        _activeScope = SidebarScope.AllAuthors;
+        _selectedAuthor = null;
+        _selectedCategory = null;
+        _authorSearchEdit.Text = string.Empty;
+        _globalSearchEdit.Text = trimmed;
+
+        RebuildFeedFilterOptions();
+        _client.LoadCachedFeeds();
+        RefreshViewFromLocalState();
+
+        PopupCentered();
+        GrabFocus();
+
+        if (!_hasRefreshedOnce || _currentEntries.Count == 0)
             TriggerRefreshFeeds();
     }
 
@@ -967,6 +1000,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
         }
 
         MarketplaceCatalogEntry? restoredSelection = null;
+        MarketplaceCatalogEntry? pendingMatch = null;
 
         if (_currentEntries.Count == 0)
         {
@@ -986,6 +1020,12 @@ public sealed partial class CommunityMarketplaceDialog : Window
                 _listBox.AddChild(card);
                 _itemCardMap[MakeEntryKey(entry)] = card;
 
+                if (_pendingHighlightItemId is not null &&
+                    string.Equals(entry.Item.Id, _pendingHighlightItemId, StringComparison.OrdinalIgnoreCase))
+                {
+                    pendingMatch = entry;
+                }
+
                 if (prevSelectedId is not null &&
                     string.Equals(entry.Item.Id, prevSelectedId, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(entry.Feed.Id, prevSelectedFeed, StringComparison.OrdinalIgnoreCase))
@@ -995,7 +1035,15 @@ public sealed partial class CommunityMarketplaceDialog : Window
             }
         }
 
-        SelectEntry(restoredSelection ?? _currentEntries.FirstOrDefault());
+        if (pendingMatch is not null)
+        {
+            _pendingHighlightItemId = null;
+            SelectEntry(pendingMatch);
+        }
+        else
+        {
+            SelectEntry(restoredSelection ?? _currentEntries.FirstOrDefault());
+        }
     }
 
     private static string MakeEntryKey(MarketplaceCatalogEntry entry) => $"{entry.Feed.Id}::{entry.Item.Id}";
