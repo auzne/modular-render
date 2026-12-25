@@ -1,7 +1,7 @@
 # Active Context
 
 ## Current Stage
-**Phase 7 Complete (`v1.11.0`)**:
+**Phase 7 Complete (`v1.12.0`)**:
 - **v1.10.1**:
   - **Security, Reliability, Native C++20, App Lifecycle & CI/CD Hardening**: Fixed MCP `apply_prefab` workspace sandbox bypass, `PluginCatalogManager.UninstallPlugin` path traversal & bounded/symlink-safe `.mrplugin` extraction, Marketplace cross-scheme SSRF/redirect downgrade, streaming ZIP decompression caps, `304 Not Modified` missing-cache refetch, Blender Alembic Python f-string injection, `NativeModuleRuntime` P/Invoke bounds & volatile double-checked locking, subprocess pipe deadlocks & orphaned Blender cleanup, atomic temp-file saves (`AtomicFileWriter`) + streaming ZIP/SHA-256 I/O, C++ `extern "C"` exception guards & bounded SPH grid allocation, Godot App `ThemeChanged`/CTS/`Image`/native disposal leaks, unified `SceneStageEvaluator` refactor, Linux CI `libav` cache-hit runtime libs, `cd.yml` env-scoped inputs/permissions, and `bump_version.py` + docs hygiene.
 - For all released versions (`v0.1.0`–`v1.10.0`), see [`CHANGELOG.md`](../CHANGELOG.md).

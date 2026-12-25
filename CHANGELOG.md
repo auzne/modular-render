@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-25
+
 ### Added
 - **Smart Storyboard Camera Auto-Director (`SmartStoryboardGenerator`, `MainWorkspace.CommandPalette`, `ModularRenderToolkit`, `McpServer`, `en.json`, `pt-BR.json`, `SmartStoryboardAndFrameRangeTests`)**: Added deterministic multi-shot camera storyboard generation from character animation boundaries, dialogue/lip-sync audio clips, and timeline beat markers, available via the Command Palette (`Auto-Direct Cameras`, undoable) and `auto_direct_cameras` in `modular-render-mcp`.
 - **Plugin Runtime Error Inspection (`PluginHostRuntime`)**: Exposed `RuntimeErrors` and `TryGetRuntimeError(...)` so plugin load/initialization failures are inspectable by diagnostics and UI tooling.
