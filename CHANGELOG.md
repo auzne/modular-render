@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-25
+
 ### Changed
 - **UI Theming & Responsiveness Cleanup (`MainWorkspace.ProjectAndPlayback`, `CompatibilityMapPanel`, `VisualBoneRemapperPanel`, `CommunityMarketplaceDialog`, `WorkspaceDockHost`, `AssetBrowserPanel`)**: Replaced blocking `inFlight.Wait(...)` calls during auto-save reset/shutdown with non-blocking continuations and consolidated ad-hoc `StyleBoxFlat` allocations onto `WorkspaceThemeManager.CreateFlatBox(...)`.
 - **Atomic JSON Store Consolidation (`AtomicJsonStore<T>`, `AtomicJsonStoreTests`, `User*Library`, `Marketplace*Store`, `PluginTrustStore`, `CompatibilityMapSettingsStore`)**: Extracted reusable `AtomicJsonStore<T>` (backed by `AtomicFileWriter` with `LastError` diagnostics) and migrated 9 JSON persistence stores to remove ~300+ lines of duplicated load/save boilerplate.

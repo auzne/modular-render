@@ -70,10 +70,10 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 ### Architectural Refactors
 - [ ] **Decompose `SequencerInspectorPanel`**: Convert the 17 eagerly built sections into independent, lazily instantiated section controls.
 - [ ] **Decompose `MainWorkspace` & `CharacterStageController`**: Split out `CliRunner`, `FileDialogCoordinator` (using `FileDialogHelper`), `AutoSaveCoordinator`, and `PhysicsBakeCoordinator`.
-- [x] **Extract `AtomicJsonStore<T>`**: Consolidate the repeated load/save/cap/error-handling boilerplate across the 9 user/marketplace/plugin JSON stores → [`[Unreleased]`](../CHANGELOG.md#unreleased).
+- [x] **Extract `AtomicJsonStore<T>`**: Consolidate the repeated load/save/cap/error-handling boilerplate across the 9 user/marketplace/plugin JSON stores → [`v1.13.0`](../CHANGELOG.md#1130---2026-12-25).
 - [ ] **Extract Embedded Blender Python Scripts**: Move embedded Python string building in `BlenderCyclesBridge.cs` into embedded `.py` resources with JSON-argument passing and linting.
-- [x] **UI Theming & Responsiveness Cleanup**: Replaced main-thread `inFlight.Wait(...)` auto-save blocking with non-blocking continuations and consolidated ad-hoc `StyleBoxFlat` allocations onto `WorkspaceThemeManager.CreateFlatBox(...)` → [`[Unreleased]`](../CHANGELOG.md#unreleased).
+- [x] **UI Theming & Responsiveness Cleanup**: Replaced main-thread `inFlight.Wait(...)` auto-save blocking with non-blocking continuations and consolidated ad-hoc `StyleBoxFlat` allocations onto `WorkspaceThemeManager.CreateFlatBox(...)` → [`v1.13.0`](../CHANGELOG.md#1130---2026-12-25).
 
 ### Build & CI Polish
-- [x] **Windows CD Smoke Test**: Add a post-export smoke check for `modular-render.exe` and `modular-render-mcp.exe` in `.github/workflows/cd.yml` (matching Linux) → [`[Unreleased]`](../CHANGELOG.md#unreleased).
-- [x] **Test SDK & Compiler Warning Hygiene**: Bump `Microsoft.NET.Test.Sdk` in `ModularRender.Core.Tests.csproj` to clear the `.NET 11` `VSTEST_ARTIFACTS_DIRECTORY` warning and optionally enable `--warnaserror` → [`[Unreleased]`](../CHANGELOG.md#unreleased).
+- [x] **Windows CD Smoke Test**: Add a post-export smoke check for `modular-render.exe` and `modular-render-mcp.exe` in `.github/workflows/cd.yml` (matching Linux) → [`v1.13.0`](../CHANGELOG.md#1130---2026-12-25).
+- [x] **Test SDK & Compiler Warning Hygiene**: Bump `Microsoft.NET.Test.Sdk` in `ModularRender.Core.Tests.csproj` to clear the `.NET 11` `VSTEST_ARTIFACTS_DIRECTORY` warning and optionally enable `--warnaserror` → [`v1.13.0`](../CHANGELOG.md#1130---2026-12-25).
