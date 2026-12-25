@@ -530,24 +530,9 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         {
             MouseFilter = MouseFilterEnum.Ignore
         };
-        var style = new StyleBoxFlat
-        {
-            BgColor = palette.SurfaceElevated,
-            BorderColor = palette.BorderAccent,
-            BorderWidthLeft = 2,
-            BorderWidthRight = 2,
-            BorderWidthTop = 2,
-            BorderWidthBottom = 2,
-            CornerRadiusTopLeft = 4,
-            CornerRadiusTopRight = 4,
-            CornerRadiusBottomLeft = 4,
-            CornerRadiusBottomRight = 4,
-            ContentMarginLeft = 8,
-            ContentMarginRight = 8,
-            ContentMarginTop = 4,
-            ContentMarginBottom = 4
-        };
-        panel.AddThemeStyleboxOverride("panel", style);
+        panel.AddThemeStyleboxOverride(
+            "panel",
+            WorkspaceTheme.CreateFlatBox(palette.SurfaceElevated, palette.BorderAccent, borderWidth: 2, cornerRadius: 4, padH: 8, padV: 4));
         panel.AddChild(new Label
         {
             Text = $"[{anim.GroupId}] {anim.EffectiveDisplayName}",
