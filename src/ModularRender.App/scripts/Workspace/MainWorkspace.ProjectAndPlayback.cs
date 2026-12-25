@@ -177,7 +177,7 @@ public partial class MainWorkspace
     private void OnProjectSavedToArchive(SceneProject savedProject, string archivePath)
     {
         MarkProjectClean();
-        ResetAutoSaveTracking(clearCurrentSessionFiles: true, deleteAdoptedRecovery: true);
+        _autoSaveCoordinator?.ResetTracking(clearCurrentSessionFiles: true, deleteAdoptedRecovery: true);
         _filesPanel?.UpdateFromProject(_project, _animationLibrary, _assetResolver, archivePath, ResolveFilesRelativeFallbackBase());
         _recentProjects?.Record(savedProject.Name, archivePath);
         _launcherOverlay?.RefreshRecentProjects();
@@ -241,7 +241,7 @@ public partial class MainWorkspace
                     ? $"{baseHeader} · {_project.Name} *"
                     : $"{baseHeader} · {_project.Name}")
                 : baseHeader;
-            var tooltip = _lastAutoSaveLocalTime is DateTime savedAt
+            var tooltip = _autoSaveCoordinator?.LastAutoSaveLocalTime is DateTime savedAt
                 ? $"{formattedTitle} · {Loc.Format("autosave.tooltip_last_saved", savedAt.ToString("HH:mm"))}"
                 : formattedTitle;
             _topBarTitleLabel.TooltipText = tooltip;
@@ -335,7 +335,7 @@ public partial class MainWorkspace
         if (loadResult.LoadedEmbeddedPackIds.Count > 0)
             RebuildCompatibilityGraphAndRefresh();
 
-        ResetAutoSaveTracking(clearCurrentSessionFiles: true, deleteAdoptedRecovery: true);
+        _autoSaveCoordinator?.ResetTracking(clearCurrentSessionFiles: true, deleteAdoptedRecovery: true);
         LoadSceneProject(loadedProject, emitStartupLogs: false);
         _hasActiveUserSession = true;
         _launcherOverlay?.HideLauncher();
@@ -349,104 +349,22 @@ public partial class MainWorkspace
             revealPath: archivePath);
     }
 
-    private IReadOnlyList<AutoSaveRecoverySession> GetVisibleRecoverySessions()
-    {
-        if (_autoSaveManager is null)
-            return [];
-
-        var discovered = _autoSaveManager.DiscoverRecoverableSessions();
-        if (string.IsNullOrWhiteSpace(_adoptedRecoverySessionId))
-            return discovered;
-
-        return discovered
-            .Where(s => !string.Equals(s.SessionId, _adoptedRecoverySessionId, StringComparison.OrdinalIgnoreCase))
-            .ToArray();
-    }
-
     private void RefreshLauncherRecoverySessions()
     {
-        _launcherOverlay?.SetRecoverySessions(GetVisibleRecoverySessions());
+        _launcherOverlay?.SetRecoverySessions(_autoSaveCoordinator?.GetVisibleRecoverySessions() ?? []);
     }
 
     private void TickAutoSave(double delta)
     {
-        if (_pendingAutoSaveSucceeded)
-        {
-            _pendingAutoSaveSucceeded = false;
-            _lastAutoSaveLocalTime = DateTime.Now;
-            UpdateWindowTitle();
-        }
-
-        if (_pendingAutoSaveError is string pendingErr)
-        {
-            _pendingAutoSaveError = null;
-            var msg = Loc.Format("autosave.failed", pendingErr);
-            GD.PushWarning(msg);
-            _notificationsPanel?.Push(NotificationLevel.Warning, Loc.T("autosave.title"), msg);
-            _diagnosticsPanel?.AddRuntimeMessage(DiagnosticSeverity.Warning, "AutoSave", msg, "AUTOSAVE_ERR");
-        }
-
-        if (_isHeadless || _isCliBatchMode || _autoSaveManager is null || !_hasActiveUserSession || _isRenderingExport || _autoSaveInFlight)
-            return;
-
-        var settings = _appSettingsStore?.Current;
-        if (settings is null || !settings.AutoSaveEnabled)
-        {
-            _autoSaveElapsedSeconds = 0;
-            return;
-        }
-
-        if (!_isProjectDirty)
-        {
-            _autoSaveElapsedSeconds = 0;
-            return;
-        }
-
-        _autoSaveElapsedSeconds += delta;
-        var intervalSeconds = Math.Max(60.0, settings.AutoSaveIntervalMinutes * 60.0);
-        if (_autoSaveElapsedSeconds < intervalSeconds)
-            return;
-
-        _autoSaveElapsedSeconds = 0;
-
-        var projectJson = _project.ToJson();
-        if (string.Equals(projectJson, _lastAutoSavedProjectJson, StringComparison.Ordinal))
-            return;
-
-        var manager = _autoSaveManager;
-        var projectId = _project.ProjectId;
-        var projectName = _project.Name;
-        var sourcePath = _packageController?.CurrentProjectPath;
-        var characterCount = _project.CharacterTracks.Count;
-        var durationSeconds = _compiledTimeline?.TotalDuration ?? 0f;
-        var maxBackups = settings.AutoSaveMaxBackups;
-
-        _autoSaveInFlight = true;
-        _activeAutoSaveTask = Task.Run(() =>
-        {
-            try
-            {
-                var entry = manager.WriteSnapshot(
-                    projectId,
-                    projectName,
-                    projectJson,
-                    sourcePath,
-                    characterCount,
-                    durationSeconds,
-                    maxBackups);
-                _lastAutoSavedProjectJson = projectJson;
-                _pendingAutoSaveSucceeded = true;
-                GD.Print($"Auto-saved recovery snapshot '{Path.GetFileName(entry.FilePath)}' for '{projectName}'.");
-            }
-            catch (Exception ex)
-            {
-                _pendingAutoSaveError = ex.Message;
-            }
-            finally
-            {
-                _autoSaveInFlight = false;
-            }
-        });
+        _autoSaveCoordinator?.Tick(
+            delta,
+            _hasActiveUserSession,
+            _isRenderingExport,
+            _isProjectDirty,
+            _appSettingsStore?.Current,
+            _project,
+            _packageController?.CurrentProjectPath,
+            _compiledTimeline?.TotalDuration ?? 0f);
     }
 
     private void RecoverFromAutoSaveSnapshot(AutoSaveRecoveryEntry entry)
@@ -473,7 +391,7 @@ public partial class MainWorkspace
             if (result.LoadedEmbeddedPackIds.Count > 0)
                 RebuildCompatibilityGraphAndRefresh();
 
-            ResetAutoSaveTracking(clearCurrentSessionFiles: true, deleteAdoptedRecovery: true);
+            _autoSaveCoordinator?.ResetTracking(clearCurrentSessionFiles: true, deleteAdoptedRecovery: true);
             LoadSceneProject(result.Project, emitStartupLogs: false);
 
             var sourcePath = result.Metadata?.SourceProjectPath;
@@ -486,9 +404,8 @@ public partial class MainWorkspace
             // and closing prompts the user to save.
             _cleanProjectJson = string.Empty;
             _isProjectDirty = true;
-            _adoptedRecoverySessionId = entry.Metadata.SessionId;
-            _lastAutoSavedProjectJson = result.Project.ToJson();
             _hasActiveUserSession = true;
+            _autoSaveCoordinator?.MarkRecoveredSessionAdopted(entry.Metadata.SessionId, result.Project.ToJson());
             UpdateWindowTitle();
 
             _filesPanel?.UpdateFromProject(
@@ -498,7 +415,6 @@ public partial class MainWorkspace
                 _packageController?.CurrentProjectPath,
                 ResolveFilesRelativeFallbackBase());
 
-            RefreshLauncherRecoverySessions();
             _launcherOverlay?.HideLauncher();
 
             var timestamp = AutoSaveManager.FormatSnapshotTimestamp(entry.Metadata.SavedUtc);
@@ -509,99 +425,6 @@ public partial class MainWorkspace
             foreach (var warning in result.Warnings)
                 _diagnosticsPanel?.AddRuntimeMessage(DiagnosticSeverity.Warning, "AutoSave", warning, "AUTOSAVE_WARN");
         });
-    }
-
-    private void DiscardAutoSaveRecoverySession(string sessionId)
-    {
-        if (_autoSaveManager is null || string.IsNullOrWhiteSpace(sessionId))
-            return;
-
-        _autoSaveManager.DeleteSessionSnapshots(sessionId);
-        if (string.Equals(_adoptedRecoverySessionId, sessionId, StringComparison.OrdinalIgnoreCase))
-            _adoptedRecoverySessionId = null;
-        RefreshLauncherRecoverySessions();
-    }
-
-    private void DiscardAllAutoSaveRecoverySessions()
-    {
-        if (_autoSaveManager is null)
-            return;
-
-        foreach (var session in GetVisibleRecoverySessions())
-            _autoSaveManager.DeleteSessionSnapshots(session.SessionId);
-        RefreshLauncherRecoverySessions();
-    }
-
-    private void ResetAutoSaveTracking(bool clearCurrentSessionFiles, bool deleteAdoptedRecovery = false)
-    {
-        _autoSaveElapsedSeconds = 0;
-        _lastAutoSaveLocalTime = null;
-        _lastAutoSavedProjectJson = string.Empty;
-
-        if (_autoSaveManager is null)
-            return;
-
-        var mgr = _autoSaveManager;
-        var adoptedId = deleteAdoptedRecovery && !string.IsNullOrWhiteSpace(_adoptedRecoverySessionId)
-            ? _adoptedRecoverySessionId
-            : null;
-        if (adoptedId is not null)
-            _adoptedRecoverySessionId = null;
-
-        void PerformCleanup()
-        {
-            if (clearCurrentSessionFiles)
-                mgr.ClearCurrentSessionSnapshots();
-            if (adoptedId is not null)
-                mgr.DeleteSessionSnapshots(adoptedId);
-        }
-
-        if (_activeAutoSaveTask is { IsCompleted: false } inFlight)
-        {
-            // Avoid blocking the Godot UI thread; defer snapshot cleanup until the background save completes.
-            _ = inFlight.ContinueWith(_ =>
-            {
-                try { PerformCleanup(); }
-                catch (Exception) { /* Ignore background cleanup errors. */ }
-
-                if (adoptedId is not null)
-                {
-                    Callable.From(() =>
-                    {
-                        if (GodotObject.IsInstanceValid(this) && IsInsideTree())
-                            RefreshLauncherRecoverySessions();
-                    }).CallDeferred();
-                }
-            }, TaskScheduler.Default);
-            return;
-        }
-
-        PerformCleanup();
-        if (adoptedId is not null)
-            RefreshLauncherRecoverySessions();
-    }
-
-    private void PerformCleanAutoSaveShutdown()
-    {
-        if (_autoSaveManager is null)
-            return;
-
-        var mgr = _autoSaveManager;
-        var adoptedId = _adoptedRecoverySessionId;
-        _adoptedRecoverySessionId = null;
-
-        if (_activeAutoSaveTask is { IsCompleted: false } inFlight)
-        {
-            // Keep shutdown responsive without blocking the UI thread for multi-second I/O.
-            _ = inFlight.ContinueWith(_ =>
-            {
-                try { mgr.MarkCleanShutdown(adoptedId); }
-                catch (Exception) { /* Ignore shutdown cleanup errors. */ }
-            }, TaskScheduler.Default);
-            return;
-        }
-
-        mgr.MarkCleanShutdown(adoptedId);
     }
 
     private void RebuildCompatibilityGraphAndRefresh()
@@ -1132,312 +955,6 @@ public partial class MainWorkspace
         var palette = WorkspaceThemeManager.CurrentPalette;
         _statusLabel.Text = text;
         WorkspaceThemeManager.SetLabelColor(_statusLabel, isError ? palette.SeverityError : palette.SeveritySuccess);
-    }
-
-    private async void RunCliRenderAndQuit(CliRenderParseResult parsed)
-    {
-        try
-        {
-            await RunCliRenderAndQuitCoreAsync(parsed);
-        }
-        catch (Exception ex)
-        {
-            GD.PushError($"CLI --render unexpected error: {ex}");
-            GetTree().Quit(1);
-        }
-    }
-
-    private async Task RunCliRenderAndQuitCoreAsync(CliRenderParseResult parsed)
-    {
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-
-        if (!parsed.IsValid || parsed.Request is null)
-        {
-            foreach (var err in parsed.Errors)
-                GD.PushError($"CLI --render argument error: {err}");
-            GetTree().Quit(2);
-            return;
-        }
-
-        if (_sceneRenderer is null || _packageController is null)
-        {
-            GD.PushError("CLI --render aborted: workspace renderer or packager failed to initialize.");
-            GetTree().Quit(1);
-            return;
-        }
-
-        var request = parsed.Request;
-        if (!_packageController.OpenProjectFromPath(request.ProjectArchivePath))
-        {
-            GD.PushError($"CLI --render failed: could not open project archive '{request.ProjectArchivePath}'.");
-            GetTree().Quit(1);
-            return;
-        }
-
-        if (_compiledTimeline is null || _compiledTimeline.HasErrors)
-        {
-            var errSummary = _compiledTimeline is null
-                ? "No compiled timeline available."
-                : string.Join("; ", _compiledTimeline.Diagnostics
-                    .Where(d => d.Severity == DiagnosticSeverity.Error)
-                    .Select(d => d.Message));
-            GD.PushError($"CLI --render failed: timeline compilation error(s): {errSummary}");
-            GetTree().Quit(1);
-            return;
-        }
-
-        var effectiveRenderSettings = request.Settings;
-        if (string.IsNullOrWhiteSpace(effectiveRenderSettings.FfmpegExecutablePath) &&
-            !string.IsNullOrWhiteSpace(_appSettingsStore?.Current.FfmpegExecutablePath))
-        {
-            effectiveRenderSettings = effectiveRenderSettings with
-            {
-                FfmpegExecutablePath = _appSettingsStore.Current.FfmpegExecutablePath
-            };
-        }
-
-        if (effectiveRenderSettings.RenderEngine == RenderEngineKind.BlenderCycles)
-        {
-            var cyclesSettings = effectiveRenderSettings.CyclesSettings ?? new CyclesRenderSettings();
-            if (string.IsNullOrWhiteSpace(cyclesSettings.BlenderExecutablePath) &&
-                !string.IsNullOrWhiteSpace(_appSettingsStore?.Current.BlenderExecutablePath))
-            {
-                cyclesSettings = cyclesSettings with
-                {
-                    BlenderExecutablePath = _appSettingsStore.Current.BlenderExecutablePath
-                };
-                effectiveRenderSettings = effectiveRenderSettings with { CyclesSettings = cyclesSettings };
-            }
-        }
-
-        GD.Print(
-            $"CLI render starting: '{request.ProjectArchivePath}' -> '{effectiveRenderSettings.OutputPath}' " +
-            $"(engine={effectiveRenderSettings.RenderEngine}, {effectiveRenderSettings.OutputKind}, " +
-            $"{effectiveRenderSettings.Width}x{effectiveRenderSettings.Height} @ {effectiveRenderSettings.FramesPerSecond} fps).");
-
-        RenderJobResult result;
-        if (effectiveRenderSettings.RenderEngine == RenderEngineKind.BlenderCycles)
-        {
-            if (_cyclesRenderer is null)
-            {
-                GD.PushError("CLI --render aborted: offline Blender Cycles renderer failed to initialize.");
-                GetTree().Quit(1);
-                return;
-            }
-
-            var lastLoggedFrame = -1;
-            result = await _cyclesRenderer.RenderAsync(
-                _compiledTimeline,
-                effectiveRenderSettings,
-                progress =>
-                {
-                    if (progress.Stage != CyclesRenderStage.RenderingFrames ||
-                        progress.CompletedFrames != lastLoggedFrame)
-                    {
-                        lastLoggedFrame = progress.CompletedFrames;
-                        GD.Print($"CLI Cycles render progress: {progress.Percent:0.0}% — {progress.StageMessage}");
-                    }
-                });
-        }
-        else
-        {
-            result = await _sceneRenderer.RenderAsync(
-                _compiledTimeline,
-                effectiveRenderSettings,
-                progress =>
-                {
-                    if (progress.CompletedFrames == 1 ||
-                        progress.CompletedFrames == progress.TotalFrames ||
-                        progress.CompletedFrames % Math.Max(1, effectiveRenderSettings.FramesPerSecond) == 0)
-                    {
-                        GD.Print($"CLI render progress: {progress.CompletedFrames}/{progress.TotalFrames} (t={progress.TimestampSeconds:0.00}s)");
-                    }
-                });
-        }
-
-        if (!result.Succeeded)
-        {
-            GD.PushError($"CLI render failed: {result.ErrorMessage}");
-            GetTree().Quit(1);
-            return;
-        }
-
-        var avgFps = result.ElapsedSeconds > 0.001 ? result.FramesRendered / result.ElapsedSeconds : 0.0;
-        var codecTag = !string.IsNullOrWhiteSpace(result.ActiveVideoCodec) ? $", {result.ActiveVideoCodec}" : string.Empty;
-        GD.Print($"CLI render complete: {result.FramesRendered} frame(s) in {result.ElapsedSeconds:0.00}s ({avgFps:0.0} fps{codecTag}) -> {result.OutputPath}");
-        GetTree().Quit(0);
-    }
-
-    private async void RunCliExport3DAndQuit(CliExport3DParseResult parsed)
-    {
-        try
-        {
-            await RunCliExport3DAndQuitCoreAsync(parsed);
-        }
-        catch (Exception ex)
-        {
-            GD.PushError($"CLI --export-3d unexpected error: {ex}");
-            GetTree().Quit(1);
-        }
-    }
-
-    private async Task RunCliExport3DAndQuitCoreAsync(CliExport3DParseResult parsed)
-    {
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-
-        if (!parsed.IsValid || parsed.Request is null)
-        {
-            foreach (var err in parsed.Errors)
-                GD.PushError($"CLI --export-3d argument error: {err}");
-            GetTree().Quit(2);
-            return;
-        }
-
-        if (_scene3DExporter is null || _packageController is null)
-        {
-            GD.PushError("CLI --export-3d aborted: workspace 3D exporter or packager failed to initialize.");
-            GetTree().Quit(1);
-            return;
-        }
-
-        var request = parsed.Request;
-        if (!_packageController.OpenProjectFromPath(request.ProjectArchivePath))
-        {
-            GD.PushError($"CLI --export-3d failed: could not open project archive '{request.ProjectArchivePath}'.");
-            GetTree().Quit(1);
-            return;
-        }
-
-        if (_compiledTimeline is null || _compiledTimeline.HasErrors)
-        {
-            var errSummary = _compiledTimeline is null
-                ? "No compiled timeline available."
-                : string.Join("; ", _compiledTimeline.Diagnostics
-                    .Where(d => d.Severity == DiagnosticSeverity.Error)
-                    .Select(d => d.Message));
-            GD.PushError($"CLI --export-3d failed: timeline compilation error(s): {errSummary}");
-            GetTree().Quit(1);
-            return;
-        }
-
-        var effectiveSettings = request.Settings;
-        if (string.IsNullOrWhiteSpace(effectiveSettings.BlenderExecutablePath) &&
-            !string.IsNullOrWhiteSpace(_appSettingsStore?.Current.BlenderExecutablePath))
-        {
-            effectiveSettings = effectiveSettings with { BlenderExecutablePath = _appSettingsStore.Current.BlenderExecutablePath };
-        }
-
-        GD.Print(
-            $"CLI 3D export starting: '{request.ProjectArchivePath}' -> '{effectiveSettings.OutputPath}' " +
-            $"({effectiveSettings.Format}, backend={effectiveSettings.Backend}, preset={effectiveSettings.TargetPreset} @ {effectiveSettings.FramesPerSecond} fps).");
-
-        var result = await _scene3DExporter.ExportAsync(
-            _compiledTimeline,
-            effectiveSettings,
-            progress =>
-            {
-                if (progress.CompletedFrames == 1 ||
-                    progress.CompletedFrames == progress.TotalFrames ||
-                    progress.CompletedFrames % Math.Max(1, effectiveSettings.FramesPerSecond) == 0)
-                {
-                    GD.Print($"CLI 3D export progress: {progress.StageMessage}");
-                }
-            });
-
-        if (!result.Succeeded)
-        {
-            GD.PushError($"CLI 3D export failed: {result.ErrorMessage}");
-            GetTree().Quit(1);
-            return;
-        }
-
-        var sidecarSuffix = !string.IsNullOrWhiteSpace(result.SidecarPath) ? $" (+ sidecar: {result.SidecarPath})" : string.Empty;
-        GD.Print($"CLI 3D export complete: {result.FramesExported} frame(s) in {result.ElapsedSeconds:0.00}s -> {result.OutputPath}{sidecarSuffix}");
-        GetTree().Quit(0);
-    }
-
-    private async void RunCliBatchRenderAndQuit(CliBatchRenderParseResult parsed)
-    {
-        try
-        {
-            await RunCliBatchRenderAndQuitCoreAsync(parsed);
-        }
-        catch (Exception ex)
-        {
-            GD.PushError($"CLI --render-batch unexpected error: {ex}");
-            GetTree().Quit(1);
-        }
-    }
-
-    private async Task RunCliBatchRenderAndQuitCoreAsync(CliBatchRenderParseResult parsed)
-    {
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-
-        if (!parsed.IsValid || parsed.Request is null)
-        {
-            foreach (var err in parsed.Errors)
-                GD.PushError($"CLI --render-batch argument error: {err}");
-            GetTree().Quit(2);
-            return;
-        }
-
-        if (_batchRenderRunner is null)
-        {
-            GD.PushError("CLI --render-batch aborted: batch render runner failed to initialize.");
-            GetTree().Quit(1);
-            return;
-        }
-
-        var req = parsed.Request;
-        if (!File.Exists(req.QueueFilePath))
-        {
-            GD.PushError($"CLI --render-batch failed: queue file not found '{req.QueueFilePath}'.");
-            GetTree().Quit(1);
-            return;
-        }
-
-        BatchRenderQueueDocument doc;
-        try
-        {
-            doc = BatchRenderQueueDocument.LoadFromFile(req.QueueFilePath);
-        }
-        catch (Exception ex)
-        {
-            GD.PushError($"CLI --render-batch failed to parse queue '{req.QueueFilePath}': {ex.Message}");
-            GetTree().Quit(1);
-            return;
-        }
-
-        var jobs = doc.Jobs.Select(j =>
-        {
-            var s = j.Settings;
-            if (!string.IsNullOrWhiteSpace(req.FfmpegExecutablePath))
-                s = s with { FfmpegExecutablePath = req.FfmpegExecutablePath };
-            if (!string.IsNullOrWhiteSpace(req.BlenderExecutablePath) && s.RenderEngine == RenderEngineKind.BlenderCycles)
-            {
-                var c = s.CyclesSettings ?? new CyclesRenderSettings();
-                s = s with { CyclesSettings = c with { BlenderExecutablePath = req.BlenderExecutablePath } };
-            }
-
-            return j with { Settings = s };
-        }).ToArray();
-
-        var stopOnError = req.StopOnErrorOverride ?? doc.StopOnError;
-        GD.Print($"CLI batch render starting: '{req.QueueFilePath}' ({jobs.Count(j => j.Enabled)} enabled job(s), stopOnError={stopOnError}).");
-
-        var summary = await _batchRenderRunner.RunAsync(
-            jobs,
-            stopOnError,
-            onProgress: p =>
-            {
-                if (p.JobStatus != BatchRenderJobStatus.Running || p.JobPercent <= 1.0 || p.JobPercent >= 99.9)
-                    GD.Print($"CLI batch [{p.ActiveEnabledOrder}/{p.TotalEnabledJobs}] {p.JobName}: {p.JobStatus} — {p.Message}");
-            });
-
-        GD.Print(
-            $"CLI batch render complete: {summary.SucceededCount}/{summary.TotalEnabledJobs} succeeded, " +
-            $"{summary.FailedCount} failed, {summary.CancelledCount + summary.SkippedCount} skipped/cancelled in {summary.TotalElapsedSeconds:0.2}s.");
-        GetTree().Quit(summary.FailedCount > 0 ? 1 : 0);
     }
 
     private SceneProject CreateEmptySceneProject()

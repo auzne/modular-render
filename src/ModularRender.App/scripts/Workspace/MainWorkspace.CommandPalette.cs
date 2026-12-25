@@ -353,7 +353,7 @@ public partial class MainWorkspace
         ConfirmDiscardUnsavedChanges(() =>
         {
             _packageController?.ClearCurrentProjectPath();
-            ResetAutoSaveTracking(clearCurrentSessionFiles: true, deleteAdoptedRecovery: true);
+            _autoSaveCoordinator?.ResetTracking(clearCurrentSessionFiles: true, deleteAdoptedRecovery: true);
             LoadSceneProject(CreateEmptySceneProject(), emitStartupLogs: false);
             _hasActiveUserSession = true;
         });

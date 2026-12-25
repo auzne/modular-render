@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **`MainWorkspace` & `CharacterStageController` Coordinator Decomposition (`CliRunner`, `FileDialogCoordinator`, `AutoSaveCoordinator`, `PhysicsBakeCoordinator`, `FileDialogHelper`)**: Extracted headless CLI batch execution (`--render`, `--export-3d`, `--render-batch`) into `CliRunner`, consolidated all 8 workspace `FileDialog` modals onto `FileDialogCoordinator` (built on `FileDialogHelper`), isolated background auto-save & crash recovery into `AutoSaveCoordinator`, and moved coupled Contact/Ragdoll/Soft-Tissue/SpringBone physics baking & cache management out of `CharacterStageController` into `PhysicsBakeCoordinator`, removing ~1,800 lines from the monolith controllers while preserving all public APIs.
 - **Lazy `SequencerInspectorPanel` Decomposition (`SequencerInspectorPanel`, `SequencerInspectorContext`, `SequencerInspectorSectionBase`, `UI/Inspector/*InspectorSection.cs`)**: Decomposed the 12 `SequencerInspectorPanel` partial classes (17 eagerly constructed inspector sections) into 18 independent, lazily instantiated `SequencerInspectorSectionBase` controls plus 4 focused subsections (`CharacterExpressionSettingsSubsection`, `EnvironmentPostFxSubsection`, `PropParticleVfxSubsection`, `PropSphLiquidSubsection`), cutting startup inspector node creation to zero until each selection kind is first inspected while preserving the full `SequencerInspectorPanel` API, playback-lock support, and responsive sizing.
 
 ### Fixed

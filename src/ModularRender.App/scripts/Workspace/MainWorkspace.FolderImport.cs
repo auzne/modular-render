@@ -14,30 +14,15 @@ public partial class MainWorkspace
 {
     private void PromptImportDirectory(DirectoryImportScope scope)
     {
-        if (_folderImportDialog is null)
-        {
-            _folderImportDialog = new FileDialog
-            {
-                FileMode = FileDialog.FileModeEnum.OpenDir,
-                Access = FileDialog.AccessEnum.Filesystem,
-                Exclusive = true,
-                Transient = true,
-                Size = new Vector2I(760, 500)
-            };
-            _folderImportDialog.DirSelected += dirPath => ImportCompatibleFilesFromDirectory(dirPath, _pendingFolderImportScope);
-            AddChild(_folderImportDialog);
-        }
-
-        _pendingFolderImportScope = scope;
-        _folderImportDialog.Title = scope switch
+        var title = scope switch
         {
             DirectoryImportScope.Characters => "Import Character Models from Folder (Recursive)",
             DirectoryImportScope.PropsAndScenery => "Import Props & Scenery from Folder (Recursive)",
             DirectoryImportScope.AnimationsAndPacks => "Import Packs & MMD Poses/Motions from Folder (Recursive)",
             _ => "Import All Compatible Assets from Folder (Recursive)"
         };
-        _folderImportDialog.UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true);
-        _folderImportDialog.PopupCentered();
+
+        _fileDialogs?.OpenFolderImport(title, dirPath => ImportCompatibleFilesFromDirectory(dirPath, scope));
     }
 
     private sealed record PreparedPackImport(int EntryId, string FullPath, AnimationPackManifest Manifest);

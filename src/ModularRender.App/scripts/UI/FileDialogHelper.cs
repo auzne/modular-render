@@ -18,7 +18,10 @@ public static class FileDialogHelper
         bool useNativeDialog,
         Action<string>? onFileSelected = null,
         Action<string>? onDirSelected = null,
-        Vector2I? size = null)
+        Action? onCanceled = null,
+        Vector2I? size = null,
+        bool exclusive = true,
+        bool transient = true)
     {
         ArgumentNullException.ThrowIfNull(parent);
 
@@ -28,6 +31,8 @@ public static class FileDialogHelper
             FileMode = fileMode,
             Access = FileDialog.AccessEnum.Filesystem,
             UseNativeDialog = !isHeadless && useNativeDialog,
+            Exclusive = exclusive,
+            Transient = transient,
             Filters = filters,
             Size = size ?? new Vector2I(760, 520)
         };
@@ -36,6 +41,8 @@ public static class FileDialogHelper
             dialog.FileSelected += path => onFileSelected(path);
         if (onDirSelected is not null)
             dialog.DirSelected += dir => onDirSelected(dir);
+        if (onCanceled is not null)
+            dialog.Canceled += () => onCanceled();
 
         parent.AddChild(dialog);
         return dialog;

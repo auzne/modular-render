@@ -181,29 +181,9 @@ public partial class MainWorkspace
         if (!preservePendingViewportSpawn)
             _pendingViewportSpawn = null;
 
-        if (_propFileDialog is null)
-        {
-            _propFileDialog = new FileDialog
-            {
-                Title = Loc.T("workspace.import_prop_title"),
-                FileMode = FileDialog.FileModeEnum.OpenFile,
-                Access = FileDialog.AccessEnum.Filesystem,
-                UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
-                Exclusive = true,
-                Transient = true,
-                Filters = ["*.glb, *.gltf, *.fbx, *.dae ; 3D Props (glTF 2.0 / FBX / COLLADA)"],
-                Size = new Vector2I(760, 500)
-            };
-            _propFileDialog.FileSelected += ImportCustomPropFromFile;
-            _propFileDialog.Canceled += () => _pendingViewportSpawn = null;
-            AddChild(_propFileDialog);
-        }
-        else
-        {
-            _propFileDialog.UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true);
-        }
-
-        _propFileDialog.PopupCentered();
+        _fileDialogs?.OpenCustomProp(
+            ImportCustomPropFromFile,
+            onCanceled: () => _pendingViewportSpawn = null);
     }
 
     private void ImportCustomPropFromFile(string filePath)
@@ -293,29 +273,9 @@ public partial class MainWorkspace
 
     private void OpenLiquidCacheFileDialog()
     {
-        if (_liquidCacheFileDialog is null)
-        {
-            _liquidCacheFileDialog = new FileDialog
-            {
-                Title = Loc.T("workspace.import_liquid_cache_title"),
-                FileMode = FileDialog.FileModeEnum.OpenFile,
-                Access = FileDialog.AccessEnum.Filesystem,
-                UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
-                Exclusive = true,
-                Transient = true,
-                Filters = ["*.glb, *.gltf, *.abc ; Baked Liquid Caches (glTF Sequence / Alembic .abc)"],
-                Size = new Vector2I(760, 500)
-            };
-            _liquidCacheFileDialog.FileSelected += ImportOrReplaceLiquidCacheFromFile;
-            _liquidCacheFileDialog.Canceled += () => _pendingViewportSpawn = null;
-            AddChild(_liquidCacheFileDialog);
-        }
-        else
-        {
-            _liquidCacheFileDialog.UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true);
-        }
-
-        _liquidCacheFileDialog.PopupCentered();
+        _fileDialogs?.OpenLiquidCache(
+            ImportOrReplaceLiquidCacheFromFile,
+            onCanceled: () => _pendingViewportSpawn = null);
     }
 
     private void ImportOrReplaceLiquidCacheFromFile(string filePath)
@@ -539,29 +499,9 @@ public partial class MainWorkspace
         if (!preservePendingViewportSpawn)
             _pendingViewportSpawn = null;
 
-        if (_sceneryFileDialog is null)
-        {
-            _sceneryFileDialog = new FileDialog
-            {
-                Title = Loc.T("workspace.import_scenery_title"),
-                FileMode = FileDialog.FileModeEnum.OpenFile,
-                Access = FileDialog.AccessEnum.Filesystem,
-                UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
-                Exclusive = true,
-                Transient = true,
-                Filters = ["*.glb, *.gltf, *.fbx, *.dae ; 3D Scenery (glTF 2.0 / FBX / COLLADA)"],
-                Size = new Vector2I(760, 500)
-            };
-            _sceneryFileDialog.FileSelected += ImportSceneryFromFile;
-            _sceneryFileDialog.Canceled += () => _pendingViewportSpawn = null;
-            AddChild(_sceneryFileDialog);
-        }
-        else
-        {
-            _sceneryFileDialog.UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true);
-        }
-
-        _sceneryFileDialog.PopupCentered();
+        _fileDialogs?.OpenScenery(
+            ImportSceneryFromFile,
+            onCanceled: () => _pendingViewportSpawn = null);
     }
 
     private void ImportSceneryFromFile(string filePath)
@@ -769,40 +709,19 @@ public partial class MainWorkspace
             return;
         }
 
-        if (_mmdMotionFileDialog is null)
+        _fileDialogs?.OpenMmdMotion(path =>
         {
-            _mmdMotionFileDialog = new FileDialog
+            if (TryImportMmdMotionFile(path, displayNameOverride: null, out var imported, out var err))
             {
-                Title = Loc.T("workspace.import_mmd_title"),
-                FileMode = FileDialog.FileModeEnum.OpenFile,
-                Access = FileDialog.AccessEnum.Filesystem,
-                UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
-                Exclusive = true,
-                Transient = true,
-                Filters = ["*.vpd, *.vmd, *.bvh ; Motion & Pose Files (.bvh, .vmd, .vpd)"],
-                Size = new Vector2I(760, 500)
-            };
-            _mmdMotionFileDialog.FileSelected += path =>
+                SyncUserMotionsPackIntoLibrary();
+                RebuildCompatibilityGraphAndRefresh();
+                SetStatus(Loc.Format("workspace.imported_mmd", imported!.FormatLabel, imported.DisplayName, $"{imported.DurationSeconds:0.00}"), isError: false);
+            }
+            else
             {
-                if (TryImportMmdMotionFile(path, displayNameOverride: null, out var imported, out var err))
-                {
-                    SyncUserMotionsPackIntoLibrary();
-                    RebuildCompatibilityGraphAndRefresh();
-                    SetStatus(Loc.Format("workspace.imported_mmd", imported!.FormatLabel, imported.DisplayName, $"{imported.DurationSeconds:0.00}"), isError: false);
-                }
-                else
-                {
-                    SetStatus(err ?? Loc.Format("workspace.import_failed", path), isError: true);
-                }
-            };
-            AddChild(_mmdMotionFileDialog);
-        }
-        else
-        {
-            _mmdMotionFileDialog.UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true);
-        }
-
-        _mmdMotionFileDialog.PopupCentered();
+                SetStatus(err ?? Loc.Format("workspace.import_failed", path), isError: true);
+            }
+        });
     }
 
     private void PromptWebcamMocap()
@@ -1092,35 +1011,7 @@ public partial class MainWorkspace
 
     private void OpenLocateFileDialog(string title, string[] filters, string oldFilePath, Action<string> onLocated)
     {
-        if (_locateFileDialog is null)
-        {
-            _locateFileDialog = new FileDialog
-            {
-                FileMode = FileDialog.FileModeEnum.OpenFile,
-                Access = FileDialog.AccessEnum.Filesystem,
-                Exclusive = true,
-                Transient = true,
-                Size = new Vector2I(760, 500)
-            };
-            _locateFileDialog.FileSelected += path =>
-            {
-                var cb = _pendingLocateCallback;
-                _pendingLocateCallback = null;
-                cb?.Invoke(path);
-            };
-            _locateFileDialog.Canceled += () => _pendingLocateCallback = null;
-            AddChild(_locateFileDialog);
-        }
-
-        _locateFileDialog.Title = title;
-        _locateFileDialog.Filters = filters;
-        _locateFileDialog.UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true);
-        var oldDir = Path.GetDirectoryName(oldFilePath);
-        if (!string.IsNullOrWhiteSpace(oldDir) && Directory.Exists(oldDir))
-            _locateFileDialog.CurrentDir = oldDir;
-
-        _pendingLocateCallback = onLocated;
-        _locateFileDialog.PopupCentered();
+        _fileDialogs?.OpenLocateFile(title, filters, oldFilePath, onLocated);
     }
 
     private void PromptLocateImportedCharacter(ImportedCharacterRecord record)
@@ -1425,28 +1316,7 @@ public partial class MainWorkspace
 
     private void PromptImportScenePrefab()
     {
-        if (_importPrefabFileDialog is null)
-        {
-            _importPrefabFileDialog = new FileDialog
-            {
-                Title = Loc.T("prefabs.import_file_title"),
-                FileMode = FileDialog.FileModeEnum.OpenFile,
-                Access = FileDialog.AccessEnum.Filesystem,
-                UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
-                Exclusive = true,
-                Transient = true,
-                Filters = [$"*{ScenePrefabDocument.FileExtension} ; Modular Render Scene Prefabs"],
-                Size = new Vector2I(740, 480)
-            };
-            _importPrefabFileDialog.FileSelected += ImportScenePrefabFromFile;
-            AddChild(_importPrefabFileDialog);
-        }
-        else
-        {
-            _importPrefabFileDialog.UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true);
-        }
-
-        _importPrefabFileDialog.PopupCentered();
+        _fileDialogs?.OpenImportScenePrefab(ImportScenePrefabFromFile);
     }
 
     private void ImportScenePrefabFromFile(string filePath)
@@ -1471,43 +1341,7 @@ public partial class MainWorkspace
 
     private void PromptExportScenePrefab(ScenePrefabDocument prefab)
     {
-        _pendingExportPrefab = prefab;
-        if (_exportPrefabFileDialog is null)
-        {
-            _exportPrefabFileDialog = new FileDialog
-            {
-                Title = Loc.T("prefabs.export_file_title"),
-                FileMode = FileDialog.FileModeEnum.SaveFile,
-                Access = FileDialog.AccessEnum.Filesystem,
-                UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true),
-                Exclusive = true,
-                Transient = true,
-                Filters = [$"*{ScenePrefabDocument.FileExtension} ; Modular Render Scene Prefabs"],
-                Size = new Vector2I(740, 480)
-            };
-            _exportPrefabFileDialog.FileSelected += path =>
-            {
-                if (_pendingExportPrefab is null)
-                    return;
-                var target = _pendingExportPrefab;
-                _pendingExportPrefab = null;
-                var normalized = path.EndsWith(ScenePrefabDocument.FileExtension, StringComparison.OrdinalIgnoreCase)
-                    ? path
-                    : $"{path}{ScenePrefabDocument.FileExtension}";
-                OnScenePrefabExportedToFile(target, normalized);
-            };
-            AddChild(_exportPrefabFileDialog);
-        }
-        else
-        {
-            _exportPrefabFileDialog.UseNativeDialog = !_isHeadless && (_appSettingsStore?.Current.UseNativeFileDialogs ?? true);
-        }
-
-        var invalid = Path.GetInvalidFileNameChars();
-        var stemChars = prefab.Name.Trim().Select(c => Array.IndexOf(invalid, c) >= 0 || char.IsWhiteSpace(c) ? '_' : c).ToArray();
-        var stem = new string(stemChars).Trim('_');
-        _exportPrefabFileDialog.CurrentFile = (string.IsNullOrWhiteSpace(stem) ? "scene_prefab" : stem.ToLowerInvariant()) + ScenePrefabDocument.FileExtension;
-        _exportPrefabFileDialog.PopupCentered();
+        _fileDialogs?.OpenExportScenePrefab(prefab, OnScenePrefabExportedToFile);
     }
 
     private void PromptRenameScenePrefab(ScenePrefabDocument prefab)

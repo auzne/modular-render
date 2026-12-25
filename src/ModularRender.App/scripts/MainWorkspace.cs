@@ -57,16 +57,9 @@ public partial class MainWorkspace : Control
     private PathSplineViewportController? _pathSplineViewport;
     private TransitionGhostController? _transitionGhosts;
     private TimelineEvaluationSample? _lastEvaluationSample;
-    private FileDialog? _sceneryFileDialog;
-    private FileDialog? _propFileDialog;
-    private FileDialog? _liquidCacheFileDialog;
+    private FileDialogCoordinator? _fileDialogs;
     private string? _pendingReplaceLiquidCachePropId;
-    private FileDialog? _mmdMotionFileDialog;
-    private FileDialog? _folderImportDialog;
     private FolderImportResultsDialog? _folderImportResultsDialog;
-    private FileDialog? _locateFileDialog;
-    private Action<string>? _pendingLocateCallback;
-    private DirectoryImportScope _pendingFolderImportScope = DirectoryImportScope.All;
     private ConfirmationDialog? _textPromptDialog;
     private Label? _textPromptLabel;
     private LineEdit? _textPromptEdit;
@@ -93,9 +86,6 @@ public partial class MainWorkspace : Control
     private MotionImportDialog? _motionImportDialog;
     private WebcamMocapDialog? _webcamMocapDialog;
     private SaveScenePrefabDialog? _saveScenePrefabDialog;
-    private FileDialog? _importPrefabFileDialog;
-    private FileDialog? _exportPrefabFileDialog;
-    private ScenePrefabDocument? _pendingExportPrefab;
     private NodeInspectorPanel? _inspectorPanel;
     private TimelineSequencerPanel? _sequencerPanel;
     private DiagnosticsDockPanel? _diagnosticsPanel;
@@ -182,15 +172,7 @@ public partial class MainWorkspace : Control
     private string _appVersion = "1.13.0";
     private bool _isHeadless;
     private bool _isCliBatchMode;
-    private AutoSaveManager? _autoSaveManager;
-    private double _autoSaveElapsedSeconds;
-    private string _lastAutoSavedProjectJson = string.Empty;
-    private volatile bool _autoSaveInFlight;
-    private Task? _activeAutoSaveTask;
-    private string? _adoptedRecoverySessionId;
-    private DateTime? _lastAutoSaveLocalTime;
-    private string? _pendingAutoSaveError;
-    private bool _pendingAutoSaveSucceeded;
+    private AutoSaveCoordinator? _autoSaveCoordinator;
     private string _cleanProjectJson = string.Empty;
     private bool _isProjectDirty;
     private ConfirmationDialog? _unsavedDialog;
@@ -212,6 +194,10 @@ public partial class MainWorkspace : Control
         _appSettingsStore = new AppSettingsStore(
             ResolveConfigFilePath("app_settings.json"),
             ResolveGodotUserDataFilePath("override.cfg"));
+        _fileDialogs = new FileDialogCoordinator(
+            this,
+            _isHeadless,
+            () => _appSettingsStore?.Current.UseNativeFileDialogs ?? true);
         var appSettings = _appSettingsStore.Load();
         if (!_isHeadless)
             _appSettingsStore.SyncGodotOverrideCfg();
@@ -236,10 +222,8 @@ public partial class MainWorkspace : Control
             GD.Print($"Native C++ GDExtension not present; using managed C# SPH fallback & FFmpeg CLI (ClassDB={gdExtLoaded}).");
 
         string[] cliArgs = [.. OS.GetCmdlineUserArgs(), .. OS.GetCmdlineArgs()];
-        var parsedCli = CliRenderArguments.Parse(cliArgs);
-        var parsedCliBatch = CliBatchRenderArguments.Parse(cliArgs);
-        var parsedCliExport3D = CliExport3DArguments.Parse(cliArgs);
-        var isCliBatchMode = parsedCli.IsRenderCommand || parsedCliBatch.IsBatchRenderCommand || parsedCliExport3D.IsExport3DCommand;
+        var cliCommands = CliStartupCommands.Parse(cliArgs);
+        var isCliBatchMode = cliCommands.IsBatchMode;
         _isCliBatchMode = isCliBatchMode;
 
         if (!_isHeadless && !isCliBatchMode)
@@ -249,20 +233,19 @@ public partial class MainWorkspace : Control
             _appVersion,
             showStartupLauncher: !isCliBatchMode && !_isHeadless && appSettings.ShowLauncherOnStartup);
 
-        if (parsedCliBatch.IsBatchRenderCommand)
+        if (isCliBatchMode)
         {
             _isPlaying = false;
-            RunCliBatchRenderAndQuit(parsedCliBatch);
-        }
-        else if (parsedCliExport3D.IsExport3DCommand)
-        {
-            _isPlaying = false;
-            RunCliExport3DAndQuit(parsedCliExport3D);
-        }
-        else if (parsedCli.IsRenderCommand)
-        {
-            _isPlaying = false;
-            RunCliRenderAndQuit(parsedCli);
+            var cliRunner = new CliRunner(
+                this,
+                getPackageController: () => _packageController,
+                getCompiledTimeline: () => _compiledTimeline,
+                getSceneRenderer: () => _sceneRenderer,
+                getCyclesRenderer: () => _cyclesRenderer,
+                getScene3DExporter: () => _scene3DExporter,
+                getBatchRenderRunner: () => _batchRenderRunner,
+                getAppSettings: () => _appSettingsStore?.Current);
+            cliRunner.TryDispatchAndQuit(cliCommands);
         }
     }
 
@@ -285,14 +268,14 @@ public partial class MainWorkspace : Control
         var confirmOnExit = _appSettingsStore?.Current.ConfirmUnsavedOnExit ?? true;
         if (_isHeadless || !_hasActiveUserSession || !_isProjectDirty || !confirmOnExit)
         {
-            PerformCleanAutoSaveShutdown();
+            _autoSaveCoordinator?.PerformCleanShutdown();
             GetTree().Quit(0);
             return;
         }
 
         ConfirmDiscardUnsavedChanges(() =>
         {
-            PerformCleanAutoSaveShutdown();
+            _autoSaveCoordinator?.PerformCleanShutdown();
             GetTree().Quit(0);
         });
     }

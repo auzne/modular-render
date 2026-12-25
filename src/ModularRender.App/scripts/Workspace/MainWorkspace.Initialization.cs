@@ -8,6 +8,7 @@ using ModularRender.App.Rigging;
 using ModularRender.App.UI;
 using ModularRender.App.Viewport;
 using ModularRender.Core.Audio;
+using ModularRender.Core.Compiler;
 using ModularRender.Core.Export;
 using ModularRender.Core.Graph;
 using ModularRender.Core.Marketplace;
@@ -836,11 +837,19 @@ public partial class MainWorkspace
         // 7. Load initial empty SceneProject
         LoadSceneProject(CreateEmptySceneProject(), emitStartupLogs: true);
 
-        // 7b. Initialize Auto-Save & Crash Recovery manager for interactive desktop sessions
-        if (!_isHeadless && !_isCliBatchMode)
-            _autoSaveManager = new AutoSaveManager(AppPaths.GetAutoSaveDirectory(), appVersion);
+        // 7b. Initialize Auto-Save & Crash Recovery coordinator for interactive desktop sessions
+        _autoSaveCoordinator = new AutoSaveCoordinator(this, _isHeadless, _isCliBatchMode, appVersion);
+        _autoSaveCoordinator.AutoSaveSucceeded += UpdateWindowTitle;
+        _autoSaveCoordinator.AutoSaveFailed += err =>
+        {
+            var msg = Loc.Format("autosave.failed", err);
+            GD.PushWarning(msg);
+            _notificationsPanel?.Push(NotificationLevel.Warning, Loc.T("autosave.title"), msg);
+            _diagnosticsPanel?.AddRuntimeMessage(DiagnosticSeverity.Warning, "AutoSave", msg, "AUTOSAVE_ERR");
+        };
+        _autoSaveCoordinator.RecoverySessionsChanged += RefreshLauncherRecoverySessions;
 
-        var recoverableSessions = GetVisibleRecoverySessions();
+        var recoverableSessions = _autoSaveCoordinator.GetVisibleRecoverySessions();
 
         // 8. Startup Project Launcher (Godot / VS / Blender style) for interactive desktop launches
         _launcherOverlay = new ProjectLauncherOverlay(appVersion, _recentProjects);
@@ -850,7 +859,7 @@ public partial class MainWorkspace
             ConfirmDiscardUnsavedChanges(() =>
             {
                 _packageController?.ClearCurrentProjectPath();
-                ResetAutoSaveTracking(clearCurrentSessionFiles: true, deleteAdoptedRecovery: true);
+                _autoSaveCoordinator?.ResetTracking(clearCurrentSessionFiles: true, deleteAdoptedRecovery: true);
                 LoadSceneProject(CreateEmptySceneProject(), emitStartupLogs: false);
                 _hasActiveUserSession = true;
                 _launcherOverlay.HideLauncher();
@@ -867,8 +876,8 @@ public partial class MainWorkspace
             });
         };
         _launcherOverlay.RecoverSnapshotRequested += RecoverFromAutoSaveSnapshot;
-        _launcherOverlay.DiscardRecoverySessionRequested += DiscardAutoSaveRecoverySession;
-        _launcherOverlay.DiscardAllRecoveryRequested += DiscardAllAutoSaveRecoverySessions;
+        _launcherOverlay.DiscardRecoverySessionRequested += id => _autoSaveCoordinator?.DiscardRecoverySession(id);
+        _launcherOverlay.DiscardAllRecoveryRequested += () => _autoSaveCoordinator?.DiscardAllRecoverySessions();
         _launcherOverlay.SettingsRequested += () => _settingsOverlay?.ShowSettings();
         _launcherOverlay.DismissRequested += () => _launcherOverlay.HideLauncher();
         if (_windowChrome is not null)
@@ -1869,13 +1878,14 @@ public partial class MainWorkspace
         _graphController?.ConfigureGrid(settings.SceneFlowSnapToGrid, settings.SceneFlowGridStep);
 
         if (!settings.AutoSaveEnabled)
-            _autoSaveElapsedSeconds = 0;
+            _autoSaveCoordinator?.ResetElapsedTimer();
 
         if (_sceneRenderer is not null)
             _sceneRenderer.UncapFpsDuringExport = settings.UncapFpsDuringExport;
 
         if (_packageController is not null)
             _packageController.UseNativeFileDialogs = settings.UseNativeFileDialogs;
+        _fileDialogs?.ApplyNativePreference();
 
         _exportDialog?.ApplyAppSettings(settings);
         _export3DDialog?.ApplyAppSettings(settings);
@@ -1899,7 +1909,7 @@ public partial class MainWorkspace
         {
             try
             {
-                PerformCleanAutoSaveShutdown();
+                _autoSaveCoordinator?.PerformCleanShutdown();
                 var exePath = OS.GetExecutablePath();
                 // Godot 4 uses "editor" / "template" feature tags ("standalone" was removed in Godot 4).
                 // Exported release templates are compiled with disable_path_overrides=yes and abort if --path is passed.
