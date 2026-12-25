@@ -294,8 +294,37 @@ public static class MarketplaceArchiveValidator
 
                 using (var entryStream = entry.Open())
                 {
-                    var read = entryStream.Read(headBuf, 0, headBuf.Length);
-                    if (DetectExecutableMagic(headBuf.AsSpan(0, read)) is string execKind)
+                    var drainBuf = new byte[16384];
+                    var headCaptured = 0;
+                    long actualEntryBytes = 0;
+                    int bytesRead;
+                    while ((bytesRead = entryStream.Read(drainBuf, 0, drainBuf.Length)) > 0)
+                    {
+                        if (headCaptured < headBuf.Length)
+                        {
+                            var toCopy = Math.Min(headBuf.Length - headCaptured, bytesRead);
+                            Buffer.BlockCopy(drainBuf, 0, headBuf, headCaptured, toCopy);
+                            headCaptured += toCopy;
+                        }
+
+                        actualEntryBytes += bytesRead;
+                        if (actualEntryBytes > MaxDownloadBytes)
+                        {
+                            errors.Add($"Archive entry '{name}' exceeds single-file size cap during decompression.");
+                            return;
+                        }
+
+                        if (totalUncompressed - entry.Length + actualEntryBytes > MaxZipUncompressedBytes)
+                        {
+                            errors.Add($"Archive decompressed size exceeds {MaxZipUncompressedBytes / (1024 * 1024)} MB limit.");
+                            return;
+                        }
+                    }
+
+                    // Reconcile declared vs actual decompressed length to catch spoofed ZIP headers.
+                    totalUncompressed += actualEntryBytes - entry.Length;
+
+                    if (DetectExecutableMagic(headBuf.AsSpan(0, headCaptured)) is string execKind)
                     {
                         errors.Add($"Archive entry '{name}' contains a blocked binary header ({execKind}).");
                         return;
@@ -314,8 +343,22 @@ public static class MarketplaceArchiveValidator
                     return;
                 }
 
-                using var reader = new StreamReader(manifestEntry.Open(), Encoding.UTF8);
-                using var doc = JsonDocument.Parse(reader.ReadToEnd());
+                const int maxManifestBytes = 1024 * 1024;
+                using var manifestStream = manifestEntry.Open();
+                using var ms = new MemoryStream();
+                var mBuf = new byte[8192];
+                int mRead;
+                while ((mRead = manifestStream.Read(mBuf, 0, mBuf.Length)) > 0)
+                {
+                    if (ms.Length + mRead > maxManifestBytes)
+                    {
+                        errors.Add("'manifest.json' exceeds maximum allowed size (1 MB).");
+                        return;
+                    }
+                    ms.Write(mBuf, 0, mRead);
+                }
+
+                using var doc = JsonDocument.Parse(Encoding.UTF8.GetString(ms.ToArray()));
                 if (doc.RootElement.ValueKind != JsonValueKind.Object ||
                     !doc.RootElement.TryGetProperty("pack_id", out var packIdEl) ||
                     packIdEl.ValueKind != JsonValueKind.String ||

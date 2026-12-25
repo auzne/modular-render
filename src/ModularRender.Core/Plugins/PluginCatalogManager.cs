@@ -356,13 +356,30 @@ public sealed class PluginCatalogManager
 
         try
         {
+            const int maxPluginEntries = 2048;
+            const long maxPluginUncompressedBytes = 256L * 1024 * 1024;
+            long totalExtractedBytes = 0;
+            var entryCount = 0;
+            var copyBuffer = new byte[65536];
+
             var stagingFull = Path.GetFullPath(stagingDir);
             using (var archive = ZipFile.OpenRead(archivePath))
             {
                 foreach (var entry in archive.Entries)
                 {
-                    if (string.IsNullOrEmpty(entry.Name) && entry.FullName.EndsWith('/'))
+                    if (string.IsNullOrEmpty(entry.Name) &&
+                        (entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\')))
+                    {
                         continue;
+                    }
+
+                    entryCount++;
+                    if (entryCount > maxPluginEntries)
+                        return new PluginInstallResult(null, [$"Archive exceeds maximum entry count ({maxPluginEntries})."], []);
+
+                    var unixMode = (entry.ExternalAttributes >> 16) & 0xF000;
+                    if (unixMode == 0xA000)
+                        return new PluginInstallResult(null, [$"Archive contains disallowed symbolic link '{entry.FullName}'."], []);
 
                     var destination = Path.GetFullPath(Path.Combine(stagingFull, entry.FullName));
                     if (!IsSubPathOf(stagingFull, destination))
@@ -372,7 +389,17 @@ public sealed class PluginCatalogManager
                     if (!string.IsNullOrEmpty(parentDir))
                         Directory.CreateDirectory(parentDir);
 
-                    entry.ExtractToFile(destination, overwrite: true);
+                    using var srcStream = entry.Open();
+                    using var dstStream = File.Create(destination);
+                    int bytesRead;
+                    while ((bytesRead = srcStream.Read(copyBuffer, 0, copyBuffer.Length)) > 0)
+                    {
+                        totalExtractedBytes += bytesRead;
+                        if (totalExtractedBytes > maxPluginUncompressedBytes)
+                            return new PluginInstallResult(null, [$"Archive exceeds maximum uncompressed size ({maxPluginUncompressedBytes / (1024 * 1024)} MB)."], []);
+
+                        dstStream.Write(copyBuffer, 0, bytesRead);
+                    }
                 }
             }
 
@@ -413,15 +440,36 @@ public sealed class PluginCatalogManager
 
         if (!string.Equals(srcFull, dstFull, StringComparison.OrdinalIgnoreCase))
         {
-            if (Directory.Exists(destDir))
+            if (Directory.Exists(destDir) && !overwriteExisting)
+                return new PluginInstallResult(null, [$"Plugin '{parse.Manifest.Id}' is already installed."], parse.Warnings);
+
+            var tempDestDir = Path.Combine(PluginsDirectory, $".{parse.Manifest.Id}.tmp_{Guid.NewGuid():N}");
+            string? backupDir = null;
+            try
             {
-                if (!overwriteExisting)
-                    return new PluginInstallResult(null, [$"Plugin '{parse.Manifest.Id}' is already installed."], parse.Warnings);
+                CopyDirectory(sourceDirectory, tempDestDir);
 
-                Directory.Delete(destDir, recursive: true);
+                if (Directory.Exists(destDir))
+                {
+                    backupDir = Path.Combine(PluginsDirectory, $".{parse.Manifest.Id}.bak_{Guid.NewGuid():N}");
+                    Directory.Move(destDir, backupDir);
+                }
+
+                Directory.Move(tempDestDir, destDir);
+                if (backupDir is not null)
+                    TryDeleteDirectory(backupDir);
             }
+            catch (Exception ex)
+            {
+                TryDeleteDirectory(tempDestDir);
+                if (backupDir is not null && Directory.Exists(backupDir) && !Directory.Exists(destDir))
+                {
+                    try { Directory.Move(backupDir, destDir); }
+                    catch (Exception) { /* Best-effort rollback. */ }
+                }
 
-            CopyDirectory(sourceDirectory, destDir);
+                return new PluginInstallResult(null, [$"Failed to install plugin '{parse.Manifest.Id}': {ex.Message}"], parse.Warnings);
+            }
         }
 
         // Security invariant: never auto-trust on install; if a previous version was trusted, its hash
@@ -436,9 +484,16 @@ public sealed class PluginCatalogManager
             return false;
 
         var normalized = pluginId.Trim().ToLowerInvariant();
+        if (normalized.Contains('/') || normalized.Contains('\\') || normalized.Contains("..", StringComparison.Ordinal))
+            return false;
+
+        var pluginsRoot = Path.GetFullPath(PluginsDirectory);
+        var dir = Path.GetFullPath(Path.Combine(pluginsRoot, normalized));
+        if (!IsSubPathOf(pluginsRoot, dir))
+            return false;
+
         _trustStore.RevokeTrust(normalized);
 
-        var dir = Path.Combine(PluginsDirectory, normalized);
         if (Directory.Exists(dir))
         {
             Directory.Delete(dir, recursive: true);
@@ -451,8 +506,12 @@ public sealed class PluginCatalogManager
             if (string.Equals(plugin.PluginId, normalized, StringComparison.Ordinal) &&
                 Directory.Exists(plugin.DirectoryPath))
             {
-                Directory.Delete(plugin.DirectoryPath, recursive: true);
-                return true;
+                var candidateFull = Path.GetFullPath(plugin.DirectoryPath);
+                if (IsSubPathOf(pluginsRoot, candidateFull))
+                {
+                    Directory.Delete(candidateFull, recursive: true);
+                    return true;
+                }
             }
         }
 

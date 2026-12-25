@@ -195,7 +195,7 @@ public sealed class PluginTrustStore
                 SchemaVersion = PluginTrustStoreDocument.CurrentSchemaVersion,
                 Records = _records.Values.OrderBy(r => r.PluginId, StringComparer.Ordinal).ToList()
             };
-            File.WriteAllText(_trustFilePath, JsonSerializer.Serialize(doc, JsonOptions));
+            ModularRender.Core.Packaging.AtomicFileWriter.WriteAllText(_trustFilePath, JsonSerializer.Serialize(doc, JsonOptions));
         }
         catch (Exception)
         {
@@ -265,6 +265,9 @@ public sealed class PluginTrustStore
     /// </summary>
     public bool TrySetEnabled(string pluginId, PluginFingerprint currentFingerprint, bool enabled)
     {
+        if (string.IsNullOrWhiteSpace(pluginId))
+            return false;
+
         var id = pluginId.Trim().ToLowerInvariant();
         if (!_records.TryGetValue(id, out var existing))
             return false;
@@ -314,11 +317,12 @@ public sealed class PluginTrustStore
         foreach (var filePath in filePaths)
         {
             var relPath = NormalizeRelativePath(rootFull, filePath);
-            var bytes = File.ReadAllBytes(filePath);
-            var fileSha = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-            fileDigests.Add(new PluginFileDigest(relPath, bytes.LongLength, fileSha));
+            using var fileStream = File.OpenRead(filePath);
+            var fileLen = fileStream.Length;
+            var fileSha = Convert.ToHexString(SHA256.HashData(fileStream)).ToLowerInvariant();
+            fileDigests.Add(new PluginFileDigest(relPath, fileLen, fileSha));
 
-            var header = Encoding.UTF8.GetBytes($"{relPath}\0{bytes.LongLength}\0{fileSha}\n");
+            var header = Encoding.UTF8.GetBytes($"{relPath}\0{fileLen}\0{fileSha}\n");
             bundleHash.AppendData(header);
         }
 

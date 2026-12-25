@@ -186,6 +186,10 @@ public static partial class BlenderCyclesBridge
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(TimeSpan.FromSeconds(15));
+            using var killReg = timeoutCts.Token.Register(() =>
+            {
+                try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch (Exception) { }
+            });
 
             var stdoutTask = proc.StandardOutput.ReadToEndAsync(timeoutCts.Token);
             var stderrTask = proc.StandardError.ReadToEndAsync(timeoutCts.Token);
@@ -1442,7 +1446,10 @@ if particle_props:
     private static string EscapePythonString(string raw)
     {
         return raw
+            .Replace("\0", string.Empty, StringComparison.Ordinal)
             .Replace("\\", "\\\\", StringComparison.Ordinal)
-            .Replace("'", "\\'", StringComparison.Ordinal);
+            .Replace("'", "\\'", StringComparison.Ordinal)
+            .Replace("\r", "\\r", StringComparison.Ordinal)
+            .Replace("\n", "\\n", StringComparison.Ordinal);
     }
 }

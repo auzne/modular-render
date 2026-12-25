@@ -33,6 +33,7 @@ public sealed class MarketplaceCatalogClient : IDisposable
     private readonly HttpClient _httpClient;
     private readonly bool _ownsHttpClient;
 
+    private readonly object _indexLock = new();
     private readonly Dictionary<string, MarketplaceIndex> _loadedIndexes = new(StringComparer.OrdinalIgnoreCase);
 
     public MarketplaceCatalogClient(
@@ -57,7 +58,11 @@ public sealed class MarketplaceCatalogClient : IDisposable
         }
         else
         {
-            _httpClient = new HttpClient
+            var handler = new HttpClientHandler
+            {
+                AllowAutoRedirect = false
+            };
+            _httpClient = new HttpClient(handler, disposeHandler: true)
             {
                 Timeout = TimeSpan.FromSeconds(25)
             };
@@ -90,10 +95,13 @@ public sealed class MarketplaceCatalogClient : IDisposable
             results.Add(res);
         }
 
-        foreach (var key in _loadedIndexes.Keys.ToList())
+        lock (_indexLock)
         {
-            if (!enabledIds.Contains(key))
-                _loadedIndexes.Remove(key);
+            foreach (var key in _loadedIndexes.Keys.ToList())
+            {
+                if (!enabledIds.Contains(key))
+                    _loadedIndexes.Remove(key);
+            }
         }
 
         return results;
@@ -119,20 +127,28 @@ public sealed class MarketplaceCatalogClient : IDisposable
         {
             var cachedEtag = ReadCachedEtag(feed.Id);
             var fetch = await ReadTextFromUriAsync(uri, MaxIndexBytes, cachedEtag, cancellationToken).ConfigureAwait(false);
-            if (fetch.NotModified && TryReadCachedIndex(feed.Id, out var cachedIndex) && cachedIndex is not null)
+            if (fetch.NotModified)
             {
-                _loadedIndexes[feed.Id] = cachedIndex;
-                return new MarketplaceFeedRefreshResult
+                if (TryReadCachedIndex(feed.Id, out var cachedIndex) && cachedIndex is not null)
                 {
-                    Feed = feed,
-                    Success = true,
-                    FromCache = true,
-                    Index = cachedIndex
-                };
+                    lock (_indexLock)
+                        _loadedIndexes[feed.Id] = cachedIndex;
+                    return new MarketplaceFeedRefreshResult
+                    {
+                        Feed = feed,
+                        Success = true,
+                        FromCache = true,
+                        Index = cachedIndex
+                    };
+                }
+
+                // Cached index file is missing/unreadable despite a stale ETag; refetch unconditionally.
+                fetch = await ReadTextFromUriAsync(uri, MaxIndexBytes, null, cancellationToken).ConfigureAwait(false);
             }
 
             var index = ParseIndex(fetch.Content ?? string.Empty);
-            _loadedIndexes[feed.Id] = index;
+            lock (_indexLock)
+                _loadedIndexes[feed.Id] = index;
             WriteCachedIndex(feed.Id, fetch.Content ?? string.Empty, fetch.ETag);
 
             return new MarketplaceFeedRefreshResult
@@ -148,7 +164,8 @@ public sealed class MarketplaceCatalogClient : IDisposable
             // Fall back to cached index if available so offline browsing still works.
             if (TryReadCachedIndex(feed.Id, out var cached) && cached is not null)
             {
-                _loadedIndexes[feed.Id] = cached;
+                lock (_indexLock)
+                    _loadedIndexes[feed.Id] = cached;
                 return new MarketplaceFeedRefreshResult
                 {
                     Feed = feed,
@@ -174,19 +191,23 @@ public sealed class MarketplaceCatalogClient : IDisposable
     /// </summary>
     public void LoadCachedFeeds()
     {
-        _loadedIndexes.Clear();
-        foreach (var feed in _feedStore.Feeds)
+        lock (_indexLock)
         {
-            if (!feed.Enabled)
-                continue;
-            if (TryReadCachedIndex(feed.Id, out var cached) && cached is not null)
-                _loadedIndexes[feed.Id] = cached;
+            _loadedIndexes.Clear();
+            foreach (var feed in _feedStore.Feeds)
+            {
+                if (!feed.Enabled)
+                    continue;
+                if (TryReadCachedIndex(feed.Id, out var cached) && cached is not null)
+                    _loadedIndexes[feed.Id] = cached;
+            }
         }
     }
 
     public void ClearCache()
     {
-        _loadedIndexes.Clear();
+        lock (_indexLock)
+            _loadedIndexes.Clear();
         try
         {
             if (Directory.Exists(_cacheDirectory))
@@ -224,7 +245,13 @@ public sealed class MarketplaceCatalogClient : IDisposable
                 continue;
             }
 
-            if (!_loadedIndexes.TryGetValue(feed.Id, out var index) || index.Items is null)
+            MarketplaceIndex? index;
+            lock (_indexLock)
+            {
+                _loadedIndexes.TryGetValue(feed.Id, out index);
+            }
+
+            if (index?.Items is null)
                 continue;
 
             if (!Uri.TryCreate(feed.IndexUrl, UriKind.Absolute, out var feedUri))
@@ -613,24 +640,53 @@ public sealed class MarketplaceCatalogClient : IDisposable
             return false;
 
         var trimmed = rawAssetUrl.Trim();
+        Uri? candidate = null;
         if (Uri.TryCreate(trimmed, UriKind.Absolute, out var absUri))
         {
             if (MarketplaceFeedStore.TryValidateFeedUrl(absUri.AbsoluteUri, out var validated, out _))
-            {
-                resolvedUri = validated;
-                return true;
-            }
-            return false;
+                candidate = validated;
         }
-
-        if (Uri.TryCreate(feedIndexUri, trimmed, out var combined) &&
-            MarketplaceFeedStore.TryValidateFeedUrl(combined.AbsoluteUri, out var validatedCombined, out _))
+        else if (Uri.TryCreate(feedIndexUri, trimmed, out var combined) &&
+                 MarketplaceFeedStore.TryValidateFeedUrl(combined.AbsoluteUri, out var validatedCombined, out _))
         {
-            resolvedUri = validatedCombined;
-            return true;
+            candidate = validatedCombined;
         }
 
-        return false;
+        if (candidate is null || !IsAllowedAssetTarget(feedIndexUri, candidate))
+            return false;
+
+        resolvedUri = candidate;
+        return true;
+    }
+
+    private static bool IsAllowedAssetTarget(Uri sourceUri, Uri targetUri)
+    {
+        var sourceIsLocal = sourceUri.IsFile || IsLoopbackUri(sourceUri);
+        if (!sourceIsLocal)
+        {
+            // Never allow remote HTTPS feeds to reference local files or loopback services.
+            if (targetUri.IsFile || IsLoopbackUri(targetUri))
+                return false;
+
+            if (string.Equals(sourceUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(targetUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsLoopbackUri(Uri uri)
+    {
+        if (uri.IsLoopback)
+            return true;
+
+        var host = uri.Host;
+        return string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(host, "127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(host, "::1", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool MatchesSearchTerms(MarketplaceItem item, MarketplaceFeedConfig feed, string[] terms)
@@ -683,14 +739,7 @@ public sealed class MarketplaceCatalogClient : IDisposable
             return new FetchTextResult(false, text, null);
         }
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        if (!string.IsNullOrWhiteSpace(cachedEtag) &&
-            EntityTagHeaderValue.TryParse(cachedEtag.Trim(), out var etagHeader))
-        {
-            request.Headers.IfNoneMatch.Add(etagHeader);
-        }
-
-        using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        using var response = await SendGetWithSafeRedirectsAsync(uri, cachedEtag, ct).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.NotModified)
             return new FetchTextResult(true, null, cachedEtag);
 
@@ -739,7 +788,7 @@ public sealed class MarketplaceCatalogClient : IDisposable
             return;
         }
 
-        using var response = await _httpClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        using var response = await SendGetWithSafeRedirectsAsync(uri, null, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
 
         var expectedLength = response.Content.Headers.ContentLength;
@@ -749,6 +798,48 @@ public sealed class MarketplaceCatalogClient : IDisposable
         await using var netStream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         await using var outStream = File.Create(destinationFile);
         await CopyWithLimitAsync(netStream, outStream, expectedLength, maxBytes, progress, ct).ConfigureAwait(false);
+    }
+
+    private async Task<HttpResponseMessage> SendGetWithSafeRedirectsAsync(
+        Uri initialUri,
+        string? cachedEtag,
+        CancellationToken ct)
+    {
+        const int maxRedirects = 5;
+        var currentUri = initialUri;
+
+        for (var hop = 0; hop <= maxRedirects; hop++)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, currentUri);
+            if (hop == 0 &&
+                !string.IsNullOrWhiteSpace(cachedEtag) &&
+                EntityTagHeaderValue.TryParse(cachedEtag.Trim(), out var etagHeader))
+            {
+                request.Headers.IfNoneMatch.Add(etagHeader);
+            }
+
+            var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            var code = (int)response.StatusCode;
+            if (code is 301 or 302 or 303 or 307 or 308 && response.Headers.Location is Uri location)
+            {
+                var nextUri = location.IsAbsoluteUri ? location : new Uri(currentUri, location);
+                response.Dispose();
+
+                if (!MarketplaceFeedStore.TryValidateFeedUrl(nextUri.AbsoluteUri, out var validatedNext, out var err) ||
+                    validatedNext is null ||
+                    !IsAllowedAssetTarget(initialUri, validatedNext))
+                {
+                    throw new InvalidOperationException($"Blocked unsafe HTTP redirect to '{nextUri}': {err ?? "disallowed scheme or host"}.");
+                }
+
+                currentUri = validatedNext;
+                continue;
+            }
+
+            return response;
+        }
+
+        throw new InvalidOperationException($"Too many HTTP redirects while fetching '{initialUri}'.");
     }
 
     private static async Task CopyWithLimitAsync(

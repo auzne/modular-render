@@ -108,9 +108,16 @@ public static class BlenderCliExporter
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(TimeSpan.FromSeconds(8));
+            using var killReg = timeoutCts.Token.Register(() =>
+            {
+                try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch (Exception) { }
+            });
 
-            var output = await proc.StandardOutput.ReadToEndAsync(timeoutCts.Token);
+            var stdoutTask = proc.StandardOutput.ReadToEndAsync(timeoutCts.Token);
+            var stderrTask = proc.StandardError.ReadToEndAsync(timeoutCts.Token);
             await proc.WaitForExitAsync(timeoutCts.Token);
+            var output = await stdoutTask;
+            _ = await stderrTask;
             if (proc.ExitCode != 0 || string.IsNullOrWhiteSpace(output))
                 return null;
 
@@ -135,7 +142,7 @@ public static class BlenderCliExporter
         var fps = Math.Clamp(settings.FramesPerSecond, 1, 240);
         var embedTextures = settings.EmbedTextures ? "True" : "False";
         var pathMode = settings.EmbedTextures ? "COPY" : "AUTO";
-        var fbxScale = settings.TargetPreset == Scene3DExportTargetPreset.UnrealEngine ? "1.0" : "1.0";
+        var fbxScale = "1.0";
         var formatToken = settings.Format.ToString().ToLowerInvariant();
 
         var sb = new StringBuilder();
@@ -257,6 +264,11 @@ public static class BlenderCliExporter
                     BlenderPath: blenderPath,
                     ErrorMessage: "Failed to launch Blender process.");
             }
+
+            using var killReg = cancellationToken.Register(() =>
+            {
+                try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch (Exception) { }
+            });
 
             var stdoutTask = proc.StandardOutput.ReadToEndAsync(cancellationToken);
             var stderrTask = proc.StandardError.ReadToEndAsync(cancellationToken);

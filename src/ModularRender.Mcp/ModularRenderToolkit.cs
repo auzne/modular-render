@@ -706,9 +706,11 @@ public sealed class ModularRenderToolkit
         string? savePath = null)
     {
         ScenePrefabDocument? prefab = null;
-        if (File.Exists(prefabId) && ScenePrefabDocument.IsPrefabFilePath(prefabId))
+        if (ScenePrefabDocument.IsPrefabFilePath(prefabId))
         {
-            prefab = ScenePrefabDocument.FromJson(File.ReadAllText(prefabId));
+            var resolvedPrefabPath = Environment.ResolveWorkspacePath(prefabId);
+            if (File.Exists(resolvedPrefabPath))
+                prefab = ScenePrefabDocument.FromJson(File.ReadAllText(resolvedPrefabPath));
         }
         else
         {

@@ -126,7 +126,7 @@ public static class NativeModuleRuntime
     private delegate int LibavFinishFn(IntPtr handle, byte[] errorBuf, int errorBufLen);
 
     private static readonly object Sync = new();
-    private static bool _initialized;
+    private static volatile bool _initialized;
     private static IntPtr _libraryHandle = IntPtr.Zero;
     private static NativeModuleCapabilities _capabilities = NativeModuleCapabilities.Unavailable;
 
@@ -161,8 +161,8 @@ public static class NativeModuleRuntime
             if (_initialized && string.IsNullOrWhiteSpace(explicitLibraryPath))
                 return _capabilities;
 
-            _initialized = true;
             TryLoadInternal(explicitLibraryPath);
+            _initialized = true;
             return _capabilities;
         }
     }
@@ -189,9 +189,6 @@ public static class NativeModuleRuntime
         var searchRoots = new List<string>();
         if (!string.IsNullOrWhiteSpace(AppContext.BaseDirectory))
             searchRoots.Add(AppContext.BaseDirectory);
-        var cwd = Directory.GetCurrentDirectory();
-        if (!string.IsNullOrWhiteSpace(cwd))
-            searchRoots.Add(cwd);
 
         foreach (var root in searchRoots)
         {
@@ -230,23 +227,36 @@ public static class NativeModuleRuntime
     public static bool SphReset(IntPtr handle) =>
         handle != IntPtr.Zero && _sphReset is not null && _sphReset(handle) == 0;
 
-    public static bool SphStep(IntPtr handle, MrSphColliderNative[]? colliders, int colliderCount) =>
-        handle != IntPtr.Zero && _sphStep is not null && _sphStep(handle, colliders, colliderCount) == 0;
+    public static bool SphStep(IntPtr handle, MrSphColliderNative[]? colliders, int colliderCount)
+    {
+        if (handle == IntPtr.Zero || _sphStep is null || colliderCount < 0)
+            return false;
+        if (colliderCount > (colliders?.Length ?? 0))
+            return false;
+        return _sphStep(handle, colliderCount > 0 ? colliders : null, colliderCount) == 0;
+    }
 
     public static bool SphEvaluateAtTime(
         IntPtr handle,
         float targetTimeSeconds,
         MrSphColliderNative[]? colliders,
-        int colliderCount) =>
-        handle != IntPtr.Zero &&
-        _sphEvaluateAtTime is not null &&
-        _sphEvaluateAtTime(handle, targetTimeSeconds, colliders, colliderCount) == 0;
+        int colliderCount)
+    {
+        if (handle == IntPtr.Zero || _sphEvaluateAtTime is null || colliderCount < 0)
+            return false;
+        if (colliderCount > (colliders?.Length ?? 0))
+            return false;
+        return _sphEvaluateAtTime(handle, targetTimeSeconds, colliderCount > 0 ? colliders : null, colliderCount) == 0;
+    }
 
     public static int SphCopyParticles(IntPtr handle, float[] outXyzSpeed, int maxParticles)
     {
         if (handle == IntPtr.Zero || _sphCopyParticles is null || outXyzSpeed is null || maxParticles <= 0)
             return 0;
-        return _sphCopyParticles(handle, outXyzSpeed, maxParticles);
+        var safeMax = Math.Min(maxParticles, outXyzSpeed.Length / 4);
+        if (safeMax <= 0)
+            return 0;
+        return _sphCopyParticles(handle, outXyzSpeed, safeMax);
     }
 
     public static float SphGetTime(IntPtr handle) =>
@@ -294,11 +304,14 @@ public static class NativeModuleRuntime
             return IntPtr.Zero;
         }
 
-        var pathPtr = Marshal.StringToCoTaskMemUTF8(outputPath);
-        var codecPtr = string.IsNullOrWhiteSpace(codecName) ? IntPtr.Zero : Marshal.StringToCoTaskMemUTF8(codecName.Trim());
-        var fmtPtr = string.IsNullOrWhiteSpace(containerFormat) ? IntPtr.Zero : Marshal.StringToCoTaskMemUTF8(containerFormat.Trim());
+        IntPtr pathPtr = IntPtr.Zero;
+        IntPtr codecPtr = IntPtr.Zero;
+        IntPtr fmtPtr = IntPtr.Zero;
         try
         {
+            pathPtr = Marshal.StringToCoTaskMemUTF8(outputPath);
+            codecPtr = string.IsNullOrWhiteSpace(codecName) ? IntPtr.Zero : Marshal.StringToCoTaskMemUTF8(codecName.Trim());
+            fmtPtr = string.IsNullOrWhiteSpace(containerFormat) ? IntPtr.Zero : Marshal.StringToCoTaskMemUTF8(containerFormat.Trim());
             var cfg = new MrVideoConfigNative
             {
                 OutputPathUtf8 = pathPtr,
@@ -320,7 +333,7 @@ public static class NativeModuleRuntime
         }
         finally
         {
-            Marshal.FreeCoTaskMem(pathPtr);
+            if (pathPtr != IntPtr.Zero) Marshal.FreeCoTaskMem(pathPtr);
             if (codecPtr != IntPtr.Zero) Marshal.FreeCoTaskMem(codecPtr);
             if (fmtPtr != IntPtr.Zero) Marshal.FreeCoTaskMem(fmtPtr);
         }
@@ -332,6 +345,12 @@ public static class NativeModuleRuntime
         if (handle == IntPtr.Zero || _libavWriteRgba8 is null)
         {
             error = "Native libav encoder handle is not open.";
+            return false;
+        }
+
+        if (rgbaData is null || byteLength < 0 || byteLength > rgbaData.Length)
+        {
+            error = "Invalid RGBA frame buffer or byte length.";
             return false;
         }
 
@@ -382,6 +401,13 @@ public static class NativeModuleRuntime
         if (_libraryHandle != IntPtr.Zero && string.IsNullOrWhiteSpace(explicitLibraryPath))
             return;
 
+        if (_libraryHandle != IntPtr.Zero)
+        {
+            NativeLibrary.Free(_libraryHandle);
+            _libraryHandle = IntPtr.Zero;
+            ClearDelegates();
+        }
+
         foreach (var candidate in GetCandidateLibraryPaths(explicitLibraryPath))
         {
             if (!File.Exists(candidate))
@@ -400,7 +426,25 @@ public static class NativeModuleRuntime
             return;
         }
 
+        ClearDelegates();
         _capabilities = NativeModuleCapabilities.Unavailable;
+    }
+
+    private static void ClearDelegates()
+    {
+        _sphCreate = null;
+        _sphDestroy = null;
+        _sphReset = null;
+        _sphStep = null;
+        _sphEvaluateAtTime = null;
+        _sphCopyParticles = null;
+        _sphGetTime = null;
+        _sphGetStepCount = null;
+        _libavHasCodec = null;
+        _libavCreate = null;
+        _libavWriteRgba8 = null;
+        _libavFinish = null;
+        _libavDestroy = null;
     }
 
     private static bool BindExports(IntPtr handle, string loadedPath)
