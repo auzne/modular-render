@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **UI Theming & Responsiveness Cleanup (`MainWorkspace.ProjectAndPlayback`, `CompatibilityMapPanel`, `VisualBoneRemapperPanel`, `CommunityMarketplaceDialog`, `WorkspaceDockHost`, `AssetBrowserPanel`)**: Replaced blocking `inFlight.Wait(...)` calls during auto-save reset/shutdown with non-blocking continuations and consolidated ad-hoc `StyleBoxFlat` allocations onto `WorkspaceThemeManager.CreateFlatBox(...)`.
 - **Atomic JSON Store Consolidation (`AtomicJsonStore<T>`, `AtomicJsonStoreTests`, `User*Library`, `Marketplace*Store`, `PluginTrustStore`, `CompatibilityMapSettingsStore`)**: Extracted reusable `AtomicJsonStore<T>` (backed by `AtomicFileWriter` with `LastError` diagnostics) and migrated 9 JSON persistence stores to remove ~300+ lines of duplicated load/save boilerplate.
 - **Build & CI Polish (`.github/workflows/cd.yml`, `.github/workflows/ci.yml`, `ModularRender.Core.Tests.csproj`)**:
   - Added post-export Windows CD smoke checks for `modular-render.exe` (zero-pack boot + native GDExtension check) and bundled `mcp\modular-render-mcp.exe` matching the Linux CD job.

@@ -72,7 +72,7 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 - [ ] **Decompose `MainWorkspace` & `CharacterStageController`**: Split out `CliRunner`, `FileDialogCoordinator` (using `FileDialogHelper`), `AutoSaveCoordinator`, and `PhysicsBakeCoordinator`.
 - [x] **Extract `AtomicJsonStore<T>`**: Consolidate the repeated load/save/cap/error-handling boilerplate across the 9 user/marketplace/plugin JSON stores → [`[Unreleased]`](../CHANGELOG.md#unreleased).
 - [ ] **Extract Embedded Blender Python Scripts**: Move embedded Python string building in `BlenderCyclesBridge.cs` into embedded `.py` resources with JSON-argument passing and linting.
-- [ ] **UI Theming & Responsiveness Cleanup**: Replace remaining hardcoded `AddThemeFontSizeOverride` calls, ad-hoc `StyleBoxFlat` allocations, and `inFlight.Wait(...)` main-thread blocking calls during reset/close.
+- [x] **UI Theming & Responsiveness Cleanup**: Replaced main-thread `inFlight.Wait(...)` auto-save blocking with non-blocking continuations and consolidated ad-hoc `StyleBoxFlat` allocations onto `WorkspaceThemeManager.CreateFlatBox(...)` → [`[Unreleased]`](../CHANGELOG.md#unreleased).
 
 ### Build & CI Polish
 - [x] **Windows CD Smoke Test**: Add a post-export smoke check for `modular-render.exe` and `modular-render-mcp.exe` in `.github/workflows/cd.yml` (matching Linux) → [`[Unreleased]`](../CHANGELOG.md#unreleased).
