@@ -70,7 +70,7 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 ### Architectural Refactors
 - [ ] **Decompose `SequencerInspectorPanel`**: Convert the 17 eagerly built sections into independent, lazily instantiated section controls.
 - [ ] **Decompose `MainWorkspace` & `CharacterStageController`**: Split out `CliRunner`, `FileDialogCoordinator` (using `FileDialogHelper`), `AutoSaveCoordinator`, and `PhysicsBakeCoordinator`.
-- [ ] **Extract `AtomicJsonStore<T>`**: Consolidate the repeated load/save/cap/error-handling boilerplate across the 9 user/marketplace/plugin JSON stores.
+- [x] **Extract `AtomicJsonStore<T>`**: Consolidate the repeated load/save/cap/error-handling boilerplate across the 9 user/marketplace/plugin JSON stores → [`[Unreleased]`](../CHANGELOG.md#unreleased).
 - [ ] **Extract Embedded Blender Python Scripts**: Move embedded Python string building in `BlenderCyclesBridge.cs` into embedded `.py` resources with JSON-argument passing and linting.
 - [ ] **UI Theming & Responsiveness Cleanup**: Replace remaining hardcoded `AddThemeFontSizeOverride` calls, ad-hoc `StyleBoxFlat` allocations, and `inFlight.Wait(...)` main-thread blocking calls during reset/close.
 
