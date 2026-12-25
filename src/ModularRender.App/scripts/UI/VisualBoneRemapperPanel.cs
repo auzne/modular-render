@@ -416,23 +416,14 @@ public sealed partial class VisualBoneRemapperPanel : VBoxContainer
             };
             if (isSelected)
             {
-                var style = new StyleBoxFlat
-                {
-                    BgColor = new Color(palette.AccentPrimary.R, palette.AccentPrimary.G, palette.AccentPrimary.B, 0.16f),
-                    BorderColor = palette.AccentPrimary,
-                    BorderWidthLeft = 2,
-                    BorderWidthTop = 1,
-                    BorderWidthRight = 1,
-                    BorderWidthBottom = 1,
-                    CornerRadiusTopLeft = 4,
-                    CornerRadiusTopRight = 4,
-                    CornerRadiusBottomLeft = 4,
-                    CornerRadiusBottomRight = 4,
-                    ContentMarginLeft = 6,
-                    ContentMarginRight = 6,
-                    ContentMarginTop = 3,
-                    ContentMarginBottom = 3
-                };
+                var style = WorkspaceTheme.CreateFlatBox(
+                    new Color(palette.AccentPrimary.R, palette.AccentPrimary.G, palette.AccentPrimary.B, 0.16f),
+                    palette.AccentPrimary,
+                    borderWidth: 1,
+                    cornerRadius: 4,
+                    padH: 6,
+                    padV: 3);
+                style.BorderWidthLeft = 2;
                 rowPanel.AddThemeStyleboxOverride("panel", style);
             }
 
