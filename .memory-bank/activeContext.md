@@ -1,7 +1,7 @@
 # Active Context
 
 ## Current Stage
-**Phase 8 Active (`v1.15.0`)**:
+**Phase 8 Active (`v1.15.1`)**:
 - **v1.15.0**:
   - **Live Foot-Locking IK Pass**: Hooked `FootLockingSolver` + `CharacterTrack.FootLocking` into `PhysicsBakeCoordinator`, `CharacterStageController` (Pass 1.5), and `CompiledTrackPlayer` (`ApplyFootLockIkTargets` with foot world-orientation preservation, auto rest ankle-to-sole offset, swing floor clamping, and ragdoll bypass).
   - **Audio-Reactive Post-FX & Shader Uniforms**: Extended `AudioReactiveBinding` across Post-FX Bloom/Glow, Exposure, Camera Shot/Track FOV pulse, per-uniform `.gdshader` bindings (`ShaderUniformAudioModulator`), and automatic `u_audio_rms`/`u_audio_peak`/`u_audio_beat` globals with reusable `AudioReactiveBindingEditor` UI and `en`/`pt-BR` localization.

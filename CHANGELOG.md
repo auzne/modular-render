@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.15.1] - 2026-12-25
+
 ### Fixed
 - **OpenGL3 Teardown Texture Leak (`MainWorkspace.tscn`, `LookbookViewportController`, `PostFxViewportController`, `CustomShaderStageController`, `MainWorkspace`)**: Removed the redundant `Environment_1` / `Sky_1` / `ProceduralSkyMaterial_1` sub-resources from `MainWorkspace.tscn` that were immediately replaced on startup by `LookbookViewportController` (leaving two `349524`-byte `256×256` mipmapped GLES3 sky radiance textures leaked at exit), and implemented `IDisposable` cleanup for `LookbookViewportController`, `PostFxViewportController`, and `CustomShaderStageController` in `MainWorkspace._ExitTree()`.
 
