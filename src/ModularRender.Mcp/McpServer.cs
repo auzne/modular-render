@@ -238,6 +238,13 @@ public sealed class McpServer
             "check_project_health" => _toolkit.CheckProjectHealth(
                 GetReqString(args, "project_path")),
 
+            "auto_direct_cameras" => _toolkit.AutoDirectCameras(
+                GetReqString(args, "project_path"),
+                GetOptBool(args, "replace_existing") ?? false,
+                GetOptFloat(args, "min_shot_seconds") ?? 1.5f,
+                GetOptFloat(args, "max_shot_seconds") ?? 4.5f,
+                GetOptString(args, "save_path")),
+
             "add_character" => _toolkit.AddCharacter(
                 GetReqString(args, "project_path"),
                 GetReqString(args, "display_name"),
@@ -556,6 +563,16 @@ public sealed class McpServer
             new Dictionary<string, object>
             {
                 ["project_path"] = Prop("string", "Path to the .mrender or .json project.")
+            },
+            ["project_path"]),
+        Tool("auto_direct_cameras", "Generate a deterministic multi-shot Smart Storyboard camera track from character animations, dialogue clips, and timeline beat markers.",
+            new Dictionary<string, object>
+            {
+                ["project_path"] = Prop("string", "Input .mrender or .json project path."),
+                ["replace_existing"] = Prop("boolean", "Replace existing camera shots if true (default false)."),
+                ["min_shot_seconds"] = Prop("number", "Minimum shot duration in seconds (default 1.5)."),
+                ["max_shot_seconds"] = Prop("number", "Maximum shot duration in seconds (default 4.5)."),
+                ["save_path"] = Prop("string", "Optional alternate output path.")
             },
             ["project_path"]),
         Tool("add_character", "Add a humanoid character track and SceneFlowGraph to a project.",

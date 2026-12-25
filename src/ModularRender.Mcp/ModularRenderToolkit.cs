@@ -329,6 +329,58 @@ public sealed class ModularRenderToolkit
         };
     }
 
+    public object AutoDirectCameras(
+        string projectPath,
+        bool replaceExisting = false,
+        float minShotSeconds = 1.5f,
+        float maxShotSeconds = 4.5f,
+        string? savePath = null)
+    {
+        var fullIn = Environment.ResolveWorkspacePath(projectPath);
+        var fullOut = string.IsNullOrWhiteSpace(savePath) ? fullIn : Environment.ResolveWorkspacePath(savePath);
+        var ctx = Environment.LoadPacks();
+        var project = LoadProject(fullIn, ctx);
+        var compiled = TimelineCompiler.Compile(project, ctx.Library);
+
+        var generated = SmartStoryboardGenerator.GenerateShots(
+            project,
+            compiled,
+            new SmartStoryboardOptions
+            {
+                MinShotDurationSeconds = minShotSeconds,
+                MaxShotDurationSeconds = maxShotSeconds
+            });
+
+        if (replaceExisting)
+        {
+            foreach (var existing in project.CameraTrack.Shots.ToArray())
+                project.RemoveCameraShot(existing.ShotId);
+        }
+
+        if (replaceExisting || project.CameraTrack.Shots.Count == 0)
+        {
+            foreach (var shot in generated)
+                project.AddCameraShot(shot);
+            SaveProject(project, fullOut, ctx);
+        }
+
+        return new
+        {
+            saved_path = fullOut,
+            applied = replaceExisting || project.CameraTrack.Shots.Count == generated.Count,
+            shot_count = generated.Count,
+            shots = generated.Select(s => new
+            {
+                shot_id = s.ShotId,
+                label = s.Label,
+                start_time = s.StartTime,
+                duration_seconds = s.DurationSeconds,
+                preset = s.Preset.ToString(),
+                target_character_track_id = s.TargetCharacterTrackId
+            }).ToArray()
+        };
+    }
+
     public object AddCharacter(
         string projectPath,
         string displayName,
