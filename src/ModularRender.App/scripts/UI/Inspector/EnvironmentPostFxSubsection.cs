@@ -66,6 +66,8 @@ public sealed partial class EnvironmentPostFxSubsection : VBoxContainer
     private readonly SpinBox _envBaseDofBlurSpin;
     private readonly CheckBox _envBaseDofFocusCheck;
     private readonly SpinBox _envBaseDofFocusSpin;
+    private readonly AudioReactiveBindingEditor _envBloomAudioEditor;
+    private readonly AudioReactiveBindingEditor _envExposureAudioEditor;
 
     // Keyframed Post-FX Curves editor
     private readonly PostFxCurvePreviewControl _postFxCurvePreview;
@@ -270,6 +272,34 @@ public sealed partial class EnvironmentPostFxSubsection : VBoxContainer
         _envBaseDofFocusSpin.ValueChanged += _ => _onEnvironmentChanged();
         _envPostFxDefaultBox.AddChild(MakeRow(Loc.T("postfx.dof_focus_distance"), _envBaseDofFocusSpin));
 
+        // Audio-Reactive Post-FX (Bloom & Exposure)
+        _envPostFxDefaultBox.AddChild(new HSeparator());
+        _envPostFxDefaultBox.AddChild(new Label
+        {
+            Text = Loc.T("postfx.audio_reactive_header"),
+            ThemeTypeVariation = WorkspaceThemeVariations.SectionHeaderLabel
+        });
+
+        _envBloomAudioEditor = new AudioReactiveBindingEditor(
+            toggleText: Loc.T("postfx.audio_reactive_bloom"),
+            boostLabel: Loc.T("postfx.audio_reactive_bloom_boost"),
+            minBoost: -2.0f,
+            maxBoost: 4.0f,
+            boostStep: 0.05f,
+            defaultBoost: 0.80f,
+            onChanged: _onEnvironmentChanged);
+        _envPostFxDefaultBox.AddChild(_envBloomAudioEditor);
+
+        _envExposureAudioEditor = new AudioReactiveBindingEditor(
+            toggleText: Loc.T("postfx.audio_reactive_exposure"),
+            boostLabel: Loc.T("postfx.audio_reactive_exposure_delta"),
+            minBoost: -2.0f,
+            maxBoost: 4.0f,
+            boostStep: 0.05f,
+            defaultBoost: 0.45f,
+            onChanged: _onEnvironmentChanged);
+        _envPostFxDefaultBox.AddChild(_envExposureAudioEditor);
+
         // Keyframed Post-FX Curves
         _envPostFxDefaultBox.AddChild(new HSeparator());
         _envPostFxDefaultBox.AddChild(new Label
@@ -442,6 +472,9 @@ public sealed partial class EnvironmentPostFxSubsection : VBoxContainer
         _envBaseDofFocusSpin.Value = postFx.DofFocusDistanceOverride ?? 3.2f;
         _envBaseDofFocusSpin.Editable = postFx.DofFocusDistanceOverride.HasValue;
 
+        _envBloomAudioEditor.Refresh(postFx.BloomAudioReactive, project.AudioTracks);
+        _envExposureAudioEditor.Refresh(postFx.ExposureAudioReactive, project.AudioTracks);
+
         if (!string.IsNullOrWhiteSpace(_context.Selection.ItemId))
             _selectedPostFxKfId = _context.Selection.ItemId;
 
@@ -603,7 +636,9 @@ public sealed partial class EnvironmentPostFxSubsection : VBoxContainer
             VignetteSoftness = Math.Clamp((float)_envBaseVigSoftSpin.Value, 0.05f, 1f),
             DofEnabledOverride = dofOverride,
             DofBlurAmount = Math.Clamp((float)_envBaseDofBlurSpin.Value, 0f, 0.5f),
-            DofFocusDistanceOverride = _envBaseDofFocusCheck.ButtonPressed ? (float)_envBaseDofFocusSpin.Value : null
+            DofFocusDistanceOverride = _envBaseDofFocusCheck.ButtonPressed ? (float)_envBaseDofFocusSpin.Value : null,
+            BloomAudioReactive = _envBloomAudioEditor.BuildBinding(existing.BloomAudioReactive),
+            ExposureAudioReactive = _envExposureAudioEditor.BuildBinding(existing.ExposureAudioReactive)
         };
     }
 

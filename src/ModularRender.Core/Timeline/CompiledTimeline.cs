@@ -9,6 +9,7 @@ using ModularRender.Core.Export;
 using ModularRender.Core.Graph;
 using ModularRender.Core.Interactions;
 using ModularRender.Core.Packs;
+using ModularRender.Core.Shaders;
 
 namespace ModularRender.Core.Timeline;
 
@@ -752,6 +753,8 @@ public sealed record TimelineEvaluationSample
     public IReadOnlyDictionary<string, SceneTransform> SceneryTransformsById { get; init; } = new Dictionary<string, SceneTransform>(StringComparer.Ordinal);
     public IReadOnlyList<EvaluatedSceneLightState> Lights { get; init; } = [];
     public IReadOnlyDictionary<string, EvaluatedSceneLightState> LightsById { get; init; } = new Dictionary<string, EvaluatedSceneLightState>(StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, float>> ShaderUniformAudioDeltas { get; init; } = new Dictionary<string, IReadOnlyDictionary<string, float>>(StringComparer.Ordinal);
+    public EvaluatedAudioLevels AudioLevels { get; init; }
 }
 
 /// <summary>
@@ -771,9 +774,11 @@ public sealed record CompiledTimeline
     public IReadOnlyList<SceneScenery> Sceneries { get; init; } = [];
     public IReadOnlyList<MultiCharacterSyncGroup> SyncGroups { get; init; } = [];
     public IReadOnlyList<SceneLight> Lights { get; init; } = [];
+    public IReadOnlyList<CustomShaderAttachment> CustomShaders { get; init; } = [];
     public IReadOnlyList<float> TimelineBeatTimes { get; init; } = [];
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, AudioWaveformData?> _audioWaveformCache = new(StringComparer.OrdinalIgnoreCase);
     public ILipSyncDataProvider? DefaultLipSyncProvider { get; init; }
+    public Func<string, AudioWaveformData?>? AudioWaveformProvider { get; init; }
 
     public bool HasErrors => Diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error);
 
@@ -850,8 +855,8 @@ public sealed record CompiledTimeline
         // post-sync world continuity, and hand Contact IK handoff).
         var activeSyncPairs = ApplyMultiCharacterSyncAt(clampedTime, charList, charById, propsById);
 
-        var camera = EvaluateCameraAt(clampedTime, charList, charById, liveBoneAnchors, propsById, cameraOverride);
-        var environment = EvaluateEnvironmentAt(clampedTime);
+        var camera = EvaluateCameraAt(clampedTime, charList, charById, liveBoneAnchors, propsById, activeAudio, cameraOverride);
+        var environment = EvaluateEnvironmentAt(clampedTime, activeAudio);
 
         var evaluatedLights = new List<EvaluatedSceneLightState>(Lights.Count);
         var lightsById = new Dictionary<string, EvaluatedSceneLightState>(Lights.Count, StringComparer.Ordinal);
@@ -861,36 +866,19 @@ public sealed record CompiledTimeline
             EvaluatedSceneLightState evalLight;
             if (light.AudioReactive is { Enabled: true } reactive)
             {
-                AudioWaveformData? wf = null;
-                var evalTime = clampedTime;
-                if (reactive.Mode != AudioReactiveMode.BeatPulse && activeAudio.Count > 0)
+                var baseLight = SceneLightEvaluator.EvaluateAtTime(light, clampedTime);
+                if (TryEvaluateAudioReactiveOutput(reactive, clampedTime, activeAudio, out var boost))
                 {
-                    EvaluatedAudioClipSample? matchedClip = null;
-                    if (!string.IsNullOrWhiteSpace(reactive.AudioTrackId))
-                    {
-                        matchedClip = activeAudio.FirstOrDefault(c =>
-                            string.Equals(c.AudioTrackId, reactive.AudioTrackId, StringComparison.Ordinal));
-                    }
-                    matchedClip ??= activeAudio[0];
-                    if (matchedClip is not null && !string.IsNullOrWhiteSpace(matchedClip.AssetPath))
-                    {
-                        wf = ResolveCachedWaveform(matchedClip.AssetPath);
-                        evalTime = matchedClip.SourceTimeSeconds;
-                    }
-                }
-
-                evalLight = SceneLightEvaluator.EvaluateAtTime(light, clampedTime, wf, TimelineBeatTimes);
-                if (wf is not null && MathF.Abs(evalTime - clampedTime) > 1e-4f)
-                {
-                    // Re-evaluate reactive boost at clip-local time while keeping light cues at scene time.
-                    var baseLight = SceneLightEvaluator.EvaluateAtTime(light, clampedTime);
-                    var boost = AudioReactiveEvaluator.EvaluateOutput(wf, evalTime, reactive, TimelineBeatTimes);
                     var combinedEnergy = MathF.Max(0f, baseLight.Energy + boost);
                     evalLight = baseLight with
                     {
                         Energy = combinedEnergy,
                         Enabled = (baseLight.Enabled || light.Enabled) && combinedEnergy > 1e-5f
                     };
+                }
+                else
+                {
+                    evalLight = baseLight;
                 }
             }
             else
@@ -901,6 +889,8 @@ public sealed record CompiledTimeline
             evaluatedLights.Add(evalLight);
             lightsById[evalLight.LightId] = evalLight;
         }
+
+        var (shaderAudioDeltas, audioLevels) = EvaluateShaderAudioAt(clampedTime, activeAudio);
 
         return new TimelineEvaluationSample
         {
@@ -915,14 +905,165 @@ public sealed record CompiledTimeline
             PropTransformsById = propTransformsById,
             SceneryTransformsById = sceneryTransformsById,
             Lights = evaluatedLights,
-            LightsById = lightsById
+            LightsById = lightsById,
+            ShaderUniformAudioDeltas = shaderAudioDeltas,
+            AudioLevels = audioLevels
         };
+    }
+
+    private static readonly AudioReactiveBinding DefaultRmsLevelBinding = new()
+    {
+        Mode = AudioReactiveMode.RmsEnvelope,
+        Threshold = 0f,
+        Gain = 1f,
+        WindowSeconds = 0.06f,
+        Enabled = true
+    };
+
+    private static readonly AudioReactiveBinding DefaultPeakLevelBinding = new()
+    {
+        Mode = AudioReactiveMode.PeakAmplitude,
+        Threshold = 0f,
+        Gain = 1f,
+        WindowSeconds = 0.06f,
+        Enabled = true
+    };
+
+    private static readonly AudioReactiveBinding DefaultBeatLevelBinding = new()
+    {
+        Mode = AudioReactiveMode.BeatPulse,
+        Threshold = 0f,
+        Gain = 1f,
+        BeatDecaySeconds = 0.18f,
+        Enabled = true
+    };
+
+    private (AudioWaveformData? Waveform, float EvalTimeSeconds) ResolveAudioReactiveSource(
+        AudioReactiveBinding binding,
+        float sceneTimeSeconds,
+        List<EvaluatedAudioClipSample> activeAudio)
+    {
+        if (binding.Mode == AudioReactiveMode.BeatPulse || activeAudio.Count == 0)
+            return (null, sceneTimeSeconds);
+
+        EvaluatedAudioClipSample? matchedClip = null;
+        if (!string.IsNullOrWhiteSpace(binding.AudioTrackId))
+        {
+            for (var i = 0; i < activeAudio.Count; i++)
+            {
+                if (string.Equals(activeAudio[i].AudioTrackId, binding.AudioTrackId, StringComparison.Ordinal))
+                {
+                    matchedClip = activeAudio[i];
+                    break;
+                }
+            }
+        }
+        else
+        {
+            matchedClip = activeAudio[0];
+        }
+
+        if (matchedClip is null || string.IsNullOrWhiteSpace(matchedClip.AssetPath))
+            return (null, sceneTimeSeconds);
+
+        var wf = ResolveCachedWaveform(matchedClip.AssetPath);
+        return (wf, matchedClip.SourceTimeSeconds);
+    }
+
+    private bool TryEvaluateAudioReactiveOutput(
+        AudioReactiveBinding binding,
+        float sceneTimeSeconds,
+        List<EvaluatedAudioClipSample> activeAudio,
+        out float value)
+    {
+        value = 0f;
+        if (!binding.Enabled)
+            return false;
+
+        var (wf, evalTime) = ResolveAudioReactiveSource(binding, sceneTimeSeconds, activeAudio);
+        var hasSource = binding.Mode == AudioReactiveMode.BeatPulse
+            ? TimelineBeatTimes.Count > 0
+            : wf is not null;
+        if (!hasSource)
+            return false;
+
+        value = AudioReactiveEvaluator.EvaluateOutput(wf, evalTime, binding, TimelineBeatTimes);
+        return float.IsFinite(value);
+    }
+
+    private (IReadOnlyDictionary<string, IReadOnlyDictionary<string, float>> Deltas, EvaluatedAudioLevels Levels) EvaluateShaderAudioAt(
+        float sceneTimeSeconds,
+        List<EvaluatedAudioClipSample> activeAudio)
+    {
+        if (CustomShaders.Count == 0)
+            return (new Dictionary<string, IReadOnlyDictionary<string, float>>(StringComparer.Ordinal), default);
+
+        var anyEnabled = false;
+        Dictionary<string, IReadOnlyDictionary<string, float>>? deltasByShader = null;
+
+        for (var i = 0; i < CustomShaders.Count; i++)
+        {
+            var shader = CustomShaders[i];
+            if (!shader.Enabled)
+                continue;
+
+            anyEnabled = true;
+            if (shader.AudioReactiveUniforms is not { Count: > 0 })
+                continue;
+
+            Dictionary<string, float>? perUniform = null;
+            foreach (var (uName, binding) in shader.AudioReactiveUniforms)
+            {
+                if (string.IsNullOrWhiteSpace(uName) || binding is not { Enabled: true })
+                    continue;
+
+                if (TryEvaluateAudioReactiveOutput(binding, sceneTimeSeconds, activeAudio, out var delta))
+                {
+                    perUniform ??= new Dictionary<string, float>(StringComparer.Ordinal);
+                    perUniform[uName] = delta;
+                }
+            }
+
+            if (perUniform is not null)
+            {
+                deltasByShader ??= new Dictionary<string, IReadOnlyDictionary<string, float>>(StringComparer.Ordinal);
+                deltasByShader[shader.ShaderId] = perUniform;
+            }
+        }
+
+        EvaluatedAudioLevels levels = default;
+        if (anyEnabled && (activeAudio.Count > 0 || TimelineBeatTimes.Count > 0))
+        {
+            AudioWaveformData? primaryWf = null;
+            var primaryTime = sceneTimeSeconds;
+            if (activeAudio.Count > 0 && !string.IsNullOrWhiteSpace(activeAudio[0].AssetPath))
+            {
+                primaryWf = ResolveCachedWaveform(activeAudio[0].AssetPath);
+                primaryTime = activeAudio[0].SourceTimeSeconds;
+            }
+
+            var rms = primaryWf is not null
+                ? AudioReactiveEvaluator.EvaluateNormalized(primaryWf, primaryTime, DefaultRmsLevelBinding)
+                : 0f;
+            var peak = primaryWf is not null
+                ? AudioReactiveEvaluator.EvaluateNormalized(primaryWf, primaryTime, DefaultPeakLevelBinding)
+                : 0f;
+            var beat = TimelineBeatTimes.Count > 0
+                ? AudioReactiveEvaluator.EvaluateNormalized(null, sceneTimeSeconds, DefaultBeatLevelBinding, TimelineBeatTimes)
+                : 0f;
+            levels = new EvaluatedAudioLevels(rms, peak, beat);
+        }
+
+        return (deltasByShader ?? new Dictionary<string, IReadOnlyDictionary<string, float>>(StringComparer.Ordinal), levels);
     }
 
     private AudioWaveformData? ResolveCachedWaveform(string filePath)
     {
         return _audioWaveformCache.GetOrAdd(filePath, path =>
         {
+            if (AudioWaveformProvider is not null)
+                return AudioWaveformProvider(path);
+
             if (AudioWaveformExtractor.TryExtractFromWavFile(path, out var wf, out _))
                 return wf;
             return null;
@@ -1336,6 +1477,7 @@ public sealed record CompiledTimeline
         Dictionary<string, EvaluatedCharacterState> charById,
         IReadOnlyDictionary<string, CharacterBoneAnchors>? liveBoneAnchors,
         IReadOnlyDictionary<string, SceneProp>? propsById,
+        List<EvaluatedAudioClipSample> activeAudio,
         CameraRenderOverride? cameraOverride = null)
     {
         if (cameraOverride is { HasOverride: true })
@@ -1384,13 +1526,20 @@ public sealed record CompiledTimeline
         activeShot ??= SelectActiveCameraShot(timeSeconds);
         if (activeShot is null)
         {
+            var defaultFov = 50f;
+            if (CameraTrack.FovAudioReactive is { Enabled: true } trackFovAr &&
+                TryEvaluateAudioReactiveOutput(trackFovAr, timeSeconds, activeAudio, out var defaultFovDelta))
+            {
+                defaultFov = Math.Clamp(defaultFov + defaultFovDelta, 10f, 140f);
+            }
+
             return new EvaluatedCameraState
             {
                 IsTrackEnabled = CameraTrack.Enabled,
                 HasActiveShot = false,
                 Position = new SceneVec3(0f, 1.8f, 4.2f),
                 LookAtTarget = new SceneVec3(0f, 1.0f, 0f),
-                FovDegrees = 50f
+                FovDegrees = defaultFov
             };
         }
 
@@ -1410,13 +1559,22 @@ public sealed record CompiledTimeline
             }
         }
 
-        return DirectorAssistSolver.EvaluateShot(
+        var camState = DirectorAssistSolver.EvaluateShot(
             activeShot,
             timeSeconds,
             targetAnchors,
             historicalSampler,
             isTrackEnabled: forceTrackEnabled || CameraTrack.Enabled,
             discontinuityBoundaryTime: discontinuityBoundaryTime);
+
+        var fovReactive = activeShot.FovAudioReactive ?? CameraTrack.FovAudioReactive;
+        if (fovReactive is { Enabled: true } &&
+            TryEvaluateAudioReactiveOutput(fovReactive, timeSeconds, activeAudio, out var fovDelta))
+        {
+            camState = camState with { FovDegrees = Math.Clamp(camState.FovDegrees + fovDelta, 10f, 140f) };
+        }
+
+        return camState;
     }
 
     private float? FindLatestTransformDiscontinuityTime(CompiledCharacterTrack targetChar, float timeSeconds)
@@ -1515,7 +1673,9 @@ public sealed record CompiledTimeline
         return CharacterBoneAnchors.FromRootTransform(SceneTransform.Identity);
     }
 
-    private EvaluatedEnvironmentState EvaluateEnvironmentAt(float timeSeconds)
+    private EvaluatedEnvironmentState EvaluateEnvironmentAt(
+        float timeSeconds,
+        List<EvaluatedAudioClipSample> activeAudio)
     {
         var baseState = EvaluatedEnvironmentState.FromPreset(EnvironmentTrack.DefaultPreset, cue: null, track: EnvironmentTrack);
         var cues = EnvironmentTrack.Cues;
@@ -1544,7 +1704,40 @@ public sealed record CompiledTimeline
             }
         }
 
-        return PostFxCurveEvaluator.ApplyCurves(EnvironmentTrack, current, timeSeconds);
+        var evaluated = PostFxCurveEvaluator.ApplyCurves(EnvironmentTrack, current, timeSeconds);
+
+        var postFx = EnvironmentTrack.PostFx;
+        if (postFx is not null)
+        {
+            var glow = evaluated.GlowIntensity;
+            var exposure = evaluated.Exposure;
+            var modified = false;
+
+            if (postFx.BloomAudioReactive is { Enabled: true } bloomAr &&
+                TryEvaluateAudioReactiveOutput(bloomAr, timeSeconds, activeAudio, out var bloomBoost))
+            {
+                glow = Math.Clamp(glow + bloomBoost, 0f, 4f);
+                modified = true;
+            }
+
+            if (postFx.ExposureAudioReactive is { Enabled: true } expAr &&
+                TryEvaluateAudioReactiveOutput(expAr, timeSeconds, activeAudio, out var expDelta))
+            {
+                exposure = Math.Clamp(exposure + expDelta, 0.05f, 8f);
+                modified = true;
+            }
+
+            if (modified)
+            {
+                evaluated = evaluated with
+                {
+                    GlowIntensity = glow,
+                    Exposure = exposure
+                };
+            }
+        }
+
+        return evaluated;
     }
 
     private List<EvaluatedAudioClipSample> EvaluateAudioAt(float timeSeconds)
@@ -1907,6 +2100,7 @@ public static class TimelineCompiler
             Sceneries = project.Sceneries.ToArray(),
             SyncGroups = project.SyncGroups.ToArray(),
             Lights = project.Lights.ToArray(),
+            CustomShaders = project.CustomShaders.ToArray(),
             TimelineBeatTimes = project.TimelineMarkers
                 .Select(m => m.TimeSeconds)
                 .OrderBy(t => t)

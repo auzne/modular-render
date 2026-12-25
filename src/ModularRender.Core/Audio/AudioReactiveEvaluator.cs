@@ -1,8 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text.Json.Serialization;
 
 namespace ModularRender.Core.Audio;
+
+/// <summary>
+/// Deterministic master audio levels evaluated at an explicit timeline timestamp for built-in shader globals
+/// (<c>u_audio_rms</c>, <c>u_audio_peak</c>, <c>u_audio_beat</c>).
+/// </summary>
+public readonly record struct EvaluatedAudioLevels(float Rms, float Peak, float BeatPulse);
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum AudioReactiveMode
@@ -34,6 +41,42 @@ public sealed record AudioReactiveBinding
     public float BeatDecaySeconds { get; init; } = 0.18f;
     public float CurveExponent { get; init; } = 1.0f;
     public bool Enabled { get; init; } = true;
+
+    public IReadOnlyList<string> Validate(string contextLabel)
+    {
+        var errors = new List<string>();
+        if (!float.IsFinite(MinOutput))
+            errors.Add($"{contextLabel} min_output must be finite.");
+        if (!float.IsFinite(MaxOutput))
+            errors.Add($"{contextLabel} max_output must be finite.");
+        if (!float.IsFinite(Threshold) || Threshold < 0f || Threshold > 0.99f)
+            errors.Add($"{contextLabel} threshold must be in [0, 0.99].");
+        if (!float.IsFinite(Gain) || Gain < 0f || Gain > 20f)
+            errors.Add($"{contextLabel} gain must be in [0, 20].");
+        if (!float.IsFinite(WindowSeconds) || WindowSeconds < 0.005f || WindowSeconds > 1.0f)
+            errors.Add($"{contextLabel} window_seconds must be in [0.005, 1.0].");
+        if (!float.IsFinite(BeatDecaySeconds) || BeatDecaySeconds < 0.01f || BeatDecaySeconds > 5.0f)
+            errors.Add($"{contextLabel} beat_decay_seconds must be in [0.01, 5.0].");
+        if (!float.IsFinite(CurveExponent) || CurveExponent < 0.1f || CurveExponent > 8.0f)
+            errors.Add($"{contextLabel} curve_exponent must be in [0.1, 8.0].");
+        return errors;
+    }
+
+    public string ComputeFingerprint()
+    {
+        return string.Format(
+            CultureInfo.InvariantCulture,
+            "{0}|{(int)Mode}|{1}|{2:F4}|{3:F4}|{4:F4}|{5:F3}|{6:F3}|{7:F3}|{8:F3}",
+            Enabled ? 1 : 0,
+            AudioTrackId ?? string.Empty,
+            MinOutput,
+            MaxOutput,
+            Threshold,
+            Gain,
+            WindowSeconds,
+            BeatDecaySeconds,
+            CurveExponent);
+    }
 }
 
 /// <summary>

@@ -1458,6 +1458,7 @@ public sealed class SceneProject
             }
         }
 
+        errors.AddRange(CameraTrack.Validate());
         foreach (var shot in CameraTrack.Shots)
             errors.AddRange(shot.Validate());
 
@@ -1544,10 +1545,8 @@ public sealed class SceneProject
             project.AddCharacterTrack(track, graph);
         }
 
-        project.CameraTrack = new CameraTrack
+        project.CameraTrack = snapshot.CameraTrack with
         {
-            TrackId = snapshot.CameraTrack.TrackId,
-            Enabled = snapshot.CameraTrack.Enabled,
             Shots = snapshot.CameraTrack.Shots
                 .OrderBy(s => s.StartTime)
                 .ThenBy(s => s.ShotId, StringComparer.Ordinal)

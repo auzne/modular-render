@@ -78,7 +78,7 @@ public static class SceneStageEvaluator
 
         if (customShaderStage is not null)
         {
-            customShaderStage.Apply(project, sample.TimeSeconds, characterStage, propStage, sceneryStage);
+            customShaderStage.Apply(project, sample.TimeSeconds, characterStage, propStage, sceneryStage, sample);
             if (externalPostFxViewport is not null)
                 customShaderStage.SyncPostProcessToExternalViewport(externalPostFxViewport);
         }

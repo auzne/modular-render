@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.Json.Serialization;
+using ModularRender.Core.Audio;
 
 namespace ModularRender.Core.Shaders;
 
@@ -236,6 +237,14 @@ public sealed record CustomShaderAttachment
     public IReadOnlyDictionary<string, ShaderUniformValue> UniformValues { get; init; } =
         new Dictionary<string, ShaderUniformValue>(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Optional per-uniform audio-reactive modulation bindings keyed by exact GLSL/GDShader uniform identifier.
+    /// Adds deterministic waveform/beat modulation onto scalar (<c>float</c>, <c>int</c>), vector, or color uniforms.
+    /// </summary>
+    [JsonPropertyName("audio_reactive_uniforms")]
+    public IReadOnlyDictionary<string, AudioReactiveBinding> AudioReactiveUniforms { get; init; } =
+        new Dictionary<string, AudioReactiveBinding>(StringComparer.Ordinal);
+
     public IReadOnlyList<string> Validate()
     {
         var errors = new List<string>();
@@ -251,20 +260,89 @@ public sealed record CustomShaderAttachment
             errors.Add($"CustomShaderAttachment '{ShaderId}' targeting Environment must use post_process_screen pass_mode.");
         if (TargetKind != CustomShaderTargetKind.Environment && PassMode == CustomShaderPassMode.PostProcessScreen)
             errors.Add($"CustomShaderAttachment '{ShaderId}' with post_process_screen pass_mode must target Environment.");
+        if (AudioReactiveUniforms is { Count: > 0 })
+        {
+            foreach (var (uName, binding) in AudioReactiveUniforms)
+            {
+                if (string.IsNullOrWhiteSpace(uName))
+                    errors.Add($"CustomShaderAttachment '{ShaderId}' has an audio-reactive binding with an empty uniform name.");
+                if (binding is not null)
+                    errors.AddRange(binding.Validate($"CustomShaderAttachment '{ShaderId}' audio_reactive_uniforms['{uName}']"));
+            }
+        }
         return errors;
     }
 
     public string ComputeUniformsFingerprint()
     {
-        if (UniformValues is null || UniformValues.Count == 0)
+        var hasUniforms = UniformValues is { Count: > 0 };
+        var hasAudio = AudioReactiveUniforms is { Count: > 0 };
+        if (!hasUniforms && !hasAudio)
             return string.Empty;
 
         var sb = new StringBuilder(128);
-        foreach (var kv in UniformValues.OrderBy(k => k.Key, StringComparer.Ordinal))
+        if (hasUniforms)
         {
-            sb.Append(kv.Key).Append('=').Append(kv.Value.ComputeFingerprint()).Append(';');
+            foreach (var kv in UniformValues.OrderBy(k => k.Key, StringComparer.Ordinal))
+                sb.Append(kv.Key).Append('=').Append(kv.Value.ComputeFingerprint()).Append(';');
+        }
+
+        if (hasAudio)
+        {
+            sb.Append("|ar:");
+            foreach (var kv in AudioReactiveUniforms.OrderBy(k => k.Key, StringComparer.Ordinal))
+                sb.Append(kv.Key).Append('=').Append(kv.Value.ComputeFingerprint()).Append(';');
         }
 
         return sb.ToString();
+    }
+}
+
+/// <summary>
+/// Pure-C# deterministic helper applying an evaluated scalar audio-reactive delta onto a
+/// <see cref="ShaderUniformValue"/> across scalar, vector, color, and boolean uniform types.
+/// </summary>
+public static class ShaderUniformAudioModulator
+{
+    public static ShaderUniformValue Apply(ShaderUniformType type, ShaderUniformValue? baseValue, float delta)
+    {
+        if (!float.IsFinite(delta))
+            delta = 0f;
+
+        return type switch
+        {
+            ShaderUniformType.Float => ShaderUniformValue.FromFloat((baseValue?.FloatValue ?? 0f) + delta),
+            ShaderUniformType.Int => ShaderUniformValue.FromInt((int)MathF.Round((baseValue?.IntValue ?? 0) + delta)),
+            ShaderUniformType.Bool => ShaderUniformValue.FromBool((baseValue?.BoolValue ?? false) || delta > 0.5f),
+            ShaderUniformType.Color => ApplyColorModulation(baseValue, delta),
+            ShaderUniformType.Vec2 => ApplyVecModulation(ShaderUniformType.Vec2, baseValue, 2, delta),
+            ShaderUniformType.Vec3 => ApplyVecModulation(ShaderUniformType.Vec3, baseValue, 3, delta),
+            ShaderUniformType.Vec4 => ApplyVecModulation(ShaderUniformType.Vec4, baseValue, 4, delta),
+            _ => baseValue ?? ShaderUniformValue.FromTexture(null)
+        };
+    }
+
+    private static ShaderUniformValue ApplyColorModulation(ShaderUniformValue? baseValue, float delta)
+    {
+        var v = baseValue?.VecValues;
+        var r = v is { Length: >= 1 } ? v[0] : 1f;
+        var g = v is { Length: >= 2 } ? v[1] : 1f;
+        var b = v is { Length: >= 3 } ? v[2] : 1f;
+        var a = v is { Length: >= 4 } ? v[3] : 1f;
+        var scale = MathF.Max(0f, 1f + delta);
+        return ShaderUniformValue.FromColor(r * scale, g * scale, b * scale, a);
+    }
+
+    private static ShaderUniformValue ApplyVecModulation(ShaderUniformType type, ShaderUniformValue? baseValue, int count, float delta)
+    {
+        var src = baseValue?.VecValues;
+        var dst = new float[count];
+        for (var i = 0; i < count; i++)
+        {
+            var baseComp = src is not null && i < src.Length ? src[i] : (i == 3 ? 1f : 0f);
+            dst[i] = baseComp + delta;
+        }
+
+        return new ShaderUniformValue { Type = type, VecValues = dst };
     }
 }

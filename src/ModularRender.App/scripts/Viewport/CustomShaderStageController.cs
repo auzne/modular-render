@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using Godot;
 using ModularRender.App.Rigging;
+using ModularRender.Core.Audio;
 using ModularRender.Core.Shaders;
 using ModularRender.Core.Timeline;
 
@@ -81,7 +82,8 @@ public sealed class CustomShaderStageController
         float timeSeconds,
         CharacterStageController? characterStage,
         PropStageController? propStage,
-        SceneryStageController? sceneryStage)
+        SceneryStageController? sceneryStage,
+        TimelineEvaluationSample? evaluationSample = null)
     {
         RestoreAll3DMaterials();
 
@@ -100,6 +102,7 @@ public sealed class CustomShaderStageController
             _statusById.Remove(staleId);
 
         var postProcessMaterials = new List<ShaderMaterial>();
+        var audioLevels = evaluationSample?.AudioLevels ?? default;
 
         for (var i = 0; i < project.CustomShaders.Count; i++)
         {
@@ -108,7 +111,16 @@ public sealed class CustomShaderStageController
             if (!attachment.Enabled || entry.Material is null || !entry.Status.IsCompiled)
                 continue;
 
-            BindUniforms(entry.Material, entry.Status.ParsedUniforms, attachment.UniformValues, timeSeconds);
+            IReadOnlyDictionary<string, float>? audioDeltas = null;
+            evaluationSample?.ShaderUniformAudioDeltas.TryGetValue(attachment.ShaderId, out audioDeltas);
+
+            BindUniforms(
+                entry.Material,
+                entry.Status.ParsedUniforms,
+                attachment.UniformValues,
+                audioDeltas,
+                audioLevels,
+                timeSeconds);
 
             if (attachment.TargetKind == CustomShaderTargetKind.Environment &&
                 attachment.PassMode == CustomShaderPassMode.PostProcessScreen)
@@ -285,6 +297,8 @@ public sealed class CustomShaderStageController
         ShaderMaterial mat,
         IReadOnlyList<ParsedShaderUniform> parsedUniforms,
         IReadOnlyDictionary<string, ShaderUniformValue>? overrides,
+        IReadOnlyDictionary<string, float>? audioDeltas,
+        EvaluatedAudioLevels audioLevels,
         float timeSeconds)
     {
         for (var i = 0; i < parsedUniforms.Count; i++)
@@ -299,11 +313,36 @@ public sealed class CustomShaderStageController
                 continue;
             }
 
+            float audioDelta = 0f;
+            var hasAudioDelta = audioDeltas is not null &&
+                                audioDeltas.TryGetValue(u.Name, out audioDelta) &&
+                                float.IsFinite(audioDelta);
+
+            if (!hasAudioDelta &&
+                u.Type == ShaderUniformType.Float &&
+                GdShaderUniformParser.TryGetAutoAudioChannel(u.Name, out var autoAudioMode))
+            {
+                var autoVal = autoAudioMode switch
+                {
+                    AudioReactiveMode.PeakAmplitude => audioLevels.Peak,
+                    AudioReactiveMode.BeatPulse => audioLevels.BeatPulse,
+                    _ => audioLevels.Rms
+                };
+                mat.SetShaderParameter(u.Name, autoVal);
+                continue;
+            }
+
             ShaderUniformValue? val = null;
             if (overrides is not null && overrides.TryGetValue(u.Name, out var ov))
                 val = ov;
             else
                 val = u.DefaultValue;
+
+            if (val is null && !hasAudioDelta)
+                continue;
+
+            if (hasAudioDelta)
+                val = ShaderUniformAudioModulator.Apply(u.Type, val, audioDelta);
 
             if (val is null)
                 continue;

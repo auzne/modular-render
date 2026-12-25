@@ -666,6 +666,13 @@ public sealed record CameraShot
     [JsonPropertyName("dolly_look_at_point")]
     public SceneVec3? DollyLookAtPoint { get; init; }
 
+    /// <summary>
+    /// Optional audio-reactive modulation binding pulsing this shot's camera FOV in degrees
+    /// (negative values punch/zoom in on beat; positive values widen FOV).
+    /// </summary>
+    [JsonPropertyName("fov_audio_reactive")]
+    public AudioReactiveBinding? FovAudioReactive { get; init; }
+
     [JsonIgnore]
     public float EndTime => StartTime + DurationSeconds;
 
@@ -716,6 +723,8 @@ public sealed record CameraShot
 
         if (DollyPath is not null)
             errors.AddRange(DollyPath.Validate($"CameraShot '{ShotId}'"));
+        if (FovAudioReactive is not null)
+            errors.AddRange(FovAudioReactive.Validate($"CameraShot '{ShotId}' fov_audio_reactive"));
 
         return errors;
     }
@@ -735,6 +744,21 @@ public sealed record CameraTrack
 
     [JsonPropertyName("shots")]
     public IReadOnlyList<CameraShot> Shots { get; init; } = [];
+
+    /// <summary>
+    /// Optional track-wide audio-reactive FOV pulse binding used when an active shot does not
+    /// define its own <see cref="CameraShot.FovAudioReactive"/> binding.
+    /// </summary>
+    [JsonPropertyName("fov_audio_reactive")]
+    public AudioReactiveBinding? FovAudioReactive { get; init; }
+
+    public IReadOnlyList<string> Validate()
+    {
+        var errors = new List<string>();
+        if (FovAudioReactive is not null)
+            errors.AddRange(FovAudioReactive.Validate("CameraTrack fov_audio_reactive"));
+        return errors;
+    }
 }
 
 /// <summary>

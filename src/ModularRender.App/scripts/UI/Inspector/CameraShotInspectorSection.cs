@@ -49,6 +49,7 @@ public sealed partial class CameraShotInspectorSection : SequencerInspectorSecti
     private readonly SpinBox _camOrbitSpeedSpin;
     private readonly CheckBox _camFovOverrideCheck;
     private readonly SpinBox _camFovSpin;
+    private readonly AudioReactiveBindingEditor _camFovAudioEditor;
     private readonly CheckBox _camDistOverrideCheck;
     private readonly SpinBox _camDistSpin;
     private readonly CheckBox _camDofCheck;
@@ -132,6 +133,17 @@ public sealed partial class CameraShotInspectorSection : SequencerInspectorSecti
         _camFovSpin = new SpinBox { MinValue = 15.0, MaxValue = 110.0, Step = 1.0, Value = 45.0, Format = "%s deg" };
         _camFovSpin.ValueChanged += _ => ApplyCameraShotFromUi();
         AddChild(MakeRow(Loc.T("sequencer_inspector.field_fov"), _camFovSpin));
+
+        _camFovAudioEditor = new AudioReactiveBindingEditor(
+            toggleText: Loc.T("sequencer_inspector.cam_fov_audio_reactive"),
+            boostLabel: Loc.T("sequencer_inspector.cam_fov_audio_pulse"),
+            minBoost: -30.0f,
+            maxBoost: 30.0f,
+            boostStep: 0.5f,
+            defaultBoost: -6.0f,
+            onChanged: ApplyCameraShotFromUi,
+            boostFormat: "%s deg");
+        AddChild(_camFovAudioEditor);
 
         _camDistOverrideCheck = new CheckBox { Text = Loc.T("sequencer_inspector.cam_override_dist") };
         _camDistOverrideCheck.Toggled += _ => ApplyCameraShotFromUi();
@@ -273,6 +285,7 @@ public sealed partial class CameraShotInspectorSection : SequencerInspectorSecti
         _camFovOverrideCheck.ButtonPressed = shot.FovDegreesOverride.HasValue;
         _camFovSpin.Value = shot.FovDegreesOverride ?? 45.0f;
         _camFovSpin.Editable = shot.FovDegreesOverride.HasValue;
+        _camFovAudioEditor.Refresh(shot.FovAudioReactive, Project.AudioTracks);
 
         _camDistOverrideCheck.ButtonPressed = shot.DistanceOverride.HasValue;
         _camDistSpin.Value = shot.DistanceOverride ?? 2.8f;
@@ -352,6 +365,7 @@ public sealed partial class CameraShotInspectorSection : SequencerInspectorSecti
             SmoothingSeconds = (float)_camSmoothingSpin.Value,
             OrbitSpeedDegreesPerSecond = (float)_camOrbitSpeedSpin.Value,
             FovDegreesOverride = _camFovOverrideCheck.ButtonPressed ? (float)_camFovSpin.Value : null,
+            FovAudioReactive = _camFovAudioEditor.BuildBinding(existing.FovAudioReactive),
             DistanceOverride = _camDistOverrideCheck.ButtonPressed ? (float)_camDistSpin.Value : null,
             DepthOfFieldEnabled = _camDofCheck.ButtonPressed,
             DollyPath = dollyPath,

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json.Serialization;
+using ModularRender.Core.Audio;
 
 namespace ModularRender.Core.Timeline;
 
@@ -179,6 +180,18 @@ public sealed record EnvironmentPostFxSettings
     [JsonPropertyName("keyframes")]
     public IReadOnlyList<PostFxKeyframe> Keyframes { get; init; } = [];
 
+    /// <summary>
+    /// Optional audio-reactive modulation binding adding dynamic boost to Post-FX Bloom / Glow intensity.
+    /// </summary>
+    [JsonPropertyName("bloom_audio_reactive")]
+    public AudioReactiveBinding? BloomAudioReactive { get; init; }
+
+    /// <summary>
+    /// Optional audio-reactive modulation binding adding dynamic delta to Post-FX Exposure.
+    /// </summary>
+    [JsonPropertyName("exposure_audio_reactive")]
+    public AudioReactiveBinding? ExposureAudioReactive { get; init; }
+
     [JsonIgnore]
     public bool HasActiveLut =>
         LutIntensity > 1e-4f &&
@@ -217,6 +230,11 @@ public sealed record EnvironmentPostFxSettings
                 errors.AddRange(kf.Validate());
             }
         }
+
+        if (BloomAudioReactive is not null)
+            errors.AddRange(BloomAudioReactive.Validate("EnvironmentTrack post_fx.bloom_audio_reactive"));
+        if (ExposureAudioReactive is not null)
+            errors.AddRange(ExposureAudioReactive.Validate("EnvironmentTrack post_fx.exposure_audio_reactive"));
 
         return errors;
     }

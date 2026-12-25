@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using Godot;
 using ModularRender.App.Viewport;
+using ModularRender.Core.Audio;
 using ModularRender.Core.Commands;
 using ModularRender.Core.Shaders;
 using ModularRender.Core.Timeline;
@@ -282,6 +283,23 @@ public sealed partial class CustomShaderInspectorSection : VBoxContainer
             return MakeRow(uniform.Name, timeLabel);
         }
 
+        if (uniform.Type == ShaderUniformType.Float &&
+            GdShaderUniformParser.TryGetAutoAudioChannel(uniform.Name, out var autoAudioMode))
+        {
+            var autoKey = autoAudioMode switch
+            {
+                AudioReactiveMode.PeakAmplitude => "custom_shader.uniform_audio_auto_peak",
+                AudioReactiveMode.BeatPulse => "custom_shader.uniform_audio_auto_beat",
+                _ => "custom_shader.uniform_audio_auto_rms"
+            };
+            var autoLabel = new Label
+            {
+                Text = Loc.T(autoKey),
+                ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
+            };
+            return MakeRow(uniform.Name, autoLabel);
+        }
+
         var current = attachment.UniformValues.TryGetValue(uniform.Name, out var ov)
             ? ov
             : uniform.DefaultValue;
@@ -306,7 +324,7 @@ public sealed partial class CustomShaderInspectorSection : VBoxContainer
                     SizeFlagsHorizontal = SizeFlags.ExpandFill
                 };
                 spin.ValueChanged += v => SetUniformValue(attachment.ShaderId, uniform.Name, ShaderUniformValue.FromFloat((float)v));
-                return MakeRow(uniform.Name, spin);
+                return WrapWithAudioReactiveControls(attachment, uniform, spin);
             }
 
             case ShaderUniformType.Int:
@@ -323,7 +341,7 @@ public sealed partial class CustomShaderInspectorSection : VBoxContainer
                     SizeFlagsHorizontal = SizeFlags.ExpandFill
                 };
                 spin.ValueChanged += v => SetUniformValue(attachment.ShaderId, uniform.Name, ShaderUniformValue.FromInt((int)Math.Round(v)));
-                return MakeRow(uniform.Name, spin);
+                return WrapWithAudioReactiveControls(attachment, uniform, spin);
             }
 
             case ShaderUniformType.Bool:
@@ -356,7 +374,7 @@ public sealed partial class CustomShaderInspectorSection : VBoxContainer
                     attachment.ShaderId,
                     uniform.Name,
                     ShaderUniformValue.FromColor(c.R, c.G, c.B, c.A));
-                return MakeRow(uniform.Name, picker);
+                return WrapWithAudioReactiveControls(attachment, uniform, picker);
             }
 
             case ShaderUniformType.Vec2:
@@ -606,6 +624,185 @@ public sealed partial class CustomShaderInspectorSection : VBoxContainer
         UpdateAttachment(_editingShaderId, cur => cur with { InlineShaderCode = newCode }, allowMerge: false);
     }
 
+    private Control WrapWithAudioReactiveControls(
+        CustomShaderAttachment attachment,
+        ParsedShaderUniform uniform,
+        Control valueEditor)
+    {
+        AudioReactiveBinding? existingBinding = null;
+        attachment.AudioReactiveUniforms?.TryGetValue(uniform.Name, out existingBinding);
+        var isEnabled = existingBinding is { Enabled: true };
+
+        var defaultDelta = ComputeDefaultAudioDelta(uniform);
+        var deltaStep = ComputeAudioDeltaStep(uniform);
+
+        var editorRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        editorRow.AddThemeConstantOverride("separation", 4);
+        valueEditor.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        editorRow.AddChild(valueEditor);
+
+        var audioToggle = new Button
+        {
+            Text = "♪",
+            ToggleMode = true,
+            ButtonPressed = isEnabled,
+            CustomMinimumSize = new Vector2(26f, 0f),
+            TooltipText = Loc.T("custom_shader.uniform_audio_toggle_tooltip")
+        };
+        audioToggle.Toggled += on =>
+        {
+            if (_suppressEvents)
+                return;
+
+            var next = on
+                ? (existingBinding ?? new AudioReactiveBinding
+                {
+                    Mode = AudioReactiveMode.RmsEnvelope,
+                    MinOutput = 0f,
+                    MaxOutput = defaultDelta,
+                    Threshold = 0.05f
+                }) with { Enabled = true }
+                : (existingBinding is not null ? existingBinding with { Enabled = false } : null);
+            SetUniformAudioReactive(attachment.ShaderId, uniform.Name, next, allowMerge: false);
+        };
+        editorRow.AddChild(audioToggle);
+
+        var mainRow = MakeRow(uniform.Name, editorRow);
+        if (!isEnabled || existingBinding is null)
+            return mainRow;
+
+        var container = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        container.AddThemeConstantOverride("separation", 3);
+        container.AddChild(mainRow);
+
+        var subMargin = new MarginContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        subMargin.AddThemeConstantOverride("margin_left", 14);
+        var subBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        subBox.AddThemeConstantOverride("separation", 2);
+
+        var trackOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var trackIds = new List<string> { string.Empty };
+        trackOption.AddItem(Loc.T("sequencer_inspector.audio_reactive_track_auto"), 0);
+        var selectedTrackIdx = 0;
+        var audioTracks = _project?.AudioTracks;
+        if (audioTracks is not null)
+        {
+            for (var i = 0; i < audioTracks.Count; i++)
+            {
+                trackIds.Add(audioTracks[i].TrackId);
+                trackOption.AddItem(audioTracks[i].Name, i + 1);
+                if (!string.IsNullOrWhiteSpace(existingBinding.AudioTrackId) &&
+                    string.Equals(audioTracks[i].TrackId, existingBinding.AudioTrackId, StringComparison.Ordinal))
+                {
+                    selectedTrackIdx = i + 1;
+                }
+            }
+        }
+        trackOption.Selected = selectedTrackIdx;
+
+        var modeOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        modeOption.AddItem(Loc.T("sequencer_inspector.light_audio_mode_rms"), (int)AudioReactiveMode.RmsEnvelope);
+        modeOption.AddItem(Loc.T("sequencer_inspector.light_audio_mode_peak"), (int)AudioReactiveMode.PeakAmplitude);
+        modeOption.AddItem(Loc.T("sequencer_inspector.light_audio_mode_beat"), (int)AudioReactiveMode.BeatPulse);
+        var modeIdx = modeOption.GetItemIndex((int)existingBinding.Mode);
+        modeOption.Selected = modeIdx >= 0 ? modeIdx : 0;
+
+        var deltaSpin = new SpinBox
+        {
+            MinValue = -100.0,
+            MaxValue = 100.0,
+            Step = deltaStep,
+            Rounded = uniform.Type == ShaderUniformType.Int,
+            AllowGreater = true,
+            AllowLesser = true,
+            Value = existingBinding.MaxOutput,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
+        var thresholdSpin = new SpinBox
+        {
+            MinValue = 0.0,
+            MaxValue = 0.95,
+            Step = 0.02,
+            Value = existingBinding.Threshold,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
+        void CommitAudioBinding(bool allowMerge)
+        {
+            if (_suppressEvents)
+                return;
+
+            var tid = trackOption.Selected >= 0 && trackOption.Selected < trackIds.Count
+                ? trackIds[trackOption.Selected]
+                : string.Empty;
+            var updated = existingBinding with
+            {
+                Enabled = true,
+                AudioTrackId = tid,
+                Mode = (AudioReactiveMode)modeOption.GetSelectedId(),
+                MinOutput = 0f,
+                MaxOutput = (float)deltaSpin.Value,
+                Threshold = Math.Clamp((float)thresholdSpin.Value, 0f, 0.95f)
+            };
+            SetUniformAudioReactive(attachment.ShaderId, uniform.Name, updated, allowMerge);
+        }
+
+        trackOption.ItemSelected += _ => CommitAudioBinding(allowMerge: false);
+        modeOption.ItemSelected += _ => CommitAudioBinding(allowMerge: false);
+        deltaSpin.ValueChanged += _ => CommitAudioBinding(allowMerge: true);
+        thresholdSpin.ValueChanged += _ => CommitAudioBinding(allowMerge: true);
+
+        subBox.AddChild(MakeRow(Loc.T("sequencer_inspector.audio_reactive_track"), trackOption));
+        subBox.AddChild(MakeRow(Loc.T("sequencer_inspector.light_audio_reactive_mode"), modeOption));
+        subBox.AddChild(MakeRow(Loc.T("custom_shader.uniform_audio_boost"), deltaSpin));
+        subBox.AddChild(MakeRow(Loc.T("sequencer_inspector.light_audio_reactive_threshold"), thresholdSpin));
+
+        subMargin.AddChild(subBox);
+        container.AddChild(subMargin);
+        return container;
+    }
+
+    private static float ComputeDefaultAudioDelta(ParsedShaderUniform uniform)
+    {
+        if (uniform.Type == ShaderUniformType.Int)
+            return 2f;
+        if (uniform.Type == ShaderUniformType.Color)
+            return 0.75f;
+        if (uniform.RangeMin is float rMin && uniform.RangeMax is float rMax && rMax > rMin)
+            return MathF.Round((rMax - rMin) * 0.25f, 4);
+        return 0.5f;
+    }
+
+    private static float ComputeAudioDeltaStep(ParsedShaderUniform uniform)
+    {
+        if (uniform.Type == ShaderUniformType.Int)
+            return 1f;
+        if (uniform.RangeStep is float rs && rs > 0f)
+            return rs;
+        if (uniform.RangeMin is float rMin && uniform.RangeMax is float rMax && rMax > rMin)
+            return MathF.Max(0.0005f, (rMax - rMin) / 100f);
+        return 0.05f;
+    }
+
+    private void SetUniformAudioReactive(string shaderId, string uniformName, AudioReactiveBinding? binding, bool allowMerge = true)
+    {
+        if (_suppressEvents)
+            return;
+
+        UpdateAttachment(shaderId, cur =>
+        {
+            var dict = new Dictionary<string, AudioReactiveBinding>(
+                cur.AudioReactiveUniforms ?? new Dictionary<string, AudioReactiveBinding>(),
+                StringComparer.Ordinal);
+            if (binding is null)
+                dict.Remove(uniformName);
+            else
+                dict[uniformName] = binding;
+            return cur with { AudioReactiveUniforms = dict };
+        }, allowMerge);
+    }
+
     private void SetUniformValue(string shaderId, string uniformName, ShaderUniformValue value, bool allowMerge = true)
     {
         if (_suppressEvents)
@@ -665,15 +862,21 @@ public sealed partial class CustomShaderInspectorSection : VBoxContainer
 
     private string BuildStructuralKey(IReadOnlyList<CustomShaderAttachment> attachments, IReadOnlyList<string> meshParts)
     {
+        var audioTracksKey = _project is not null && _project.AudioTracks.Count > 0
+            ? string.Join(",", _project.AudioTracks.Select(t => $"{t.TrackId}:{t.Name}"))
+            : string.Empty;
         var parts = new List<string>(attachments.Count + 2)
         {
-            $"{(int)_targetKind}|{_targetId}|{string.Join(",", meshParts)}"
+            $"{(int)_targetKind}|{_targetId}|{string.Join(",", meshParts)}|{audioTracksKey}"
         };
         for (var i = 0; i < attachments.Count; i++)
         {
             var a = attachments[i];
             var st = ResolveRuntimeOrParsedStatus(a);
-            parts.Add($"{a.ShaderId}:{a.Enabled}:{(int)a.PassMode}:{a.TargetMeshPart}:{a.DisplayName}:{st.IsCompiled}:{st.ErrorMessage}:{st.ParsedUniforms.Count}:{a.ShaderFilePath}:{a.InlineShaderCode?.Length ?? 0}");
+            var activeArNames = a.AudioReactiveUniforms is { Count: > 0 }
+                ? string.Join(",", a.AudioReactiveUniforms.Where(kv => kv.Value is { Enabled: true }).Select(kv => kv.Key).OrderBy(k => k, StringComparer.Ordinal))
+                : string.Empty;
+            parts.Add($"{a.ShaderId}:{a.Enabled}:{(int)a.PassMode}:{a.TargetMeshPart}:{a.DisplayName}:{st.IsCompiled}:{st.ErrorMessage}:{st.ParsedUniforms.Count}:{a.ShaderFilePath}:{a.InlineShaderCode?.Length ?? 0}:ar[{activeArNames}]");
         }
 
         return string.Join("|", parts);

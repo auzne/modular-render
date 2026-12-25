@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using ModularRender.Core.Audio;
 
 namespace ModularRender.Core.Shaders;
 
@@ -137,6 +138,34 @@ public static class GdShaderUniformParser
             return $"3D Material/Overlay shaders must declare 'shader_type spatial;' (found '{doc.ShaderType}').";
 
         return null;
+    }
+
+    /// <summary>
+    /// Recognizes built-in automatic audio uniform identifiers (<c>u_audio_rms</c>, <c>u_audio_peak</c>,
+    /// <c>u_audio_beat</c>) that receive deterministic normalized audio levels automatically every frame.
+    /// </summary>
+    public static bool TryGetAutoAudioChannel(string uniformName, out AudioReactiveMode mode)
+    {
+        if (string.Equals(uniformName, "u_audio_rms", StringComparison.Ordinal))
+        {
+            mode = AudioReactiveMode.RmsEnvelope;
+            return true;
+        }
+
+        if (string.Equals(uniformName, "u_audio_peak", StringComparison.Ordinal))
+        {
+            mode = AudioReactiveMode.PeakAmplitude;
+            return true;
+        }
+
+        if (string.Equals(uniformName, "u_audio_beat", StringComparison.Ordinal))
+        {
+            mode = AudioReactiveMode.BeatPulse;
+            return true;
+        }
+
+        mode = AudioReactiveMode.RmsEnvelope;
+        return false;
     }
 
     private static ShaderUniformValue? ParseDefaultValue(ShaderUniformType type, string rawType, string? expr)
