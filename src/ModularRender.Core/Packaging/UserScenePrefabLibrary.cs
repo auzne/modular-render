@@ -24,13 +24,12 @@ public sealed class UserScenePrefabLibrary
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower) }
     };
 
-    private readonly string _filePath;
+    private readonly AtomicJsonStore<List<ScenePrefabDocument>> _store;
     private readonly List<ScenePrefabDocument> _entries = [];
 
     public UserScenePrefabLibrary(string filePath)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
-        _filePath = filePath;
+        _store = new AtomicJsonStore<List<ScenePrefabDocument>>(filePath, JsonOptions);
         Load();
     }
 
@@ -163,50 +162,24 @@ public sealed class UserScenePrefabLibrary
     private void Load()
     {
         _entries.Clear();
-        try
+        if (!_store.TryLoad(out var parsed) || parsed is null)
+            return;
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in parsed)
         {
-            if (!File.Exists(_filePath))
-                return;
+            if (entry is null || string.IsNullOrWhiteSpace(entry.PrefabId))
+                continue;
+            if (entry.Validate().Count > 0)
+                continue;
+            if (!seen.Add(entry.PrefabId))
+                continue;
 
-            var json = File.ReadAllText(_filePath);
-            var parsed = JsonSerializer.Deserialize<List<ScenePrefabDocument>>(json, JsonOptions);
-            if (parsed is null)
-                return;
-
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var entry in parsed)
-            {
-                if (entry is null || string.IsNullOrWhiteSpace(entry.PrefabId))
-                    continue;
-                if (entry.Validate().Count > 0)
-                    continue;
-                if (!seen.Add(entry.PrefabId))
-                    continue;
-
-                _entries.Add(entry with { IsBuiltIn = false });
-                if (_entries.Count >= MaxEntries)
-                    break;
-            }
-        }
-        catch (Exception)
-        {
-            // Ignore unreadable or corrupt prefab library files.
+            _entries.Add(entry with { IsBuiltIn = false });
+            if (_entries.Count >= MaxEntries)
+                break;
         }
     }
 
-    private void Save()
-    {
-        try
-        {
-            var dir = Path.GetDirectoryName(_filePath);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
-
-            AtomicFileWriter.WriteAllText(_filePath, JsonSerializer.Serialize(_entries, JsonOptions));
-        }
-        catch (Exception)
-        {
-            // Ignore persistence errors in read-only or headless environments.
-        }
-    }
+    private void Save() => _store.TrySave(_entries);
 }
