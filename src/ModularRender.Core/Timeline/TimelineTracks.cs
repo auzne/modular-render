@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using ModularRender.Core.Abstractions;
 using ModularRender.Core.Audio;
 using ModularRender.Core.Physics;
+using ModularRender.Core.Rigging;
 
 namespace ModularRender.Core.Timeline;
 
@@ -431,6 +432,13 @@ public sealed record CharacterTrack
     /// </summary>
     [JsonPropertyName("path_splines")]
     public IReadOnlyList<MotionPathSpline> PathSplines { get; init; } = [];
+
+    /// <summary>
+    /// Optional deterministic foot-locking and ground-contact post-pass settings for eliminating foot slide
+    /// and floor penetration on retargeted clips and modular transitions.
+    /// </summary>
+    [JsonPropertyName("foot_locking")]
+    public FootLockingSettings? FootLocking { get; init; }
 
     /// <summary>
     /// Returns the ordered timelines for this character (index <c>0</c> = highest priority).

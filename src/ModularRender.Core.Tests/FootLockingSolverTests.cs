@@ -50,4 +50,31 @@ public sealed class FootLockingSolverTests
         // Explicit-time determinism: backward scrubbing returns identical values.
         Assert.Equal(midStance, baked.SampleAtTime(0.30f));
     }
+
+    [Fact]
+    public void CharacterTrack_FootLocking_RoundTripsThroughSceneProjectJson()
+    {
+        var project = new ModularRender.Core.Timeline.SceneProject("p_fl", "Foot Lock Scene", frameRate: 30);
+        var graph = new ModularRender.Core.SceneGraph.SceneFlowGraph("g_fl");
+        project.AddCharacterTrack(new ModularRender.Core.Timeline.CharacterTrack
+        {
+            TrackId = "char_fl",
+            DisplayName = "Runner",
+            GraphId = "g_fl",
+            FootLocking = new FootLockingSettings
+            {
+                Enabled = true,
+                GroundHeight = 0.05f,
+                LiftHeightThreshold = 0.10f,
+                LockSpeedThreshold = 0.30f
+            }
+        }, graph);
+
+        var reloaded = ModularRender.Core.Timeline.SceneProject.FromJson(project.ToJson());
+        var track = reloaded.CharacterTracks[0];
+        Assert.NotNull(track.FootLocking);
+        Assert.True(track.FootLocking!.Enabled);
+        Assert.Equal(0.05f, track.FootLocking.GroundHeight, precision: 4);
+        Assert.Equal(0.10f, track.FootLocking.LiftHeightThreshold, precision: 4);
+    }
 }
