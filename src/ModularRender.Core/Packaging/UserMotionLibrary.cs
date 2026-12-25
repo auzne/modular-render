@@ -60,18 +60,12 @@ public sealed class UserMotionLibrary
 {
     private const int MaxEntries = 512;
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true
-    };
-
-    private readonly string _filePath;
+    private readonly AtomicJsonStore<List<ImportedMotionRecord>> _store;
     private readonly List<ImportedMotionRecord> _entries = [];
 
     public UserMotionLibrary(string filePath)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
-        _filePath = filePath;
+        _store = new AtomicJsonStore<List<ImportedMotionRecord>>(filePath);
         Load();
     }
 
@@ -312,66 +306,40 @@ public sealed class UserMotionLibrary
     private void Load()
     {
         _entries.Clear();
-        try
+        if (!_store.TryLoad(out var parsed) || parsed is null)
+            return;
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in parsed)
         {
-            if (!File.Exists(_filePath))
-                return;
+            if (string.IsNullOrWhiteSpace(entry.FilePath))
+                continue;
+            var dedupKey = $"{entry.FilePath}|{entry.ClipName ?? string.Empty}";
+            if (!seen.Add(dedupKey))
+                continue;
 
-            var json = File.ReadAllText(_filePath);
-            var parsed = JsonSerializer.Deserialize<List<ImportedMotionRecord>>(json, JsonOptions);
-            if (parsed is null)
-                return;
+            var id = string.IsNullOrWhiteSpace(entry.Id) ? $"imported_motion_{Guid.NewGuid():N}" : entry.Id;
+            var displayName = string.IsNullOrWhiteSpace(entry.DisplayName)
+                ? Path.GetFileNameWithoutExtension(entry.FilePath)
+                : entry.DisplayName.Trim();
+            var animId = string.IsNullOrWhiteSpace(entry.AnimationId)
+                ? BuildSafeAnimationId(displayName, id)
+                : entry.AnimationId.Trim();
 
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var entry in parsed)
+            _entries.Add(entry with
             {
-                if (string.IsNullOrWhiteSpace(entry.FilePath))
-                    continue;
-                var dedupKey = $"{entry.FilePath}|{entry.ClipName ?? string.Empty}";
-                if (!seen.Add(dedupKey))
-                    continue;
+                Id = id,
+                AnimationId = animId,
+                DisplayName = displayName,
+                DurationSeconds = float.IsFinite(entry.DurationSeconds) && entry.DurationSeconds > 0.05f
+                    ? entry.DurationSeconds
+                    : 1.0f
+            });
 
-                var id = string.IsNullOrWhiteSpace(entry.Id) ? $"imported_motion_{Guid.NewGuid():N}" : entry.Id;
-                var displayName = string.IsNullOrWhiteSpace(entry.DisplayName)
-                    ? Path.GetFileNameWithoutExtension(entry.FilePath)
-                    : entry.DisplayName.Trim();
-                var animId = string.IsNullOrWhiteSpace(entry.AnimationId)
-                    ? BuildSafeAnimationId(displayName, id)
-                    : entry.AnimationId.Trim();
-
-                _entries.Add(entry with
-                {
-                    Id = id,
-                    AnimationId = animId,
-                    DisplayName = displayName,
-                    DurationSeconds = float.IsFinite(entry.DurationSeconds) && entry.DurationSeconds > 0.05f
-                        ? entry.DurationSeconds
-                        : 1.0f
-                });
-
-                if (_entries.Count >= MaxEntries)
-                    break;
-            }
-        }
-        catch (Exception)
-        {
-            // Ignore unreadable or corrupt motion store files.
+            if (_entries.Count >= MaxEntries)
+                break;
         }
     }
 
-    private void Save()
-    {
-        try
-        {
-            var dir = Path.GetDirectoryName(_filePath);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
-
-            AtomicFileWriter.WriteAllText(_filePath, JsonSerializer.Serialize(_entries, JsonOptions));
-        }
-        catch (Exception)
-        {
-            // Ignore persistence errors in read-only or headless environments.
-        }
-    }
+    private void Save() => _store.TrySave(_entries);
 }
