@@ -196,7 +196,7 @@ public sealed class ParticleVfxTests
         var cyclesScript = BlenderCyclesBridge.BuildRenderScript(
             new RenderExportSettings { OutputPath = "/tmp/frames", Width = 640, Height = 360, FramesPerSecond = 30 },
             new CyclesRenderSettings());
-        Assert.Contains("sidecar.get('particle_props', [])", cyclesScript, StringComparison.Ordinal);
+        Assert.Contains("sidecar.get(\"particle_props\", [])", cyclesScript, StringComparison.Ordinal);
         Assert.Contains("_mr_on_frame_particles", cyclesScript, StringComparison.Ordinal);
     }
 }

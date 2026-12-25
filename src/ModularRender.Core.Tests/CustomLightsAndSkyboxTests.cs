@@ -268,9 +268,9 @@ public sealed class CustomLightsAndSkyboxTests
         var script = BlenderCyclesBridge.BuildRenderScript(
             new RenderExportSettings { OutputPath = "/tmp/out.mp4", Width = 1280, Height = 720, FramesPerSecond = 24 },
             new CyclesRenderSettings());
-        Assert.Contains("ldata.type = 'POINT'", script);
-        Assert.Contains("ldata.type = 'SPOT'", script);
-        Assert.Contains("ldata.type = 'AREA'", script);
+        Assert.Contains("ldata.type = \"POINT\"", script);
+        Assert.Contains("ldata.type = \"SPOT\"", script);
+        Assert.Contains("ldata.type = \"AREA\"", script);
         Assert.Contains("ShaderNodeTexEnvironment", script);
         Assert.Contains("custom_skybox_path", script);
     }

@@ -190,45 +190,53 @@ public sealed class BlenderCyclesBridgeTests
             UseDepthOfField = true
         };
 
+        var exrConfig = BlenderCyclesBridge.BuildRenderConfig(exrRenderSettings, cycles, "shot_");
+        Assert.Equal(1920, exrConfig.Width);
+        Assert.Equal(1080, exrConfig.Height);
+        Assert.Equal(24, exrConfig.Fps);
+        Assert.Equal(128, exrConfig.Samples);
+        Assert.Equal(10, exrConfig.MaxBounces);
+        Assert.True(exrConfig.TransparentBackground);
+        Assert.True(exrConfig.UseMotionBlur);
+        Assert.True(exrConfig.UseDepthOfField);
+        Assert.Equal("OPEN_EXR", exrConfig.OutputFormat);
+        Assert.Equal("AgX", exrConfig.ColorManagement);
+        Assert.Equal("OPENIMAGEDENOISE", exrConfig.Denoiser);
+        Assert.Equal("FAST", exrConfig.DenoisingPrefilter);
+        Assert.Equal("shot_", exrConfig.OutputFilenamePrefix);
+
         var exrScript = BlenderCyclesBridge.BuildRenderScript(exrRenderSettings, cycles, "shot_");
-        Assert.Contains("scene.render.engine = 'CYCLES'", exrScript);
-        Assert.Contains("scene.render.resolution_x = 1920", exrScript);
-        Assert.Contains("scene.render.resolution_y = 1080", exrScript);
-        Assert.Contains("scene.render.fps = 24", exrScript);
-        Assert.Contains("scene.cycles.samples = 128", exrScript);
-        Assert.Contains("scene.cycles.max_bounces = 10", exrScript);
-        Assert.Contains("scene.render.film_transparent = True", exrScript);
-        Assert.Contains("scene.render.use_motion_blur = True", exrScript);
-        Assert.Contains("scene.render.image_settings.file_format = 'OPEN_EXR'", exrScript);
-        Assert.Contains("desired_vt = 'AgX'", exrScript);
-        Assert.Contains("denoiser_pref = 'OPENIMAGEDENOISE'", exrScript);
+        Assert.Contains("scene.render.engine = \"CYCLES\"", exrScript);
         Assert.Contains("bpy.ops.import_scene.gltf(filepath=input_glb)", exrScript);
         Assert.Contains("bpy.ops.wm.save_as_mainfile(filepath=save_blend_path)", exrScript);
         Assert.Contains(BlenderCyclesBridge.FrameMarkerPrefix, exrScript);
         Assert.Contains(BlenderCyclesBridge.DeviceMarkerPrefix, exrScript);
+        Assert.Contains("OPEN_EXR", exrScript);
+        Assert.Contains("use_persistent_data = True", exrScript);
+        Assert.Contains("denoising_use_gpu = resolved_device != \"CPU\"", exrScript);
+        Assert.Contains("use_auto_tile = False", exrScript);
 
         var pngRenderSettings = exrRenderSettings with
         {
             OutputPath = "/tmp/out/movie.mp4",
             OutputKind = RenderOutputKind.Mp4Video
         };
-        var pngScript = BlenderCyclesBridge.BuildRenderScript(
+        var pngConfig = BlenderCyclesBridge.BuildRenderConfig(
             pngRenderSettings,
-            cycles with { Denoiser = CyclesDenoiserMode.None, ColorManagement = CyclesColorManagementMode.Filmic },
+            cycles with { Denoiser = CyclesDenoiserMode.None, ColorManagement = CyclesColorManagementMode.Filmic, Samples = 256 },
             "frame_");
-        Assert.Contains("scene.render.image_settings.file_format = 'PNG'", pngScript);
-        Assert.Contains("scene.render.image_settings.compression = 0", pngScript);
-        Assert.Contains("scene.render.use_persistent_data = True", pngScript);
-        Assert.Contains("scene.cycles.denoising_use_gpu = (resolved_device != 'CPU')", pngScript);
-        Assert.Contains("scene.cycles.use_auto_tile = False", pngScript);
-        Assert.Contains("denoiser_pref = 'NONE'", pngScript);
-        Assert.Contains("desired_vt = 'Filmic'", pngScript);
+        Assert.Equal("PNG", pngConfig.OutputFormat);
+        Assert.Equal(0, pngConfig.PngCompression);
+        Assert.Equal("NONE", pngConfig.Denoiser);
+        Assert.Equal("Filmic", pngConfig.ColorManagement);
+        Assert.Equal("ACCURATE", pngConfig.DenoisingPrefilter);
 
-        var pngSeqScript = BlenderCyclesBridge.BuildRenderScript(
+        var pngSeqConfig = BlenderCyclesBridge.BuildRenderConfig(
             pngRenderSettings with { OutputKind = RenderOutputKind.PngSequence, OutputPath = "/tmp/out/shot.png" },
             cycles,
             "shot_");
-        Assert.Contains("scene.render.image_settings.compression = 15", pngSeqScript);
+        Assert.Equal("PNG", pngSeqConfig.OutputFormat);
+        Assert.Equal(15, pngSeqConfig.PngCompression);
 
         // Verify syntax with python3 -m py_compile when python3 is present on the host.
         var tempPy = Path.Combine(Path.GetTempPath(), $"mr_cycles_syntax_{Guid.NewGuid():N}.py");

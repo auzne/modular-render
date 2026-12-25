@@ -6,4 +6,8 @@
     <AssemblyName>ModularRender.Core</AssemblyName>
   </PropertyGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Export\BlenderScripts\*.py" />
+  </ItemGroup>
+
 </Project>

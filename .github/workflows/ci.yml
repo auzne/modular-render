@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - "src/**"
+      - "tools/lint_python.py"
       - "ModularRender.sln"
       - "*.props"
       - "*.targets"
@@ -19,6 +20,7 @@ on:
       - main
     paths:
       - "src/**"
+      - "tools/lint_python.py"
       - "ModularRender.sln"
       - "*.props"
       - "*.targets"
@@ -96,6 +98,10 @@ jobs:
           cmake -S src/native -B src/native/build -DCMAKE_BUILD_TYPE=Release
           cmake --build src/native/build --config Release --parallel
           ctest --test-dir src/native/build -C Release --output-on-failure
+
+      - name: Lint embedded Blender Python scripts
+        if: matrix.os == 'ubuntu-latest'
+        run: python3 tools/lint_python.py
 
       - name: Restore solution
         run: dotnet restore ModularRender.sln

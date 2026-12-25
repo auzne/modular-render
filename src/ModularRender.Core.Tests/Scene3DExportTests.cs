@@ -488,17 +488,23 @@ public sealed class Scene3DExportTests
     [Fact]
     public void BlenderCliExporter_GeneratesCleanConversionScript()
     {
-        var script = BlenderCliExporter.BuildConversionScript(new Scene3DExportSettings
+        var settings = new Scene3DExportSettings
         {
             OutputPath = "/tmp/out.fbx",
             Format = Scene3DExportFormat.Fbx,
             FramesPerSecond = 24,
             EmbedTextures = true
-        });
+        };
+        var config = BlenderCliExporter.BuildConversionConfig(settings, "/tmp/in.glb");
+        Assert.Equal(24, config.Fps);
+        Assert.Equal("fbx", config.Format);
+        Assert.True(config.EmbedTextures);
+        Assert.Equal("COPY", config.PathMode);
 
+        var script = BlenderCliExporter.BuildConversionScript(settings);
         Assert.Contains("bpy.ops.import_scene.gltf", script, StringComparison.Ordinal);
         Assert.Contains("bpy.ops.export_scene.fbx", script, StringComparison.Ordinal);
-        Assert.Contains("bpy.context.scene.render.fps = 24", script, StringComparison.Ordinal);
-        Assert.Contains("embed_textures=True", script, StringComparison.Ordinal);
+        Assert.Contains("bpy.context.scene.render.fps = fps", script, StringComparison.Ordinal);
+        Assert.Contains("embed_textures=embed_textures", script, StringComparison.Ordinal);
     }
 }

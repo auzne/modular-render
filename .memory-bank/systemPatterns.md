@@ -20,7 +20,7 @@ modular-render/
 │   ├── ModularRender.App/        # Godot 4 (.NET) desktop app & Resources/Locales/{en,pt-BR}.json
 │   ├── ModularRender.Mcp/        # Zero-dependency MCP JSON-RPC 2.0 stdio server & JSON CLI (modular-render-mcp)
 │   └── native/                   # C++20 GDExtension library (3D SPH liquid solver & optional libav encoder)
-├── tools/                        # bump_version.py (release version bumper)
+├── tools/                        # bump_version.py (release bumper) & lint_python.py (embedded Blender script linter)
 └── docs/                         # Pack format, export & packaging guides
 ```
 
@@ -30,7 +30,7 @@ modular-render/
 - **Rigging & Mocap (`Rigging/`, `Abstractions/`)**: `HumanoidBoneMap`, `HumanoidRetargetMath`, `BoneRemapperAnalyzer`, `VrmMetadataParser`, `MmdBinaryParser`, `MmdMotionParser` (`.vpd`/`.vmd`), `ColladaParser` (`.dae`), `BvhMotionParser` & `BvhMotionWriter` (`.bvh`), `WebcamPoseSolver` (`OneEuroFilter3`, `.mrpose.json` → `.bvh`), and `WebcamMocapBridge` (optional Python/OpenCV/MediaPipe webcam/video capture).
 - **Audio, Shaders & Color (`Audio/`, `Shaders/`, `Color/`)**: `WavLipSyncAnalyzer`, `RhubarbLipSyncParser`, `AudioWaveformExtractor` (PCM buckets + beat/onset detection), `GdShaderUniformParser`, `BuiltInCustomShaderTemplates`, `CubeLutParser`, `BuiltInLutCatalog`.
 - **Packaging, Libraries, Marketplace, Plugins & Settings (`Packs/`, `Packaging/`, `Marketplace/`, `Prefabs/`, `Plugins/`, `Settings/`, `Localization/`)**: `AnimationPackLoader`, `ProjectPackager`, `ProjectFileInventory`, `AutoSaveManager`, `AssetDirectoryScanner`, `User*Library` stores, `MarketplaceModels`/`MarketplaceFeedStore`/`MarketplaceInstalledStore`/`MarketplaceArchiveValidator`/`MarketplaceCatalogClient` (multi-feed SHA-256 verified community asset discovery & install), `ScenePrefabDocument`/`BuiltInScenePrefabs`/`ScenePrefabApplier`, `PluginModels`/`IModularRenderPlugin`/`PluginTrustStore`/`PluginCatalogManager`/`PluginHostRuntime` (opt-in SHA-256 trusted C# `AssemblyLoadContext` & declarative JSON plugins), `AppSettings`/`AppPaths`, `WorkspaceThemeModels`/`UserThemeLibrary` (built-in Dark/Light/High-Contrast + external `*.mrtheme.json`), `ShortcutCatalog`/`KeyboardShortcutMap`, `CommandPaletteMatcher`, `LocalizationCatalog`/`LocalizationRegistry`.
-- **Export, Native Interop & Render Bridges (`Export/`, `Native/`)**: `NativeModuleRuntime` (`modular_render_native` C ABI bridge), `LibavNativeVideoEncoder` (optional in-process C++ `libav` encoder), `RenderExportSettings`, `FfmpegCliVideoEncoder`, `FfmpegHardwareEncoders`, `AsyncFrameExportQueue<T>`, `UsdSceneWriter`, `FbxBinarySceneWriter`, `SceneExportSidecarWriter`, `BlenderCliExporter`, `BlenderCyclesBridge`, `BatchRenderQueuePlanner`, and CLI argument parsers.
+- **Export, Native Interop & Render Bridges (`Export/`, `Native/`)**: `NativeModuleRuntime` (`modular_render_native` C ABI bridge), `LibavNativeVideoEncoder` (optional in-process C++ `libav` encoder), `RenderExportSettings`, `FfmpegCliVideoEncoder`, `FfmpegHardwareEncoders`, `AsyncFrameExportQueue<T>`, `UsdSceneWriter`, `FbxBinarySceneWriter`, `SceneExportSidecarWriter`, `BlenderScriptResources` + embedded `Export/BlenderScripts/*.py` (`cycles_probe.py`, `cycles_render.py`, `export_convert.py`, `alembic_to_glb.py` with JSON `--config` passing), `BlenderCliExporter`, `BlenderCyclesBridge`, `BatchRenderQueuePlanner`, and CLI argument parsers.
 
 ## App Workspace Architecture (`src/ModularRender.App/scripts/`)
 - **Modular Partial Classes & Coordinators**:

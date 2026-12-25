@@ -127,9 +127,16 @@ public sealed class SecurityHardeningTests : IDisposable
     [Fact]
     public void BlenderAlembicBridge_BuildScript_DoesNotInterpolatePrefixInsideFString()
     {
-        var script = BlenderAlembicBridge.BuildAlembicToGlbSequenceScript(10, "{__import__('os').system('id')}_");
-        Assert.Contains("FILE_PREFIX = '{__import__(\\'os\\').system(\\'id\\')}_'", script, StringComparison.Ordinal);
-        Assert.Contains("f'{FILE_PREFIX}{offset:06d}.glb'", script, StringComparison.Ordinal);
+        const string hostilePrefix = "{__import__('os').system('id')}_";
+        var config = BlenderAlembicBridge.BuildAlembicConfig(10, hostilePrefix);
+        var configJson = BlenderAlembicBridge.SerializeAlembicConfig(config);
+        Assert.Equal(hostilePrefix, config.FilePrefix);
+        Assert.DoesNotContain(hostilePrefix, BlenderAlembicBridge.GetAlembicToGlbSequenceScriptSource(), StringComparison.Ordinal);
+
+        var script = BlenderAlembicBridge.BuildAlembicToGlbSequenceScript(10, hostilePrefix);
+        Assert.Contains("f\"{file_prefix}{offset:06d}.glb\"", script, StringComparison.Ordinal);
+        Assert.Contains("DEFAULT_CONFIG_JSON = ", script, StringComparison.Ordinal);
+        Assert.Contains("file_prefix", configJson, StringComparison.Ordinal);
     }
 
     [Fact]

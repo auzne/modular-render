@@ -263,7 +263,7 @@ public sealed class LiquidSimulationTests
             },
             new CyclesRenderSettings());
         Assert.Contains("build_cycles_liquid_material", cyclesScript);
-        Assert.Contains("sidecar.get('liquid_props', [])", cyclesScript);
+        Assert.Contains("sidecar.get(\"liquid_props\", [])", cyclesScript);
         Assert.Contains("bpy.ops.wm.alembic_import", cyclesScript);
 
         foreach (var script in new[] { abcScript, cyclesScript })
