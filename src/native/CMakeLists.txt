@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(modular_render_native VERSION 1.7.0 LANGUAGES CXX)
+project(modular_render_native VERSION 1.10.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -35,12 +35,9 @@ target_compile_definitions(modular_render_native PRIVATE
 )
 
 if(MSVC)
-    target_compile_options(modular_render_native PRIVATE /W4 /O2)
+    target_compile_options(modular_render_native PRIVATE /W4 $<$<NOT:$<CONFIG:Debug>>:/O2>)
 else()
-    target_compile_options(modular_render_native PRIVATE -Wall -Wextra -fvisibility=hidden)
-    if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
-        target_compile_options(modular_render_native PRIVATE -O3)
-    endif()
+    target_compile_options(modular_render_native PRIVATE -Wall -Wextra -fvisibility=hidden $<$<NOT:$<CONFIG:Debug>>:-O3>)
 endif()
 
 # Optional libav detection via pkg-config

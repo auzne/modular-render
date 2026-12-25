@@ -61,11 +61,25 @@ SphLiquidSolver::SphLiquidSolver(const MrSphConfig& raw_config)
 
     half_w_ = config_.domain_width * 0.5f;
     half_d_ = config_.domain_depth * 0.5f;
-    inv_cell_size_ = 1.0f / h_;
 
-    grid_nx_ = std::max(1, static_cast<int32_t>(std::ceil(config_.domain_width * inv_cell_size_)) + 1);
-    grid_ny_ = std::max(1, static_cast<int32_t>(std::ceil(config_.domain_height * inv_cell_size_)) + 1);
-    grid_nz_ = std::max(1, static_cast<int32_t>(std::ceil(config_.domain_depth * inv_cell_size_)) + 1);
+    // Ensure the spatial hash grid stays bounded in memory (<= 2M cells) even for large domains
+    // with small smoothing radii, while keeping cell_size >= h_ so 3x3x3 neighbor queries stay exact.
+    constexpr uint64_t kMaxGridCells = 2000000ull;
+    float cell_size = h_;
+    while (true) {
+        const double inv = 1.0 / static_cast<double>(cell_size);
+        const uint64_t nx = static_cast<uint64_t>(std::max(1.0, std::ceil(config_.domain_width * inv) + 1.0));
+        const uint64_t ny = static_cast<uint64_t>(std::max(1.0, std::ceil(config_.domain_height * inv) + 1.0));
+        const uint64_t nz = static_cast<uint64_t>(std::max(1.0, std::ceil(config_.domain_depth * inv) + 1.0));
+        if (nx * ny <= kMaxGridCells / std::max<uint64_t>(1, nz)) {
+            grid_nx_ = static_cast<int32_t>(nx);
+            grid_ny_ = static_cast<int32_t>(ny);
+            grid_nz_ = static_cast<int32_t>(nz);
+            break;
+        }
+        cell_size *= 1.25f;
+    }
+    inv_cell_size_ = 1.0f / cell_size;
 
     const auto n = static_cast<size_t>(config_.particle_count);
     pos_.resize(n);
@@ -395,7 +409,8 @@ void SphLiquidSolver::emit_fountain_particles() {
     const float jet_speed = std::sqrt(2.0f * std::abs(config_.gravity) * std::max(0.5f, config_.domain_height * 0.65f));
 
     for (int32_t k = 0; k < batch; ++k) {
-        const int32_t idx = (step_count_ * batch + k) % n;
+        const uint64_t linear_idx = static_cast<uint64_t>(std::max(0, step_count_)) * static_cast<uint64_t>(batch) + static_cast<uint64_t>(k);
+        const int32_t idx = static_cast<int32_t>(linear_idx % static_cast<uint64_t>(n));
         const float angle = rand_unit(rng_state_) * 2.0f * kPi;
         const float spread = 0.04f + rand_unit(rng_state_) * 0.08f;
         const float radial_v = 0.55f + rand_unit(rng_state_) * 0.55f;
@@ -426,11 +441,12 @@ void SphLiquidSolver::evaluate_at_time(
     float target_time_seconds,
     const MrSphCollider* colliders,
     int32_t collider_count) {
-    const float safe_time = (std::isfinite(target_time_seconds) && target_time_seconds > 0.0f)
-        ? target_time_seconds
-        : 0.0f;
+    const double max_time = static_cast<double>(kMaxStepsPerEvaluate) * static_cast<double>(config_.fixed_dt);
+    const double safe_time = (std::isfinite(target_time_seconds) && target_time_seconds > 0.0f)
+        ? std::min(static_cast<double>(target_time_seconds), max_time)
+        : 0.0;
     const int32_t target_step = std::clamp(
-        static_cast<int32_t>(std::lround(safe_time / config_.fixed_dt)),
+        static_cast<int32_t>(std::lround(safe_time / static_cast<double>(config_.fixed_dt))),
         0,
         kMaxStepsPerEvaluate);
 

@@ -52,6 +52,10 @@ public:
             g_api.string_name_dtor(&storage_);
         }
     }
+    ScopedStringName(const ScopedStringName&) = delete;
+    ScopedStringName& operator=(const ScopedStringName&) = delete;
+    ScopedStringName(ScopedStringName&&) = delete;
+    ScopedStringName& operator=(ScopedStringName&&) = delete;
     GDExtensionStringNamePtr ptr() { return &storage_; }
     GDExtensionConstStringNamePtr const_ptr() const { return &storage_; }
 
@@ -73,6 +77,10 @@ public:
             g_api.string_dtor(&storage_);
         }
     }
+    ScopedString(const ScopedString&) = delete;
+    ScopedString& operator=(const ScopedString&) = delete;
+    ScopedString(ScopedString&&) = delete;
+    ScopedString& operator=(ScopedString&&) = delete;
     GDExtensionStringPtr ptr() { return &storage_; }
     GDExtensionConstStringPtr const_ptr() const { return &storage_; }
 
@@ -98,6 +106,9 @@ GDExtensionObjectPtr create_runtime_instance(void* /*p_class_userdata*/, GDExten
     }
 
     auto* instance = new (std::nothrow) MrNativeRuntimeInstance();
+    if (instance == nullptr) {
+        return nullptr;
+    }
     g_api.object_set_instance(obj, class_name.const_ptr(), instance);
     return obj;
 }
@@ -139,32 +150,42 @@ void dispatch_runtime_call(
     const auto id = reinterpret_cast<uintptr_t>(method_userdata);
     switch (id) {
         case kMethodGetAbiVersion: {
-            int64_t v = mr_native_get_abi_version();
-            g_api.variant_from_int(r_return, &v);
+            if (g_api.variant_from_int != nullptr) {
+                int64_t v = mr_native_get_abi_version();
+                g_api.variant_from_int(r_return, &v);
+            }
             break;
         }
         case kMethodHasSphSolver: {
-            GDExtensionBool b = mr_native_has_sph_solver() != 0 ? 1 : 0;
-            g_api.variant_from_bool(r_return, &b);
+            if (g_api.variant_from_bool != nullptr) {
+                GDExtensionBool b = mr_native_has_sph_solver() != 0 ? 1 : 0;
+                g_api.variant_from_bool(r_return, &b);
+            }
             break;
         }
         case kMethodHasLibavEncoder: {
-            GDExtensionBool b = mr_native_has_libav_encoder() != 0 ? 1 : 0;
-            g_api.variant_from_bool(r_return, &b);
+            if (g_api.variant_from_bool != nullptr) {
+                GDExtensionBool b = mr_native_has_libav_encoder() != 0 ? 1 : 0;
+                g_api.variant_from_bool(r_return, &b);
+            }
             break;
         }
         case kMethodGetLibavVersion: {
-            char buf[128] = {};
-            mr_native_get_libav_version(buf, static_cast<int32_t>(sizeof(buf)));
-            ScopedString s(buf);
-            g_api.variant_from_string(r_return, s.ptr());
+            if (g_api.variant_from_string != nullptr) {
+                char buf[128] = {};
+                mr_native_get_libav_version(buf, static_cast<int32_t>(sizeof(buf)));
+                ScopedString s(buf);
+                g_api.variant_from_string(r_return, s.ptr());
+            }
             break;
         }
         case kMethodGetBuildInfo: {
-            char buf[256] = {};
-            mr_native_get_build_info(buf, static_cast<int32_t>(sizeof(buf)));
-            ScopedString s(buf);
-            g_api.variant_from_string(r_return, s.ptr());
+            if (g_api.variant_from_string != nullptr) {
+                char buf[256] = {};
+                mr_native_get_build_info(buf, static_cast<int32_t>(sizeof(buf)));
+                ScopedString s(buf);
+                g_api.variant_from_string(r_return, s.ptr());
+            }
             break;
         }
         default:

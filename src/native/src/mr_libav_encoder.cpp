@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
+#include <mutex>
 #include <string>
 
 #if defined(MR_HAS_LIBAV) && MR_HAS_LIBAV
@@ -76,7 +78,7 @@ struct LibavVideoEncoder::Impl {
             avcodec_free_context(&codec_ctx);
         }
         if (fmt_ctx != nullptr) {
-            if (!(fmt_ctx->oformat->flags & AVFMT_NOFILE) && fmt_ctx->pb != nullptr) {
+            if (fmt_ctx->oformat != nullptr && !(fmt_ctx->oformat->flags & AVFMT_NOFILE) && fmt_ctx->pb != nullptr) {
                 avio_closep(&fmt_ctx->pb);
             }
             avformat_free_context(fmt_ctx);
@@ -133,8 +135,10 @@ LibavVideoEncoder* LibavVideoEncoder::create(
         error_out = "Output path is required.";
         return nullptr;
     }
-    if (config.width <= 0 || config.height <= 0 || (config.width % 2) != 0 || (config.height % 2) != 0) {
-        error_out = "Width and height must be positive even integers for YUV420P encoding.";
+    if (config.width <= 0 || config.height <= 0 ||
+        config.width > 16384 || config.height > 16384 ||
+        (config.width % 2) != 0 || (config.height % 2) != 0) {
+        error_out = "Width and height must be positive even integers <= 16384 for YUV420P encoding.";
         return nullptr;
     }
     if (config.fps <= 0 || config.fps > 240) {
@@ -142,9 +146,10 @@ LibavVideoEncoder* LibavVideoEncoder::create(
         return nullptr;
     }
 
-    av_log_set_level(AV_LOG_ERROR);
+    static std::once_flag log_init_flag;
+    std::call_once(log_init_flag, []() { av_log_set_level(AV_LOG_ERROR); });
 
-    auto* encoder = new LibavVideoEncoder();
+    auto encoder = std::unique_ptr<LibavVideoEncoder>(new LibavVideoEncoder());
     auto* impl = new Impl();
     encoder->impl_ = impl;
     impl->width = config.width;
@@ -163,7 +168,6 @@ LibavVideoEncoder* LibavVideoEncoder::create(
     }
     if (ret < 0 || impl->fmt_ctx == nullptr) {
         error_out = "avformat_alloc_output_context2 failed: " + av_err_str(ret);
-        delete encoder;
         return nullptr;
     }
 
@@ -171,7 +175,6 @@ LibavVideoEncoder* LibavVideoEncoder::create(
     if (codec == nullptr) {
         error_out = std::string("Requested encoder not found in libavcodec: ")
             + (config.codec_name ? config.codec_name : "<default>");
-        delete encoder;
         return nullptr;
     }
     resolved_codec = codec->name ? codec->name : "unknown";
@@ -179,14 +182,12 @@ LibavVideoEncoder* LibavVideoEncoder::create(
     impl->stream = avformat_new_stream(impl->fmt_ctx, nullptr);
     if (impl->stream == nullptr) {
         error_out = "Failed to allocate AVStream.";
-        delete encoder;
         return nullptr;
     }
 
     impl->codec_ctx = avcodec_alloc_context3(codec);
     if (impl->codec_ctx == nullptr) {
         error_out = "Failed to allocate AVCodecContext.";
-        delete encoder;
         return nullptr;
     }
 
@@ -204,7 +205,7 @@ LibavVideoEncoder* LibavVideoEncoder::create(
         impl->codec_ctx->bit_rate = std::max<int64_t>(2000000, static_cast<int64_t>(config.width) * config.height * 4);
     }
 
-    if (impl->fmt_ctx->oformat->flags & AVFMT_GLOBALHEADER) {
+    if (impl->fmt_ctx->oformat != nullptr && (impl->fmt_ctx->oformat->flags & AVFMT_GLOBALHEADER)) {
         impl->codec_ctx->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
     }
 
@@ -216,21 +217,21 @@ LibavVideoEncoder* LibavVideoEncoder::create(
         av_dict_set(&codec_opts, "preset", "medium", 0);
     } else if (codec->id == AV_CODEC_ID_VP9 || codec->id == AV_CODEC_ID_VP8) {
         av_dict_set(&codec_opts, "crf", crf_str.c_str(), 0);
-        av_dict_set(&codec_opts, "b", "0", 0);
+        if (config.bitrate_kbps <= 0) {
+            av_dict_set(&codec_opts, "b", "0", 0);
+        }
     }
 
     ret = avcodec_open2(impl->codec_ctx, codec, &codec_opts);
     av_dict_free(&codec_opts);
     if (ret < 0) {
         error_out = "avcodec_open2 failed (" + resolved_codec + "): " + av_err_str(ret);
-        delete encoder;
         return nullptr;
     }
 
     ret = avcodec_parameters_from_context(impl->stream->codecpar, impl->codec_ctx);
     if (ret < 0) {
         error_out = "avcodec_parameters_from_context failed: " + av_err_str(ret);
-        delete encoder;
         return nullptr;
     }
     impl->stream->time_base = impl->codec_ctx->time_base;
@@ -239,7 +240,6 @@ LibavVideoEncoder* LibavVideoEncoder::create(
     impl->packet = av_packet_alloc();
     if (impl->yuv_frame == nullptr || impl->packet == nullptr) {
         error_out = "Failed to allocate AVFrame / AVPacket.";
-        delete encoder;
         return nullptr;
     }
 
@@ -249,7 +249,6 @@ LibavVideoEncoder* LibavVideoEncoder::create(
     ret = av_frame_get_buffer(impl->yuv_frame, 32);
     if (ret < 0) {
         error_out = "av_frame_get_buffer failed: " + av_err_str(ret);
-        delete encoder;
         return nullptr;
     }
 
@@ -266,21 +265,20 @@ LibavVideoEncoder* LibavVideoEncoder::create(
         nullptr);
     if (impl->sws_ctx == nullptr) {
         error_out = "sws_getContext failed for RGBA -> YUV420P.";
-        delete encoder;
         return nullptr;
     }
 
-    if (!(impl->fmt_ctx->oformat->flags & AVFMT_NOFILE)) {
+    if (impl->fmt_ctx->oformat != nullptr && !(impl->fmt_ctx->oformat->flags & AVFMT_NOFILE)) {
         ret = avio_open(&impl->fmt_ctx->pb, config.output_path, AVIO_FLAG_WRITE);
         if (ret < 0) {
             error_out = "avio_open failed for '" + std::string(config.output_path) + "': " + av_err_str(ret);
-            delete encoder;
             return nullptr;
         }
     }
 
     AVDictionary* mux_opts = nullptr;
-    if (impl->fmt_ctx->oformat->name != nullptr &&
+    if (impl->fmt_ctx->oformat != nullptr &&
+        impl->fmt_ctx->oformat->name != nullptr &&
         std::strstr(impl->fmt_ctx->oformat->name, "mp4") != nullptr) {
         av_dict_set(&mux_opts, "movflags", "+faststart", 0);
     }
@@ -289,12 +287,11 @@ LibavVideoEncoder* LibavVideoEncoder::create(
     av_dict_free(&mux_opts);
     if (ret < 0) {
         error_out = "avformat_write_header failed: " + av_err_str(ret);
-        delete encoder;
         return nullptr;
     }
 
     impl->header_written = true;
-    return encoder;
+    return encoder.release();
 }
 
 LibavVideoEncoder::~LibavVideoEncoder() {
