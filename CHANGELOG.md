@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Borderless Window Startup on Wayland / Niri (`project.godot`)**: Enabled `display/window/size/borderless=true` in `project.godot` so the native window is created borderless at startup instead of toggling borderless after `libdecor`/XWayland maps a titlebar, eliminating the extra white top bar on Niri/Wayland.
+
 ## [1.13.0] - 2026-12-25
 
 ### Changed
