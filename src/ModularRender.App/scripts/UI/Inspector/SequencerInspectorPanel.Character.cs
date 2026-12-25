@@ -138,6 +138,12 @@ public sealed partial class SequencerInspectorPanel
     private Button _charRebakeSoftTissueBtn = null!;
     private IReadOnlyList<SoftTissueBoneInfo> _currentSoftTissueBones = [];
     private bool _softTissueBonesExpanded = false;
+
+    // Foot-Locking / Ground Contact section
+    private CheckBox _charFootLockEnabledCheck = null!;
+    private VBoxContainer _charFootLockBox = null!;
+    private SpinBox _charFootLockGroundSpin = null!;
+    private SpinBox _charFootLockLiftSpin = null!;
     private SoftTissueRegion _selectedSoftTissueRegion = SoftTissueRegion.Breasts;
     private CustomShaderInspectorSection _charCustomShaders = null!;
 
@@ -796,6 +802,27 @@ public sealed partial class SequencerInspectorPanel
 
         _charBox.AddChild(new HSeparator());
 
+        // --- Foot-Locking / Ground Contact ---
+        _charFootLockEnabledCheck = new CheckBox { Text = Loc.T("sequencer_inspector.foot_locking_enabled") };
+        _charFootLockEnabledCheck.Toggled += on =>
+        {
+            _charFootLockBox.Visible = on;
+            ApplyCharacterFromUi();
+        };
+        _charBox.AddChild(_charFootLockEnabledCheck);
+
+        _charFootLockBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        _charFootLockGroundSpin = new SpinBox { MinValue = -20.0, MaxValue = 20.0, Step = 0.02, Value = 0.0, Format = "%s m" };
+        _charFootLockGroundSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charFootLockBox.AddChild(MakeRow(Loc.T("sequencer_inspector.foot_locking_ground_height"), _charFootLockGroundSpin));
+
+        _charFootLockLiftSpin = new SpinBox { MinValue = 0.01, MaxValue = 0.50, Step = 0.01, Value = 0.08, Format = "%s m" };
+        _charFootLockLiftSpin.ValueChanged += _ => ApplyCharacterFromUi();
+        _charFootLockBox.AddChild(MakeRow(Loc.T("sequencer_inspector.foot_locking_lift_threshold"), _charFootLockLiftSpin));
+        _charBox.AddChild(_charFootLockBox);
+
+        _charBox.AddChild(new HSeparator());
+
         // --- Custom Shaders (.gdshader) (Step 4.3) ---
         _charCustomShaders = new CustomShaderInspectorSection(_history, CustomShaderTargetKind.Character);
         _charCustomShaders.ReloadShaderFilesRequested += () => ReloadCustomShadersRequested?.Invoke();
@@ -993,6 +1020,13 @@ public sealed partial class SequencerInspectorPanel
         _charPitchSpin.Value = liveTransform.PitchDegrees;
         _charYawSpin.Value = liveTransform.YawDegrees;
         _charRollSpin.Value = liveTransform.RollDegrees;
+
+        var fl = track.FootLocking;
+        var flEnabled = fl is { Enabled: true };
+        _charFootLockEnabledCheck.ButtonPressed = flEnabled;
+        _charFootLockBox.Visible = flEnabled;
+        _charFootLockGroundSpin.Value = fl?.GroundHeight ?? 0.0f;
+        _charFootLockLiftSpin.Value = fl?.LiftHeightThreshold ?? 0.08f;
         _charScaleSpin.Value = liveTransform.Scale;
         _charLoopCheck.ButtonPressed = track.LoopTrack;
         _charRootMotionCheck.ButtonPressed = track.EnableRootMotion;
@@ -1261,6 +1295,14 @@ public sealed partial class SequencerInspectorPanel
             ScaleRootMotionWithCharacterScale = _charScaleRootMotionCheck.ButtonPressed,
             Visible = _charVisibleCheck.ButtonPressed,
             Muted = _charMutedCheck.ButtonPressed,
+            FootLocking = _charFootLockEnabledCheck.ButtonPressed
+                ? (existing.FootLocking ?? new ModularRender.Core.Rigging.FootLockingSettings()) with
+                {
+                    Enabled = true,
+                    GroundHeight = (float)_charFootLockGroundSpin.Value,
+                    LiftHeightThreshold = Math.Clamp((float)_charFootLockLiftSpin.Value, 0.01f, 0.50f)
+                }
+                : (existing.FootLocking is not null ? existing.FootLocking with { Enabled = false } : null),
             SecondaryMotion = (existing.SecondaryMotion ?? new SecondaryMotionSettings()) with
             {
                 Enabled = _charPhysicsEnabledCheck.ButtonPressed,
