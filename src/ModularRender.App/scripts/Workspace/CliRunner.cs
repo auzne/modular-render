@@ -224,7 +224,8 @@ public sealed class CliRunner
 
         var avgFps = result.ElapsedSeconds > 0.001 ? result.FramesRendered / result.ElapsedSeconds : 0.0;
         var codecTag = !string.IsNullOrWhiteSpace(result.ActiveVideoCodec) ? $", {result.ActiveVideoCodec}" : string.Empty;
-        GD.Print($"CLI render complete: {result.FramesRendered} frame(s) in {result.ElapsedSeconds:0.00}s ({avgFps:0.0} fps{codecTag}) -> {result.OutputPath}");
+        var rendererTag = result.UsedHeadlessDummyFallback ? "dummy-fallback" : "gpu";
+        GD.Print($"CLI render complete: {result.FramesRendered} frame(s) in {result.ElapsedSeconds:0.00}s ({avgFps:0.0} fps{codecTag}, renderer={rendererTag}) -> {result.OutputPath}");
         _hostNode.GetTree().Quit(0);
     }
 

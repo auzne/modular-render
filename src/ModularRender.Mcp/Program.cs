@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ModularRender.Core.Export;
 
 namespace ModularRender.Mcp;
 
@@ -168,6 +169,46 @@ public static class Program
                 return exec.Succeeded ? 0 : 1;
             }
 
+            case "compare-image":
+            {
+                var expectedPath = GetPositional(args, 0) ?? GetFlag(args, "--expected")
+                    ?? throw new ArgumentException("compare-image requires <expected.png> <actual.png>.");
+                var actualPath = GetPositional(args, 1) ?? GetFlag(args, "--actual")
+                    ?? throw new ArgumentException("compare-image requires <expected.png> <actual.png>.");
+                var defaults = new ImageRegressionThresholds();
+                var thresholds = new ImageRegressionThresholds(
+                    MaxMeanAbsoluteError: GetDoubleFlag(args, "--max-mae") ?? defaults.MaxMeanAbsoluteError,
+                    MinPsnrDb: GetDoubleFlag(args, "--min-psnr") ?? defaults.MinPsnrDb,
+                    MaxPerceptualHashDistance: GetIntFlag(args, "--max-dhash") ?? defaults.MaxPerceptualHashDistance,
+                    MinLumaStdDev: GetDoubleFlag(args, "--min-luma-stddev") ?? defaults.MinLumaStdDev);
+                var report = ImageRegressionComparer.EvaluatePngFiles(expectedPath, actualPath, thresholds);
+                var payload = new
+                {
+                    passed = report.Passed,
+                    width = report.Width,
+                    height = report.Height,
+                    mean_absolute_error = double.IsFinite(report.Metrics.MeanAbsoluteError)
+                        ? Math.Round(report.Metrics.MeanAbsoluteError, 4)
+                        : (double?)null,
+                    psnr_db = double.IsPositiveInfinity(report.Metrics.PsnrDb)
+                        ? (object)"Infinity"
+                        : (double.IsFinite(report.Metrics.PsnrDb) ? Math.Round(report.Metrics.PsnrDb, 3) : null),
+                    perceptual_hash_distance = report.Metrics.PerceptualHashDistance,
+                    expected_luma_stddev = Math.Round(report.ExpectedLumaStdDev, 3),
+                    actual_luma_stddev = Math.Round(report.ActualLumaStdDev, 3),
+                    thresholds = new
+                    {
+                        max_mae = thresholds.MaxMeanAbsoluteError,
+                        min_psnr_db = thresholds.MinPsnrDb,
+                        max_dhash = thresholds.MaxPerceptualHashDistance,
+                        min_luma_stddev = thresholds.MinLumaStdDev
+                    },
+                    failure_reasons = report.FailureReasons
+                };
+                Console.WriteLine(JsonSerializer.Serialize(payload, CliJsonOptions));
+                return report.Passed ? 0 : 1;
+            }
+
             default:
                 Console.Error.WriteLine($"Unknown subcommand '{command}'. Run with --help for usage.");
                 return 2;
@@ -292,6 +333,12 @@ public static class Program
         return float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : null;
     }
 
+    private static double? GetDoubleFlag(IReadOnlyList<string> args, string flagName)
+    {
+        var raw = GetFlag(args, flagName);
+        return double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) ? v : null;
+    }
+
     private static string? GetPositional(IReadOnlyList<string> args, int index)
     {
         var pos = 0;
@@ -348,6 +395,7 @@ public static class Program
               compile <scene.mrender> [--at SEC] Run deterministic TimelineCompiler diagnostics & sample
               render <scene.mrender> --out <path> [--engine godot|cycles] [--width W] [--height H] [--fps F] [--dry-run]
               export-3d <scene.mrender> --out <path> [--format glb|usda|usdz|fbx] [--preset blender|unreal|unity] [--dry-run]
+              compare-image <expected.png> <actual.png> [--max-mae 6.0] [--min-psnr 28.0] [--max-dhash 4] [--min-luma-stddev 2.0]
 
             Global Options:
               --workspace <dir>                  Workspace root directory boundary (default: current directory)

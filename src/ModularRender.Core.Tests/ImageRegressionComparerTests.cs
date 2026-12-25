@@ -1,85 +1,25 @@
 using System;
-using System.Numerics;
+using System.IO;
+using ModularRender.Core.Export;
 using Xunit;
 
 namespace ModularRender.Core.Tests;
 
-public readonly record struct ImageComparisonMetrics(
-    double MeanAbsoluteError,
-    double PsnrDb,
-    int PerceptualHashDistance);
-
-/// <summary>
-/// Zero-dependency RGBA8 image comparison harness (MAE, PSNR, and 8x8 dHash Hamming distance)
-/// for deterministic golden-frame visual regression testing.
-/// </summary>
-public static class ImageRegressionComparer
-{
-    public static ImageComparisonMetrics CompareRgba8(
-        ReadOnlySpan<byte> expected,
-        ReadOnlySpan<byte> actual,
-        int width,
-        int height)
-    {
-        if (width <= 0 || height <= 0)
-            throw new ArgumentOutOfRangeException(nameof(width));
-        var expectedLen = checked(width * height * 4);
-        if (expected.Length < expectedLen || actual.Length < expectedLen)
-            throw new ArgumentException("RGBA8 buffer smaller than width*height*4.");
-
-        double absSum = 0;
-        double sqSum = 0;
-        for (var i = 0; i < expectedLen; i++)
-        {
-            var diff = expected[i] - actual[i];
-            absSum += Math.Abs(diff);
-            sqSum += diff * diff;
-        }
-
-        var mae = absSum / expectedLen;
-        var mse = sqSum / expectedLen;
-        var psnr = mse <= 1e-12 ? double.PositiveInfinity : 10.0 * Math.Log10((255.0 * 255.0) / mse);
-
-        var hashA = ComputeDifferenceHash64(expected, width, height);
-        var hashB = ComputeDifferenceHash64(actual, width, height);
-        var hamming = BitOperations.PopCount(hashA ^ hashB);
-
-        return new ImageComparisonMetrics(mae, psnr, hamming);
-    }
-
-    public static ulong ComputeDifferenceHash64(ReadOnlySpan<byte> rgba, int width, int height)
-    {
-        // Sample 9x8 grayscale grid and compare adjacent horizontal cells -> 64-bit dHash.
-        Span<float> luma = stackalloc float[9 * 8];
-        for (var y = 0; y < 8; y++)
-        {
-            var sy = Math.Clamp((int)((y + 0.5) * height / 8.0), 0, height - 1);
-            for (var x = 0; x < 9; x++)
-            {
-                var sx = Math.Clamp((int)((x + 0.5) * width / 9.0), 0, width - 1);
-                var offset = ((sy * width) + sx) * 4;
-                luma[(y * 9) + x] = (0.299f * rgba[offset]) + (0.587f * rgba[offset + 1]) + (0.114f * rgba[offset + 2]);
-            }
-        }
-
-        ulong hash = 0;
-        var bit = 0;
-        for (var y = 0; y < 8; y++)
-        {
-            for (var x = 0; x < 8; x++)
-            {
-                if (luma[(y * 9) + x] > luma[(y * 9) + x + 1])
-                    hash |= 1UL << bit;
-                bit++;
-            }
-        }
-
-        return hash;
-    }
-}
-
 public sealed class ImageRegressionComparerTests
 {
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "ModularRender.sln")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+
+        throw new DirectoryNotFoundException("Could not locate ModularRender.sln above test base directory.");
+    }
+
     [Fact]
     public void CompareRgba8_IdenticalVsShiftedImages_ReportsExpectedMetrics()
     {
@@ -127,5 +67,76 @@ public sealed class ImageRegressionComparerTests
         var diff = ImageRegressionComparer.CompareRgba8(imgA, imgC, w, h);
         Assert.True(diff.MeanAbsoluteError > 40.0);
         Assert.True(diff.PerceptualHashDistance >= 32);
+    }
+
+    [Fact]
+    public void EvaluateRgba8_DetectsBlankFramebufferAndVisualDrift()
+    {
+        const int w = 32;
+        const int h = 18;
+        var gradient = new byte[w * h * 4];
+        var solidGrey = new byte[w * h * 4];
+
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var i = ((y * w) + x) * 4;
+                gradient[i] = (byte)(x * 8);
+                gradient[i + 1] = (byte)(y * 12);
+                gradient[i + 2] = 96;
+                gradient[i + 3] = 255;
+
+                solidGrey[i] = 128;
+                solidGrey[i + 1] = 128;
+                solidGrey[i + 2] = 128;
+                solidGrey[i + 3] = 255;
+            }
+        }
+
+        var ok = ImageRegressionComparer.EvaluateRgba8(gradient, gradient, w, h);
+        Assert.True(ok.Passed);
+        Assert.Empty(ok.FailureReasons);
+        Assert.True(ok.ActualLumaStdDev > 15.0);
+
+        // Comparing solid grey against solid grey still fails the blank-framebuffer luma stddev guard.
+        var blankReport = ImageRegressionComparer.EvaluateRgba8(solidGrey, solidGrey, w, h);
+        Assert.False(blankReport.Passed);
+        Assert.Contains(blankReport.FailureReasons, r => r.Contains("luma stddev", StringComparison.OrdinalIgnoreCase));
+
+        // Comparing gradient against solid grey fails MAE, PSNR, and luma stddev checks.
+        var driftReport = ImageRegressionComparer.EvaluateRgba8(gradient, solidGrey, w, h);
+        Assert.False(driftReport.Passed);
+        Assert.True(driftReport.FailureReasons.Count >= 2);
+    }
+
+    [Fact]
+    public void CommittedGoldenFixturePng_DecodesCleanlyAt320x180WithRichVisualContrast()
+    {
+        var goldenPath = Path.Combine(
+            FindRepoRoot(),
+            "src",
+            "ModularRender.Core.Tests",
+            "Fixtures",
+            "Golden",
+            "golden_frame_000001.png");
+
+        Assert.True(File.Exists(goldenPath), $"Missing committed golden fixture at {goldenPath}");
+
+        var decoded = PngImageLoader.LoadRgba8(goldenPath);
+        Assert.Equal(320, decoded.Width);
+        Assert.Equal(180, decoded.Height);
+        Assert.Equal(320 * 180 * 4, decoded.Rgba8.Length);
+
+        var selfReport = ImageRegressionComparer.EvaluatePngFiles(
+            goldenPath,
+            goldenPath,
+            new ImageRegressionThresholds(MaxMeanAbsoluteError: 6.0, MinPsnrDb: 28.0, MaxPerceptualHashDistance: 4, MinLumaStdDev: 20.0));
+
+        Assert.True(selfReport.Passed);
+        Assert.Equal(0.0, selfReport.Metrics.MeanAbsoluteError);
+        Assert.True(double.IsPositiveInfinity(selfReport.Metrics.PsnrDb));
+        Assert.Equal(0, selfReport.Metrics.PerceptualHashDistance);
+        Assert.True(selfReport.ActualLumaStdDev > 30.0);
     }
 }

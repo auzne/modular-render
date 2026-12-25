@@ -175,17 +175,17 @@ jobs:
           path: src/ModularRender.App/addons/modular_render_native/bin
           key: ${{ runner.os }}-native-gdext-${{ hashFiles('src/native/CMakeLists.txt', 'src/native/src/**', 'src/native/include/**') }}
 
-      - name: Install native C++ libav runtime libraries (Linux)
+      - name: Install Linux runtime libraries (libav, Xvfb, Mesa software GL)
         if: steps.cache-native-smoke.outputs.cache-hit == 'true'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
+          sudo apt-get install -y --no-install-recommends libavcodec-dev libavformat-dev libavutil-dev libswscale-dev xvfb libgl1-mesa-dri libglx-mesa0
 
-      - name: Install native C++ libav dev headers and build GDExtension (Linux)
+      - name: Install Linux build/runtime libraries and build GDExtension
         if: steps.cache-native-smoke.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
+          sudo apt-get install -y --no-install-recommends pkg-config libavcodec-dev libavformat-dev libavutil-dev libswscale-dev xvfb libgl1-mesa-dri libglx-mesa0
           cmake -S src/native -B src/native/build -DCMAKE_BUILD_TYPE=Release
           cmake --build src/native/build --config Release --parallel
 
@@ -237,3 +237,31 @@ jobs:
           echo "$CLI_OUTPUT"
           echo "$CLI_OUTPUT" | grep -q "CLI render complete:"
           test -f /tmp/ci_smoke/frame_000001.png
+
+          # 3. Golden-Frame Visual Regression Test (320x180 via Mesa llvmpipe OpenGL3)
+          python3 src/ModularRender.Core.Tests/Fixtures/Golden/generate_golden_scene.py /tmp/ci_golden/golden_scene.mrender
+          GOLDEN_OUTPUT="$(xvfb-run -a -s "-screen 0 640x480x24" env LIBGL_ALWAYS_SOFTWARE=1 "$GODOT_BIN" \
+            --display-driver x11 --rendering-driver opengl3 --rendering-method gl_compatibility \
+            --audio-driver Dummy --resolution 320x180 --path src/ModularRender.App -- \
+            --render /tmp/ci_golden/golden_scene.mrender --out /tmp/ci_golden/frame.png \
+            --fps 10 --width 320 --height 180 --start 0.0 --end 0.1 --format png 2>&1)"
+          echo "$GOLDEN_OUTPUT"
+          echo "$GOLDEN_OUTPUT" | grep -q "CLI render complete:"
+          echo "$GOLDEN_OUTPUT" | grep -q "renderer=gpu"
+          test -f /tmp/ci_golden/frame_000001.png
+
+          dotnet build src/ModularRender.Mcp/ModularRender.Mcp.csproj --configuration Debug
+          dotnet run --no-build --project src/ModularRender.Mcp/ModularRender.Mcp.csproj -- \
+            compare-image \
+            src/ModularRender.Core.Tests/Fixtures/Golden/golden_frame_000001.png \
+            /tmp/ci_golden/frame_000001.png \
+            --max-mae 6.0 --min-psnr 28.0 --max-dhash 4 --min-luma-stddev 20.0
+
+      - name: Upload actual golden frame on visual regression failure
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ci-golden-frame-actual
+          path: /tmp/ci_golden/frame_000001.png
+          if-no-files-found: ignore
+          retention-days: 7
