@@ -9,7 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Project Doctor Studio Dialog (`ProjectDoctorDialog`, `MainWorkspace.CommandPalette`, `en.json`, `pt-BR.json`)**: Wired `ProjectHealthChecker` into the Godot desktop studio via the Command Palette (`Run Project Doctor`) with missing-pack Marketplace shortcuts, severity-colored issue cards, suggested fixes, and one-click clipboard report export.
-- **Audio-Reactive Parameter Evaluator (`AudioReactiveEvaluator`, `AudioReactiveTests`)**: Added a deterministic explicit-time evaluator in `ModularRender.Core` supporting `RmsEnvelope`, `PeakAmplitude`, and exponentially decaying `BeatPulse` modulation with threshold gating, gain, and curve shaping.
+- **Audio-Reactive Parameter Evaluator (`AudioReactiveEvaluator`, `SceneLight`, `SceneLightEvaluator`, `AudioReactiveTests`)**: Added a deterministic explicit-time evaluator in `ModularRender.Core` supporting `RmsEnvelope`, `PeakAmplitude`, and exponentially decaying `BeatPulse` modulation with threshold gating, gain, and curve shaping, plus optional backward-compatible `SceneLight.AudioReactive` light-energy modulation.
+- **Deterministic Foot-Locking Solver (`FootLockingSolver`, `FootLockingSolverTests`)**: Added a pure-C# ground-contact & foot-locking post-pass solver detecting stance phases, pinning horizontal foot drift, smoothly releasing lock weights, and clamping floor penetration deterministically for forward/backward scrubbing.
+- **Perceptual Image Regression Utility (`ImageRegressionComparer`, `ImageRegressionComparerTests`)**: Added a zero-dependency RGBA8 MAE/PSNR/64-bit dHash comparison utility for deterministic golden-frame visual regression testing.
 - **UI Theme & Dialog Polish (`WebcamMocapDialog`, `FileDialogHelper`)**: Replaced remaining hardcoded RGB label colors in `WebcamMocapDialog` with `WorkspaceThemeManager` tokens and added shared `FileDialogHelper` for consistent native/Godot file dialog construction.
 
 ## [1.10.1] - 2026-12-25
