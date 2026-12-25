@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Live Foot-Locking IK Pass (`FootLockingSolver`, `CompiledTrackPlayer`, `PhysicsBakeCoordinator`, `CharacterStageController`, `FootLockingSolverTests`)**: Hooked deterministic `FootLockingSolver` baking and `CharacterTrack.FootLocking` into `PhysicsBakeCoordinator` and `CharacterStageController` (Pass 1.5) with automatic rest ankle-to-sole offset detection, forward knee-pole hinting, swing floor-penetration clamping, planted foot world-orientation preservation, ragdoll bypass, and downstream Soft-Tissue/SpringBone sampling—actively pinning planted feet across interactive 3D viewport playback, renders, and 3D/Cycles exports.
+
 ## [1.14.0] - 2026-12-25
 
 ### Changed

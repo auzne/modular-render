@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Numerics;
+using ModularRender.Core.Abstractions;
 
 namespace ModularRender.Core.Rigging;
 
@@ -16,6 +18,19 @@ public sealed record FootLockingSettings
     public float LockSpeedThreshold { get; init; } = 0.25f;
     public float BlendSeconds { get; init; } = 0.08f;
     public bool ClampFloorPenetration { get; init; } = true;
+
+    /// <summary>
+    /// Computes a deterministic cache key fragment representing all foot-locking parameters.
+    /// </summary>
+    public string ComputeFingerprint()
+    {
+        if (!Enabled)
+            return "off";
+
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"on:{GroundHeight:F4}:{FootSoleOffset:F4}:{LiftHeightThreshold:F4}:{LockSpeedThreshold:F4}:{BlendSeconds:F4}:{(ClampFloorPenetration ? 1 : 0)}");
+    }
 }
 
 /// <summary>
@@ -238,5 +253,105 @@ public static class FootLockingSolver
         var dx = pos[i1].X - pos[i0].X;
         var dz = pos[i1].Z - pos[i0].Z;
         return MathF.Sqrt((dx * dx) + (dz * dz)) / dt;
+    }
+
+    /// <summary>
+    /// Computes an anatomically safe world-space knee pole direction combining the character's forward
+    /// facing direction with the current posed knee bend hint (if naturally forward-facing).
+    /// </summary>
+    public static Vector3 ComputeKneePoleDirection(
+        Vector3 characterForwardWorld,
+        Vector3? currentLegBendWorld = null)
+    {
+        var fwd = new Vector3(characterForwardWorld.X, 0f, characterForwardWorld.Z);
+        fwd = fwd.LengthSquared() > 1e-6f ? Vector3.Normalize(fwd) : Vector3.UnitZ;
+
+        if (currentLegBendWorld is Vector3 rawBend && rawBend.LengthSquared() > 1e-4f)
+        {
+            var bend = Vector3.Normalize(rawBend);
+            if (Vector3.Dot(bend, fwd) > 0.1f)
+            {
+                var combined = (fwd * 0.65f) + (bend * 0.35f);
+                if (combined.LengthSquared() > 1e-6f)
+                    return Vector3.Normalize(combined);
+            }
+        }
+
+        return fwd;
+    }
+
+    /// <summary>
+    /// Builds deterministic world-space <see cref="ContactIkTarget"/> entries for left and right feet from
+    /// an evaluated <see cref="BakedFootLockTrack"/> sample, including floor-penetration clamping during swing.
+    /// </summary>
+    public static int BuildIkTargets(
+        EvaluatedFootLock evaluated,
+        Vector3 currentLeftFootWorld,
+        Vector3 currentRightFootWorld,
+        Vector3 characterForwardWorld,
+        FootLockingSettings settings,
+        List<ContactIkTarget> outputTargets,
+        Vector3? leftKneeBendHintWorld = null,
+        Vector3? rightKneeBendHintWorld = null)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(outputTargets);
+
+        outputTargets.Clear();
+        if (!settings.Enabled)
+            return 0;
+
+        var floorY = settings.GroundHeight + settings.FootSoleOffset;
+
+        TryAppendFootTarget(
+            ContactIkLimb.LeftFoot,
+            evaluated.LeftFootTargetPos,
+            evaluated.LeftLockWeight,
+            currentLeftFootWorld,
+            ComputeKneePoleDirection(characterForwardWorld, leftKneeBendHintWorld),
+            floorY,
+            settings.ClampFloorPenetration,
+            outputTargets);
+
+        TryAppendFootTarget(
+            ContactIkLimb.RightFoot,
+            evaluated.RightFootTargetPos,
+            evaluated.RightLockWeight,
+            currentRightFootWorld,
+            ComputeKneePoleDirection(characterForwardWorld, rightKneeBendHintWorld),
+            floorY,
+            settings.ClampFloorPenetration,
+            outputTargets);
+
+        return outputTargets.Count;
+    }
+
+    private static void TryAppendFootTarget(
+        ContactIkLimb limb,
+        Vector3 evaluatedTarget,
+        float lockWeight,
+        Vector3 currentFootWorld,
+        Vector3 poleWorld,
+        float floorY,
+        bool clampFloorPenetration,
+        List<ContactIkTarget> outputTargets)
+    {
+        var w = Math.Clamp(float.IsFinite(lockWeight) ? lockWeight : 0f, 0f, 1f);
+        if (w > 1e-4f)
+        {
+            var target = clampFloorPenetration && evaluatedTarget.Y < floorY
+                ? new Vector3(evaluatedTarget.X, floorY, evaluatedTarget.Z)
+                : evaluatedTarget;
+            outputTargets.Add(new ContactIkTarget(limb, target, poleWorld, w));
+            return;
+        }
+
+        if (clampFloorPenetration &&
+            float.IsFinite(currentFootWorld.Y) &&
+            currentFootWorld.Y < floorY - 1e-4f)
+        {
+            var clamped = new Vector3(currentFootWorld.X, floorY, currentFootWorld.Z);
+            outputTargets.Add(new ContactIkTarget(limb, clamped, poleWorld, Weight: 1.0f));
+        }
     }
 }

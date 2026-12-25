@@ -121,6 +121,9 @@ public sealed class CompiledTrackPlayer
     public CompiledTrack? CurrentTrack => _track;
     public int LastAppliedBoneCount { get; private set; }
     public bool HasLipSyncBlendShapes => _hasLipSyncBlendShapes;
+    public bool HasValidLegIkChains =>
+        (_leftLegChain.Upper >= 0 && _leftLegChain.Lower >= 0 && _leftLegChain.End >= 0) ||
+        (_rightLegChain.Upper >= 0 && _rightLegChain.Lower >= 0 && _rightLegChain.End >= 0);
     public bool EnableRootMotionPreview { get; set; } = true;
     public bool ManageRootTransformInternally { get; set; } = true;
 
@@ -337,6 +340,105 @@ public sealed class CompiledTrackPlayer
 
         worldPosition = skeletonWorldTransform * _rig.Skeleton.GetBoneGlobalPose(endIdx).Origin;
         return true;
+    }
+
+    /// <summary>
+    /// Computes the current posed leg bend direction (knee offset perpendicular to the hip-to-foot axis)
+    /// in world space so Foot-Locking IK tracks natural knee turn-out when already bent.
+    /// </summary>
+    public bool TryGetKneePoleHintWorld(ContactIkLimb limb, Transform3D skeletonWorldTransform, out Vector3 poleHintWorld)
+    {
+        var (upperIdx, lowerIdx, endIdx) = limb switch
+        {
+            ContactIkLimb.LeftFoot => _leftLegChain,
+            ContactIkLimb.RightFoot => _rightLegChain,
+            _ => (-1, -1, -1)
+        };
+
+        if (upperIdx < 0 || lowerIdx < 0 || endIdx < 0)
+        {
+            poleHintWorld = Vector3.Zero;
+            return false;
+        }
+
+        var rootWorld = skeletonWorldTransform * _rig.Skeleton.GetBoneGlobalPose(upperIdx).Origin;
+        var midWorld = skeletonWorldTransform * _rig.Skeleton.GetBoneGlobalPose(lowerIdx).Origin;
+        var endWorld = skeletonWorldTransform * _rig.Skeleton.GetBoneGlobalPose(endIdx).Origin;
+        var axis = endWorld - rootWorld;
+        var axisLenSq = axis.LengthSquared();
+        if (axisLenSq < 1e-6f)
+        {
+            poleHintWorld = Vector3.Zero;
+            return false;
+        }
+
+        var axisDir = axis / MathF.Sqrt(axisLenSq);
+        var toMid = midWorld - rootWorld;
+        var bend = toMid - (axisDir * toMid.Dot(axisDir));
+        if (bend.LengthSquared() < 0.0004f)
+        {
+            poleHintWorld = Vector3.Zero;
+            return false;
+        }
+
+        poleHintWorld = bend.Normalized();
+        return true;
+    }
+
+    /// <summary>
+    /// Applies deterministic 2-bone Foot-Locking leg IK targets while preserving each planted foot's
+    /// pre-IK world orientation (blended by lock weight) so locked feet stay level on the floor, then
+    /// re-evaluates MMD/append bone inheritance rules.
+    /// </summary>
+    public void ApplyFootLockIkTargets(
+        IReadOnlyList<ContactIkTarget> targets,
+        Transform3D skeletonWorldTransform)
+    {
+        if (targets.Count == 0)
+            return;
+
+        var appliedAny = false;
+        for (var i = 0; i < targets.Count; i++)
+        {
+            var t = targets[i];
+            if (t.Weight <= 1e-4f)
+                continue;
+
+            var endIdx = t.Limb switch
+            {
+                ContactIkLimb.LeftFoot => _leftLegChain.End,
+                ContactIkLimb.RightFoot => _rightLegChain.End,
+                _ => -1
+            };
+            if (endIdx < 0 || endIdx >= _boneCount)
+                continue;
+
+            var preEndWorldRot = (skeletonWorldTransform.Basis * _rig.Skeleton.GetBoneGlobalPose(endIdx).Basis)
+                .Orthonormalized()
+                .GetRotationQuaternion();
+
+            ApplyTwoBoneLimbIk(t, skeletonWorldTransform);
+            appliedAny = true;
+
+            // Preserve the planted foot's pre-IK world orientation blended by lock weight so shin adjustment
+            // does not pitch the sole through the floor.
+            var postEndWorldRot = (skeletonWorldTransform.Basis * _rig.Skeleton.GetBoneGlobalPose(endIdx).Basis)
+                .Orthonormalized()
+                .GetRotationQuaternion();
+            if (postEndWorldRot.Dot(preEndWorldRot) < 0f)
+                preEndWorldRot = -preEndWorldRot;
+
+            var desiredEndWorldRot = postEndWorldRot.Slerp(preEndWorldRot, Math.Clamp(t.Weight, 0f, 1f)).Normalized();
+            var parentIdx = _rig.Skeleton.GetBoneParent(endIdx);
+            var parentWorldRot = parentIdx >= 0
+                ? (skeletonWorldTransform.Basis * _rig.Skeleton.GetBoneGlobalPose(parentIdx).Basis).Orthonormalized().GetRotationQuaternion()
+                : skeletonWorldTransform.Basis.Orthonormalized().GetRotationQuaternion();
+            var newLocalRot = (parentWorldRot.Inverse() * desiredEndWorldRot).Normalized();
+            _rig.Skeleton.SetBonePoseRotation(endIdx, newLocalRot);
+        }
+
+        if (appliedAny)
+            ApplyBoneInheritanceRules();
     }
 
     private void ApplyHipsHeightIk(ContactIkTarget target, Transform3D skeletonWorldTransform, float characterScale)

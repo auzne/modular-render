@@ -4,14 +4,17 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using Godot;
+using ModularRender.Core.Abstractions;
 using ModularRender.Core.Physics;
+using ModularRender.Core.Rigging;
 using ModularRender.Core.Timeline;
+using NumVector3 = System.Numerics.Vector3;
 
 namespace ModularRender.App.Viewport;
 
 /// <summary>
-/// Coordinates deterministic physics cache fingerprinting, lazy auto-baking, manual rebake invalidation,
-/// runtime status reporting, and baked pose overlay for coupled multi-character Contact Physics,
+/// Coordinates deterministic physics &amp; foot-locking cache fingerprinting, lazy auto-baking, manual rebake invalidation,
+/// runtime status reporting, and baked pose overlay for Foot-Locking IK, coupled multi-character Contact Physics,
 /// single/multi-actor XPBD Ragdoll, Soft-Tissue Physics, and SpringBone Secondary Motion.
 /// </summary>
 public sealed class PhysicsBakeCoordinator
@@ -19,6 +22,7 @@ public sealed class PhysicsBakeCoordinator
     private string _expectedCoupledContactKey = string.Empty;
     private CoupledCharacterBakeResult _coupledBakeResult = CoupledCharacterBakeResult.Empty;
     private int _manualContactRevision;
+    private readonly List<ContactIkTarget> _footLockTargetScratch = new(2);
 
     /// <summary>
     /// Chronological contact impacts detected during the latest coupled multi-character bake.
@@ -69,6 +73,19 @@ public sealed class PhysicsBakeCoordinator
             if (!actors.TryGetValue(track.TrackId, out var actor))
                 continue;
 
+            var expectedFootLockKey = ComputeFootLockCacheKey(
+                actor,
+                compiledChar,
+                compiledTimeline.TotalDuration,
+                compiledTimeline.FrameRate);
+            if (!string.Equals(actor.ExpectedFootLockKey, expectedFootLockKey, StringComparison.Ordinal))
+            {
+                actor.ExpectedFootLockKey = expectedFootLockKey;
+                actor.BakedFootLockTrack = null;
+                actor.BakedFootLockKey = string.Empty;
+                actor.EffectiveBakedFootLockSettings = null;
+            }
+
             var colliderFingerprint = RagdollSpanEvaluator.HasAnyEnabledSpan(track)
                 ? sharedColliderFingerprint
                 : string.Empty;
@@ -88,6 +105,7 @@ public sealed class PhysicsBakeCoordinator
                 compiledChar,
                 compiledTimeline,
                 expectedRagdollKey,
+                expectedFootLockKey,
                 track.SoftTissue is { Enabled: true, CollideWithProps: true } ? sharedColliderFingerprint : string.Empty);
             if (!string.Equals(actor.ExpectedSoftTissueKey, expectedSoftTissueKey, StringComparison.Ordinal))
             {
@@ -100,7 +118,8 @@ public sealed class PhysicsBakeCoordinator
                 compiledChar,
                 compiledTimeline.TotalDuration,
                 expectedRagdollKey,
-                expectedSoftTissueKey);
+                expectedSoftTissueKey,
+                expectedFootLockKey);
             if (!string.Equals(actor.ExpectedBakeKey, expectedBakeKey, StringComparison.Ordinal))
             {
                 actor.ExpectedBakeKey = expectedBakeKey;
@@ -114,6 +133,16 @@ public sealed class PhysicsBakeCoordinator
         CompiledTimeline? compiledTimeline,
         IReadOnlyDictionary<string, CharacterStageController.RuntimeActor> actors)
     {
+        // Pass 0.0: Auto-bake deterministic Foot-Locking stance tracks on demand whenever invalidated.
+        foreach (var charState in sample.CharacterStates)
+        {
+            if (!actors.TryGetValue(charState.TrackId, out var actor))
+                continue;
+
+            if (charState.IsVisible && !charState.IsMuted)
+                EnsureFootLockingBaked(actor, compiledTimeline);
+        }
+
         // Pass 0a: Auto-bake deterministic coupled multi-character Contact Physics + Ragdoll (or single-actor Ragdoll).
         if (!string.IsNullOrEmpty(_expectedCoupledContactKey))
         {
@@ -754,6 +783,7 @@ public sealed class PhysicsBakeCoordinator
 
                     other.SoftTissueSkeletonAdapter.UpdateWorldTransform(oSkelWorld, owt.Scale);
                     other.Player.ApplyEvaluatedState(otherState, oSkelWorld, owt.Scale);
+                    ApplyFootLockingAtTime(other, otherState, oSkelWorld, sampleTime, duration);
                     ApplyBakedRagdollAtTime(other, sampleTime, duration);
                     SoftTissueSolver.ExtractCharacterBodyCapsules(other.SoftTissueSkeletonAdapter, externalCapsuleScratch, isSelfBody: false);
                 }
@@ -783,6 +813,7 @@ public sealed class PhysicsBakeCoordinator
                 if (charState.IsVisible && !charState.IsMuted)
                 {
                     actor.Player.ApplyEvaluatedState(charState, skelWorld, wt.Scale);
+                    ApplyFootLockingAtTime(actor, charState, skelWorld, sampleTime, duration);
                     ApplyBakedRagdollAtTime(actor, sampleTime, duration);
                 }
                 else
@@ -902,6 +933,7 @@ public sealed class PhysicsBakeCoordinator
                 if (charState.IsVisible && !charState.IsMuted)
                 {
                     actor.Player.ApplyEvaluatedState(charState, skelWorld, wt.Scale);
+                    ApplyFootLockingAtTime(actor, charState, skelWorld, sampleTime, duration);
                     ApplyBakedRagdollAtTime(actor, sampleTime, duration);
                     if (actor.Track.SoftTissue is { Enabled: true } &&
                         actor.BakedSoftTissue.BonePoseCache is { IsEmpty: false } stBoneCache)
@@ -915,6 +947,155 @@ public sealed class PhysicsBakeCoordinator
                 }
             },
             isChainActiveAtTime);
+    }
+
+    internal void ApplyFootLockingAtTime(
+        CharacterStageController.RuntimeActor actor,
+        EvaluatedCharacterState charState,
+        Transform3D skelWorld,
+        float timeSeconds,
+        float totalTimelineDuration)
+    {
+        if (actor.Track.FootLocking is not { Enabled: true } ||
+            actor.BakedFootLockTrack is not { SampleCount: > 0 } baked ||
+            actor.EffectiveBakedFootLockSettings is not FootLockingSettings effectiveSettings ||
+            !actor.Player.HasValidLegIkChains)
+        {
+            return;
+        }
+
+        if (IsActorDynamicallySimulatedAtTime(actor, timeSeconds, totalTimelineDuration))
+            return;
+
+        var hasLeft = actor.Player.TryGetLimbEndWorldPosition(ContactIkLimb.LeftFoot, skelWorld, out var leftFootGodot);
+        var hasRight = actor.Player.TryGetLimbEndWorldPosition(ContactIkLimb.RightFoot, skelWorld, out var rightFootGodot);
+        if (!hasLeft && !hasRight)
+            return;
+
+        var leftFootWorld = hasLeft
+            ? new NumVector3(leftFootGodot.X, leftFootGodot.Y, leftFootGodot.Z)
+            : new NumVector3(0f, float.PositiveInfinity, 0f);
+        var rightFootWorld = hasRight
+            ? new NumVector3(rightFootGodot.X, rightFootGodot.Y, rightFootGodot.Z)
+            : new NumVector3(0f, float.PositiveInfinity, 0f);
+
+        NumVector3? leftBendHint = actor.Player.TryGetKneePoleHintWorld(ContactIkLimb.LeftFoot, skelWorld, out var leftBendGodot)
+            ? new NumVector3(leftBendGodot.X, leftBendGodot.Y, leftBendGodot.Z)
+            : null;
+        NumVector3? rightBendHint = actor.Player.TryGetKneePoleHintWorld(ContactIkLimb.RightFoot, skelWorld, out var rightBendGodot)
+            ? new NumVector3(rightBendGodot.X, rightBendGodot.Y, rightBendGodot.Z)
+            : null;
+
+        var fwd = charState.WorldTransform.GetForwardVector();
+        var fwdNum = new NumVector3(fwd.X, fwd.Y, fwd.Z);
+        var evaluated = baked.SampleAtTime(timeSeconds);
+
+        var count = FootLockingSolver.BuildIkTargets(
+            evaluated,
+            leftFootWorld,
+            rightFootWorld,
+            fwdNum,
+            effectiveSettings,
+            _footLockTargetScratch,
+            leftBendHint,
+            rightBendHint);
+
+        if (count > 0)
+            actor.Player.ApplyFootLockIkTargets(_footLockTargetScratch, skelWorld);
+    }
+
+    private static void EnsureFootLockingBaked(
+        CharacterStageController.RuntimeActor actor,
+        CompiledTimeline? timeline)
+    {
+        var rawSettings = actor.Track.FootLocking;
+        if (rawSettings is not { Enabled: true } || !actor.Player.HasValidLegIkChains || timeline is null)
+        {
+            actor.BakedFootLockTrack = null;
+            actor.BakedFootLockKey = string.Empty;
+            actor.EffectiveBakedFootLockSettings = null;
+            return;
+        }
+
+        var cacheKey = actor.ExpectedFootLockKey;
+        if (actor.BakedFootLockTrack is not null &&
+            string.Equals(actor.BakedFootLockKey, cacheKey, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var effectiveSettings = ResolveEffectiveFootLockSettings(actor, rawSettings);
+        var duration = MathF.Max(0f, timeline.TotalDuration);
+        var bakeFps = Math.Clamp(timeline.FrameRate, 24, 60);
+        var dt = 1f / bakeFps;
+        var frameCount = Math.Max(1, (int)MathF.Ceiling(duration * bakeFps) + 1);
+        var frames = new List<FootFramePose>(frameCount);
+        var trackId = actor.TrackId;
+
+        for (var i = 0; i < frameCount; i++)
+        {
+            var sampleTime = i == frameCount - 1 ? duration : MathF.Min(duration, i * dt);
+            var eval = timeline.Evaluate(sampleTime);
+            if (!eval.CharactersByTrackId.TryGetValue(trackId, out var charState))
+                continue;
+
+            var wt = charState.WorldTransform;
+            var skelWorld = ComputeSkeletonWorldTransform(wt, actor.SkeletonLocalToRoot);
+            if (charState.IsVisible && !charState.IsMuted)
+                actor.Player.ApplyEvaluatedState(charState, skelWorld, wt.Scale);
+            else
+                actor.Rig.Skeleton.ResetBonePoses();
+
+            var hasLeft = actor.Player.TryGetLimbEndWorldPosition(ContactIkLimb.LeftFoot, skelWorld, out var leftWorld);
+            var hasRight = actor.Player.TryGetLimbEndWorldPosition(ContactIkLimb.RightFoot, skelWorld, out var rightWorld);
+            var leftNum = hasLeft
+                ? new NumVector3(leftWorld.X, leftWorld.Y, leftWorld.Z)
+                : new NumVector3(wt.Position.X, wt.Position.Y + effectiveSettings.FootSoleOffset, wt.Position.Z);
+            var rightNum = hasRight
+                ? new NumVector3(rightWorld.X, rightWorld.Y, rightWorld.Z)
+                : new NumVector3(wt.Position.X, wt.Position.Y + effectiveSettings.FootSoleOffset, wt.Position.Z);
+
+            frames.Add(new FootFramePose(sampleTime, leftNum, rightNum));
+        }
+
+        actor.EffectiveBakedFootLockSettings = effectiveSettings;
+        actor.BakedFootLockTrack = FootLockingSolver.Bake(frames, effectiveSettings);
+        actor.BakedFootLockKey = cacheKey;
+    }
+
+    private static FootLockingSettings ResolveEffectiveFootLockSettings(
+        CharacterStageController.RuntimeActor actor,
+        FootLockingSettings rawSettings)
+    {
+        if (MathF.Abs(rawSettings.FootSoleOffset) > 1e-4f || actor.RestFootSoleOffset <= 1e-4f)
+            return rawSettings;
+
+        var scale = float.IsFinite(actor.Track.InitialTransform.Scale)
+            ? Math.Clamp(actor.Track.InitialTransform.Scale, 0.1f, 10f)
+            : 1f;
+        return rawSettings with { FootSoleOffset = actor.RestFootSoleOffset * scale };
+    }
+
+    private static string ComputeFootLockCacheKey(
+        CharacterStageController.RuntimeActor actor,
+        CompiledCharacterTrack compiledChar,
+        float totalTimelineDuration,
+        int frameRate)
+    {
+        var cfg = actor.Track.FootLocking;
+        if (cfg is not { Enabled: true })
+            return string.Empty;
+
+        var sb = new StringBuilder(256);
+        sb.Append("fl#").Append(actor.ModelPath).Append('|')
+          .Append(actor.BoneMappingOverridesKey).Append('|')
+          .Append(actor.RestFootSoleOffset.ToString("F4", CultureInfo.InvariantCulture)).Append('|')
+          .Append(frameRate.ToString(CultureInfo.InvariantCulture)).Append('|')
+          .Append(totalTimelineDuration.ToString("F3", CultureInfo.InvariantCulture)).Append('|')
+          .Append(cfg.ComputeFingerprint()).Append('|');
+        AppendTrackTransformAndMotionFingerprint(sb, actor.Track);
+        AppendLayersFingerprint(sb, compiledChar);
+        return sb.ToString();
     }
 
     private string ComputeCoupledContactCacheKey(
@@ -981,6 +1162,7 @@ public sealed class PhysicsBakeCoordinator
         CompiledCharacterTrack compiledChar,
         CompiledTimeline timeline,
         string expectedRagdollKey,
+        string expectedFootLockKey,
         string propColliderFingerprint)
     {
         var cfg = actor.Track.SoftTissue ?? new CharacterSoftTissueSettings();
@@ -993,6 +1175,7 @@ public sealed class PhysicsBakeCoordinator
           .Append(timeline.TotalDuration.ToString("F3", CultureInfo.InvariantCulture)).Append('|')
           .Append(cfg.ComputeFingerprint()).Append('|')
           .Append(expectedRagdollKey).Append('|')
+          .Append(expectedFootLockKey).Append('|')
           .Append(propColliderFingerprint).Append('|');
         AppendTrackTransformAndMotionFingerprint(sb, actor.Track);
         AppendLayersFingerprint(sb, compiledChar);
@@ -1030,7 +1213,8 @@ public sealed class PhysicsBakeCoordinator
         CompiledCharacterTrack compiledChar,
         float totalTimelineDuration,
         string expectedRagdollKey,
-        string expectedSoftTissueKey)
+        string expectedSoftTissueKey,
+        string expectedFootLockKey)
     {
         var sb = new StringBuilder(256);
         sb.Append(actor.ModelPath).Append('|')
@@ -1039,7 +1223,8 @@ public sealed class PhysicsBakeCoordinator
           .Append(actor.Track.SecondaryMotion.ComputeFingerprint()).Append('|')
           .Append(CharacterStateCueEvaluator.ComputePhysicsCuesFingerprint(actor.Track)).Append('|')
           .Append(expectedRagdollKey).Append('|')
-          .Append(expectedSoftTissueKey).Append('|');
+          .Append(expectedSoftTissueKey).Append('|')
+          .Append(expectedFootLockKey).Append('|');
         AppendTrackTransformAndMotionFingerprint(sb, actor.Track);
         AppendLayersFingerprint(sb, compiledChar);
         return sb.ToString();

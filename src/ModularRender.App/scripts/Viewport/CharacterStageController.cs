@@ -226,6 +226,7 @@ public sealed class CharacterStageController
                 var leftHandBoneIdx = FindCanonicalBoneIndex(rig, HumanoidBone.LeftHand, HumanoidBone.LeftLowerArm);
                 var rightHandBoneIdx = FindCanonicalBoneIndex(rig, HumanoidBone.RightHand, HumanoidBone.RightLowerArm);
                 var skeletonLocal = ComputeRelativeTransform(rig.RootNode, rig.Skeleton);
+                var restFootSoleOffset = ComputeRestFootSoleOffset(rig, skeletonLocal, leftFootBoneIdx, rightFootBoneIdx);
                 var springAdapter = new GodotSpringBoneSkeletonAdapter(rig.Skeleton);
                 var ragdollAdapter = new GodotRagdollSkeletonAdapter(rig);
                 var softTissueAdapter = new GodotSoftTissueSkeletonAdapter(rig, meshes);
@@ -251,7 +252,8 @@ public sealed class CharacterStageController
                     rightFootBoneIdx,
                     leftHandBoneIdx,
                     rightHandBoneIdx,
-                    skeletonLocal);
+                    skeletonLocal,
+                    restFootSoleOffset);
 
                 _actors[track.TrackId] = actor;
                 changed = true;
@@ -318,6 +320,16 @@ public sealed class CharacterStageController
             actorWorldTransforms[charState.TrackId] = (actor, charState, skelWorld);
         }
 
+        // Pass 1.5: Live deterministic Foot-Locking IK pass (pins planted feet & clamps floor penetration).
+        var totalTimelineDur = _lastCompiledTimeline?.TotalDuration ?? 0f;
+        foreach (var (_, (actor, charState, skelWorld)) in actorWorldTransforms)
+        {
+            if (!charState.IsVisible || charState.IsMuted)
+                continue;
+
+            _physicsBake.ApplyFootLockingAtTime(actor, charState, skelWorld, sample.TimeSeconds, totalTimelineDur);
+        }
+
         // Pass 2: Multi-character synchronized hand/limb Contact IK across differing character heights.
         for (var i = 0; i < sample.ActiveSyncPairs.Count; i++)
         {
@@ -337,9 +349,8 @@ public sealed class CharacterStageController
                 continue;
             }
 
-            var totalDurForSync = _lastCompiledTimeline?.TotalDuration ?? 0f;
-            if (_physicsBake.IsActorDynamicallySimulatedAtTime(leaderEntry.Actor, sample.TimeSeconds, totalDurForSync) ||
-                _physicsBake.IsActorDynamicallySimulatedAtTime(followerEntry.Actor, sample.TimeSeconds, totalDurForSync))
+            if (_physicsBake.IsActorDynamicallySimulatedAtTime(leaderEntry.Actor, sample.TimeSeconds, totalTimelineDur) ||
+                _physicsBake.IsActorDynamicallySimulatedAtTime(followerEntry.Actor, sample.TimeSeconds, totalTimelineDur))
             {
                 continue;
             }
@@ -371,7 +382,6 @@ public sealed class CharacterStageController
         }
 
         // Pass 2.2: Overlay deterministic baked Ragdoll spans (+ MMD D-bone inheritance) on top of posed skeletons.
-        var totalTimelineDur = _lastCompiledTimeline?.TotalDuration ?? 0f;
         foreach (var (_, (actor, charState, _)) in actorWorldTransforms)
         {
             if (!charState.IsVisible || charState.IsMuted)
@@ -780,6 +790,43 @@ public sealed class CharacterStageController
         return accum;
     }
 
+    private static float ComputeRestFootSoleOffset(
+        LoadedCharacterRig rig,
+        Transform3D skeletonLocalToRoot,
+        int leftFootBoneIndex,
+        int rightFootBoneIndex)
+    {
+        var skeleton = rig.Skeleton;
+        var boneCount = skeleton.GetBoneCount();
+        var sumY = 0f;
+        var count = 0;
+
+        if (leftFootBoneIndex >= 0 && leftFootBoneIndex < boneCount)
+        {
+            var y = (skeletonLocalToRoot * skeleton.GetBoneGlobalRest(leftFootBoneIndex).Origin).Y;
+            if (float.IsFinite(y))
+            {
+                sumY += y;
+                count++;
+            }
+        }
+
+        if (rightFootBoneIndex >= 0 && rightFootBoneIndex < boneCount)
+        {
+            var y = (skeletonLocalToRoot * skeleton.GetBoneGlobalRest(rightFootBoneIndex).Origin).Y;
+            if (float.IsFinite(y))
+            {
+                sumY += y;
+                count++;
+            }
+        }
+
+        if (count == 0)
+            return 0f;
+
+        return Math.Clamp(sumY / count, 0f, 0.25f);
+    }
+
     private static SceneVec3 ToSceneVec3(Vector3 v) => new(v.X, v.Y, v.Z);
 
     internal sealed class RuntimeActor
@@ -803,7 +850,8 @@ public sealed class CharacterStageController
             int rightFootBoneIndex,
             int leftHandBoneIndex,
             int rightHandBoneIndex,
-            Transform3D skeletonLocalToRoot)
+            Transform3D skeletonLocalToRoot,
+            float restFootSoleOffset)
         {
             TrackId = trackId;
             ModelPath = modelPath;
@@ -824,6 +872,7 @@ public sealed class CharacterStageController
             LeftHandBoneIndex = leftHandBoneIndex;
             RightHandBoneIndex = rightHandBoneIndex;
             SkeletonLocalToRoot = skeletonLocalToRoot;
+            RestFootSoleOffset = restFootSoleOffset;
             Track = new CharacterTrack
             {
                 TrackId = trackId,
@@ -852,7 +901,12 @@ public sealed class CharacterStageController
         public int LeftHandBoneIndex { get; }
         public int RightHandBoneIndex { get; }
         public Transform3D SkeletonLocalToRoot { get; }
+        public float RestFootSoleOffset { get; }
         public CharacterTrack Track { get; set; }
+        public string ExpectedFootLockKey { get; set; } = string.Empty;
+        public string BakedFootLockKey { get; set; } = string.Empty;
+        public BakedFootLockTrack? BakedFootLockTrack { get; set; }
+        public FootLockingSettings? EffectiveBakedFootLockSettings { get; set; }
         public int ManualBakeRevision { get; set; }
         public string ExpectedBakeKey { get; set; } = string.Empty;
         public BakedBonePoseCache? BakedSecondaryMotion { get; set; }

@@ -77,4 +77,62 @@ public sealed class FootLockingSolverTests
         Assert.Equal(0.05f, track.FootLocking.GroundHeight, precision: 4);
         Assert.Equal(0.10f, track.FootLocking.LiftHeightThreshold, precision: 4);
     }
+
+    [Fact]
+    public void BuildIkTargets_EmitsLockedStanceAndSwingFloorClampTargetsWithForwardKneePole()
+    {
+        var settings = new FootLockingSettings
+        {
+            Enabled = true,
+            GroundHeight = 0.0f,
+            FootSoleOffset = 0.09f,
+            ClampFloorPenetration = true
+        };
+
+        var evaluated = new EvaluatedFootLock(
+            LeftFootTargetPos: new Vector3(0.12f, 0.09f, 0.25f),
+            LeftLockWeight: 1.0f,
+            RightFootTargetPos: new Vector3(-0.12f, 0.09f, 0.40f),
+            RightLockWeight: 0.0f);
+
+        var targets = new List<ModularRender.Core.Abstractions.ContactIkTarget>(2);
+        var count = FootLockingSolver.BuildIkTargets(
+            evaluated,
+            currentLeftFootWorld: new Vector3(0.16f, 0.095f, 0.30f),
+            currentRightFootWorld: new Vector3(-0.12f, 0.02f, 0.40f), // Penetrating below floorY (0.09m) during swing!
+            characterForwardWorld: Vector3.UnitZ,
+            settings,
+            targets,
+            leftKneeBendHintWorld: new Vector3(0.1f, 0f, 1.0f),
+            rightKneeBendHintWorld: new Vector3(0f, 0f, -1.0f)); // Backward hint must be ignored!
+
+        Assert.Equal(2, count);
+        Assert.Equal(ModularRender.Core.Abstractions.ContactIkLimb.LeftFoot, targets[0].Limb);
+        Assert.Equal(1.0f, targets[0].Weight, precision: 4);
+        Assert.Equal(0.12f, targets[0].WorldTarget.X, precision: 4);
+        Assert.True(targets[0].PoleDirectionWorld.Z > 0.8f);
+
+        // Right foot was swinging below floorY -> floor clamp target emitted at Y = 0.09f with forward pole.
+        Assert.Equal(ModularRender.Core.Abstractions.ContactIkLimb.RightFoot, targets[1].Limb);
+        Assert.Equal(1.0f, targets[1].Weight, precision: 4);
+        Assert.Equal(0.09f, targets[1].WorldTarget.Y, precision: 4);
+        Assert.Equal(-0.12f, targets[1].WorldTarget.X, precision: 4);
+        Assert.Equal(Vector3.UnitZ, targets[1].PoleDirectionWorld);
+
+        // Swing foot well above floor emits no IK target.
+        var noClampCount = FootLockingSolver.BuildIkTargets(
+            new EvaluatedFootLock(Vector3.Zero, 0f, Vector3.Zero, 0f),
+            currentLeftFootWorld: new Vector3(0.1f, 0.30f, 0f),
+            currentRightFootWorld: new Vector3(-0.1f, 0.25f, 0f),
+            characterForwardWorld: Vector3.UnitZ,
+            settings,
+            targets);
+        Assert.Equal(0, noClampCount);
+
+        // Fingerprint changes deterministically when settings change.
+        Assert.NotEqual(
+            settings.ComputeFingerprint(),
+            (settings with { GroundHeight = 0.25f }).ComputeFingerprint());
+        Assert.Equal("off", (settings with { Enabled = false }).ComputeFingerprint());
+    }
 }

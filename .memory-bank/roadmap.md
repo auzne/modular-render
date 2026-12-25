@@ -66,7 +66,7 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 - [x] **Decompose `SequencerInspectorPanel`**: Convert the 17 eagerly built sections into independent, lazily instantiated section controls → [`v1.14.0`](../CHANGELOG.md#1140---2026-12-25).
 - [x] **Decompose `MainWorkspace` & `CharacterStageController`**: Split out `CliRunner`, `FileDialogCoordinator` (using `FileDialogHelper`), `AutoSaveCoordinator`, and `PhysicsBakeCoordinator` → [`v1.14.0`](../CHANGELOG.md#1140---2026-12-25).
 - [x] **Extract Embedded Blender Python Scripts**: Move embedded Python string building in `BlenderCyclesBridge.cs` into embedded `.py` resources with JSON-argument passing and linting → [`v1.14.0`](../CHANGELOG.md#1140---2026-12-25).
-- [ ] **Live Foot-Locking IK Pass**: Hook `FootLockingSolver` + `CharacterTrack.FootLocking` into `CharacterStageController` so planted feet are actively pinned in the 3D viewport and exports.
+- [x] **Live Foot-Locking IK Pass**: Hook `FootLockingSolver` + `CharacterTrack.FootLocking` into `CharacterStageController` so planted feet are actively pinned in the 3D viewport and exports → [`Unreleased`](../CHANGELOG.md#unreleased).
 - [ ] **Audio-Reactive Post-FX & Shader Uniforms**: Extend `AudioReactiveBinding` beyond lights to modulate bloom/glow, exposure, camera FOV pulse, and custom `.gdshader` uniforms.
 - [ ] **Golden-Frame CI Visual Regression Test**: Wire `ImageRegressionComparer` into the Linux `godot-headless-smoke` job to render a tiny synthetic scene (`320×180`) and fail on visual/shader drift.
 - [ ] **Project Doctor Quick-Fixes**: Add one-click "Relink File..." and "Install Missing Pack" actions per issue card inside `ProjectDoctorDialog`.
