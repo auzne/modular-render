@@ -323,7 +323,7 @@ public static class Program
             return plusIdx > 0 ? ver[..plusIdx] : ver;
         }
 
-        return Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.10.1";
+        return Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.11.0";
     }
 
     private static void PrintUsage()

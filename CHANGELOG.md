@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-25
+
 ### Added
 - **Project Doctor Studio Dialog (`ProjectDoctorDialog`, `MainWorkspace.CommandPalette`, `en.json`, `pt-BR.json`)**: Wired `ProjectHealthChecker` into the Godot desktop studio via the Command Palette (`Run Project Doctor`) with missing-pack Marketplace shortcuts, severity-colored issue cards, suggested fixes, and one-click clipboard report export.
 - **Audio-Reactive Studio Lights & Evaluator (`AudioReactiveEvaluator`, `SceneLight`, `SceneLightEvaluator`, `CompiledTimeline`, `SequencerInspectorPanel.Lights`, `en.json`, `pt-BR.json`, `AudioReactiveTests`)**: Added a deterministic explicit-time evaluator in `ModularRender.Core` supporting `RmsEnvelope`, `PeakAmplitude`, and exponentially decaying `BeatPulse` modulation, wired into `CompiledTimeline` (using active audio clip waveforms and timeline beat markers) and exposed in the Light Inspector UI.
