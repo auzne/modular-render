@@ -1182,20 +1182,9 @@ public sealed partial class CommunityMarketplaceDialog : Window
         {
             if (string.Equals(key, selectedKey, StringComparison.OrdinalIgnoreCase))
             {
-                var style = new StyleBoxFlat
-                {
-                    BgColor = palette.SelectionFill,
-                    BorderColor = palette.SelectionBorder,
-                    BorderWidthLeft = 1,
-                    BorderWidthTop = 1,
-                    BorderWidthRight = 1,
-                    BorderWidthBottom = 1,
-                    CornerRadiusTopLeft = 6,
-                    CornerRadiusTopRight = 6,
-                    CornerRadiusBottomLeft = 6,
-                    CornerRadiusBottomRight = 6
-                };
-                card.AddThemeStyleboxOverride("panel", style);
+                card.AddThemeStyleboxOverride(
+                    "panel",
+                    WorkspaceTheme.CreateFlatBox(palette.SelectionFill, palette.SelectionBorder, borderWidth: 1, cornerRadius: 6, padH: 0, padV: 0));
             }
             else
             {
