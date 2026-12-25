@@ -2,7 +2,7 @@
 
 An open-source, cross-platform 3D animation and rendering studio built around a **Node Graph + Timeline Hybrid** workflow. Create scenes, chain modular animations, simulate physics, and render video or 3D exports without writing code.
 
-> **Current Status:** **v1.13.0** — Phases 0–7 complete. See [CHANGELOG.md](CHANGELOG.md) and [.memory-bank/roadmap.md](.memory-bank/roadmap.md) for release notes and backlog items.
+> **Current Status:** **v1.14.0** — Phases 0–7 complete. See [CHANGELOG.md](CHANGELOG.md) and [.memory-bank/roadmap.md](.memory-bank/roadmap.md) for release notes and backlog items.
 
 ## Key Features
 - **Modular Animation Graph & Timeline**: Chain animations vertically in a node graph with automatic transitions, animation inheritance, directional locomotion (up/down/slopes), typed parameters, pose continuity checks, onion-skin previews, and multi-layer timeline blending.

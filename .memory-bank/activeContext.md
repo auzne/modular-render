@@ -1,8 +1,8 @@
 # Active Context
 
 ## Current Stage
-**Phase 8 Active (`v1.13.0` + `[Unreleased]`)**:
-- **`[Unreleased]`**:
+**Phase 8 Active (`v1.14.0`)**:
+- **v1.14.0**:
   - **Borderless Window Startup on Wayland / Niri**: Enabled `display/window/size/borderless=true` at startup in `project.godot`.
   - **Lazy `SequencerInspectorPanel` Decomposition**: Converted the 17 eagerly built sections from 12 partial classes into 18 independent, lazily instantiated `SequencerInspectorSectionBase` controls + 4 focused subsections (`SequencerInspectorContext`, `UI/Inspector/*InspectorSection.cs`), verified with `dotnet build` (`0` warnings/errors), `dotnet test` (`335/335`), and Godot 4.8 headless import/smoke test.
   - **`MainWorkspace` & `CharacterStageController` Coordinator Decomposition**: Extracted `CliRunner`, `FileDialogCoordinator` (via `FileDialogHelper`), `AutoSaveCoordinator`, and `PhysicsBakeCoordinator`, removing ~1,800 lines from `MainWorkspace` and `CharacterStageController` while keeping all public APIs intact, verified with `dotnet build --warnaserror` (`0` warnings/errors), `dotnet test` (`335/335`), and Godot 4.8 headless import/smoke test.

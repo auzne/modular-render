@@ -57,15 +57,15 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 - [x] **Step 7.8 — User-Created Plugins (Opt-In Trust Model)** → [`v1.8.0`](../CHANGELOG.md#180---2026-12-22)
 - [x] **Step 7.9 — AI Toolkit / MCP Server (`ModularRender.Mcp`)** → [`v1.8.0`](../CHANGELOG.md#180---2026-12-22)
 
-### Phase 8: Community Marketplace, CI Polish, Refactors & Feature Integrations *(v1.9.0–Unreleased)*
+### Phase 8: Community Marketplace, CI Polish, Refactors & Feature Integrations *(v1.9.0–v1.14.0)*
 - [x] **Community Pack Marketplace / Repository**: Multi-feed pack/model/scene/animation discovery, 11 asset categories, dependency resolution, NSFW opt-in controls, SemVer versioning, SHA-256 verification, and autonomous `modular-render-community` repository workflows → [`v1.9.0`](../CHANGELOG.md#190---2026-12-22)–[`v1.10.0`](../CHANGELOG.md#1100---2026-12-24).
 - [x] **Windows CD Smoke Test**: Add a post-export smoke check for `modular-render.exe` and `modular-render-mcp.exe` in `.github/workflows/cd.yml` (matching Linux) → [`v1.13.0`](../CHANGELOG.md#1130---2026-12-25).
 - [x] **Test SDK & Compiler Warning Hygiene**: Bump `Microsoft.NET.Test.Sdk` in `ModularRender.Core.Tests.csproj` to clear the `.NET 11` `VSTEST_ARTIFACTS_DIRECTORY` warning and optionally enable `--warnaserror` → [`v1.13.0`](../CHANGELOG.md#1130---2026-12-25).
 - [x] **Extract `AtomicJsonStore<T>`**: Consolidate the repeated load/save/cap/error-handling boilerplate across the 9 user/marketplace/plugin JSON stores → [`v1.13.0`](../CHANGELOG.md#1130---2026-12-25).
 - [x] **UI Theming & Responsiveness Cleanup**: Replaced main-thread `inFlight.Wait(...)` auto-save blocking with non-blocking continuations and consolidated ad-hoc `StyleBoxFlat` allocations onto `WorkspaceThemeManager.CreateFlatBox(...)` → [`v1.13.0`](../CHANGELOG.md#1130---2026-12-25).
-- [x] **Decompose `SequencerInspectorPanel`**: Convert the 17 eagerly built sections into independent, lazily instantiated section controls → [`Unreleased`](../CHANGELOG.md#unreleased).
-- [x] **Decompose `MainWorkspace` & `CharacterStageController`**: Split out `CliRunner`, `FileDialogCoordinator` (using `FileDialogHelper`), `AutoSaveCoordinator`, and `PhysicsBakeCoordinator` → [`Unreleased`](../CHANGELOG.md#unreleased).
-- [x] **Extract Embedded Blender Python Scripts**: Move embedded Python string building in `BlenderCyclesBridge.cs` into embedded `.py` resources with JSON-argument passing and linting → [`Unreleased`](../CHANGELOG.md#unreleased).
+- [x] **Decompose `SequencerInspectorPanel`**: Convert the 17 eagerly built sections into independent, lazily instantiated section controls → [`v1.14.0`](../CHANGELOG.md#1140---2026-12-25).
+- [x] **Decompose `MainWorkspace` & `CharacterStageController`**: Split out `CliRunner`, `FileDialogCoordinator` (using `FileDialogHelper`), `AutoSaveCoordinator`, and `PhysicsBakeCoordinator` → [`v1.14.0`](../CHANGELOG.md#1140---2026-12-25).
+- [x] **Extract Embedded Blender Python Scripts**: Move embedded Python string building in `BlenderCyclesBridge.cs` into embedded `.py` resources with JSON-argument passing and linting → [`v1.14.0`](../CHANGELOG.md#1140---2026-12-25).
 - [ ] **Live Foot-Locking IK Pass**: Hook `FootLockingSolver` + `CharacterTrack.FootLocking` into `CharacterStageController` so planted feet are actively pinned in the 3D viewport and exports.
 - [ ] **Audio-Reactive Post-FX & Shader Uniforms**: Extend `AudioReactiveBinding` beyond lights to modulate bloom/glow, exposure, camera FOV pulse, and custom `.gdshader` uniforms.
 - [ ] **Golden-Frame CI Visual Regression Test**: Wire `ImageRegressionComparer` into the Linux `godot-headless-smoke` job to render a tiny synthetic scene (`320×180`) and fail on visual/shader drift.

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-25
+
 ### Changed
 - **Embedded Blender Python Scripts & JSON Config Bridge (`BlenderScriptResources`, `Export/BlenderScripts/*.py`, `BlenderCyclesBridge`, `BlenderCliExporter`, `BlenderAlembicBridge`, `tools/lint_python.py`, `.github/workflows/ci.yml`, `BlenderScriptResourcesTests`)**: Extracted embedded Blender Python string building into 4 standalone embedded `.py` resources (`cycles_probe.py`, `cycles_render.py`, `export_convert.py`, `alembic_to_glb.py`) with typed JSON `--config` argument passing (eliminating Python string-interpolation injection surfaces and fixing an undefined `fps` reference inside Cycles particle frame callbacks), added a zero-dependency AST/syntax/style Python linter (`tools/lint_python.py`) wired into CI, and added mock-`bpy` end-to-end Python execution tests.
 - **`MainWorkspace` & `CharacterStageController` Coordinator Decomposition (`CliRunner`, `FileDialogCoordinator`, `AutoSaveCoordinator`, `PhysicsBakeCoordinator`, `FileDialogHelper`)**: Extracted headless CLI batch execution (`--render`, `--export-3d`, `--render-batch`) into `CliRunner`, consolidated all 8 workspace `FileDialog` modals onto `FileDialogCoordinator` (built on `FileDialogHelper`), isolated background auto-save & crash recovery into `AutoSaveCoordinator`, and moved coupled Contact/Ragdoll/Soft-Tissue/SpringBone physics baking & cache management out of `CharacterStageController` into `PhysicsBakeCoordinator`, removing ~1,800 lines from the monolith controllers while preserving all public APIs.
