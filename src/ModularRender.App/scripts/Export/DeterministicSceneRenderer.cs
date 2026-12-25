@@ -296,40 +296,22 @@ public sealed class DeterministicSceneRenderer
 
                 var step = schedule[i];
 
-                // Two-pass deterministic scene evaluation (poses skeletons -> extracts Head/Chest anchors -> frames camera).
-                var pass1 = timeline.Evaluate(step.TimeSeconds);
-                _propStage?.ApplyEvaluatedTransforms(pass1);
-                _sceneryStage?.ApplyEvaluatedTransforms(pass1);
-                var liveAnchors = _characterStage.ApplyCharacterStates(pass1);
-                var sample = timeline.Evaluate(step.TimeSeconds, liveAnchors, cameraOverride: settings.CameraOverride);
-
-                var envState = settings.LookbookOverride is LookbookPresetId presetOverride
-                    ? EvaluatedEnvironmentState.FromPreset(presetOverride)
-                    : sample.Environment;
-
-                if (sample.Camera.IsTrackEnabled && sample.Camera.HasActiveShot)
-                    _orbitCamera.ApplyEvaluatedCamera(sample.Camera);
-
-                _lookbookController.Apply(envState, sample.Camera, _characterStage.EnumerateActorMeshes());
-                _lightStage?.ApplyEvaluatedLights(sample);
-                _propStage?.ApplyLookbookStyle(envState);
-                _propStage?.ApplyLiquidState(sample.TimeSeconds, liveAnchors);
-                _propStage?.ApplyDeformationState(sample, _characterStage.LatestDeformationContacts);
-                if (_postFxController is not null)
-                {
-                    _postFxController.Apply(envState);
-                    _postFxController.SyncToExternalViewport(captureViewport);
-                }
-                if (_customShaderStage is not null)
-                {
-                    _customShaderStage.Apply(
-                        _getProject?.Invoke(),
-                        sample.TimeSeconds,
-                        _characterStage,
-                        _propStage,
-                        _sceneryStage);
-                    _customShaderStage.SyncPostProcessToExternalViewport(captureViewport);
-                }
+                var eval = SceneStageEvaluator.EvaluateAndApply(
+                    timeline,
+                    step.TimeSeconds,
+                    _characterStage,
+                    _lookbookController,
+                    orbitCamera: _orbitCamera,
+                    propStage: _propStage,
+                    sceneryStage: _sceneryStage,
+                    lightStage: _lightStage,
+                    postFxController: _postFxController,
+                    customShaderStage: _customShaderStage,
+                    project: _getProject?.Invoke(),
+                    cameraOverride: settings.CameraOverride,
+                    lookbookOverride: settings.LookbookOverride,
+                    externalPostFxViewport: captureViewport);
+                var envState = eval.EnvironmentState;
 
                 captureCamera.GlobalTransform = _sourceCamera.GlobalTransform;
                 captureCamera.Fov = _sourceCamera.Fov;
@@ -350,6 +332,7 @@ public sealed class DeterministicSceneRenderer
                     capturedImage.GetWidth() != settings.Width ||
                     capturedImage.GetHeight() != settings.Height)
                 {
+                    capturedImage?.Dispose();
                     if (!usedDummyFallback)
                     {
                         usedDummyFallback = true;
@@ -371,8 +354,17 @@ public sealed class DeterministicSceneRenderer
                     if (imageQueue is not null)
                     {
                         // Ownership of capturedImage transfers to the async image worker queue.
-                        await imageQueue.EnqueueAsync((capturedImage, framePath, isExr), cancellationToken);
-                        capturedImage = null;
+                        try
+                        {
+                            await imageQueue.EnqueueAsync((capturedImage, framePath, isExr), cancellationToken);
+                            capturedImage = null;
+                        }
+                        catch
+                        {
+                            capturedImage?.Dispose();
+                            capturedImage = null;
+                            throw;
+                        }
                     }
                     else
                     {

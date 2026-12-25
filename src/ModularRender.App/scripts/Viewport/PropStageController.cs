@@ -16,7 +16,7 @@ namespace ModularRender.App.Viewport;
 /// or Alembic <c>.abc</c> proxies), and optional editor-only spatial <see cref="PropAnchor"/> gizmo markers
 /// inside the 3D <see cref="SubViewport"/>.
 /// </summary>
-public sealed class PropStageController
+public sealed class PropStageController : IDisposable
 {
     private const int MaxCachedLiquidFrames = 36;
 
@@ -60,6 +60,16 @@ public sealed class PropStageController
             foreach (var rp in _props.Values)
                 rp.GizmoRoot.Visible = value && rp.Prop.Visible;
         }
+    }
+
+    public void Dispose()
+    {
+        foreach (var rp in _props.Values)
+        {
+            rp.SphLiquidStageNode?.Dispose();
+            rp.SphLiquidStageNode = null;
+        }
+        _props.Clear();
     }
 
     /// <summary>

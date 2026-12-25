@@ -71,6 +71,16 @@ public sealed partial class Export3DSceneDialog : Window
     private bool _suppressFpsEvents;
     private bool _suppressSaveSettings;
 
+    public override void _ExitTree()
+    {
+        if (_exportCts is not null)
+        {
+            try { _exportCts.Cancel(); } catch (ObjectDisposedException) { }
+            _exportCts.Dispose();
+            _exportCts = null;
+        }
+    }
+
     public Export3DSceneDialog(
         Scene3DExporter exporter,
         Func<CompiledTimeline?> getCompiledTimeline,
@@ -476,7 +486,7 @@ public sealed partial class Export3DSceneDialog : Window
         _progressBar.Value = 0;
         _progressLabel.Text = Loc.T("export3d.starting");
 
-        Scene3DExportResult result;
+        Scene3DExportResult? result = null;
         try
         {
             result = await _exporter.ExportAsync(
@@ -490,6 +500,12 @@ public sealed partial class Export3DSceneDialog : Window
                 },
                 _exportCts.Token);
         }
+        catch (Exception ex)
+        {
+            _progressLabel.Text = ex.Message;
+            _reportStatus(ex.Message, true);
+            return;
+        }
         finally
         {
             _exportCts?.Dispose();
@@ -498,6 +514,9 @@ public sealed partial class Export3DSceneDialog : Window
             _onExportActiveChanged?.Invoke(false);
             _restoreViewportAfterExport();
         }
+
+        if (result is null)
+            return;
 
         if (result.Succeeded)
         {

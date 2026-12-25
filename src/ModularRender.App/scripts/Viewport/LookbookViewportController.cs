@@ -397,7 +397,7 @@ public sealed class LookbookViewportController
 
         try
         {
-            var img = Image.LoadFromFile(fullPath);
+            using var img = Image.LoadFromFile(fullPath);
             if (img is null || img.IsEmpty())
             {
                 if (!string.Equals(_lastFailedSkyboxPath, fullPath, StringComparison.OrdinalIgnoreCase))

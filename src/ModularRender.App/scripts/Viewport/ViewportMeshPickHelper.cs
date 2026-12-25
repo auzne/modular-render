@@ -49,7 +49,7 @@ public static class ViewportMeshPickHelper
 
     private static bool HasSignificantTransparentPixels(Texture2D texture)
     {
-        var image = texture.GetImage();
+        using var image = texture.GetImage();
         if (image is null || image.IsEmpty())
             return false;
 

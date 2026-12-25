@@ -384,43 +384,55 @@ public partial class MainWorkspace
         var previewDir = Path.Combine(sourceDir, $"{stem}_mr_glb_preview");
         SetStatus(Loc.Format("workspace.liquid_abc_baking", Path.GetFileName(lc.SourcePath)), isError: false);
 
-        var result = await BlenderAlembicBridge.ConvertAlembicToGlbSequenceAsync(
-            lc.SourcePath,
-            previewDir,
-            configuredBlenderPath: _appSettingsStore?.Current.BlenderExecutablePath,
-            onFrameBaked: (done, total) =>
-            {
-                Callable.From(() =>
-                {
-                    if (IsInsideTree())
-                        SetStatus(Loc.Format("workspace.liquid_abc_progress", done, total), isError: false);
-                }).CallDeferred();
-            });
-
-        if (!IsInsideTree())
-            return;
-
-        if (!result.Succeeded || string.IsNullOrWhiteSpace(result.FirstFrameGlbPath))
+        try
         {
-            var err = Loc.Format("workspace.liquid_abc_failed", result.ErrorMessage ?? "Unknown error");
-            SetStatus(err, isError: true);
-            _notificationsPanel?.Push(NotificationLevel.Error, Loc.T("sequencer_inspector.liquid_cache_section"), err);
-            return;
+            var result = await BlenderAlembicBridge.ConvertAlembicToGlbSequenceAsync(
+                lc.SourcePath,
+                previewDir,
+                configuredBlenderPath: _appSettingsStore?.Current.BlenderExecutablePath,
+                onFrameBaked: (done, total) =>
+                {
+                    Callable.From(() =>
+                    {
+                        if (IsInsideTree())
+                            SetStatus(Loc.Format("workspace.liquid_abc_progress", done, total), isError: false);
+                    }).CallDeferred();
+                });
+
+            if (!IsInsideTree())
+                return;
+
+            if (!result.Succeeded || string.IsNullOrWhiteSpace(result.FirstFrameGlbPath))
+            {
+                var err = Loc.Format("workspace.liquid_abc_failed", result.ErrorMessage ?? "Unknown error");
+                SetStatus(err, isError: true);
+                _notificationsPanel?.Push(NotificationLevel.Error, Loc.T("sequencer_inspector.liquid_cache_section"), err);
+                return;
+            }
+
+            if (_project.TryGetProp(propId) is SceneProp latest && latest.LiquidCache is not null)
+            {
+                var updated = latest with
+                {
+                    LiquidCache = latest.LiquidCache with
+                    {
+                        PreviewGlbSequencePath = result.FirstFrameGlbPath
+                    }
+                };
+                _commandHistory.Execute(new UpdateScenePropCommand(_project, updated), allowMerge: false);
+                var msg = Loc.Format("workspace.liquid_abc_complete", result.FrameCount, previewDir);
+                SetStatus(msg, isError: false);
+                _notificationsPanel?.Push(NotificationLevel.Success, Loc.T("sequencer_inspector.liquid_cache_section"), msg, revealPath: previewDir);
+            }
         }
-
-        if (_project.TryGetProp(propId) is SceneProp latest && latest.LiquidCache is not null)
+        catch (Exception ex)
         {
-            var updated = latest with
+            if (IsInsideTree())
             {
-                LiquidCache = latest.LiquidCache with
-                {
-                    PreviewGlbSequencePath = result.FirstFrameGlbPath
-                }
-            };
-            _commandHistory.Execute(new UpdateScenePropCommand(_project, updated), allowMerge: false);
-            var msg = Loc.Format("workspace.liquid_abc_complete", result.FrameCount, previewDir);
-            SetStatus(msg, isError: false);
-            _notificationsPanel?.Push(NotificationLevel.Success, Loc.T("sequencer_inspector.liquid_cache_section"), msg, revealPath: previewDir);
+                var err = Loc.Format("workspace.liquid_abc_failed", ex.Message);
+                SetStatus(err, isError: true);
+                _notificationsPanel?.Push(NotificationLevel.Error, Loc.T("sequencer_inspector.liquid_cache_section"), err);
+            }
         }
     }
 

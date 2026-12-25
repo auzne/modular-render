@@ -7,6 +7,7 @@ using Godot;
 using ModularRender.App.Export;
 using ModularRender.App.Rigging;
 using ModularRender.App.UI;
+using ModularRender.App.Viewport;
 using ModularRender.Core.Animations;
 using ModularRender.Core.Compiler;
 using ModularRender.Core.Export;
@@ -861,27 +862,23 @@ public partial class MainWorkspace
         if (_compiledTimeline is null || _characterStage is null || _lookbookController is null)
             return;
 
-        // Pass 1: Evaluate character tracks and pose all 3D skeletons to extract exact world Head/Chest bone anchors.
-        var initialSample = _compiledTimeline.Evaluate(timeSeconds);
-        _propStage?.ApplyEvaluatedTransforms(initialSample);
-        _sceneryStage?.ApplyEvaluatedTransforms(initialSample);
-        var fallbackCamPos = _orbitCamera?.Camera.GlobalPosition;
-        var liveBoneAnchors = _characterStage.ApplyCharacterStates(initialSample, fallbackCamPos);
+        var eval = SceneStageEvaluator.EvaluateAndApply(
+            _compiledTimeline,
+            timeSeconds,
+            _characterStage,
+            _lookbookController,
+            orbitCamera: _orbitCamera,
+            propStage: _propStage,
+            sceneryStage: _sceneryStage,
+            lightStage: _lightStage,
+            postFxController: _postFxController,
+            customShaderStage: _customShaderStage,
+            project: _project,
+            fallbackCameraWorldPos: _orbitCamera?.Camera.GlobalPosition,
+            applyCamera: !_pilotFreeOrbit);
 
-        // Pass 2: Evaluate full scene with live Head/Chest bone anchors so Director Assist cameras track animated poses!
-        var sample = _compiledTimeline.Evaluate(timeSeconds, liveBoneAnchors);
+        var sample = eval.Sample;
         _lastEvaluationSample = sample;
-
-        if (!_pilotFreeOrbit && sample.Camera.IsTrackEnabled && sample.Camera.HasActiveShot)
-            _orbitCamera?.ApplyEvaluatedCamera(sample.Camera);
-
-        _lookbookController.Apply(sample.Environment, sample.Camera, _characterStage.EnumerateActorMeshes());
-        _lightStage?.ApplyEvaluatedLights(sample);
-        _propStage?.ApplyLookbookStyle(sample.Environment);
-        _propStage?.ApplyLiquidState(sample.TimeSeconds, liveBoneAnchors);
-        _propStage?.ApplyDeformationState(sample, _characterStage.LatestDeformationContacts);
-        _postFxController?.Apply(sample.Environment);
-        _customShaderStage?.Apply(_project, sample.TimeSeconds, _characterStage, _propStage, _sceneryStage);
         _selectionHighlight?.Update(sample, _project);
         _pathSplineViewport?.UpdateVisuals(sample.TimeSeconds);
 
@@ -1120,6 +1117,19 @@ public partial class MainWorkspace
 
     private async void RunCliRenderAndQuit(CliRenderParseResult parsed)
     {
+        try
+        {
+            await RunCliRenderAndQuitCoreAsync(parsed);
+        }
+        catch (Exception ex)
+        {
+            GD.PushError($"CLI --render unexpected error: {ex}");
+            GetTree().Quit(1);
+        }
+    }
+
+    private async Task RunCliRenderAndQuitCoreAsync(CliRenderParseResult parsed)
+    {
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
         if (!parsed.IsValid || parsed.Request is null)
@@ -1241,6 +1251,19 @@ public partial class MainWorkspace
 
     private async void RunCliExport3DAndQuit(CliExport3DParseResult parsed)
     {
+        try
+        {
+            await RunCliExport3DAndQuitCoreAsync(parsed);
+        }
+        catch (Exception ex)
+        {
+            GD.PushError($"CLI --export-3d unexpected error: {ex}");
+            GetTree().Quit(1);
+        }
+    }
+
+    private async Task RunCliExport3DAndQuitCoreAsync(CliExport3DParseResult parsed)
+    {
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
         if (!parsed.IsValid || parsed.Request is null)
@@ -1315,6 +1338,19 @@ public partial class MainWorkspace
     }
 
     private async void RunCliBatchRenderAndQuit(CliBatchRenderParseResult parsed)
+    {
+        try
+        {
+            await RunCliBatchRenderAndQuitCoreAsync(parsed);
+        }
+        catch (Exception ex)
+        {
+            GD.PushError($"CLI --render-batch unexpected error: {ex}");
+            GetTree().Quit(1);
+        }
+    }
+
+    private async Task RunCliBatchRenderAndQuitCoreAsync(CliBatchRenderParseResult parsed)
     {
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 

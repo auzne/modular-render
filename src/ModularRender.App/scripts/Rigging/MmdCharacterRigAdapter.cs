@@ -522,7 +522,7 @@ public sealed class MmdCharacterRigAdapter : IGodotCharacterRigAdapter
 
         try
         {
-            var img = new Image();
+            using var img = new Image();
             var err = img.Load(resolved);
             if (err != Error.Ok || img.IsEmpty())
                 return (null, false);

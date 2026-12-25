@@ -79,15 +79,20 @@ public static class WorkspaceIcons
         var alphaStr = color.A.ToString("0.###", CultureInfo.InvariantCulture);
         var svg = BuildSvg(kind, hex, accentHex, alphaStr, key.SizePx);
 
-        var img = new Image();
-        var err = img.LoadSvgFromString(svg, 1.0f);
-        if (err != Error.Ok || img.GetWidth() <= 0 || img.GetHeight() <= 0)
+        using var svgImg = new Image();
+        var err = svgImg.LoadSvgFromString(svg, 1.0f);
+        ImageTexture texture;
+        if (err != Error.Ok || svgImg.GetWidth() <= 0 || svgImg.GetHeight() <= 0)
         {
-            img = Image.CreateEmpty(key.SizePx, key.SizePx, false, Image.Format.Rgba8);
-            img.Fill(Colors.Transparent);
+            using var fallback = Image.CreateEmpty(key.SizePx, key.SizePx, false, Image.Format.Rgba8);
+            fallback.Fill(Colors.Transparent);
+            texture = ImageTexture.CreateFromImage(fallback);
+        }
+        else
+        {
+            texture = ImageTexture.CreateFromImage(svgImg);
         }
 
-        var texture = ImageTexture.CreateFromImage(img);
         Cache[key] = texture;
         return texture;
     }

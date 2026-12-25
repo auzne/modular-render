@@ -498,7 +498,7 @@ public sealed class ColladaCharacterRigAdapter : IGodotCharacterRigAdapter
 
         try
         {
-            var img = Image.LoadFromFile(resolved);
+            using var img = Image.LoadFromFile(resolved);
             if (img is null || img.IsEmpty())
             {
                 cache[relativeOrAbsPath] = (null, false);

@@ -114,6 +114,7 @@ public sealed class CharacterStageController
 
     private readonly Dictionary<string, RuntimeActor> _actors = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CharacterBoneAnchors> _boneAnchorBuffer = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (RuntimeActor Actor, EvaluatedCharacterState State, Transform3D SkelWorld)> _actorWorldTransformBuffer = new(StringComparer.Ordinal);
     private readonly List<DeformationContactPoint> _deformationContactBuffer = [];
     private CompiledTimeline? _lastCompiledTimeline;
     private string _expectedCoupledContactKey = string.Empty;
@@ -354,10 +355,8 @@ public sealed class CharacterStageController
     {
         ArgumentNullException.ThrowIfNull(sample);
         _boneAnchorBuffer.Clear();
-
-        var actorWorldTransforms = new Dictionary<string, (RuntimeActor Actor, EvaluatedCharacterState State, Transform3D SkelWorld)>(
-            sample.CharacterStates.Count,
-            StringComparer.Ordinal);
+        _actorWorldTransformBuffer.Clear();
+        var actorWorldTransforms = _actorWorldTransformBuffer;
 
         // Pass 0a: Auto-bake deterministic coupled multi-character Contact Physics + Ragdoll (or single-actor Ragdoll).
         if (!string.IsNullOrEmpty(_expectedCoupledContactKey))

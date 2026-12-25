@@ -264,7 +264,7 @@ public sealed class PostFxViewportController
     private static CachedLutEntry BakeToCachedEntry(CubeLutDocument doc)
     {
         var rgba = doc.BakeToHorizontalStripRgba8(out var width, out var height, out var cubeSize);
-        var image = Image.CreateFromData(width, height, useMipmaps: false, Image.Format.Rgba8, rgba);
+        using var image = Image.CreateFromData(width, height, useMipmaps: false, Image.Format.Rgba8, rgba);
         var tex = ImageTexture.CreateFromImage(image);
         return new CachedLutEntry(tex, cubeSize, doc.DomainMin, doc.DomainMax, doc.FormatSummary);
     }

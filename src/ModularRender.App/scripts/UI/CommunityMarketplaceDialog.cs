@@ -568,13 +568,21 @@ public sealed partial class CommunityMarketplaceDialog : Window
         };
         depsBtnRow.AddChild(_depsInstallAllBtn);
 
-        WorkspaceThemeManager.ThemeChanged += _ =>
-        {
-            if (Visible)
-                RefreshViewFromLocalState();
-        };
+        WorkspaceThemeManager.ThemeChanged += OnWorkspaceThemeChanged;
 
         RebuildFeedFilterOptions();
+    }
+
+    public override void _ExitTree()
+    {
+        WorkspaceThemeManager.ThemeChanged -= OnWorkspaceThemeChanged;
+        CancelActiveOperation();
+    }
+
+    private void OnWorkspaceThemeChanged(WorkspaceThemePalette _)
+    {
+        if (IsInsideTree() && Visible)
+            RefreshViewFromLocalState();
     }
 
     public void OpenMarketplace()
@@ -1411,6 +1419,8 @@ public sealed partial class CommunityMarketplaceDialog : Window
         {
             Callable.From(() =>
             {
+                if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
+                    return;
                 var overall = (p.Index + Math.Clamp(p.ItemProgress, 0.0, 1.0)) / Math.Max(1, p.Total);
                 _downloadProgress.Value = Math.Clamp(overall * 100.0, 0.0, 100.0);
                 if (p.Total > 1)
@@ -1420,8 +1430,35 @@ public sealed partial class CommunityMarketplaceDialog : Window
 
         _ = Task.Run(async () =>
         {
-            var result = await _client.DownloadAndInstallBatchAsync(batch, progress, token).ConfigureAwait(false);
-            Callable.From(() => OnBatchInstallCompleted(batch, result)).CallDeferred();
+            MarketplaceBatchInstallResult result;
+            try
+            {
+                result = await _client.DownloadAndInstallBatchAsync(batch, progress, token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                result = new MarketplaceBatchInstallResult
+                {
+                    Success = false,
+                    FailedItemName = batch.Count > 0 ? batch[0].Item.Name : string.Empty,
+                    ErrorMessage = "Cancelled."
+                };
+            }
+            catch (Exception ex)
+            {
+                result = new MarketplaceBatchInstallResult
+                {
+                    Success = false,
+                    FailedItemName = batch.Count > 0 ? batch[0].Item.Name : string.Empty,
+                    ErrorMessage = ex.Message
+                };
+            }
+
+            Callable.From(() =>
+            {
+                if (GodotObject.IsInstanceValid(this) && IsInsideTree())
+                    OnBatchInstallCompleted(batch, result);
+            }).CallDeferred();
         });
     }
 

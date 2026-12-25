@@ -390,23 +390,18 @@ public sealed class Scene3DExporter
             cancellationToken.ThrowIfCancellationRequested();
 
             var step = schedule[f];
-            var pass1 = timeline.Evaluate(step.TimeSeconds);
-            _propStage?.ApplyEvaluatedTransforms(pass1);
-            _sceneryStage?.ApplyEvaluatedTransforms(pass1);
-            var liveAnchors = _characterStage.ApplyCharacterStates(pass1);
-            var sample = timeline.Evaluate(step.TimeSeconds, liveAnchors, cameraOverride: settings.CameraOverride);
-
-            var envState = settings.LookbookOverride is LookbookPresetId presetOverride
-                ? EvaluatedEnvironmentState.FromPreset(presetOverride)
-                : sample.Environment;
-
-            if (sample.Camera.IsTrackEnabled && sample.Camera.HasActiveShot)
-                _orbitCamera.ApplyEvaluatedCamera(sample.Camera);
-
-            _lookbookController.Apply(envState, sample.Camera, _characterStage.EnumerateActorMeshes());
-            _propStage?.ApplyLookbookStyle(envState);
-            _propStage?.ApplyLiquidState(sample.TimeSeconds, liveAnchors);
-            _propStage?.ApplyDeformationState(sample, _characterStage.LatestDeformationContacts);
+            var stageEval = SceneStageEvaluator.EvaluateAndApply(
+                timeline,
+                step.TimeSeconds,
+                _characterStage,
+                _lookbookController,
+                orbitCamera: _orbitCamera,
+                propStage: _propStage,
+                sceneryStage: _sceneryStage,
+                cameraOverride: settings.CameraOverride,
+                lookbookOverride: settings.LookbookOverride);
+            var sample = stageEval.Sample;
+            var envState = stageEval.EnvironmentState;
             capturedEnv ??= envState;
             postFxFrames[f] = new ExportPostFxFrameSample(
                 step.TimeSeconds,
@@ -530,18 +525,15 @@ public sealed class Scene3DExporter
         // Re-evaluate frame 0 once so static mesh/material extraction sees initial state cleanly.
         if (frameCount > 1)
         {
-            var initPass1 = timeline.Evaluate(schedule[0].TimeSeconds);
-            _propStage?.ApplyEvaluatedTransforms(initPass1);
-            _sceneryStage?.ApplyEvaluatedTransforms(initPass1);
-            var initAnchors = _characterStage.ApplyCharacterStates(initPass1);
-            var initSample = timeline.Evaluate(schedule[0].TimeSeconds, initAnchors);
-            var initEnv = settings.LookbookOverride is LookbookPresetId initPresetOverride
-                ? EvaluatedEnvironmentState.FromPreset(initPresetOverride)
-                : initSample.Environment;
-            _lookbookController.Apply(initEnv, initSample.Camera, _characterStage.EnumerateActorMeshes());
-            _propStage?.ApplyLookbookStyle(initEnv);
-            _propStage?.ApplyLiquidState(initSample.TimeSeconds, initAnchors);
-            _propStage?.ApplyDeformationState(initSample, _characterStage.LatestDeformationContacts);
+            SceneStageEvaluator.EvaluateAndApply(
+                timeline,
+                schedule[0].TimeSeconds,
+                _characterStage,
+                _lookbookController,
+                propStage: _propStage,
+                sceneryStage: _sceneryStage,
+                applyCamera: false,
+                lookbookOverride: settings.LookbookOverride);
         }
 
         // Synthesize compact spatial deformation morph-target clusters for shader-deformed props.
@@ -1993,7 +1985,7 @@ public sealed class Scene3DExporter
     {
         try
         {
-            var img = tex.GetImage();
+            using var img = tex.GetImage();
             if (img is null || img.IsEmpty())
                 return [];
 
@@ -2006,10 +1998,16 @@ public sealed class Scene3DExporter
                 working.Decompress();
             }
 
-            var png = working.SavePngToBuffer();
-            if (ownedCopy)
-                working.Dispose();
-            return png ?? [];
+            try
+            {
+                var png = working.SavePngToBuffer();
+                return png ?? [];
+            }
+            finally
+            {
+                if (ownedCopy)
+                    working.Dispose();
+            }
         }
         catch (Exception)
         {

@@ -73,6 +73,16 @@ public sealed partial class WebcamMocapDialog : Window
         CloseRequested += OnCloseRequested;
     }
 
+    public override void _ExitTree()
+    {
+        if (_captureCts is not null)
+        {
+            try { _captureCts.Cancel(); } catch (ObjectDisposedException) { }
+            _captureCts.Dispose();
+            _captureCts = null;
+        }
+    }
+
     public void OpenDialog()
     {
         if (string.IsNullOrWhiteSpace(_clipNameEdit.Text))

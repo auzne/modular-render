@@ -269,6 +269,8 @@ public partial class MainWorkspace : Control
     {
         WorkspaceThemeManager.ThemeChanged -= OnWorkspaceThemeChanged;
         _pluginManager?.Dispose();
+        _marketplaceClient?.Dispose();
+        _propStage?.Dispose();
     }
 
     public override void _Notification(int what)

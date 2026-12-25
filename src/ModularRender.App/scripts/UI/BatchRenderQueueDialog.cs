@@ -1233,6 +1233,11 @@ public sealed partial class BatchRenderQueueDialog : Window
             _reportStatus(summaryText, summary.FailedCount > 0);
             _onBatchFinished?.Invoke(summary);
         }
+        catch (Exception ex)
+        {
+            SetStatusMessage(ex.Message, isError: true);
+            _reportStatus(ex.Message, true);
+        }
         finally
         {
             _runCts?.Dispose();
@@ -1241,6 +1246,16 @@ public sealed partial class BatchRenderQueueDialog : Window
             _onBatchActiveChanged?.Invoke(false);
             _restoreViewportAfterRender();
             RebuildQueueTree();
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        if (_runCts is not null)
+        {
+            try { _runCts.Cancel(); } catch (ObjectDisposedException) { }
+            _runCts.Dispose();
+            _runCts = null;
         }
     }
 

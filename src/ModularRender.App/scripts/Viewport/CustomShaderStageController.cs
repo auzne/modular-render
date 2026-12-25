@@ -383,7 +383,7 @@ public sealed class CustomShaderStageController
                 return cached.Texture;
             }
 
-            var img = Image.LoadFromFile(fullPath);
+            using var img = Image.LoadFromFile(fullPath);
             if (img is null || img.IsEmpty())
                 return null;
 

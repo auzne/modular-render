@@ -1343,13 +1343,29 @@ public sealed partial class ExportRenderDialog : Window
 
             _onRenderFinished?.Invoke(result);
         }
+        catch (Exception ex)
+        {
+            var err = Loc.Format("export.failed", ex.Message);
+            SetProgressMessage(err, isError: true);
+            _reportStatus(err, true);
+        }
         finally
         {
-            _renderCts.Dispose();
+            _renderCts?.Dispose();
             _renderCts = null;
             SetBusy(false);
             _onRenderActiveChanged?.Invoke(false);
             _restoreViewportAfterRender();
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        if (_renderCts is not null)
+        {
+            try { _renderCts.Cancel(); } catch (ObjectDisposedException) { }
+            _renderCts.Dispose();
+            _renderCts = null;
         }
     }
 
