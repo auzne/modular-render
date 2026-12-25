@@ -1842,7 +1842,7 @@ public partial class MainWorkspace
         _assetBrowserPanel?.SetPreviewMsaa(targetMsaa);
         _communityMarketplaceDialog?.NotifySettingsChanged();
 
-        if (!_isHeadless)
+        if (!_isHeadless && !_isCliBatchMode)
         {
             try
             {

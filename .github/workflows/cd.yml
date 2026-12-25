@@ -170,7 +170,7 @@ jobs:
 
       - name: Reuse Release build artifacts from CI
         if: needs.resolve-release.outputs.ci_run_id != ''
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: ci-build-ubuntu-latest
           run-id: ${{ needs.resolve-release.outputs.ci_run_id }}
@@ -315,7 +315,7 @@ jobs:
             "modular-render-${TAG}-linux-x86_64"
 
       - name: Upload Linux archive
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: modular-render-linux-x86_64
           path: dist/artifacts/*.tar.gz
@@ -359,7 +359,7 @@ jobs:
 
       - name: Reuse Release build artifacts from CI
         if: needs.resolve-release.outputs.ci_run_id != ''
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: ci-build-windows-latest
           run-id: ${{ needs.resolve-release.outputs.ci_run_id }}
@@ -503,7 +503,7 @@ jobs:
           Compress-Archive -Path $stageDir -DestinationPath (Join-Path $artifactsDir "modular-render-$tag-windows-x86_64.zip") -Force
 
       - name: Upload Windows archive
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: modular-render-windows-x86_64
           path: dist/artifacts/*.zip
@@ -529,7 +529,7 @@ jobs:
           ref: ${{ needs.resolve-release.outputs.head_sha }}
 
       - name: Download build artifacts
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           path: release-assets
           merge-multiple: true

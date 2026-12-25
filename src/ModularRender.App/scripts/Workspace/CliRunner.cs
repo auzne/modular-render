@@ -201,18 +201,27 @@ public sealed class CliRunner
         }
         else
         {
-            result = await sceneRenderer.RenderAsync(
-                compiledTimeline,
-                effectiveRenderSettings,
-                progress =>
-                {
-                    if (progress.CompletedFrames == 1 ||
-                        progress.CompletedFrames == progress.TotalFrames ||
-                        progress.CompletedFrames % Math.Max(1, effectiveRenderSettings.FramesPerSecond) == 0)
+            var priorUncap = sceneRenderer.UncapFpsDuringExport;
+            sceneRenderer.UncapFpsDuringExport = false;
+            try
+            {
+                result = await sceneRenderer.RenderAsync(
+                    compiledTimeline,
+                    effectiveRenderSettings,
+                    progress =>
                     {
-                        GD.Print($"CLI render progress: {progress.CompletedFrames}/{progress.TotalFrames} (t={progress.TimestampSeconds:0.00}s)");
-                    }
-                });
+                        if (progress.CompletedFrames == 1 ||
+                            progress.CompletedFrames == progress.TotalFrames ||
+                            progress.CompletedFrames % Math.Max(1, effectiveRenderSettings.FramesPerSecond) == 0)
+                        {
+                            GD.Print($"CLI render progress: {progress.CompletedFrames}/{progress.TotalFrames} (t={progress.TimestampSeconds:0.00}s)");
+                        }
+                    });
+            }
+            finally
+            {
+                sceneRenderer.UncapFpsDuringExport = priorUncap;
+            }
         }
 
         if (!result.Succeeded)

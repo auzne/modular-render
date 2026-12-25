@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **CI/CD Artifact Actions Upgrade (`.github/workflows/ci.yml`, `.github/workflows/cd.yml`)**: Upgraded `actions/download-artifact` from `v7` to `v8` and `actions/upload-artifact` from `v6` to `v7` to resolve the Node.js `DEP0005` `Buffer()` deprecation warning.
+- **Skip VSync Toggling in CLI / Smoke Renders (`MainWorkspace.Initialization.cs`, `CliRunner.cs`)**: Skipped `DisplayServer.WindowSetVsyncMode` when running in CLI batch mode and disabled `UncapFpsDuringExport` during non-interactive CLI `--render`, eliminating the unsupported VSync driver warning under Xvfb/`llvmpipe`.
+
 ## [1.15.1] - 2026-12-25
 
 ### Fixed
