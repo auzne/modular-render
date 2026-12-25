@@ -85,39 +85,25 @@ public sealed class CompatibilityMapSettingsStore
         PropertyNameCaseInsensitive = true
     };
 
-    private readonly string _settingsFilePath;
+    private readonly ModularRender.Core.Packaging.AtomicJsonStore<CompatibilityMapSettings> _store;
 
     public CompatibilityMapSettingsStore(string settingsFilePath)
     {
         if (string.IsNullOrWhiteSpace(settingsFilePath))
             throw new ArgumentException("Compatibility map settings path is required.", nameof(settingsFilePath));
 
-        _settingsFilePath = settingsFilePath;
+        _store = new ModularRender.Core.Packaging.AtomicJsonStore<CompatibilityMapSettings>(settingsFilePath, JsonOptions);
         Current = CompatibilityMapSettings.Defaults;
     }
 
-    public string SettingsFilePath => _settingsFilePath;
+    public string SettingsFilePath => _store.FilePath;
     public CompatibilityMapSettings Current { get; private set; }
 
     public CompatibilityMapSettings Load()
     {
-        if (!File.Exists(_settingsFilePath))
-        {
-            Current = CompatibilityMapSettings.Defaults;
-            return Current;
-        }
-
-        try
-        {
-            var json = File.ReadAllText(_settingsFilePath);
-            var deserialized = JsonSerializer.Deserialize<CompatibilityMapSettings>(json, JsonOptions);
-            Current = (deserialized ?? CompatibilityMapSettings.Defaults).Normalize();
-        }
-        catch (Exception)
-        {
-            Current = CompatibilityMapSettings.Defaults;
-        }
-
+        Current = (_store.TryLoad(out var deserialized) && deserialized is not null
+            ? deserialized
+            : CompatibilityMapSettings.Defaults).Normalize();
         return Current;
     }
 
@@ -125,19 +111,7 @@ public sealed class CompatibilityMapSettingsStore
     {
         ArgumentNullException.ThrowIfNull(settings);
         Current = settings.Normalize();
-
-        try
-        {
-            var dir = Path.GetDirectoryName(_settingsFilePath);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
-            ModularRender.Core.Packaging.AtomicFileWriter.WriteAllText(_settingsFilePath, JsonSerializer.Serialize(Current, JsonOptions));
-        }
-        catch (Exception)
-        {
-            // Never fail UI interactions if config disk write fails.
-        }
-
+        _store.TrySave(Current);
         return Current;
     }
 }
