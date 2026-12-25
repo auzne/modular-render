@@ -31,18 +31,12 @@ public sealed class UserPackLibrary
 {
     private const int MaxEntries = 512;
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true
-    };
-
-    private readonly string _filePath;
+    private readonly AtomicJsonStore<List<ImportedPackRecord>> _store;
     private readonly List<ImportedPackRecord> _entries = [];
 
     public UserPackLibrary(string filePath)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
-        _filePath = filePath;
+        _store = new AtomicJsonStore<List<ImportedPackRecord>>(filePath);
         Load();
     }
 
@@ -229,59 +223,33 @@ public sealed class UserPackLibrary
     private void Load()
     {
         _entries.Clear();
-        try
+        if (!_store.TryLoad(out var parsed) || parsed is null)
+            return;
+
+        var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenPackIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in parsed)
         {
-            if (!File.Exists(_filePath))
-                return;
+            if (string.IsNullOrWhiteSpace(entry.FilePath) || string.IsNullOrWhiteSpace(entry.PackId))
+                continue;
+            if (!seenPaths.Add(entry.FilePath) || !seenPackIds.Add(entry.PackId))
+                continue;
 
-            var json = File.ReadAllText(_filePath);
-            var parsed = JsonSerializer.Deserialize<List<ImportedPackRecord>>(json, JsonOptions);
-            if (parsed is null)
-                return;
-
-            var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var seenPackIds = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var entry in parsed)
+            _entries.Add(entry with
             {
-                if (string.IsNullOrWhiteSpace(entry.FilePath) || string.IsNullOrWhiteSpace(entry.PackId))
-                    continue;
-                if (!seenPaths.Add(entry.FilePath) || !seenPackIds.Add(entry.PackId))
-                    continue;
+                Id = string.IsNullOrWhiteSpace(entry.Id) ? $"imported_pack_{Guid.NewGuid():N}" : entry.Id,
+                PackId = entry.PackId.Trim(),
+                DisplayName = string.IsNullOrWhiteSpace(entry.DisplayName)
+                    ? Path.GetFileNameWithoutExtension(entry.FilePath)
+                    : entry.DisplayName.Trim(),
+                AnimationCount = Math.Max(0, entry.AnimationCount),
+                CharacterCount = Math.Max(0, entry.CharacterCount)
+            });
 
-                _entries.Add(entry with
-                {
-                    Id = string.IsNullOrWhiteSpace(entry.Id) ? $"imported_pack_{Guid.NewGuid():N}" : entry.Id,
-                    PackId = entry.PackId.Trim(),
-                    DisplayName = string.IsNullOrWhiteSpace(entry.DisplayName)
-                        ? Path.GetFileNameWithoutExtension(entry.FilePath)
-                        : entry.DisplayName.Trim(),
-                    AnimationCount = Math.Max(0, entry.AnimationCount),
-                    CharacterCount = Math.Max(0, entry.CharacterCount)
-                });
-
-                if (_entries.Count >= MaxEntries)
-                    break;
-            }
-        }
-        catch (Exception)
-        {
-            // Ignore unreadable or corrupt imported-pack store files.
+            if (_entries.Count >= MaxEntries)
+                break;
         }
     }
 
-    private void Save()
-    {
-        try
-        {
-            var dir = Path.GetDirectoryName(_filePath);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
-
-            AtomicFileWriter.WriteAllText(_filePath, JsonSerializer.Serialize(_entries, JsonOptions));
-        }
-        catch (Exception)
-        {
-            // Ignore persistence errors in read-only or headless environments.
-        }
-    }
+    private void Save() => _store.TrySave(_entries);
 }
