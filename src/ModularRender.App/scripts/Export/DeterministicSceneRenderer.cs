@@ -197,8 +197,9 @@ public sealed class DeterministicSceneRenderer
                         videoEncoder = nativeEncoder;
                         resolvedCodec = $"{nativeEncoder.ResolvedVideoCodec ?? videoSettings.VideoCodec} (native libav)";
                     }
-                    catch (Exception)
+                    catch (Exception ex)
                     {
+                        GD.PushWarning($"Native libav video encoder failed to initialize ({ex.Message}); falling back to FFmpeg CLI.");
                         await nativeEncoder.DisposeAsync();
                         videoEncoder = null;
                     }

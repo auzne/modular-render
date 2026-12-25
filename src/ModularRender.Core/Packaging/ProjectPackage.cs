@@ -674,9 +674,13 @@ public static class ProjectPackager
                             var extractedPackFile = Path.Combine(cacheBase, "packs", $"{SanitizeArchiveFileName(packRef.PackId)}.mrpack");
                             Directory.CreateDirectory(Path.GetDirectoryName(extractedPackFile)!);
 
-                            using (var src = embeddedPackEntry.Open())
-                            using (var dst = File.Create(extractedPackFile))
-                                src.CopyTo(dst);
+                            const long maxEmbeddedPackBytes = 256L * 1024 * 1024;
+                            var extractedOk = CopyStreamBounded(embeddedPackEntry.Open(), extractedPackFile, maxEmbeddedPackBytes);
+                            if (!extractedOk)
+                            {
+                                warnings.Add($"Embedded pack '{packRef.PackId}' exceeded maximum extraction size ({maxEmbeddedPackBytes / (1024 * 1024)} MB).");
+                                continue;
+                            }
 
                             var packResult = AnimationPackLoader.LoadFromArchive(extractedPackFile, verifyReferencedFiles: true);
                             if (packResult.IsSuccess && packResult.Manifest is not null)
@@ -719,10 +723,12 @@ public static class ProjectPackager
                     if (relCheck.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relCheck))
                         continue;
 
-                    Directory.CreateDirectory(Path.GetDirectoryName(extractedFile)!);
-                    using (var src = assetEntry.Open())
-                    using (var dst = File.Create(extractedFile))
-                        src.CopyTo(dst);
+                    const long maxEmbeddedAssetBytes = 256L * 1024 * 1024;
+                    if (!CopyStreamBounded(assetEntry.Open(), extractedFile, maxEmbeddedAssetBytes))
+                    {
+                        warnings.Add($"Embedded asset '{assetRec.ArchiveEntryPath}' exceeded maximum extraction size ({maxEmbeddedAssetBytes / (1024 * 1024)} MB).");
+                        continue;
+                    }
 
                     extractedAssets[assetRec.OriginalPath] = extractedFile;
                 }
@@ -1084,6 +1090,46 @@ public static class ProjectPackager
         }
 
         return File.Exists(current) ? current : null;
+    }
+
+    private static bool CopyStreamBounded(Stream source, string destinationFile, long maxBytes)
+    {
+        using (source)
+        {
+            var parent = Path.GetDirectoryName(destinationFile);
+            if (!string.IsNullOrEmpty(parent))
+                Directory.CreateDirectory(parent);
+
+            var tempPath = $"{destinationFile}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                using (var dst = File.Create(tempPath))
+                {
+                    var buffer = new byte[65536];
+                    long total = 0;
+                    int read;
+                    while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        total += read;
+                        if (total > maxBytes)
+                        {
+                            dst.Close();
+                            try { File.Delete(tempPath); } catch (Exception) { }
+                            return false;
+                        }
+                        dst.Write(buffer, 0, read);
+                    }
+                }
+
+                File.Move(tempPath, destinationFile, overwrite: true);
+                return true;
+            }
+            catch
+            {
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (Exception) { }
+                throw;
+            }
+        }
     }
 
     private static bool HasPathTraversal(string path)

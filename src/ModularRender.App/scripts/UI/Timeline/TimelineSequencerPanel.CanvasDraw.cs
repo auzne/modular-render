@@ -703,9 +703,10 @@ public sealed partial class TimelineSequencerPanel
                 return;
 
             var palette = WorkspaceThemeManager.CurrentPalette;
-            var laneColor = targetKind == SceneTransformCueTargetKind.Prop
-                ? new Color(0.95f, 0.65f, 0.18f, 0.12f)
-                : new Color(0.18f, 0.80f, 0.62f, 0.12f);
+            var laneBase = targetKind == SceneTransformCueTargetKind.Prop
+                ? palette.SeverityWarning
+                : palette.SeveritySuccess;
+            var laneColor = new Color(laneBase.R, laneBase.G, laneBase.B, 0.12f);
             DrawRect(new Rect2(0, yTop + 6f, totalWidth, TrackRowHeight - 12f), laneColor);
 
             var ownerKind = targetKind == SceneTransformCueTargetKind.Prop
@@ -722,9 +723,7 @@ public sealed partial class TimelineSequencerPanel
                                  string.Equals(_selection.TrackId, ownerId, StringComparison.Ordinal) &&
                                  string.Equals(_selection.ItemId, sp.PathId, StringComparison.Ordinal);
 
-                var baseFill = targetKind == SceneTransformCueTargetKind.Prop
-                    ? new Color(0.76f, 0.50f, 0.14f, sp.Enabled ? 0.90f : 0.35f)
-                    : new Color(0.14f, 0.58f, 0.46f, sp.Enabled ? 0.90f : 0.35f);
+                var baseFill = new Color(laneBase.R, laneBase.G, laneBase.B, sp.Enabled ? 0.86f : 0.35f);
                 var rect = new Rect2(x0, yTop + 6f, w, TrackRowHeight - 12f);
                 DrawRect(rect, baseFill);
                 DrawRect(
@@ -734,9 +733,10 @@ public sealed partial class TimelineSequencerPanel
                     width: isSelected ? 2f : 1f);
 
                 // Right-edge resize handle accent
+                var clipText = GetClipTextColor(palette);
                 DrawRect(
                     new Rect2(rect.End.X - 4f, rect.Position.Y + 3f, 3f, rect.Size.Y - 6f),
-                    new Color(1f, 1f, 1f, 0.45f));
+                    new Color(clipText.R, clipText.G, clipText.B, 0.45f));
 
                 if (font is not null && w > 28f)
                 {
@@ -816,10 +816,10 @@ public sealed partial class TimelineSequencerPanel
 
                 var fill = cue.Expression switch
                 {
-                    FacialExpressionPreset.Happy or FacialExpressionPreset.Relaxed => new Color(0.24f, 0.62f, 0.44f, 0.90f),
-                    FacialExpressionPreset.Angry => new Color(0.76f, 0.28f, 0.28f, 0.90f),
-                    FacialExpressionPreset.Sad => new Color(0.28f, 0.46f, 0.74f, 0.90f),
-                    FacialExpressionPreset.Surprised => new Color(0.78f, 0.52f, 0.18f, 0.90f),
+                    FacialExpressionPreset.Happy or FacialExpressionPreset.Relaxed => new Color(palette.SeveritySuccess.R, palette.SeveritySuccess.G, palette.SeveritySuccess.B, 0.90f),
+                    FacialExpressionPreset.Angry => new Color(palette.SeverityError.R, palette.SeverityError.G, palette.SeverityError.B, 0.90f),
+                    FacialExpressionPreset.Sad => new Color(palette.SeverityInfo.R, palette.SeverityInfo.G, palette.SeverityInfo.B, 0.90f),
+                    FacialExpressionPreset.Surprised => new Color(palette.SeverityWarning.R, palette.SeverityWarning.G, palette.SeverityWarning.B, 0.90f),
                     _ => palette.AccentPrimary
                 };
 

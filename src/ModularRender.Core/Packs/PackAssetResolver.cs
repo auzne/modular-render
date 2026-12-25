@@ -154,8 +154,19 @@ public sealed class MultiPackAssetResolver : IPackAssetResolver
         if (!string.IsNullOrEmpty(parentDir))
             Directory.CreateDirectory(parentDir);
 
-        File.WriteAllBytes(cachedPath, payload);
-        File.SetLastWriteTimeUtc(cachedPath, archiveStamp);
+        var tempPath = $"{cachedPath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllBytes(tempPath, payload);
+            File.SetLastWriteTimeUtc(tempPath, archiveStamp);
+            File.Move(tempPath, cachedPath, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (Exception) { }
+            throw;
+        }
+
         resolvedFilePath = cachedPath;
         return true;
     }
@@ -227,9 +238,19 @@ public sealed class MultiPackAssetResolver : IPackAssetResolver
             if (entry is null)
                 return false;
 
+            const long maxEntryBytes = 256L * 1024 * 1024;
             using var entryStream = entry.Open();
             using var ms = new MemoryStream();
-            entryStream.CopyTo(ms);
+            var buffer = new byte[65536];
+            long total = 0;
+            int read;
+            while ((read = entryStream.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                total += read;
+                if (total > maxEntryBytes)
+                    return false;
+                ms.Write(buffer, 0, read);
+            }
             data = ms.ToArray();
             return true;
         }
