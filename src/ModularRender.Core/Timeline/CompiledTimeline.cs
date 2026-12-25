@@ -771,6 +771,8 @@ public sealed record CompiledTimeline
     public IReadOnlyList<SceneScenery> Sceneries { get; init; } = [];
     public IReadOnlyList<MultiCharacterSyncGroup> SyncGroups { get; init; } = [];
     public IReadOnlyList<SceneLight> Lights { get; init; } = [];
+    public IReadOnlyList<float> TimelineBeatTimes { get; init; } = [];
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, AudioWaveformData?> _audioWaveformCache = new(StringComparer.OrdinalIgnoreCase);
     public ILipSyncDataProvider? DefaultLipSyncProvider { get; init; }
 
     public bool HasErrors => Diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error);
@@ -855,7 +857,47 @@ public sealed record CompiledTimeline
         var lightsById = new Dictionary<string, EvaluatedSceneLightState>(Lights.Count, StringComparer.Ordinal);
         for (var l = 0; l < Lights.Count; l++)
         {
-            var evalLight = SceneLightEvaluator.EvaluateAtTime(Lights[l], clampedTime);
+            var light = Lights[l];
+            EvaluatedSceneLightState evalLight;
+            if (light.AudioReactive is { Enabled: true } reactive)
+            {
+                AudioWaveformData? wf = null;
+                var evalTime = clampedTime;
+                if (reactive.Mode != AudioReactiveMode.BeatPulse && activeAudio.Count > 0)
+                {
+                    EvaluatedAudioClipSample? matchedClip = null;
+                    if (!string.IsNullOrWhiteSpace(reactive.AudioTrackId))
+                    {
+                        matchedClip = activeAudio.FirstOrDefault(c =>
+                            string.Equals(c.AudioTrackId, reactive.AudioTrackId, StringComparison.Ordinal));
+                    }
+                    matchedClip ??= activeAudio[0];
+                    if (matchedClip is not null && !string.IsNullOrWhiteSpace(matchedClip.AssetPath))
+                    {
+                        wf = ResolveCachedWaveform(matchedClip.AssetPath);
+                        evalTime = matchedClip.SourceTimeSeconds;
+                    }
+                }
+
+                evalLight = SceneLightEvaluator.EvaluateAtTime(light, clampedTime, wf, TimelineBeatTimes);
+                if (wf is not null && MathF.Abs(evalTime - clampedTime) > 1e-4f)
+                {
+                    // Re-evaluate reactive boost at clip-local time while keeping light cues at scene time.
+                    var baseLight = SceneLightEvaluator.EvaluateAtTime(light, clampedTime);
+                    var boost = AudioReactiveEvaluator.EvaluateOutput(wf, evalTime, reactive, TimelineBeatTimes);
+                    var combinedEnergy = MathF.Max(0f, baseLight.Energy + boost);
+                    evalLight = baseLight with
+                    {
+                        Energy = combinedEnergy,
+                        Enabled = (baseLight.Enabled || light.Enabled) && combinedEnergy > 1e-5f
+                    };
+                }
+            }
+            else
+            {
+                evalLight = SceneLightEvaluator.EvaluateAtTime(light, clampedTime);
+            }
+
             evaluatedLights.Add(evalLight);
             lightsById[evalLight.LightId] = evalLight;
         }
@@ -875,6 +917,16 @@ public sealed record CompiledTimeline
             Lights = evaluatedLights,
             LightsById = lightsById
         };
+    }
+
+    private AudioWaveformData? ResolveCachedWaveform(string filePath)
+    {
+        return _audioWaveformCache.GetOrAdd(filePath, path =>
+        {
+            if (AudioWaveformExtractor.TryExtractFromWavFile(path, out var wf, out _))
+                return wf;
+            return null;
+        });
     }
 
     private List<ActiveSyncPairSample> ApplyMultiCharacterSyncAt(
@@ -1855,6 +1907,10 @@ public static class TimelineCompiler
             Sceneries = project.Sceneries.ToArray(),
             SyncGroups = project.SyncGroups.ToArray(),
             Lights = project.Lights.ToArray(),
+            TimelineBeatTimes = project.TimelineMarkers
+                .Select(m => m.TimeSeconds)
+                .OrderBy(t => t)
+                .ToArray(),
             DefaultLipSyncProvider = lipSyncDataProvider
         };
     }

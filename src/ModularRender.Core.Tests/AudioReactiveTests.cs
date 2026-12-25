@@ -111,4 +111,49 @@ public sealed class AudioReactiveTests
         Assert.Equal(2.0f, quietState.Energy, precision: 3);
         Assert.True(loudState.Energy > 4.5f);
     }
+
+    [Fact]
+    public void CompiledTimeline_EvaluatesBeatPulseLightFromTimelineMarkers()
+    {
+        var project = new ModularRender.Core.Timeline.SceneProject("p_beat", "Beat Scene", frameRate: 30);
+        project.AddCameraShot(new ModularRender.Core.Timeline.CameraShot
+        {
+            ShotId = "s1",
+            StartTime = 0f,
+            DurationSeconds = 3.0f
+        });
+        project.AddTimelineMarker(new ModularRender.Core.Timeline.TimelineMarker
+        {
+            MarkerId = "m1",
+            TimeSeconds = 1.0f,
+            Label = "Beat 1"
+        });
+        project.AddLight(new ModularRender.Core.Timeline.SceneLight
+        {
+            LightId = "l_beat",
+            DisplayName = "Beat Strobe",
+            Energy = 1.5f,
+            AudioReactive = new AudioReactiveBinding
+            {
+                Mode = AudioReactiveMode.BeatPulse,
+                MinOutput = 0f,
+                MaxOutput = 6.0f,
+                Threshold = 0f,
+                BeatDecaySeconds = 0.2f,
+                Enabled = true
+            }
+        });
+
+        var compiled = ModularRender.Core.Timeline.TimelineCompiler.Compile(
+            project,
+            new ModularRender.Core.Packs.AnimationLibrary());
+
+        var beforeBeat = compiled.Evaluate(0.5f).LightsById["l_beat"].Energy;
+        var onBeat = compiled.Evaluate(1.0f).LightsById["l_beat"].Energy;
+        var afterDecay = compiled.Evaluate(1.1f).LightsById["l_beat"].Energy;
+
+        Assert.Equal(1.5f, beforeBeat, precision: 3);
+        Assert.Equal(7.5f, onBeat, precision: 2);
+        Assert.True(afterDecay > 1.5f && afterDecay < onBeat);
+    }
 }

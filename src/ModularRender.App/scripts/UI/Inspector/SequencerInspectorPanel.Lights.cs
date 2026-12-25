@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using Godot;
+using ModularRender.Core.Audio;
 using ModularRender.Core.Timeline;
 
 namespace ModularRender.App.UI;
@@ -40,6 +41,11 @@ public sealed partial class SequencerInspectorPanel
     private VBoxContainer _lightAreaBox = null!;
     private SpinBox _lightAreaWidthSpin = null!;
     private SpinBox _lightAreaHeightSpin = null!;
+    private CheckBox _lightAudioReactiveCheck = null!;
+    private VBoxContainer _lightAudioReactiveBox = null!;
+    private OptionButton _lightAudioReactiveModeOption = null!;
+    private SpinBox _lightAudioReactiveBoostSpin = null!;
+    private SpinBox _lightAudioReactiveThresholdSpin = null!;
     private Button _lightAddCueBtn = null!;
     private Button _removeLightBtn = null!;
 
@@ -171,6 +177,33 @@ public sealed partial class SequencerInspectorPanel
         _lightAreaHeightSpin.ValueChanged += _ => ApplyLightFromUi();
         _lightAreaBox.AddChild(MakeRow(Loc.T("sequencer_inspector.light_field_area_height"), _lightAreaHeightSpin));
         _lightBox.AddChild(_lightAreaBox);
+
+        _lightBox.AddChild(new HSeparator());
+
+        _lightAudioReactiveCheck = new CheckBox { Text = Loc.T("sequencer_inspector.light_audio_reactive") };
+        _lightAudioReactiveCheck.Toggled += on =>
+        {
+            _lightAudioReactiveBox.Visible = on;
+            ApplyLightFromUi();
+        };
+        _lightBox.AddChild(_lightAudioReactiveCheck);
+
+        _lightAudioReactiveBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        _lightAudioReactiveModeOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _lightAudioReactiveModeOption.AddItem(Loc.T("sequencer_inspector.light_audio_mode_rms"), (int)AudioReactiveMode.RmsEnvelope);
+        _lightAudioReactiveModeOption.AddItem(Loc.T("sequencer_inspector.light_audio_mode_peak"), (int)AudioReactiveMode.PeakAmplitude);
+        _lightAudioReactiveModeOption.AddItem(Loc.T("sequencer_inspector.light_audio_mode_beat"), (int)AudioReactiveMode.BeatPulse);
+        _lightAudioReactiveModeOption.ItemSelected += _ => ApplyLightFromUi();
+        _lightAudioReactiveBox.AddChild(MakeRow(Loc.T("sequencer_inspector.light_audio_reactive_mode"), _lightAudioReactiveModeOption));
+
+        _lightAudioReactiveBoostSpin = new SpinBox { MinValue = 0.0, MaxValue = 100.0, Step = 0.25, Value = 3.0, AllowGreater = true };
+        _lightAudioReactiveBoostSpin.ValueChanged += _ => ApplyLightFromUi();
+        _lightAudioReactiveBox.AddChild(MakeRow(Loc.T("sequencer_inspector.light_audio_reactive_boost"), _lightAudioReactiveBoostSpin));
+
+        _lightAudioReactiveThresholdSpin = new SpinBox { MinValue = 0.0, MaxValue = 0.95, Step = 0.02, Value = 0.05 };
+        _lightAudioReactiveThresholdSpin.ValueChanged += _ => ApplyLightFromUi();
+        _lightAudioReactiveBox.AddChild(MakeRow(Loc.T("sequencer_inspector.light_audio_reactive_threshold"), _lightAudioReactiveThresholdSpin));
+        _lightBox.AddChild(_lightAudioReactiveBox);
 
         _lightBox.AddChild(new HSeparator());
 
@@ -330,6 +363,15 @@ public sealed partial class SequencerInspectorPanel
         _lightAreaBox.Visible = light.Kind == SceneLightKind.Area;
         _lightAreaWidthSpin.Value = light.AreaWidth;
         _lightAreaHeightSpin.Value = light.AreaHeight;
+
+        var ar = light.AudioReactive;
+        var arEnabled = ar is { Enabled: true };
+        _lightAudioReactiveCheck.ButtonPressed = arEnabled;
+        _lightAudioReactiveBox.Visible = arEnabled;
+        var modeIdx = _lightAudioReactiveModeOption.GetItemIndex((int)(ar?.Mode ?? AudioReactiveMode.RmsEnvelope));
+        _lightAudioReactiveModeOption.Selected = modeIdx >= 0 ? modeIdx : 0;
+        _lightAudioReactiveBoostSpin.Value = ar?.MaxOutput ?? 3.0f;
+        _lightAudioReactiveThresholdSpin.Value = ar?.Threshold ?? 0.05f;
     }
 
     private void RefreshLightCueInspector()
@@ -446,7 +488,17 @@ public sealed partial class SequencerInspectorPanel
             SpotAngleDegrees = Math.Clamp((float)_lightSpotAngleSpin.Value, 2f, 89f),
             SpotAttenuation = Math.Clamp((float)_lightSpotAttenSpin.Value, 0.1f, 8f),
             AreaWidth = Math.Clamp((float)_lightAreaWidthSpin.Value, 0.05f, 50f),
-            AreaHeight = Math.Clamp((float)_lightAreaHeightSpin.Value, 0.05f, 50f)
+            AreaHeight = Math.Clamp((float)_lightAreaHeightSpin.Value, 0.05f, 50f),
+            AudioReactive = _lightAudioReactiveCheck.ButtonPressed
+                ? (existing.AudioReactive ?? new AudioReactiveBinding()) with
+                {
+                    Enabled = true,
+                    Mode = (AudioReactiveMode)_lightAudioReactiveModeOption.GetSelectedId(),
+                    MinOutput = 0f,
+                    MaxOutput = MathF.Max(0f, (float)_lightAudioReactiveBoostSpin.Value),
+                    Threshold = Math.Clamp((float)_lightAudioReactiveThresholdSpin.Value, 0f, 0.95f)
+                }
+                : (existing.AudioReactive is not null ? existing.AudioReactive with { Enabled = false } : null)
         };
 
         if (updated != existing)
