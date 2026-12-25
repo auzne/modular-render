@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
+using ModularRender.Core.Audio;
 
 namespace ModularRender.Core.Timeline;
 
@@ -155,6 +156,12 @@ public sealed record SceneLight
     public float AreaHeight { get; init; } = 1.0f;
 
     /// <summary>
+    /// Optional audio-reactive energy modulation binding (waveform RMS/Peak or beat pulse).
+    /// </summary>
+    [JsonPropertyName("audio_reactive")]
+    public AudioReactiveBinding? AudioReactive { get; init; }
+
+    /// <summary>
     /// Optional instantaneous world-transform cues (Move / Rotate) applied at explicit timestamps.
     /// </summary>
     [JsonPropertyName("transform_cues")]
@@ -300,7 +307,11 @@ public sealed record EvaluatedSceneLightState
 /// </summary>
 public static class SceneLightEvaluator
 {
-    public static EvaluatedSceneLightState EvaluateAtTime(SceneLight light, float sceneTimeSeconds)
+    public static EvaluatedSceneLightState EvaluateAtTime(
+        SceneLight light,
+        float sceneTimeSeconds,
+        AudioWaveformData? audioWaveform = null,
+        IReadOnlyList<float>? beatTimesSeconds = null)
     {
         ArgumentNullException.ThrowIfNull(light);
 
@@ -358,6 +369,17 @@ public static class SceneLightEvaluator
                     spotAngle = TimelineMath.LerpScalar(spotAngle, targetSpotAngle, alpha);
                 }
             }
+        }
+
+        if (light.AudioReactive is { Enabled: true } reactive &&
+            (audioWaveform is not null || (beatTimesSeconds is not null && beatTimesSeconds.Count > 0)))
+        {
+            var reactiveBoost = AudioReactiveEvaluator.EvaluateOutput(
+                audioWaveform,
+                sceneTimeSeconds,
+                reactive,
+                beatTimesSeconds);
+            energy = MathF.Max(0f, energy + reactiveBoost);
         }
 
         return new EvaluatedSceneLightState

@@ -85,4 +85,30 @@ public sealed class AudioReactiveTests
         Assert.Equal(2.5f, AudioReactiveEvaluator.EvaluateOutput(waveform, float.NaN, disabled with { Enabled = true }));
         Assert.Equal(2.5f, AudioReactiveEvaluator.EvaluateOutput(waveform, -1f, disabled with { Enabled = true }));
     }
+
+    [Fact]
+    public void SceneLightEvaluator_ModulatesEnergyWithAudioReactiveBinding()
+    {
+        var waveform = BuildSyntheticWaveform();
+        var light = new ModularRender.Core.Timeline.SceneLight
+        {
+            LightId = "l_disco",
+            DisplayName = "Audio Key",
+            Energy = 2.0f,
+            AudioReactive = new AudioReactiveBinding
+            {
+                Mode = AudioReactiveMode.RmsEnvelope,
+                MinOutput = 0f,
+                MaxOutput = 4.0f,
+                Threshold = 0.10f,
+                Enabled = true
+            }
+        };
+
+        var quietState = ModularRender.Core.Timeline.SceneLightEvaluator.EvaluateAtTime(light, 0.5f, waveform);
+        var loudState = ModularRender.Core.Timeline.SceneLightEvaluator.EvaluateAtTime(light, 1.5f, waveform);
+
+        Assert.Equal(2.0f, quietState.Energy, precision: 3);
+        Assert.True(loudState.Energy > 4.5f);
+    }
 }
