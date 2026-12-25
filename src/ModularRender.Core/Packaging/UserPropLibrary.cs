@@ -40,18 +40,12 @@ public sealed class UserPropLibrary
 {
     private const int MaxEntries = 512;
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true
-    };
-
-    private readonly string _filePath;
+    private readonly AtomicJsonStore<List<ImportedPropRecord>> _store;
     private readonly List<ImportedPropRecord> _entries = [];
 
     public UserPropLibrary(string filePath)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
-        _filePath = filePath;
+        _store = new AtomicJsonStore<List<ImportedPropRecord>>(filePath);
         Load();
     }
 
@@ -184,56 +178,30 @@ public sealed class UserPropLibrary
     private void Load()
     {
         _entries.Clear();
-        try
+        if (!_store.TryLoad(out var parsed) || parsed is null)
+            return;
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in parsed)
         {
-            if (!File.Exists(_filePath))
-                return;
+            if (string.IsNullOrWhiteSpace(entry.FilePath))
+                continue;
+            if (!seen.Add(entry.FilePath))
+                continue;
 
-            var json = File.ReadAllText(_filePath);
-            var parsed = JsonSerializer.Deserialize<List<ImportedPropRecord>>(json, JsonOptions);
-            if (parsed is null)
-                return;
-
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var entry in parsed)
+            _entries.Add(entry with
             {
-                if (string.IsNullOrWhiteSpace(entry.FilePath))
-                    continue;
-                if (!seen.Add(entry.FilePath))
-                    continue;
+                Id = string.IsNullOrWhiteSpace(entry.Id) ? $"imported_prop_{Guid.NewGuid():N}" : entry.Id,
+                DisplayName = string.IsNullOrWhiteSpace(entry.DisplayName)
+                    ? Path.GetFileNameWithoutExtension(entry.FilePath)
+                    : entry.DisplayName.Trim(),
+                Scale = float.IsFinite(entry.Scale) ? Math.Clamp(entry.Scale, 0.05f, 100.0f) : 1.0f
+            });
 
-                _entries.Add(entry with
-                {
-                    Id = string.IsNullOrWhiteSpace(entry.Id) ? $"imported_prop_{Guid.NewGuid():N}" : entry.Id,
-                    DisplayName = string.IsNullOrWhiteSpace(entry.DisplayName)
-                        ? Path.GetFileNameWithoutExtension(entry.FilePath)
-                        : entry.DisplayName.Trim(),
-                    Scale = float.IsFinite(entry.Scale) ? Math.Clamp(entry.Scale, 0.05f, 100.0f) : 1.0f
-                });
-
-                if (_entries.Count >= MaxEntries)
-                    break;
-            }
-        }
-        catch (Exception)
-        {
-            // Ignore unreadable or corrupt imported-prop store files.
+            if (_entries.Count >= MaxEntries)
+                break;
         }
     }
 
-    private void Save()
-    {
-        try
-        {
-            var dir = Path.GetDirectoryName(_filePath);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
-
-            AtomicFileWriter.WriteAllText(_filePath, JsonSerializer.Serialize(_entries, JsonOptions));
-        }
-        catch (Exception)
-        {
-            // Ignore persistence errors in read-only or headless environments.
-        }
-    }
+    private void Save() => _store.TrySave(_entries);
 }
