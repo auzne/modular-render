@@ -1,13 +1,14 @@
 # Active Context
 
 ## Current Stage
-**Phase 7 Complete (`v1.13.0`)**:
-- **v1.10.1**:
-  - **Security, Reliability, Native C++20, App Lifecycle & CI/CD Hardening**: Fixed MCP `apply_prefab` workspace sandbox bypass, `PluginCatalogManager.UninstallPlugin` path traversal & bounded/symlink-safe `.mrplugin` extraction, Marketplace cross-scheme SSRF/redirect downgrade, streaming ZIP decompression caps, `304 Not Modified` missing-cache refetch, Blender Alembic Python f-string injection, `NativeModuleRuntime` P/Invoke bounds & volatile double-checked locking, subprocess pipe deadlocks & orphaned Blender cleanup, atomic temp-file saves (`AtomicFileWriter`) + streaming ZIP/SHA-256 I/O, C++ `extern "C"` exception guards & bounded SPH grid allocation, Godot App `ThemeChanged`/CTS/`Image`/native disposal leaks, unified `SceneStageEvaluator` refactor, Linux CI `libav` cache-hit runtime libs, `cd.yml` env-scoped inputs/permissions, and `bump_version.py` + docs hygiene.
-- For all released versions (`v0.1.0`–`v1.10.0`), see [`CHANGELOG.md`](../CHANGELOG.md).
+**Phase 8 Active (`v1.13.0` + `[Unreleased]`)**:
+- **`[Unreleased]`**:
+  - **Borderless Window Startup on Wayland / Niri**: Enabled `display/window/size/borderless=true` at startup in `project.godot`.
+  - **Lazy `SequencerInspectorPanel` Decomposition**: Converted the 17 eagerly built sections from 12 partial classes into 18 independent, lazily instantiated `SequencerInspectorSectionBase` controls + 4 focused subsections (`SequencerInspectorContext`, `UI/Inspector/*InspectorSection.cs`), verified with `dotnet build` (`0` warnings/errors), `dotnet test` (`335/335`), and Godot 4.8 headless import/smoke test.
+- For all released versions (`v0.1.0`–`v1.13.0`), see [`CHANGELOG.md`](../CHANGELOG.md).
 
 ## Active Focus / Next Up
-- Ready to test interactively or cut the next patch release (`v1.10.1`) via `./tools/bump_version.py`.
+- Next Phase 8 roadmap item: **Decompose `MainWorkspace` & `CharacterStageController`** (split out `CliRunner`, `FileDialogCoordinator` using `FileDialogHelper`, `AutoSaveCoordinator`, and `PhysicsBakeCoordinator`).
 
 ## Working Notes & Non-Obvious Constraints
 - **Build & Test**: `dotnet build ModularRender.sln` builds `ModularRender.Core`, `ModularRender.Core.Tests`, `ModularRender.Mcp`, and `ModularRender.App` cleanly (0 warnings/errors). `dotnet test` enforces 100% `en.json` ↔ `pt-BR.json` localization key & format-placeholder parity (`LocalizationCatalogTests`) and bans `Loc.FormatFallback`.

@@ -2,11 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
-using ModularRender.App.Rigging;
 using ModularRender.App.Viewport;
 using ModularRender.Core.Commands;
-using ModularRender.Core.Interactions;
 using ModularRender.Core.Physics;
+using ModularRender.Core.Plugins;
 using ModularRender.Core.Timeline;
 
 namespace ModularRender.App.UI;
@@ -41,36 +40,52 @@ public readonly record struct SequencerSelection(
     SceneTransformCueTargetKind TargetKind = SceneTransformCueTargetKind.Character);
 
 /// <summary>
-/// Context-sensitive inspector inside the Timeline Sequencer dock for editing the selected
-/// <see cref="CharacterTrack"/>, <see cref="CameraShot"/> (Director Assist &amp; manual keyframes),
-/// <see cref="EnvironmentCue"/> / Lookbook preset, or <see cref="AudioTrackClip"/> via shared <see cref="CommandHistory"/>.
+/// Context-sensitive inspector inside the Timeline Sequencer dock that lazily instantiates independent
+/// <see cref="SequencerInspectorSectionBase"/> controls on demand for editing the selected
+/// <see cref="CharacterTrack"/>, <see cref="CameraShot"/>, <see cref="EnvironmentCue"/>,
+/// <see cref="AudioTrackClip"/>, world objects, cues, splines, multi-selection, and plugin properties
+/// via shared <see cref="CommandHistory"/>.
 /// </summary>
 public sealed partial class SequencerInspectorPanel : PanelContainer
 {
-    private readonly CommandHistory _history;
-    private readonly Func<(SceneVec3 Position, SceneVec3 Target, float FovDegrees)> _captureViewportCamera;
-    private readonly Func<float> _getPlayheadTime;
-
-    private SceneProject? _project;
-    private SequencerSelection _selection;
-    private IReadOnlyList<SceneObjectRef> _multiSelection = [];
-    private bool _suppressEvents;
-
+    private readonly SequencerInspectorContext _context;
     private readonly VBoxContainer _rootBox;
     private readonly Label _headerLabel;
     private readonly Label _playbackLockBanner;
     private readonly Label _emptyLabel;
+    private readonly VBoxContainer _sectionsHost;
+    private readonly VBoxContainer _pluginSectionHost;
     private readonly PlaybackLockUiHelper _playbackLock = new();
+    private readonly List<SequencerInspectorSectionBase> _instantiatedSections = [];
 
+    // Lazily instantiated section controls (0 created at startup)
+    private CharacterInspectorSection? _characterSection;
+    private CharacterLayerInspectorSection? _layerSection;
+    private CharacterStateCueInspectorSection? _charStateCueSection;
+    private CharacterExpressionCueInspectorSection? _charExprCueSection;
+    private RagdollSpanInspectorSection? _ragdollSection;
+    private CameraShotInspectorSection? _cameraSection;
+    private EnvironmentInspectorSection? _environmentSection;
+    private AudioClipInspectorSection? _audioSection;
+    private TimelineMarkerInspectorSection? _markerSection;
+    private ScenePropInspectorSection? _propSection;
+    private SceneSceneryInspectorSection? _scenerySection;
+    private SceneLightInspectorSection? _lightSection;
+    private SceneLightCueInspectorSection? _lightCueSection;
+    private SyncGroupInspectorSection? _syncSection;
+    private TransformCueInspectorSection? _transformCueSection;
+    private PathSplineInspectorSection? _pathSplineSection;
+    private MultiSelectInspectorSection? _multiSelectSection;
+    private PluginPropertiesInspectorSection? _pluginPropsSection;
+
+    private (PathSplineOwnerKind OwnerKind, string OwnerId, string PathId, int WaypointIndex)? _pendingViewportWaypoint;
 
     public SequencerInspectorPanel(
         CommandHistory history,
         Func<(SceneVec3 Position, SceneVec3 Target, float FovDegrees)> captureViewportCamera,
         Func<float> getPlayheadTime)
     {
-        _history = history ?? throw new ArgumentNullException(nameof(history));
-        _captureViewportCamera = captureViewportCamera ?? throw new ArgumentNullException(nameof(captureViewportCamera));
-        _getPlayheadTime = getPlayheadTime ?? throw new ArgumentNullException(nameof(getPlayheadTime));
+        _context = new SequencerInspectorContext(this, history, captureViewportCamera, getPlayheadTime);
 
         SizeFlagsHorizontal = SizeFlags.ExpandFill;
         SizeFlagsVertical = SizeFlags.ExpandFill;
@@ -107,24 +122,11 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         };
         root.AddChild(_emptyLabel);
 
+        _sectionsHost = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        root.AddChild(_sectionsHost);
 
-        BuildCharacterSection(root);
-        BuildCharacterStateCueSection(root);
-        BuildCharacterExpressionCueSection(root);
-        BuildRagdollSection(root);
-        BuildLayerSection(root);
-        BuildCameraSection(root);
-        BuildEnvironmentSection(root);
-        BuildAudioSection(root);
-        BuildPropSection(root);
-        BuildScenerySection(root);
-        BuildLightSections(root);
-        BuildSyncSection(root);
-        BuildTransformCueSection(root);
-        BuildPathSplineSection(root);
-        BuildMarkerSection(root);
-        BuildMultiSelectSection(root);
-        BuildPluginPropertiesSection(root);
+        _pluginSectionHost = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        root.AddChild(_pluginSectionHost);
 
         WorkspaceDockHost.ApplyResponsiveSizing(root);
     }
@@ -152,6 +154,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     public event Action<string>? AddCharacterRagdollSpanRequested;
     public event Action<SceneTransformCueTargetKind, string>? AddTransformCueRequested;
     public event Action<PathSplineOwnerKind, string>? AddPathSplineRequested;
+    public event Action<string>? AddLightCueRequested;
     public event Action<float>? JumpToTimeRequested;
     public event Action<string, string>? DetectBeatMarkersRequested;
     public event Action<string>? SelectTimelineMarkerRequested;
@@ -165,27 +168,83 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
     public event Action<string>? RemapCharacterBonesRequested;
     public event Action<string>? SaveCameraShotPresetRequested;
     public event Action<string>? SaveCharacterPosePresetRequested;
+    public event Action<IReadOnlyList<SceneObjectRef>>? MultiSelectionChangedRequested;
+    public event Action<PathSplineOwnerKind, string, string, int>? PathWaypointSelected;
+    public event Action<string, PluginPropertyTarget, string, string?>? PluginPropertyChanged;
 
     public Func<string, SecondaryMotionActorStatus?>? SecondaryMotionStatusProvider { get; set; }
     public Func<TimelineEvaluationSample?>? EvaluationSampleProvider { get; set; }
     public Func<string, CustomShaderRuntimeStatus?>? CustomShaderStatusProvider { get; set; }
     public Func<string, (LiquidCacheSequenceInfo Source, LiquidCacheSequenceInfo? Preview)?>? LiquidCacheStatusProvider { get; set; }
     public Func<string, PropDeformationRuntimeStatus?>? PropDeformationStatusProvider { get; set; }
+    public Func<string, int?>? ParticleActiveCountProvider { get; set; }
+    public Func<(string? Summary, string? Error)>? PostFxStatusProvider { get; set; }
+    public Func<PluginInspectorTargetKind, IReadOnlyList<RegisteredPluginInspectorProperty>>? PluginPropertiesProvider { get; set; }
 
-    public SequencerSelection CurrentSelection => _selection;
+    public SequencerSelection CurrentSelection => _context.Selection;
+
+    public static PluginPropertyTarget ResolvePluginPropertyTarget(SequencerSelection selection)
+    {
+        return selection.Kind switch
+        {
+            SequencerSelectionKind.CharacterTrack or
+            SequencerSelectionKind.CharacterLayer or
+            SequencerSelectionKind.CharacterStateCue or
+            SequencerSelectionKind.CharacterExpressionCue or
+            SequencerSelectionKind.CharacterRagdollSpan when !string.IsNullOrWhiteSpace(selection.TrackId)
+                => new PluginPropertyTarget(PluginInspectorTargetKind.Character, selection.TrackId!),
+
+            SequencerSelectionKind.SceneProp when !string.IsNullOrWhiteSpace(selection.ItemId)
+                => new PluginPropertyTarget(PluginInspectorTargetKind.Prop, selection.ItemId!),
+
+            SequencerSelectionKind.SceneScenery when !string.IsNullOrWhiteSpace(selection.ItemId)
+                => new PluginPropertyTarget(PluginInspectorTargetKind.Scenery, selection.ItemId!),
+
+            SequencerSelectionKind.SceneLight or SequencerSelectionKind.SceneLightCue when !string.IsNullOrWhiteSpace(selection.TrackId ?? selection.ItemId)
+                => new PluginPropertyTarget(PluginInspectorTargetKind.Light, selection.TrackId ?? selection.ItemId!),
+
+            SequencerSelectionKind.CameraShot when !string.IsNullOrWhiteSpace(selection.ItemId)
+                => new PluginPropertyTarget(PluginInspectorTargetKind.Camera, selection.ItemId!),
+
+            SequencerSelectionKind.EnvironmentDefault or SequencerSelectionKind.EnvironmentCue
+                => new PluginPropertyTarget(PluginInspectorTargetKind.Environment, selection.ItemId ?? "__environment__"),
+
+            SequencerSelectionKind.AudioTrack or SequencerSelectionKind.AudioClip when !string.IsNullOrWhiteSpace(selection.TrackId ?? selection.ItemId)
+                => new PluginPropertyTarget(PluginInspectorTargetKind.Audio, selection.TrackId ?? selection.ItemId!),
+
+            SequencerSelectionKind.TimelineMarker when !string.IsNullOrWhiteSpace(selection.ItemId)
+                => new PluginPropertyTarget(PluginInspectorTargetKind.Marker, selection.ItemId!),
+
+            _ => PluginPropertyTarget.Project
+        };
+    }
+
+    public void SelectPathWaypointFromViewport(PathSplineOwnerKind ownerKind, string ownerId, string pathId, int waypointIndex)
+    {
+        if (_pathSplineSection is not null)
+        {
+            _pathSplineSection.SetSelectedWaypointFromViewport(ownerKind, ownerId, pathId, waypointIndex);
+            if (_pathSplineSection.Visible)
+                Refresh();
+        }
+        else
+        {
+            _pendingViewportWaypoint = (ownerKind, ownerId, pathId, waypointIndex);
+        }
+    }
 
     public void RefreshForPlayheadTime()
     {
-        if (_project is null || _playbackLock.IsLocked)
+        if (_context.Project is null || _playbackLock.IsLocked)
             return;
 
-        if (_selection.Kind == SequencerSelectionKind.EnvironmentDefault)
+        if (_context.Selection.Kind == SequencerSelectionKind.EnvironmentDefault)
         {
-            RefreshPostFxKeyframesUi();
+            _environmentSection?.RefreshPostFxKeyframes();
             return;
         }
 
-        if (_selection.Kind is not (SequencerSelectionKind.CharacterTrack or SequencerSelectionKind.SceneProp or SequencerSelectionKind.SceneScenery or SequencerSelectionKind.SceneLight))
+        if (_context.Selection.Kind is not (SequencerSelectionKind.CharacterTrack or SequencerSelectionKind.SceneProp or SequencerSelectionKind.SceneScenery or SequencerSelectionKind.SceneLight))
             return;
 
         // Avoid interrupting active typing inside a SpinBox/LineEdit.
@@ -198,9 +257,9 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
 
     public void Bind(SceneProject? project, SequencerSelection selection)
     {
-        _project = project;
-        _selection = selection;
-        _multiSelection = [];
+        _context.Project = project;
+        _context.Selection = selection;
+        _context.MultiSelection = [];
         Refresh();
     }
 
@@ -209,118 +268,104 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         SequencerSelection primarySelection,
         IReadOnlyList<SceneObjectRef> selectedObjects)
     {
-        _project = project;
-        _selection = primarySelection;
-        _multiSelection = selectedObjects ?? [];
+        _context.Project = project;
+        _context.Selection = primarySelection;
+        _context.MultiSelection = selectedObjects ?? [];
         Refresh();
     }
 
     public void Refresh()
     {
-        _suppressEvents = true;
+        _context.SuppressEvents = true;
         try
         {
-            _charBox.Visible = false;
-            _charCueBox.Visible = false;
-            _charExprCueBox.Visible = false;
-            _ragdollBox.Visible = false;
-            _transformCueBox.Visible = false;
-            _pathBox.Visible = false;
-            _layerBox.Visible = false;
-            _propBox.Visible = false;
-            _sceneryBox.Visible = false;
-            _lightBox.Visible = false;
-            _lightCueBox.Visible = false;
-            _syncBox.Visible = false;
-            _camBox.Visible = false;
-            _envBox.Visible = false;
-            _audioBox.Visible = false;
-            _markerBox.Visible = false;
-            _multiSelectBox.Visible = false;
-            _pluginPropsBox.Visible = false;
+            for (var i = 0; i < _instantiatedSections.Count; i++)
+                _instantiatedSections[i].Visible = false;
+            if (_pluginPropsSection is not null)
+                _pluginPropsSection.Visible = false;
             _emptyLabel.Visible = false;
 
-            if (_project is not null && _multiSelection.Count >= 2)
+            var project = _context.Project;
+            if (project is not null && _context.MultiSelection.Count >= 2)
             {
-                RefreshMultiSelectInspector();
+                GetOrCreateSection(ref _multiSelectSection, static ctx => new MultiSelectInspectorSection(ctx)).Refresh();
                 return;
             }
 
-            if (_project is null || _selection.Kind == SequencerSelectionKind.None)
+            if (project is null || _context.Selection.Kind == SequencerSelectionKind.None)
             {
                 _headerLabel.Text = Loc.T("sequencer_inspector.header");
-                _emptyLabel.Visible = true;
+                ShowEmptyPrompt();
                 RefreshPluginPropertiesSection();
                 return;
             }
 
-            switch (_selection.Kind)
+            switch (_context.Selection.Kind)
             {
                 case SequencerSelectionKind.CharacterTrack:
-                    RefreshCharacterInspector();
+                    GetOrCreateSection(ref _characterSection, static ctx => new CharacterInspectorSection(ctx)).Refresh();
                     break;
                 case SequencerSelectionKind.CharacterLayer:
-                    RefreshLayerInspector();
+                    GetOrCreateSection(ref _layerSection, static ctx => new CharacterLayerInspectorSection(ctx)).Refresh();
                     break;
                 case SequencerSelectionKind.CharacterStateCue:
-                    RefreshCharacterStateCueInspector();
+                    GetOrCreateSection(ref _charStateCueSection, static ctx => new CharacterStateCueInspectorSection(ctx)).Refresh();
                     break;
                 case SequencerSelectionKind.CharacterExpressionCue:
-                    RefreshCharacterExpressionCueInspector();
+                    GetOrCreateSection(ref _charExprCueSection, static ctx => new CharacterExpressionCueInspectorSection(ctx)).Refresh();
                     break;
                 case SequencerSelectionKind.CharacterRagdollSpan:
-                    RefreshRagdollSpanInspector();
+                    GetOrCreateSection(ref _ragdollSection, static ctx => new RagdollSpanInspectorSection(ctx)).Refresh();
                     break;
                 case SequencerSelectionKind.TransformCue:
-                    RefreshTransformCueInspector();
+                    GetOrCreateSection(ref _transformCueSection, static ctx => new TransformCueInspectorSection(ctx)).Refresh();
                     break;
                 case SequencerSelectionKind.PathSpline:
-                    RefreshPathSplineInspector();
+                    GetOrCreatePathSplineSection().Refresh();
                     break;
                 case SequencerSelectionKind.SceneProp:
-                    RefreshPropInspector();
+                    GetOrCreateSection(ref _propSection, static ctx => new ScenePropInspectorSection(ctx)).Refresh();
                     break;
                 case SequencerSelectionKind.SceneScenery:
-                    RefreshSceneryInspector();
+                    GetOrCreateSection(ref _scenerySection, static ctx => new SceneSceneryInspectorSection(ctx)).Refresh();
                     break;
                 case SequencerSelectionKind.SceneLight:
-                    RefreshLightInspector();
+                    GetOrCreateSection(ref _lightSection, static ctx => new SceneLightInspectorSection(ctx)).Refresh();
                     break;
                 case SequencerSelectionKind.SceneLightCue:
-                    RefreshLightCueInspector();
+                    GetOrCreateSection(ref _lightCueSection, static ctx => new SceneLightCueInspectorSection(ctx)).Refresh();
                     break;
                 case SequencerSelectionKind.SyncGroup:
-                    RefreshSyncGroupInspector();
+                    GetOrCreateSection(ref _syncSection, static ctx => new SyncGroupInspectorSection(ctx)).Refresh();
                     break;
                 case SequencerSelectionKind.CameraShot:
-                    RefreshCameraShotInspector();
+                    GetOrCreateSection(ref _cameraSection, static ctx => new CameraShotInspectorSection(ctx)).Refresh();
                     break;
                 case SequencerSelectionKind.EnvironmentDefault:
                 case SequencerSelectionKind.EnvironmentCue:
-                    RefreshEnvironmentInspector();
+                    GetOrCreateSection(ref _environmentSection, static ctx => new EnvironmentInspectorSection(ctx)).Refresh();
                     break;
                 case SequencerSelectionKind.AudioTrack:
-                    if (_selection.TrackId is string audId &&
-                        _project.AudioTracks.FirstOrDefault(t => string.Equals(t.TrackId, audId, StringComparison.Ordinal)) is AudioTrack selAud)
+                    if (_context.Selection.TrackId is string audId &&
+                        project.AudioTracks.FirstOrDefault(t => string.Equals(t.TrackId, audId, StringComparison.Ordinal)) is AudioTrack selAud)
                     {
                         _headerLabel.Text = Loc.Format("sequencer_inspector.header_audio_track", selAud.Name);
-                        _emptyLabel.Text = Loc.Format("sequencer_inspector.empty_audio_track", selAud.Name, selAud.Role, selAud.Clips.Count);
-                        _emptyLabel.Visible = true;
+                        ShowEmptyPrompt(Loc.Format("sequencer_inspector.empty_audio_track", selAud.Name, selAud.Role, selAud.Clips.Count));
                     }
                     else
                     {
                         _headerLabel.Text = Loc.T("sequencer_inspector.header");
-                        _emptyLabel.Visible = true;
+                        ShowEmptyPrompt();
                     }
                     break;
                 case SequencerSelectionKind.AudioClip:
-                    RefreshAudioClipInspector();
+                    GetOrCreateSection(ref _audioSection, static ctx => new AudioClipInspectorSection(ctx)).Refresh();
                     break;
                 case SequencerSelectionKind.TimelineMarker:
-                    RefreshMarkerInspector();
+                    GetOrCreateSection(ref _markerSection, static ctx => new TimelineMarkerInspectorSection(ctx)).Refresh();
                     break;
                 default:
-                    _emptyLabel.Visible = true;
+                    ShowEmptyPrompt();
                     break;
             }
 
@@ -328,7 +373,7 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         }
         finally
         {
-            _suppressEvents = false;
+            _context.SuppressEvents = false;
             _playbackLock.ReapplyIfLocked(_rootBox);
         }
     }
@@ -338,80 +383,102 @@ public sealed partial class SequencerInspectorPanel : PanelContainer
         _playbackLock.SetLocked(_rootBox, _playbackLockBanner, locked);
     }
 
-    private void PopulateCharacterDropdown(
-        OptionButton dropdown,
-        List<string?> idStorage,
-        string includeAutoLabel,
-        string? selectedId)
+    private T GetOrCreateSection<T>(ref T? field, Func<SequencerInspectorContext, T> factory)
+        where T : SequencerInspectorSectionBase
     {
-        dropdown.Clear();
-        idStorage.Clear();
+        if (field is not null)
+            return field;
 
-        dropdown.AddItem(includeAutoLabel);
-        idStorage.Add(null);
+        field = factory(_context);
+        _sectionsHost.AddChild(field);
+        _instantiatedSections.Add(field);
+        WorkspaceDockHost.ApplyResponsiveSizing(field);
+        return field;
+    }
 
-        if (_project is null)
-            return;
-
-        var selectedIndex = 0;
-        for (var i = 0; i < _project.CharacterTracks.Count; i++)
+    private PathSplineInspectorSection GetOrCreatePathSplineSection()
+    {
+        var createdNow = _pathSplineSection is null;
+        var section = GetOrCreateSection(ref _pathSplineSection, static ctx => new PathSplineInspectorSection(ctx));
+        if (createdNow && _pendingViewportWaypoint is var (ownerKind, ownerId, pathId, wpIdx))
         {
-            var ct = _project.CharacterTracks[i];
-            dropdown.AddItem(ct.DisplayName);
-            idStorage.Add(ct.TrackId);
-            if (string.Equals(ct.TrackId, selectedId, StringComparison.Ordinal))
-                selectedIndex = i + 1;
+            _pendingViewportWaypoint = null;
+            section.SetSelectedWaypointFromViewport(ownerKind, ownerId, pathId, wpIdx);
+        }
+        return section;
+    }
+
+    private void RefreshPluginPropertiesSection()
+    {
+        if (_context.Project is null || PluginPropertiesProvider is null)
+        {
+            _pluginPropsSection?.ClearAndHide();
+            return;
         }
 
-        dropdown.Selected = selectedIndex;
+        var target = ResolvePluginPropertyTarget(_context.Selection);
+        var props = PluginPropertiesProvider(target.TargetKind);
+        if (props.Count == 0)
+        {
+            _pluginPropsSection?.ClearAndHide();
+            return;
+        }
+
+        if (_pluginPropsSection is null)
+        {
+            _pluginPropsSection = new PluginPropertiesInspectorSection(_context);
+            _pluginSectionHost.AddChild(_pluginPropsSection);
+            WorkspaceDockHost.ApplyResponsiveSizing(_pluginPropsSection);
+        }
+
+        _pluginPropsSection.RefreshWithProperties(target, props);
     }
 
-    private (HBoxContainer Row, Label Label) CreateTransformCueHintRow()
+    // Internal hooks invoked by SequencerInspectorContext
+    internal void SetHeaderText(string text) => _headerLabel.Text = text;
+
+    internal void ShowEmptyPrompt(string? text = null)
     {
-        var row = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
-        var label = new Label
-        {
-            Text = Loc.T("sequencer_inspector.keying_transform_cue"),
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            ClipText = true,
-            ThemeTypeVariation = WorkspaceThemeVariations.AccentLabel
-        };
-        var jumpZeroBtn = new Button
-        {
-            Text = Loc.T("sequencer_inspector.go_to_start"),
-            TooltipText = Loc.T("sequencer_inspector.go_to_start_tooltip")
-        };
-        jumpZeroBtn.Pressed += () => JumpToTimeRequested?.Invoke(0f);
-        row.AddChild(label);
-        row.AddChild(jumpZeroBtn);
-        return (row, label);
+        _emptyLabel.Text = text ?? Loc.T("sequencer_inspector.empty_prompt");
+        _emptyLabel.Visible = true;
     }
 
-    private static void UpdateTransformCueHintRow(HBoxContainer row, Label label, float playheadTime)
+    internal void ShowCameraDollyPathSection(string shotId, MotionPathSpline dollySpline, float effectiveDuration)
     {
-        var cueTime = TransformCueEvaluator.NormalizeCueTime(playheadTime);
-        var isCueMode = cueTime > 0f;
-        row.Visible = isCueMode;
-        if (isCueMode)
-            label.Text = Loc.Format("sequencer_inspector.keying_transform_cue_at", $"{cueTime:0.00}");
+        var pathSection = GetOrCreatePathSplineSection();
+        _sectionsHost.MoveChild(pathSection, _sectionsHost.GetChildCount() - 1);
+        pathSection.Populate(
+            PathSplineOwnerKind.CameraShot,
+            shotId,
+            dollySpline,
+            effectiveDuration,
+            isCameraDolly: true);
     }
 
-    private static HBoxContainer MakeRow(string labelText, Control editor)
-    {
-        var row = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        row.AddChild(new Label
-        {
-            Text = labelText,
-            CustomMinimumSize = new Vector2(72, 0),
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsStretchRatio = 0.85f,
-            ClipText = true,
-            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
-            TooltipText = labelText
-        });
-        editor.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        editor.SizeFlagsStretchRatio = 1.15f;
-        row.AddChild(editor);
-        return row;
-    }
+    internal void RaiseSelectionDeleted() => SelectionDeleted?.Invoke();
+    internal void RaiseAddTimelineLayerRequested(string trackId) => AddTimelineLayerRequested?.Invoke(trackId);
+    internal void RaiseAddCharacterStateCueRequested(string trackId) => AddCharacterStateCueRequested?.Invoke(trackId);
+    internal void RaiseAddCharacterExpressionCueRequested(string trackId) => AddCharacterExpressionCueRequested?.Invoke(trackId);
+    internal void RaiseAddCharacterRagdollSpanRequested(string trackId) => AddCharacterRagdollSpanRequested?.Invoke(trackId);
+    internal void RaiseAddTransformCueRequested(SceneTransformCueTargetKind kind, string targetId) => AddTransformCueRequested?.Invoke(kind, targetId);
+    internal void RaiseAddPathSplineRequested(PathSplineOwnerKind kind, string ownerId) => AddPathSplineRequested?.Invoke(kind, ownerId);
+    internal void RaiseAddLightCueRequested(string lightId) => AddLightCueRequested?.Invoke(lightId);
+    internal void RaiseJumpToTimeRequested(float timeSeconds) => JumpToTimeRequested?.Invoke(timeSeconds);
+    internal void RaiseDetectBeatMarkersRequested(string trackId, string clipId) => DetectBeatMarkersRequested?.Invoke(trackId, clipId);
+    internal void RaiseSelectTimelineMarkerRequested(string markerId) => SelectTimelineMarkerRequested?.Invoke(markerId);
+    internal void RaiseRebakeSecondaryMotionRequested(string trackId) => RebakeSecondaryMotionRequested?.Invoke(trackId);
+    internal void RaiseRebakeSoftTissueRequested(string trackId) => RebakeSoftTissueRequested?.Invoke(trackId);
+    internal void RaiseRebakeRagdollRequested(string trackId) => RebakeRagdollRequested?.Invoke(trackId);
+    internal void RaiseRebakeContactPhysicsRequested() => RebakeContactPhysicsRequested?.Invoke();
+    internal void RaiseReloadCustomShadersRequested() => ReloadCustomShadersRequested?.Invoke();
+    internal void RaiseReplaceLiquidCacheFileRequested(string propId) => ReplaceLiquidCacheFileRequested?.Invoke(propId);
+    internal void RaiseBakeAlembicLiquidPreviewRequested(string propId) => BakeAlembicLiquidPreviewRequested?.Invoke(propId);
+    internal void RaiseRemapCharacterBonesRequested(string trackId) => RemapCharacterBonesRequested?.Invoke(trackId);
+    internal void RaiseSaveCameraShotPresetRequested(string shotId) => SaveCameraShotPresetRequested?.Invoke(shotId);
+    internal void RaiseSaveCharacterPosePresetRequested(string trackId) => SaveCharacterPosePresetRequested?.Invoke(trackId);
+    internal void RaiseMultiSelectionChangedRequested(IReadOnlyList<SceneObjectRef> objects) => MultiSelectionChangedRequested?.Invoke(objects);
+    internal void RaisePathWaypointSelected(PathSplineOwnerKind ownerKind, string ownerId, string splineId, int waypointIndex) =>
+        PathWaypointSelected?.Invoke(ownerKind, ownerId, splineId, waypointIndex);
+    internal void RaisePluginPropertyChanged(string pluginId, PluginPropertyTarget target, string propertyId, string? value) =>
+        PluginPropertyChanged?.Invoke(pluginId, target, propertyId, value);
 }

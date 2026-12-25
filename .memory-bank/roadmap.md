@@ -63,7 +63,7 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 - [x] **Test SDK & Compiler Warning Hygiene**: Bump `Microsoft.NET.Test.Sdk` in `ModularRender.Core.Tests.csproj` to clear the `.NET 11` `VSTEST_ARTIFACTS_DIRECTORY` warning and optionally enable `--warnaserror` → [`v1.13.0`](../CHANGELOG.md#1130---2026-12-25).
 - [x] **Extract `AtomicJsonStore<T>`**: Consolidate the repeated load/save/cap/error-handling boilerplate across the 9 user/marketplace/plugin JSON stores → [`v1.13.0`](../CHANGELOG.md#1130---2026-12-25).
 - [x] **UI Theming & Responsiveness Cleanup**: Replaced main-thread `inFlight.Wait(...)` auto-save blocking with non-blocking continuations and consolidated ad-hoc `StyleBoxFlat` allocations onto `WorkspaceThemeManager.CreateFlatBox(...)` → [`v1.13.0`](../CHANGELOG.md#1130---2026-12-25).
-- [ ] **Decompose `SequencerInspectorPanel`**: Convert the 17 eagerly built sections into independent, lazily instantiated section controls.
+- [x] **Decompose `SequencerInspectorPanel`**: Convert the 17 eagerly built sections into independent, lazily instantiated section controls → [`Unreleased`](../CHANGELOG.md#unreleased).
 - [ ] **Decompose `MainWorkspace` & `CharacterStageController`**: Split out `CliRunner`, `FileDialogCoordinator` (using `FileDialogHelper`), `AutoSaveCoordinator`, and `PhysicsBakeCoordinator`.
 - [ ] **Extract Embedded Blender Python Scripts**: Move embedded Python string building in `BlenderCyclesBridge.cs` into embedded `.py` resources with JSON-argument passing and linting.
 - [ ] **Live Foot-Locking IK Pass**: Hook `FootLockingSolver` + `CharacterTrack.FootLocking` into `CharacterStageController` so planted feet are actively pinned in the 3D viewport and exports.
