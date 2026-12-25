@@ -1,8 +1,8 @@
 # Active Context
 
 ## Current Stage
-**Phase 8 Active (`v1.14.0` + `[Unreleased]`)**:
-- **`[Unreleased]`**:
+**Phase 8 Active (`v1.15.0`)**:
+- **v1.15.0**:
   - **Live Foot-Locking IK Pass**: Hooked `FootLockingSolver` + `CharacterTrack.FootLocking` into `PhysicsBakeCoordinator`, `CharacterStageController` (Pass 1.5), and `CompiledTrackPlayer` (`ApplyFootLockIkTargets` with foot world-orientation preservation, auto rest ankle-to-sole offset, swing floor clamping, and ragdoll bypass).
   - **Audio-Reactive Post-FX & Shader Uniforms**: Extended `AudioReactiveBinding` across Post-FX Bloom/Glow, Exposure, Camera Shot/Track FOV pulse, per-uniform `.gdshader` bindings (`ShaderUniformAudioModulator`), and automatic `u_audio_rms`/`u_audio_peak`/`u_audio_beat` globals with reusable `AudioReactiveBindingEditor` UI and `en`/`pt-BR` localization.
   - **Golden-Frame CI Visual Regression Test**: Promoted `ImageRegressionComparer` + zero-dependency `PngImageLoader` to `ModularRender.Core/Export/`, added `modular-render-mcp compare-image` CLI, added `renderer=gpu|dummy-fallback` logging in `CliRunner`, committed a `320×180` zero-pack synthetic golden scene (`generate_golden_scene.py` + `golden_frame_000001.png` rendered via Mesa `llvmpipe` OpenGL3), and wired `xvfb-run` + `LIBGL_ALWAYS_SOFTWARE=1` + `compare-image` into `.github/workflows/ci.yml` (`godot-headless-smoke`).
