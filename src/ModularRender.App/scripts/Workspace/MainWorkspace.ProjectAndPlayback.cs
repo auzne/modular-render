@@ -541,27 +541,44 @@ public partial class MainWorkspace
         if (_autoSaveManager is null)
             return;
 
+        var mgr = _autoSaveManager;
+        var adoptedId = deleteAdoptedRecovery && !string.IsNullOrWhiteSpace(_adoptedRecoverySessionId)
+            ? _adoptedRecoverySessionId
+            : null;
+        if (adoptedId is not null)
+            _adoptedRecoverySessionId = null;
+
+        void PerformCleanup()
+        {
+            if (clearCurrentSessionFiles)
+                mgr.ClearCurrentSessionSnapshots();
+            if (adoptedId is not null)
+                mgr.DeleteSessionSnapshots(adoptedId);
+        }
+
         if (_activeAutoSaveTask is { IsCompleted: false } inFlight)
         {
-            try
+            // Avoid blocking the Godot UI thread; defer snapshot cleanup until the background save completes.
+            _ = inFlight.ContinueWith(_ =>
             {
-                inFlight.Wait(TimeSpan.FromSeconds(1));
-            }
-            catch (Exception)
-            {
-                // Ignore background wait exceptions.
-            }
+                try { PerformCleanup(); }
+                catch (Exception) { /* Ignore background cleanup errors. */ }
+
+                if (adoptedId is not null)
+                {
+                    Callable.From(() =>
+                    {
+                        if (GodotObject.IsInstanceValid(this) && IsInsideTree())
+                            RefreshLauncherRecoverySessions();
+                    }).CallDeferred();
+                }
+            }, TaskScheduler.Default);
+            return;
         }
 
-        if (clearCurrentSessionFiles)
-            _autoSaveManager.ClearCurrentSessionSnapshots();
-
-        if (deleteAdoptedRecovery && !string.IsNullOrWhiteSpace(_adoptedRecoverySessionId))
-        {
-            _autoSaveManager.DeleteSessionSnapshots(_adoptedRecoverySessionId);
-            _adoptedRecoverySessionId = null;
+        PerformCleanup();
+        if (adoptedId is not null)
             RefreshLauncherRecoverySessions();
-        }
     }
 
     private void PerformCleanAutoSaveShutdown()
@@ -569,20 +586,22 @@ public partial class MainWorkspace
         if (_autoSaveManager is null)
             return;
 
+        var mgr = _autoSaveManager;
+        var adoptedId = _adoptedRecoverySessionId;
+        _adoptedRecoverySessionId = null;
+
         if (_activeAutoSaveTask is { IsCompleted: false } inFlight)
         {
-            try
+            // Keep shutdown responsive without blocking the UI thread for multi-second I/O.
+            _ = inFlight.ContinueWith(_ =>
             {
-                inFlight.Wait(TimeSpan.FromSeconds(2));
-            }
-            catch (Exception)
-            {
-                // Ignore background task errors during shutdown.
-            }
+                try { mgr.MarkCleanShutdown(adoptedId); }
+                catch (Exception) { /* Ignore shutdown cleanup errors. */ }
+            }, TaskScheduler.Default);
+            return;
         }
 
-        _autoSaveManager.MarkCleanShutdown(_adoptedRecoverySessionId);
-        _adoptedRecoverySessionId = null;
+        mgr.MarkCleanShutdown(adoptedId);
     }
 
     private void RebuildCompatibilityGraphAndRefresh()
