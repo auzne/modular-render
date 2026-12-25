@@ -129,6 +129,18 @@ public sealed class PluginHostRuntime : IDisposable
 
     public IReadOnlyList<DiscoveredPlugin> DiscoveredPlugins => _discovered;
     public IReadOnlyCollection<LoadedPluginInstance> LoadedPlugins => _loaded.Values;
+    public IReadOnlyDictionary<string, string> RuntimeErrors => _runtimeErrors;
+
+    public bool TryGetRuntimeError(string pluginId, out string? error)
+    {
+        if (string.IsNullOrWhiteSpace(pluginId))
+        {
+            error = null;
+            return false;
+        }
+
+        return _runtimeErrors.TryGetValue(pluginId.Trim().ToLowerInvariant(), out error);
+    }
 
     public event Action? PluginsChanged;
 

@@ -4,6 +4,7 @@ using System.Linq;
 using Godot;
 using ModularRender.App.UI;
 using ModularRender.App.Viewport;
+using ModularRender.Core.Commands;
 using ModularRender.Core.Export;
 using ModularRender.Core.Packaging;
 using ModularRender.Core.Settings;
@@ -13,6 +14,35 @@ namespace ModularRender.App;
 
 public partial class MainWorkspace
 {
+    private void RunAutoDirectCameras()
+    {
+        if (RejectEditWhilePlaying())
+            return;
+
+        if (_compiledTimeline is null)
+            return;
+
+        var generated = SmartStoryboardGenerator.GenerateShots(_project, _compiledTimeline);
+        if (generated.Count == 0)
+        {
+            SetStatus(Loc.T("palette.auto_direct_empty"), isError: true);
+            return;
+        }
+
+        var commands = new List<IEditCommand>();
+        if (!_project.CameraTrack.Enabled)
+            commands.Add(new SetCameraTrackEnabledCommand(_project, true));
+
+        foreach (var existing in _project.CameraTrack.Shots.ToArray())
+            commands.Add(new RemoveCameraShotCommand(_project, existing.ShotId));
+
+        foreach (var shot in generated)
+            commands.Add(new AddCameraShotCommand(_project, shot));
+
+        _commandHistory.Execute(new CompositeCommand(Loc.T("palette.auto_direct_cameras"), commands), allowMerge: false);
+        SetStatus(Loc.Format("palette.auto_direct_done", generated.Count), isError: false);
+    }
+
     private void OpenProjectDoctor()
     {
         if (_projectDoctorDialog is null)
@@ -527,6 +557,8 @@ public partial class MainWorkspace
             keywords: "import scene prefab preset mrprefab", priority: 12);
         Add("cmd.file.project_doctor", catFile, Loc.T("palette.project_doctor"), OpenProjectDoctor,
             keywords: "project doctor health check diagnostics missing packs broken paths assets", priority: 20);
+        Add("cmd.camera.auto_direct", catGraph, Loc.T("palette.auto_direct_cameras"), RunAutoDirectCameras,
+            keywords: "auto direct camera shots storyboard smart director cuts", isEnabled: !_isPlaying && _compiledTimeline is not null, priority: 20);
         Add("cmd.file.settings", catFile, Loc.T("shortcuts.action_settings"), () => _settingsOverlay?.ShowSettings(),
             keywords: "settings preferences vulkan opengl msaa theme autosave", shortcutActionId: ShortcutActionIds.OpenSettings, priority: 26);
         Add("cmd.file.shortcuts_settings", catFile, Loc.T("palette.open_shortcuts_settings"), () => _settingsOverlay?.ShowSettings(AppSettingsOverlay.ShortcutsCategoryIndex),

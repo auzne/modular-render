@@ -8,7 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **Smart Storyboard Camera Auto-Director (`SmartStoryboardGenerator`, `ModularRenderToolkit`, `McpServer`, `SmartStoryboardAndFrameRangeTests`)**: Added deterministic multi-shot camera storyboard generation from character animation boundaries, dialogue/lip-sync audio clips, and timeline beat markers, exposed as `auto_direct_cameras` in `modular-render-mcp`.
+- **Smart Storyboard Camera Auto-Director (`SmartStoryboardGenerator`, `MainWorkspace.CommandPalette`, `ModularRenderToolkit`, `McpServer`, `en.json`, `pt-BR.json`, `SmartStoryboardAndFrameRangeTests`)**: Added deterministic multi-shot camera storyboard generation from character animation boundaries, dialogue/lip-sync audio clips, and timeline beat markers, available via the Command Palette (`Auto-Direct Cameras`, undoable) and `auto_direct_cameras` in `modular-render-mcp`.
+- **Plugin Runtime Error Inspection (`PluginHostRuntime`)**: Exposed `RuntimeErrors` and `TryGetRuntimeError(...)` so plugin load/initialization failures are inspectable by diagnostics and UI tooling.
 - **Chunked Multi-Machine Render CLI (`--frame-range <start>:<end>`) (`RenderExportSettings`, `RenderExportPlanner`, `CliRenderArguments`)**: Added optional 1-based inclusive `--frame-range` slicing so heavy image-sequence renders can be split deterministically across multiple machines.
 - **Character Inspector Foot-Locking UI (`SequencerInspectorPanel.Character`, `en.json`, `pt-BR.json`)**: Exposed per-character Foot-Locking / Ground Contact controls (Enabled, Ground Height, Lift Threshold) with full `en` ↔ `pt-BR` localization.
 
