@@ -2231,6 +2231,7 @@
       "community_remove_feed_btn": "Remove",
       "manage_plugins": "Manage Plugins & Trust Settings...",
       "open_community_marketplace": "Open Community Marketplace...",
+      "project_doctor": "Run Project Doctor (Health Check)...",
       "manage_community_feeds": "Manage Community Feeds...",
       "reload_plugins": "Reload User Plugins",
       "open_plugin_window": "Open Plugin Window: {0}",
@@ -2600,6 +2601,18 @@
       "sort_recent": "Recently Updated",
       "sort_smallest": "Smallest First",
       "sort_largest": "Largest First"
+    },
+    "project_doctor": {
+      "title": "Project Doctor",
+      "subtitle": "Checks this project for missing packs, broken asset/skybox/LUT paths, and timeline compile issues.",
+      "summary_healthy": "'{0}' is healthy ({1} tracked file(s), {2}s duration).",
+      "summary_issues": "'{0}' has {1} error(s), {2} warning(s), and {3} missing file(s).",
+      "missing_packs_banner": "Missing pack(s): {0}",
+      "open_marketplace": "Open Marketplace",
+      "no_issues": "No problems found! All packs, files, and timeline nodes look healthy.",
+      "suggested_fix": "Suggested fix: {0}",
+      "rescan": "Re-Scan",
+      "copy_report": "Copy Report"
     }
   }
 }

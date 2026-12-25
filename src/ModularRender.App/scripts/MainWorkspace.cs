@@ -118,6 +118,7 @@ public partial class MainWorkspace : Control
     private PluginManagerService? _pluginManager;
     private MarketplaceCatalogClient? _marketplaceClient;
     private CommunityMarketplaceDialog? _communityMarketplaceDialog;
+    private ProjectDoctorDialog? _projectDoctorDialog;
     private CommandPaletteOverlay? _commandPalette;
     private WindowChromeController? _windowChrome;
     private PanelContainer? _topBar;

@@ -113,9 +113,9 @@ public sealed partial class WebcamMocapDialog : Window
         var subtitle = new Label
         {
             Text = Loc.T("mocap.subtitle"),
-            AutowrapMode = TextServer.AutowrapMode.WordSmart
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
-        subtitle.AddThemeColorOverride("font_color", new Color(0.78f, 0.82f, 0.88f));
         root.AddChild(subtitle);
 
         // Environment probe status banner
@@ -307,25 +307,25 @@ public sealed partial class WebcamMocapDialog : Window
 
     private void UpdateEnvironmentBanner()
     {
+        var palette = WorkspaceThemeManager.CurrentPalette;
         if (SelectedSourceMode == WebcamMocapSourceMode.PoseJsonFile)
         {
             _envStatusLabel.Text = Loc.T("mocap.env_json_ready");
-            _envStatusLabel.AddThemeColorOverride("font_color", new Color(0.55f, 0.90f, 0.65f));
+            WorkspaceThemeManager.SetLabelColor(_envStatusLabel, palette.SeveritySuccess);
             return;
         }
 
         if (_lastEnvStatus is null)
         {
             _envStatusLabel.Text = Loc.T("mocap.env_checking");
-            _envStatusLabel.AddThemeColorOverride("font_color", new Color(0.82f, 0.85f, 0.90f));
+            WorkspaceThemeManager.SetLabelColor(_envStatusLabel, palette.TextSecondary);
             return;
         }
 
         _envStatusLabel.Text = _lastEnvStatus.Message;
-        _envStatusLabel.AddThemeColorOverride("font_color",
-            _lastEnvStatus.IsReady
-                ? new Color(0.55f, 0.90f, 0.65f)
-                : new Color(0.95f, 0.72f, 0.42f));
+        WorkspaceThemeManager.SetLabelColor(
+            _envStatusLabel,
+            _lastEnvStatus.IsReady ? palette.SeveritySuccess : palette.SeverityWarning);
     }
 
     private void OpenSourceFileDialog()

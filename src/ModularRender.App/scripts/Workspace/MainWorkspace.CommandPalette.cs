@@ -13,6 +13,19 @@ namespace ModularRender.App;
 
 public partial class MainWorkspace
 {
+    private void OpenProjectDoctor()
+    {
+        if (_projectDoctorDialog is null)
+        {
+            _projectDoctorDialog = new ProjectDoctorDialog(
+                () => ProjectHealthChecker.Inspect(_project, _animationLibrary, _assetResolver, _packageController?.CurrentProjectPath),
+                openMarketplace: OpenCommunityMarketplace);
+            AddChild(_projectDoctorDialog);
+        }
+
+        _projectDoctorDialog.OpenDoctor();
+    }
+
     private void OpenCommandPalette(string? initialQuery = null)
     {
         if (_commandPalette is null)
@@ -512,6 +525,8 @@ public partial class MainWorkspace
             keywords: "save scene prefab preset mrprefab", shortcutActionId: ShortcutActionIds.SaveScenePrefab, priority: 16);
         Add("cmd.file.import_prefab", catFile, Loc.T("menu.file.import_prefab"), PromptImportScenePrefab,
             keywords: "import scene prefab preset mrprefab", priority: 12);
+        Add("cmd.file.project_doctor", catFile, Loc.T("palette.project_doctor"), OpenProjectDoctor,
+            keywords: "project doctor health check diagnostics missing packs broken paths assets", priority: 20);
         Add("cmd.file.settings", catFile, Loc.T("shortcuts.action_settings"), () => _settingsOverlay?.ShowSettings(),
             keywords: "settings preferences vulkan opengl msaa theme autosave", shortcutActionId: ShortcutActionIds.OpenSettings, priority: 26);
         Add("cmd.file.shortcuts_settings", catFile, Loc.T("palette.open_shortcuts_settings"), () => _settingsOverlay?.ShowSettings(AppSettingsOverlay.ShortcutsCategoryIndex),

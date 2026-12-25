@@ -2231,6 +2231,7 @@
       "community_remove_feed_btn": "Remover",
       "manage_plugins": "Gerenciar Plugins e Confiança...",
       "open_community_marketplace": "Abrir Marketplace da Comunidade...",
+      "project_doctor": "Executar Diagnóstico do Projeto (Project Doctor)...",
       "manage_community_feeds": "Gerenciar Feeds da Comunidade...",
       "reload_plugins": "Recarregar Plugins do Usuário",
       "open_plugin_window": "Abrir Janela de Plugin: {0}",
@@ -2600,6 +2601,18 @@
       "sort_recent": "Atualizados Recentemente",
       "sort_smallest": "Menor Primeiro",
       "sort_largest": "Maior Primeiro"
+    },
+    "project_doctor": {
+      "title": "Diagnóstico do Projeto",
+      "subtitle": "Verifica este projeto em busca de pacotes ausentes, caminhos quebrados de assets/skybox/LUT e erros de compilação da timeline.",
+      "summary_healthy": "'{0}' está saudável ({1} arquivo(s) rastreado(s), duração de {2}s).",
+      "summary_issues": "'{0}' tem {1} erro(s), {2} aviso(s) e {3} arquivo(s) ausente(s).",
+      "missing_packs_banner": "Pacote(s) ausente(s): {0}",
+      "open_marketplace": "Abrir Marketplace",
+      "no_issues": "Nenhum problema encontrado! Todos os pacotes, arquivos e nós da timeline estão saudáveis.",
+      "suggested_fix": "Correção sugerida: {0}",
+      "rescan": "Verificar Novamente",
+      "copy_report": "Copiar Relatório"
     }
   }
 }
