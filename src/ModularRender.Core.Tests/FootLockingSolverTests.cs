@@ -1,0 +1,53 @@
+using System.Collections.Generic;
+using System.Numerics;
+using ModularRender.Core.Rigging;
+using Xunit;
+
+namespace ModularRender.Core.Tests;
+
+public sealed class FootLockingSolverTests
+{
+    [Fact]
+    public void Bake_PinsSlidingFootDuringStanceAndClampsFloorPenetration()
+    {
+        // 30 frames at 30fps (1.0s): left foot is planted near y=0 with slow drift (0.08 m/s) for 0..0.5s,
+        // then lifts up and steps forward. Right foot dips slightly below floor (-0.05m).
+        var frames = new List<FootFramePose>();
+        for (var i = 0; i < 30; i++)
+        {
+            var t = i / 30f;
+            var left = i < 15
+                ? new Vector3(0.10f + (t * 0.08f), 0.01f, 0.0f)
+                : new Vector3(0.14f + ((t - 0.5f) * 1.2f), 0.25f, 0.0f);
+            var right = new Vector3(-0.10f, -0.05f, 0.0f);
+            frames.Add(new FootFramePose(t, left, right));
+        }
+
+        var baked = FootLockingSolver.Bake(frames, new FootLockingSettings
+        {
+            GroundHeight = 0f,
+            LiftHeightThreshold = 0.08f,
+            LockSpeedThreshold = 0.25f,
+            BlendSeconds = 0.10f,
+            ClampFloorPenetration = true
+        });
+
+        var early = baked.SampleAtTime(0.0f);
+        var midStance = baked.SampleAtTime(0.30f);
+        var inAir = baked.SampleAtTime(0.90f);
+
+        // Left foot stays pinned at entry X=0.10 throughout stance despite input drift.
+        Assert.Equal(1f, midStance.LeftLockWeight, precision: 3);
+        Assert.Equal(early.LeftFootTargetPos.X, midStance.LeftFootTargetPos.X, precision: 4);
+
+        // Once lifted high and moving fast, left foot releases cleanly.
+        Assert.Equal(0f, inAir.LeftLockWeight, precision: 3);
+        Assert.True(inAir.LeftFootTargetPos.Y >= 0.20f);
+
+        // Right foot penetration below floor (y=-0.05) is clamped to y >= 0.
+        Assert.True(midStance.RightFootTargetPos.Y >= 0f);
+
+        // Explicit-time determinism: backward scrubbing returns identical values.
+        Assert.Equal(midStance, baked.SampleAtTime(0.30f));
+    }
+}
