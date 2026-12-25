@@ -299,6 +299,36 @@ public sealed class ModularRenderToolkit
         };
     }
 
+    public object CheckProjectHealth(string projectPath)
+    {
+        var fullIn = Environment.ResolveWorkspacePath(projectPath);
+        var ctx = Environment.LoadPacks();
+        var project = LoadProject(fullIn, ctx);
+        var report = ProjectHealthChecker.Inspect(project, ctx.Library, ctx.AssetResolver, fullIn);
+
+        return new
+        {
+            project_id = report.ProjectId,
+            project_name = report.ProjectName,
+            is_healthy = report.IsHealthy,
+            total_duration_seconds = report.TotalDurationSeconds,
+            total_tracked_files = report.TotalTrackedFiles,
+            missing_file_count = report.MissingFileCount,
+            error_count = report.ErrorCount,
+            warning_count = report.WarningCount,
+            missing_pack_ids = report.MissingPackIds,
+            issues = report.Issues.Select(i => new
+            {
+                severity = i.Severity.ToString().ToLowerInvariant(),
+                code = i.Code,
+                category = i.Category,
+                message = i.Message,
+                target = i.TargetPathOrId,
+                suggested_fix = i.SuggestedFix
+            }).ToArray()
+        };
+    }
+
     public object AddCharacter(
         string projectPath,
         string displayName,

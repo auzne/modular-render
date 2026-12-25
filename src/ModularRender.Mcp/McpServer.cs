@@ -235,6 +235,9 @@ public sealed class McpServer
             "inspect_project" => _toolkit.InspectProject(
                 GetReqString(args, "project_path")),
 
+            "check_project_health" => _toolkit.CheckProjectHealth(
+                GetReqString(args, "project_path")),
+
             "add_character" => _toolkit.AddCharacter(
                 GetReqString(args, "project_path"),
                 GetReqString(args, "display_name"),
@@ -544,6 +547,12 @@ public sealed class McpServer
             },
             ["output_path"]),
         Tool("inspect_project", "Read and summarize an existing .mrender or .json scene (characters, graphs, shots, props, lights, markers).",
+            new Dictionary<string, object>
+            {
+                ["project_path"] = Prop("string", "Path to the .mrender or .json project.")
+            },
+            ["project_path"]),
+        Tool("check_project_health", "Run Project Doctor diagnostics on a .mrender or .json project to detect missing packs, broken asset/skybox/LUT paths, compile errors, and scene issues.",
             new Dictionary<string, object>
             {
                 ["project_path"] = Prop("string", "Path to the .mrender or .json project.")
