@@ -63,6 +63,8 @@ public static class CliRenderArguments
         int crf = 18;
         float startSeconds = 0f;
         float? endSeconds = null;
+        int? startFrameOneBased = null;
+        int? endFrameOneBased = null;
         var hasRenderFlag = false;
         var errors = new List<string>();
 
@@ -178,6 +180,25 @@ public static class CliRenderArguments
                         !float.TryParse(startStr, NumberStyles.Float, CultureInfo.InvariantCulture, out startSeconds))
                     {
                         errors.Add($"Invalid --start value '{startStr}'.");
+                    }
+
+                    break;
+
+                case "--frame-range":
+                    if (TryReadValue(out var rangeStr))
+                    {
+                        var parts = rangeStr.Split(':', StringSplitOptions.TrimEntries);
+                        if (parts.Length == 2 &&
+                            int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var sf) &&
+                            int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var ef))
+                        {
+                            startFrameOneBased = sf;
+                            endFrameOneBased = ef;
+                        }
+                        else
+                        {
+                            errors.Add($"Invalid --frame-range value '{rangeStr}' (expected <start>:<end>, e.g. 1:150).");
+                        }
                     }
 
                     break;
@@ -361,6 +382,8 @@ public static class CliRenderArguments
             FramesPerSecond = fps,
             StartTimeSeconds = startSeconds,
             EndTimeSeconds = endSeconds,
+            StartFrameOneBased = startFrameOneBased,
+            EndFrameOneBased = endFrameOneBased,
             LookbookOverride = lookbookOverride,
             VideoCodec = codec,
             Crf = crf,

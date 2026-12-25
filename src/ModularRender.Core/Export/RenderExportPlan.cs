@@ -96,6 +96,18 @@ public sealed record RenderExportSettings
     public int FramesPerSecond { get; init; } = 30;
     public float StartTimeSeconds { get; init; }
     public float? EndTimeSeconds { get; init; }
+
+    /// <summary>
+    /// Optional 1-based inclusive start frame for chunked / multi-machine rendering (e.g. <c>--frame-range 1:150</c>).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? StartFrameOneBased { get; init; }
+
+    /// <summary>
+    /// Optional 1-based inclusive end frame for chunked / multi-machine rendering (e.g. <c>--frame-range 1:150</c>).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? EndFrameOneBased { get; init; }
     public LookbookPresetId? LookbookOverride { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CameraRenderOverride? CameraOverride { get; init; }
@@ -188,6 +200,12 @@ public sealed record RenderExportSettings
             errors.Add("StartTimeSeconds must be >= 0.");
         if (EndTimeSeconds is float end && (!float.IsFinite(end) || end < StartTimeSeconds))
             errors.Add("EndTimeSeconds must be >= StartTimeSeconds when specified.");
+        if (StartFrameOneBased is int sf && sf < 1)
+            errors.Add("StartFrameOneBased must be >= 1 when specified.");
+        if (EndFrameOneBased is int ef && ef < 1)
+            errors.Add("EndFrameOneBased must be >= 1 when specified.");
+        if (StartFrameOneBased is int sf2 && EndFrameOneBased is int ef2 && ef2 < sf2)
+            errors.Add("EndFrameOneBased must be >= StartFrameOneBased.");
         if (Crf < 0 || Crf > 51)
             errors.Add("Crf must be in [0, 51].");
         if (!Enum.IsDefined(RenderEngine))
@@ -243,12 +261,18 @@ public static class RenderExportPlanner
             ? 1
             : Math.Max(1, (int)MathF.Ceiling((span * fps) - 1e-4f));
 
-        var steps = new RenderFrameStep[frameCount];
+        var steps = new List<RenderFrameStep>(frameCount);
         var stepSeconds = 1f / fps;
+        var minFrame = settings.StartFrameOneBased ?? 1;
+        var maxFrame = settings.EndFrameOneBased ?? frameCount;
         for (var i = 0; i < frameCount; i++)
         {
+            var frameOneBased = i + 1;
+            if (frameOneBased < minFrame || frameOneBased > maxFrame)
+                continue;
+
             var t = MathF.Min(end, start + (i * stepSeconds));
-            steps[i] = new RenderFrameStep(i, i + 1, t);
+            steps.Add(new RenderFrameStep(i, frameOneBased, t));
         }
 
         return steps;
