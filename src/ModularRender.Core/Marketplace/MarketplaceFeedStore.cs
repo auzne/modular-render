@@ -301,7 +301,7 @@ public sealed class MarketplaceFeedStore
             if (!string.IsNullOrEmpty(dir))
                 Directory.CreateDirectory(dir);
 
-            File.WriteAllText(_filePath, JsonSerializer.Serialize(_feeds, JsonOptions));
+            ModularRender.Core.Packaging.AtomicFileWriter.WriteAllText(_filePath, JsonSerializer.Serialize(_feeds, JsonOptions));
         }
         catch (Exception)
         {

@@ -134,17 +134,26 @@ public sealed class LibavNativeVideoEncoder : IVideoEncoder
         return ValueTask.CompletedTask;
     }
 
+    ~LibavNativeVideoEncoder()
+    {
+        ReleaseNativeHandle();
+    }
+
     public ValueTask DisposeAsync()
     {
         if (_disposed)
             return ValueTask.CompletedTask;
 
         _disposed = true;
-        if (_handle != IntPtr.Zero)
-        {
-            NativeModuleRuntime.LibavEncoderDestroy(_handle);
-            _handle = IntPtr.Zero;
-        }
+        ReleaseNativeHandle();
+        GC.SuppressFinalize(this);
         return ValueTask.CompletedTask;
+    }
+
+    private void ReleaseNativeHandle()
+    {
+        var handle = System.Threading.Interlocked.Exchange(ref _handle, IntPtr.Zero);
+        if (handle != IntPtr.Zero)
+            NativeModuleRuntime.LibavEncoderDestroy(handle);
     }
 }

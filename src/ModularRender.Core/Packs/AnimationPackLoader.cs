@@ -244,12 +244,9 @@ public static class AnimationPackLoader
         ArgumentNullException.ThrowIfNull(manifest);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputArchivePath);
 
-        var parentDir = Path.GetDirectoryName(outputArchivePath);
-        if (!string.IsNullOrEmpty(parentDir))
-            Directory.CreateDirectory(parentDir);
-
-        using var fileStream = File.Create(outputArchivePath);
-        SaveToArchive(manifest, fileStream, assetEntries);
+        ModularRender.Core.Packaging.AtomicFileWriter.WriteStream(
+            outputArchivePath,
+            fileStream => SaveToArchive(manifest, fileStream, assetEntries));
     }
 
     public static void SaveToArchive(

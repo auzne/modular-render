@@ -367,7 +367,7 @@ public sealed class UserMotionLibrary
             if (!string.IsNullOrEmpty(dir))
                 Directory.CreateDirectory(dir);
 
-            File.WriteAllText(_filePath, JsonSerializer.Serialize(_entries, JsonOptions));
+            AtomicFileWriter.WriteAllText(_filePath, JsonSerializer.Serialize(_entries, JsonOptions));
         }
         catch (Exception)
         {

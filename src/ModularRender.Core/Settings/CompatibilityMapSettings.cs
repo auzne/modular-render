@@ -131,7 +131,7 @@ public sealed class CompatibilityMapSettingsStore
             var dir = Path.GetDirectoryName(_settingsFilePath);
             if (!string.IsNullOrEmpty(dir))
                 Directory.CreateDirectory(dir);
-            File.WriteAllText(_settingsFilePath, JsonSerializer.Serialize(Current, JsonOptions));
+            ModularRender.Core.Packaging.AtomicFileWriter.WriteAllText(_settingsFilePath, JsonSerializer.Serialize(Current, JsonOptions));
         }
         catch (Exception)
         {

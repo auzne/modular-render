@@ -453,10 +453,20 @@ public sealed class FfmpegCliVideoEncoder : IVideoEncoder
             }
         };
 
-        if (!proc.Start())
-            throw new InvalidOperationException($"Failed to start FFmpeg process '{ffmpegPath}'.");
+        try
+        {
+            if (!proc.Start())
+                throw new InvalidOperationException($"Failed to start FFmpeg process '{ffmpegPath}'.");
 
-        proc.BeginErrorReadLine();
+            proc.BeginErrorReadLine();
+            _expectedFrameBytes = checked(settings.Width * settings.Height * (settings.PixelFormat == VideoPixelFormat.RgbaHalf ? 8 : 4));
+        }
+        catch
+        {
+            try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch (Exception) { }
+            proc.Dispose();
+            throw;
+        }
 
         _process = proc;
         _settings = settings;
@@ -464,7 +474,6 @@ public sealed class FfmpegCliVideoEncoder : IVideoEncoder
         ResolvedVideoCodec = string.IsNullOrWhiteSpace(settings.VideoCodec)
             ? (string.Equals(settings.ContainerFormat, "webm", StringComparison.OrdinalIgnoreCase) ? "libvpx-vp9" : "libx264")
             : settings.VideoCodec.Trim();
-        _expectedFrameBytes = settings.Width * settings.Height * (settings.PixelFormat == VideoPixelFormat.RgbaHalf ? 8 : 4);
         FramesWritten = 0;
         _finished = false;
 

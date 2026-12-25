@@ -243,7 +243,13 @@ public static class FfmpegHardwareEncoders
     public static HardwareEncoderCapabilities ProbeCapabilities(string ffmpegPath, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(ffmpegPath);
-        return ProbeCache.GetOrAdd(ffmpegPath, path => RunHardwareProbe(path, cancellationToken));
+        if (ProbeCache.TryGetValue(ffmpegPath, out var cached))
+            return cached;
+
+        var probed = RunHardwareProbe(ffmpegPath, cancellationToken);
+        if (!cancellationToken.IsCancellationRequested)
+            ProbeCache[ffmpegPath] = probed;
+        return probed;
     }
 
     public static Task<HardwareEncoderCapabilities> ProbeCapabilitiesAsync(
@@ -351,6 +357,9 @@ public static class FfmpegHardwareEncoders
             if (proc is null)
                 return result;
 
+            proc.ErrorDataReceived += (_, _) => { };
+            proc.BeginErrorReadLine();
+
             var stdout = proc.StandardOutput.ReadToEnd();
             if (!proc.WaitForExit(3000))
             {
@@ -436,6 +445,11 @@ public static class FfmpegHardwareEncoders
             using var proc = Process.Start(psi);
             if (proc is null)
                 return false;
+
+            proc.OutputDataReceived += (_, _) => { };
+            proc.ErrorDataReceived += (_, _) => { };
+            proc.BeginOutputReadLine();
+            proc.BeginErrorReadLine();
 
             if (!proc.WaitForExit(2500))
             {

@@ -116,8 +116,11 @@ public static class AssetDirectoryScanner
             return [];
 
         var results = new List<ScannedAssetFile>();
+        var visitedDirs = new HashSet<string>(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         var pendingDirs = new Stack<string>();
         pendingDirs.Push(rootFull);
+        visitedDirs.Add(rootFull);
 
         while (pendingDirs.Count > 0)
         {
@@ -172,7 +175,22 @@ public static class AssetDirectoryScanner
                 if (dirName.StartsWith('.') || SkippedDirectoryNames.Contains(dirName))
                     continue;
 
-                pendingDirs.Push(subDir);
+                try
+                {
+                    var attrs = File.GetAttributes(subDir);
+                    if ((attrs & FileAttributes.ReparsePoint) != 0)
+                        continue;
+
+                    var fullSub = Path.GetFullPath(subDir);
+                    if (!visitedDirs.Add(fullSub))
+                        continue;
+
+                    pendingDirs.Push(fullSub);
+                }
+                catch (Exception)
+                {
+                    // Skip unreadable or broken directory entries.
+                }
             }
         }
 

@@ -204,12 +204,9 @@ public static class ProjectPackager
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(assetResolver);
 
-        var parentDir = Path.GetDirectoryName(outputArchivePath);
-        if (!string.IsNullOrEmpty(parentDir))
-            Directory.CreateDirectory(parentDir);
-
-        using var fileStream = File.Create(outputArchivePath);
-        return SaveToArchive(project, fileStream, outputArchivePath, library, assetResolver, options);
+        return AtomicFileWriter.WriteStream(
+            outputArchivePath,
+            fileStream => SaveToArchive(project, fileStream, outputArchivePath, library, assetResolver, options));
     }
 
     public static ProjectSaveResult SaveToArchive(
@@ -296,9 +293,11 @@ public static class ProjectPackager
             var safeFileName = SanitizeArchiveFileName(Path.GetFileName(assetPath));
             var entryPath = $"assets/{assetKind}/{assetCounter++:000}_{safeFileName}";
             var entry = archive.CreateEntry(entryPath, CompressionLevel.Optimal);
-            using var entryStream = entry.Open();
-            var bytes = File.ReadAllBytes(assetPath);
-            entryStream.Write(bytes, 0, bytes.Length);
+            using (var entryStream = entry.Open())
+            using (var srcStream = File.OpenRead(assetPath))
+            {
+                srcStream.CopyTo(entryStream);
+            }
 
             embeddedAssets.Add(new EmbeddedAssetRecord
             {
@@ -325,9 +324,9 @@ public static class ProjectPackager
 
             var modelEntry = archive.CreateEntry(modelEntryPath, CompressionLevel.Optimal);
             using (var entryStream = modelEntry.Open())
+            using (var srcStream = File.OpenRead(fullPath))
             {
-                var bytes = File.ReadAllBytes(fullPath);
-                entryStream.Write(bytes, 0, bytes.Length);
+                srcStream.CopyTo(entryStream);
             }
 
             embeddedAssets.Add(new EmbeddedAssetRecord
@@ -362,9 +361,9 @@ public static class ProjectPackager
                 var texEntryPath = $"{folderPrefix}/{normRel}";
                 var texEntry = archive.CreateEntry(texEntryPath, CompressionLevel.Optimal);
                 using (var texStream = texEntry.Open())
+                using (var srcTexStream = File.OpenRead(resolvedTex))
                 {
-                    var texBytes = File.ReadAllBytes(resolvedTex);
-                    texStream.Write(texBytes, 0, texBytes.Length);
+                    srcTexStream.CopyTo(texStream);
                 }
 
                 embeddedAssets.Add(new EmbeddedAssetRecord
@@ -424,9 +423,9 @@ public static class ProjectPackager
                     var entryPath = $"{folderPrefix}/{frameName}";
                     var entry = archive.CreateEntry(entryPath, CompressionLevel.Optimal);
                     using (var entryStream = entry.Open())
+                    using (var srcFrameStream = File.OpenRead(frameFile))
                     {
-                        var bytes = File.ReadAllBytes(frameFile);
-                        entryStream.Write(bytes, 0, bytes.Length);
+                        srcFrameStream.CopyTo(entryStream);
                     }
 
                     var isPrimary = string.Equals(Path.GetFullPath(frameFile), Path.GetFullPath(info.PrimaryPath), StringComparison.OrdinalIgnoreCase);

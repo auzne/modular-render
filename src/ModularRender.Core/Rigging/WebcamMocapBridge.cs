@@ -125,8 +125,16 @@ public static class WebcamMocapBridge
                 if (proc is null)
                     continue;
 
+                proc.ErrorDataReceived += (_, _) => { };
+                proc.BeginErrorReadLine();
+
                 var stdout = proc.StandardOutput.ReadToEnd();
-                proc.WaitForExit(4000);
+                if (!proc.WaitForExit(4000))
+                {
+                    try { proc.Kill(entireProcessTree: true); } catch (Exception) { }
+                    continue;
+                }
+
                 if (proc.ExitCode != 0)
                     continue;
 
@@ -337,11 +345,19 @@ public static class WebcamMocapBridge
             if (proc is null)
                 return new WebcamMocapCaptureResult(false, null, null, 0, "Failed to start Python pose capture process.");
 
+            const int maxStderrChars = 65536;
+            var stderrLock = new object();
             var stderrBuffer = new StringBuilder();
             proc.ErrorDataReceived += (_, e) =>
             {
                 if (!string.IsNullOrWhiteSpace(e.Data))
-                    stderrBuffer.AppendLine(e.Data);
+                {
+                    lock (stderrLock)
+                    {
+                        if (stderrBuffer.Length < maxStderrChars)
+                            stderrBuffer.AppendLine(e.Data);
+                    }
+                }
             };
             proc.OutputDataReceived += (_, e) =>
             {
@@ -385,7 +401,9 @@ public static class WebcamMocapBridge
                 return converted;
             }
 
-            var errDetail = stderrBuffer.ToString().Trim();
+            string errDetail;
+            lock (stderrLock)
+                errDetail = stderrBuffer.ToString().Trim();
             if (string.IsNullOrWhiteSpace(errDetail))
                 errDetail = $"Pose capture exited with code {proc.ExitCode} without producing any pose frames.";
             return new WebcamMocapCaptureResult(false, null, null, 0, errDetail);

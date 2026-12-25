@@ -139,12 +139,34 @@ public static class HeadlessProcessRunner
         foreach (var arg in runner.Arguments)
             psi.ArgumentList.Add(arg);
 
+        const int maxCapturedChars = 256 * 1024;
+        var outputLock = new object();
         var stdout = new StringBuilder();
         var stderr = new StringBuilder();
 
         using var proc = new Process { StartInfo = psi };
-        proc.OutputDataReceived += (_, e) => { if (e.Data is not null) stdout.AppendLine(e.Data); };
-        proc.ErrorDataReceived += (_, e) => { if (e.Data is not null) stderr.AppendLine(e.Data); };
+        proc.OutputDataReceived += (_, e) =>
+        {
+            if (e.Data is not null)
+            {
+                lock (outputLock)
+                {
+                    if (stdout.Length < maxCapturedChars)
+                        stdout.AppendLine(e.Data);
+                }
+            }
+        };
+        proc.ErrorDataReceived += (_, e) =>
+        {
+            if (e.Data is not null)
+            {
+                lock (outputLock)
+                {
+                    if (stderr.Length < maxCapturedChars)
+                        stderr.AppendLine(e.Data);
+                }
+            }
+        };
 
         proc.Start();
         proc.BeginOutputReadLine();
@@ -157,6 +179,14 @@ public static class HeadlessProcessRunner
             try { proc.Kill(entireProcessTree: true); }
             catch (Exception) { /* Ignore kill race. */ }
 
+            string outText;
+            string errText;
+            lock (outputLock)
+            {
+                outText = stdout.ToString();
+                errText = stderr.ToString();
+            }
+
             return new HeadlessExecutionResult(
                 Succeeded: false,
                 DryRun: false,
@@ -164,13 +194,21 @@ public static class HeadlessProcessRunner
                 ExecutablePath: runner.ExecutablePath,
                 Arguments: runner.Arguments,
                 CommandLinePreview: preview,
-                StdOut: TruncateOutput(stdout.ToString()),
-                StdErr: $"Process timed out after {timeoutSeconds}s.\n{TruncateOutput(stderr.ToString())}",
+                StdOut: TruncateOutput(outText),
+                StdErr: $"Process timed out after {timeoutSeconds}s.\n{TruncateOutput(errText)}",
                 ValidationErrors: [],
                 CompileDiagnostics: compileDiagnostics);
         }
 
         proc.WaitForExit();
+        string finalOut;
+        string finalErr;
+        lock (outputLock)
+        {
+            finalOut = stdout.ToString();
+            finalErr = stderr.ToString();
+        }
+
         return new HeadlessExecutionResult(
             Succeeded: proc.ExitCode == 0,
             DryRun: false,
@@ -178,8 +216,8 @@ public static class HeadlessProcessRunner
             ExecutablePath: runner.ExecutablePath,
             Arguments: runner.Arguments,
             CommandLinePreview: preview,
-            StdOut: TruncateOutput(stdout.ToString()),
-            StdErr: TruncateOutput(stderr.ToString()),
+            StdOut: TruncateOutput(finalOut),
+            StdErr: TruncateOutput(finalErr),
             ValidationErrors: [],
             CompileDiagnostics: compileDiagnostics);
     }

@@ -328,18 +328,27 @@ public sealed class SphLiquidSolverClient : IDisposable
         return _managedFallback.CopyParticles(outXyzSpeedBuffer, maxParticles);
     }
 
+    ~SphLiquidSolverClient()
+    {
+        ReleaseNativeHandle();
+    }
+
     public void Dispose()
     {
         if (_disposed)
             return;
 
         _disposed = true;
-        if (_nativeHandle != IntPtr.Zero)
-        {
-            NativeModuleRuntime.SphDestroy(_nativeHandle);
-            _nativeHandle = IntPtr.Zero;
-        }
+        ReleaseNativeHandle();
         _managedFallback = null;
+        GC.SuppressFinalize(this);
+    }
+
+    private void ReleaseNativeHandle()
+    {
+        var handle = System.Threading.Interlocked.Exchange(ref _nativeHandle, IntPtr.Zero);
+        if (handle != IntPtr.Zero)
+            NativeModuleRuntime.SphDestroy(handle);
     }
 
     private void ThrowIfDisposed()

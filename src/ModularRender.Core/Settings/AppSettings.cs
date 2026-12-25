@@ -388,7 +388,7 @@ public sealed class AppSettingsStore
             if (!string.IsNullOrEmpty(dir))
                 Directory.CreateDirectory(dir);
 
-            File.WriteAllText(path, contents);
+            ModularRender.Core.Packaging.AtomicFileWriter.WriteAllText(path, contents);
         }
         catch (Exception)
         {

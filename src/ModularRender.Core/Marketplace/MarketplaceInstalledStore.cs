@@ -161,7 +161,7 @@ public sealed class MarketplaceInstalledStore
             if (!string.IsNullOrEmpty(dir))
                 Directory.CreateDirectory(dir);
 
-            File.WriteAllText(_filePath, JsonSerializer.Serialize(_entries, JsonOptions));
+            ModularRender.Core.Packaging.AtomicFileWriter.WriteAllText(_filePath, JsonSerializer.Serialize(_entries, JsonOptions));
         }
         catch (Exception)
         {
