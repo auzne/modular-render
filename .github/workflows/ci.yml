@@ -95,6 +95,7 @@ jobs:
         run: |
           cmake -S src/native -B src/native/build -DCMAKE_BUILD_TYPE=Release
           cmake --build src/native/build --config Release --parallel
+          ctest --test-dir src/native/build -C Release --output-on-failure
 
       - name: Restore solution
         run: dotnet restore ModularRender.sln

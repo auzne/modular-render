@@ -77,3 +77,26 @@ foreach(CFG DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
         LIBRARY_OUTPUT_DIRECTORY_${CFG} "${MR_FINAL_BIN_DIR}"
     )
 endforeach()
+
+option(MR_BUILD_NATIVE_TESTS "Build standalone C++20 CTest suite for modular_render_native" ON)
+if(MR_BUILD_NATIVE_TESTS)
+    enable_testing()
+    add_executable(mr_native_tests tests/mr_native_tests.cpp)
+    target_include_directories(mr_native_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_link_libraries(mr_native_tests PRIVATE modular_render_native)
+    if(NOT WIN32 AND NOT APPLE)
+        set_target_properties(mr_native_tests PROPERTIES
+            BUILD_RPATH "${MR_FINAL_BIN_DIR}"
+        )
+    elseif(APPLE)
+        set_target_properties(mr_native_tests PROPERTIES
+            BUILD_RPATH "${MR_FINAL_BIN_DIR}"
+        )
+    endif()
+    add_test(NAME mr_native_tests COMMAND mr_native_tests)
+    if(WIN32)
+        set_tests_properties(mr_native_tests PROPERTIES
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${MR_FINAL_BIN_DIR}"
+        )
+    endif()
+endif()
