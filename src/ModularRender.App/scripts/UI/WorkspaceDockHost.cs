@@ -1636,7 +1636,7 @@ public sealed partial class WorkspaceDockHost : Control
 
             if (_hovered)
             {
-                var pillStyle = WorkspaceTheme.CreateFlatBox(palette.HoverPill, Colors.Transparent, borderWidth: 0, cornerRadius: 4, padH: 0, padV: 0);
+                var pillStyle = WorkspaceThemeManager.CreateFlatBox(palette.HoverPill, Colors.Transparent, borderWidth: 0, cornerRadius: 4, padH: 0, padV: 0);
                 DrawStyleBox(pillStyle, new Rect2(new Vector2(1f, 2f), new Vector2(MathF.Max(0f, Size.X - 2f), MathF.Max(0f, Size.Y - 4f))));
             }
 
@@ -1770,7 +1770,7 @@ public sealed partial class WorkspaceDockHost : Control
             if (bg.A > 0.001f)
             {
                 var pillRect = new Rect2(new Vector2(2f, 2f), new Vector2(MathF.Max(0f, Size.X - 4f), MathF.Max(0f, Size.Y - 4f)));
-                var pillStyle = WorkspaceTheme.CreateFlatBox(bg, Colors.Transparent, borderWidth: 0, cornerRadius: 5, padH: 0, padV: 0);
+                var pillStyle = WorkspaceThemeManager.CreateFlatBox(bg, Colors.Transparent, borderWidth: 0, cornerRadius: 5, padH: 0, padV: 0);
                 DrawStyleBox(pillStyle, pillRect);
             }
 

@@ -532,7 +532,7 @@ public sealed partial class CompatibilityMapPanel : PanelContainer
         };
         panel.AddThemeStyleboxOverride(
             "panel",
-            WorkspaceTheme.CreateFlatBox(palette.SurfaceElevated, palette.BorderAccent, borderWidth: 2, cornerRadius: 4, padH: 8, padV: 4));
+            WorkspaceThemeManager.CreateFlatBox(palette.SurfaceElevated, palette.BorderAccent, borderWidth: 2, cornerRadius: 4, padH: 8, padV: 4));
         panel.AddChild(new Label
         {
             Text = $"[{anim.GroupId}] {anim.EffectiveDisplayName}",

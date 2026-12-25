@@ -2056,7 +2056,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
         };
         card.AddThemeStyleboxOverride(
             "panel",
-            WorkspaceTheme.CreateFlatBox(palette.SurfacePanel, palette.BorderSubtle, borderWidth: 1, cornerRadius: 4, padH: 7, padV: 5));
+            WorkspaceThemeManager.CreateFlatBox(palette.SurfacePanel, palette.BorderSubtle, borderWidth: 1, cornerRadius: 4, padH: 7, padV: 5));
         return card;
     }
 
@@ -2119,7 +2119,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             var palette = WorkspaceThemeManager.CurrentPalette;
             AddThemeStyleboxOverride(
                 "panel",
-                WorkspaceTheme.CreateFlatBox(palette.SurfacePanel, palette.BorderSubtle, borderWidth: 1, cornerRadius: 4, padH: 7, padV: 5));
+                WorkspaceThemeManager.CreateFlatBox(palette.SurfacePanel, palette.BorderSubtle, borderWidth: 1, cornerRadius: 4, padH: 7, padV: 5));
         }
 
         public Action? RightClickAction { get; set; }
@@ -2147,7 +2147,7 @@ public sealed partial class AssetBrowserPanel : PanelContainer
             var preview = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
             preview.AddThemeStyleboxOverride(
                 "panel",
-                WorkspaceTheme.CreateFlatBox(palette.SurfaceElevated, palette.BorderAccent, borderWidth: 2, cornerRadius: 4, padH: 8, padV: 4));
+                WorkspaceThemeManager.CreateFlatBox(palette.SurfaceElevated, palette.BorderAccent, borderWidth: 2, cornerRadius: 4, padH: 8, padV: 4));
             preview.AddChild(new Label
             {
                 Text = $"[{_animation.GroupId}] {_animation.EffectiveDisplayName}",

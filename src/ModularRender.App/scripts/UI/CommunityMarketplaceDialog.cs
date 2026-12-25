@@ -1184,7 +1184,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
             {
                 card.AddThemeStyleboxOverride(
                     "panel",
-                    WorkspaceTheme.CreateFlatBox(palette.SelectionFill, palette.SelectionBorder, borderWidth: 1, cornerRadius: 6, padH: 0, padV: 0));
+                    WorkspaceThemeManager.CreateFlatBox(palette.SelectionFill, palette.SelectionBorder, borderWidth: 1, cornerRadius: 6, padH: 0, padV: 0));
             }
             else
             {

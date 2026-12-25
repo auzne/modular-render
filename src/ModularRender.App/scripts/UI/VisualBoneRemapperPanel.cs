@@ -416,7 +416,7 @@ public sealed partial class VisualBoneRemapperPanel : VBoxContainer
             };
             if (isSelected)
             {
-                var style = WorkspaceTheme.CreateFlatBox(
+                var style = WorkspaceThemeManager.CreateFlatBox(
                     new Color(palette.AccentPrimary.R, palette.AccentPrimary.G, palette.AccentPrimary.B, 0.16f),
                     palette.AccentPrimary,
                     borderWidth: 1,
