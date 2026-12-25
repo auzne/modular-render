@@ -11,7 +11,7 @@ namespace ModularRender.App.Viewport;
 /// color grading (trilinear horizontal-slice texture sampling) and smooth cinema vignette across
 /// both the live 3D viewport and offscreen deterministic export viewports.
 /// </summary>
-public sealed class PostFxViewportController
+public sealed class PostFxViewportController : IDisposable
 {
     private const string PostFxShaderCode = """
         shader_type canvas_item;
@@ -267,5 +267,21 @@ public sealed class PostFxViewportController
         using var image = Image.CreateFromData(width, height, useMipmaps: false, Image.Format.Rgba8, rgba);
         var tex = ImageTexture.CreateFromImage(image);
         return new CachedLutEntry(tex, cubeSize, doc.DomainMin, doc.DomainMax, doc.FormatSummary);
+    }
+
+    public void Dispose()
+    {
+        if (GodotObject.IsInstanceValid(_rect))
+            _rect.Material = null;
+
+        foreach (var entry in _builtInCache.Values)
+            entry.Texture.Dispose();
+        _builtInCache.Clear();
+
+        _cachedFileEntry?.Texture.Dispose();
+        _cachedFileEntry = null;
+
+        _material.Shader = null;
+        _material.Dispose();
     }
 }

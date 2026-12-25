@@ -27,7 +27,7 @@ public sealed record CustomShaderRuntimeStatus(
 /// and Scene Environment (<see cref="CustomShaderPassMode.PostProcessScreen"/> stacked full-screen <c>CanvasLayer</c>),
 /// injecting deterministic timeline <c>u_time</c> every frame for scrub- and export-exact visuals.
 /// </summary>
-public sealed class CustomShaderStageController
+public sealed class CustomShaderStageController : IDisposable
 {
     public const string CustomShaderMetaKey = "modular_render_custom_shader";
 
@@ -697,4 +697,26 @@ public sealed class CustomShaderStageController
     private sealed record AppliedNextPassLink(
         Material HostMaterial,
         Material? OriginalNextPass);
+
+    public void Dispose()
+    {
+        RestoreAll3DMaterials();
+        ClearPostProcessNodes();
+
+        foreach (var entry in _compiledById.Values)
+        {
+            if (entry.Material is not null)
+            {
+                entry.Material.Shader = null;
+                entry.Material.Dispose();
+            }
+            entry.Shader?.Dispose();
+        }
+        _compiledById.Clear();
+        _statusById.Clear();
+
+        foreach (var (_, tex) in _textureCache.Values)
+            tex.Dispose();
+        _textureCache.Clear();
+    }
 }

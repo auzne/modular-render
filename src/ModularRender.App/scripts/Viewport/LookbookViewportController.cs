@@ -13,8 +13,9 @@ namespace ModularRender.App.Viewport;
 /// live at runtime inside the Godot 4 3D viewport, switching seamlessly between Lightweight/Stylized
 /// (Toon cel + inverted-hull ink outlines, Clay Mannequin) and Real-Time PBR modes with zero allocations per frame.
 /// </summary>
-public sealed class LookbookViewportController
+public sealed class LookbookViewportController : IDisposable
 {
+    private readonly WorldEnvironment _worldEnvironment;
     private readonly Camera3D _camera;
     private readonly DirectionalLight3D _keyLight;
     private readonly DirectionalLight3D _fillLight;
@@ -42,7 +43,7 @@ public sealed class LookbookViewportController
         MeshInstance3D referenceFloor)
     {
         ArgumentNullException.ThrowIfNull(sceneViewport);
-        ArgumentNullException.ThrowIfNull(worldEnvironment);
+        _worldEnvironment = worldEnvironment ?? throw new ArgumentNullException(nameof(worldEnvironment));
         _camera = camera ?? throw new ArgumentNullException(nameof(camera));
         _keyLight = keyLight ?? throw new ArgumentNullException(nameof(keyLight));
         ArgumentNullException.ThrowIfNull(referenceFloor);
@@ -430,4 +431,33 @@ public sealed class LookbookViewportController
     private sealed record ActorMaterialRig(
         StandardMaterial3D BodyMaterial,
         StandardMaterial3D OutlineMaterial);
+
+    public void Dispose()
+    {
+        if (GodotObject.IsInstanceValid(_worldEnvironment))
+            _worldEnvironment.Environment = null;
+        if (GodotObject.IsInstanceValid(_camera))
+            _camera.Attributes = null;
+
+        _environment.Sky = null;
+        _sky.SkyMaterial = null;
+        _panoramaSkyMaterial.Panorama = null;
+
+        _cachedSkyboxTexture?.Dispose();
+        _cachedSkyboxTexture = null;
+
+        foreach (var rig in _actorMaterials.Values)
+        {
+            rig.BodyMaterial.Dispose();
+            rig.OutlineMaterial.Dispose();
+        }
+        _actorMaterials.Clear();
+
+        _cameraAttributes.Dispose();
+        _floorMaterial.Dispose();
+        _panoramaSkyMaterial.Dispose();
+        _skyMaterial.Dispose();
+        _sky.Dispose();
+        _environment.Dispose();
+    }
 }

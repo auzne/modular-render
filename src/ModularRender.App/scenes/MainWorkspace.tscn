@@ -2,21 +2,6 @@
 
 [ext_resource type="Script" uid="uid://cb7b3bp6g7mpa" path="res://scripts/MainWorkspace.cs" id="1_main"]
 
-[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_1"]
-sky_top_color = Color(0.24, 0.36, 0.56, 1)
-sky_horizon_color = Color(0.62, 0.68, 0.76, 1)
-ground_bottom_color = Color(0.14, 0.15, 0.17, 1)
-ground_horizon_color = Color(0.35, 0.37, 0.4, 1)
-
-[sub_resource type="Sky" id="Sky_1"]
-sky_material = SubResource("ProceduralSkyMaterial_1")
-
-[sub_resource type="Environment" id="Environment_1"]
-background_mode = 2
-sky = SubResource("Sky_1")
-ambient_light_source = 3
-tonemap_mode = 2
-
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_Floor"]
 albedo_color = Color(0.22, 0.24, 0.27, 1)
 roughness = 0.85
@@ -76,7 +61,6 @@ size = Vector2i(1314, 838)
 render_target_update_mode = 4
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport" unique_id=1518346464]
-environment = SubResource("Environment_1")
 
 [node name="Camera3D" type="Camera3D" parent="RootVBox/MainVSplit/TopHSplit/ViewportPanel/ViewportContainer/SceneViewport" unique_id=1744389011]
 transform = Transform3D(1, 0, 0, 0, 0.939693, 0.34202, 0, -0.34202, 0.939693, 0, 2, 5)

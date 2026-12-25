@@ -254,6 +254,9 @@ public partial class MainWorkspace : Control
         WorkspaceThemeManager.ThemeChanged -= OnWorkspaceThemeChanged;
         _pluginManager?.Dispose();
         _marketplaceClient?.Dispose();
+        _customShaderStage?.Dispose();
+        _postFxController?.Dispose();
+        _lookbookController?.Dispose();
         _propStage?.Dispose();
     }
 
