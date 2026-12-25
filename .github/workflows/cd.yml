@@ -480,6 +480,24 @@ jobs:
           https://github.com/${{ github.repository }}/wiki/ai-toolkit-and-mcp
           "@ | Out-File -FilePath (Join-Path $stageDir "DOCUMENTATION.txt") -Encoding utf8
 
+          # Smoke-test exported Windows binary (clean zero-pack boot + native GDExtension check) and bundled MCP CLI
+          $releaseExe = Join-Path $stageDir "modular-render.exe"
+          $releaseBoot = & $releaseExe --headless --quit 2>&1 | Out-String
+          Write-Host $releaseBoot
+          if ($LASTEXITCODE -ne 0) { throw "Exported modular-render.exe exited with code $LASTEXITCODE" }
+          if ($releaseBoot -notmatch "Modular Render (v\d+\.\d+\.\d+ )?initialized") {
+            throw "Windows smoke test missing Modular Render initialization banner."
+          }
+          if ($releaseBoot -notmatch "Native C\+\+ GDExtension ready" -or $releaseBoot -notmatch "ClassDB=True") {
+            throw "Windows smoke test missing native C++ GDExtension readiness check."
+          }
+          $mcpExe = Join-Path $mcpDest "modular-render-mcp.exe"
+          $mcpOut = & $mcpExe --no-user-packs inspect-packs 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "Bundled modular-render-mcp.exe exited with code $LASTEXITCODE" }
+          if ($mcpOut -notmatch '"packs"') {
+            throw "Bundled modular-render-mcp.exe output missing expected 'packs' payload."
+          }
+
           $artifactsDir = Join-Path $env:GITHUB_WORKSPACE "dist\artifacts"
           New-Item -ItemType Directory -Force -Path $artifactsDir | Out-Null
           Compress-Archive -Path $stageDir -DestinationPath (Join-Path $artifactsDir "modular-render-$tag-windows-x86_64.zip") -Force

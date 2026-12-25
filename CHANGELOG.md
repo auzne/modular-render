@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Build & CI Polish (`.github/workflows/cd.yml`, `.github/workflows/ci.yml`, `ModularRender.Core.Tests.csproj`)**:
+  - Added post-export Windows CD smoke checks for `modular-render.exe` (zero-pack boot + native GDExtension check) and bundled `mcp\modular-render-mcp.exe` matching the Linux CD job.
+  - Bumped `Microsoft.NET.Test.Sdk` from `17.13.0` to `18.13.0` to align with `.NET 11` and clear the `VSTEST_ARTIFACTS_DIRECTORY` warning.
+  - Enabled `--warnaserror -p:WarningsNotAsErrors=NU1900` in CI `Build solution (Release)`.
+
 ## [1.12.0] - 2026-12-25
 
 ### Added

@@ -101,7 +101,7 @@ jobs:
         run: dotnet restore ModularRender.sln
 
       - name: Build solution (Release)
-        run: dotnet build ModularRender.sln --no-restore --configuration Release
+        run: dotnet build ModularRender.sln --no-restore --configuration Release --warnaserror -p:WarningsNotAsErrors=NU1900
 
       - name: Run unit tests
         run: dotnet test src/ModularRender.Core.Tests/ModularRender.Core.Tests.csproj --no-build --configuration Release --verbosity normal

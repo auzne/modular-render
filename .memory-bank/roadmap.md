@@ -75,5 +75,5 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 - [ ] **UI Theming & Responsiveness Cleanup**: Replace remaining hardcoded `AddThemeFontSizeOverride` calls, ad-hoc `StyleBoxFlat` allocations, and `inFlight.Wait(...)` main-thread blocking calls during reset/close.
 
 ### Build & CI Polish
-- [ ] **Windows CD Smoke Test**: Add a post-export smoke check for `modular-render.exe` and `modular-render-mcp.exe` in `.github/workflows/cd.yml` (matching Linux).
-- [ ] **Test SDK & Compiler Warning Hygiene**: Bump `Microsoft.NET.Test.Sdk` in `ModularRender.Core.Tests.csproj` to clear the `.NET 11` `VSTEST_ARTIFACTS_DIRECTORY` warning and optionally enable `--warnaserror`.
+- [x] **Windows CD Smoke Test**: Add a post-export smoke check for `modular-render.exe` and `modular-render-mcp.exe` in `.github/workflows/cd.yml` (matching Linux) → [`[Unreleased]`](../CHANGELOG.md#unreleased).
+- [x] **Test SDK & Compiler Warning Hygiene**: Bump `Microsoft.NET.Test.Sdk` in `ModularRender.Core.Tests.csproj` to clear the `.NET 11` `VSTEST_ARTIFACTS_DIRECTORY` warning and optionally enable `--warnaserror` → [`[Unreleased]`](../CHANGELOG.md#unreleased).
