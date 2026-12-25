@@ -60,3 +60,20 @@ Completed phases and steps link to their implementation details in [`CHANGELOG.m
 ## Backlog / Future Ideas
 - [x] **Community Pack Marketplace / Repository**: Multi-feed pack/model/scene/animation discovery, 11 asset categories, dependency resolution, NSFW opt-in controls, SemVer versioning, SHA-256 verification, and autonomous `modular-render-community` repository workflows → [`v1.9.0`](../CHANGELOG.md#190---2026-12-22)–[`v1.10.0`](../CHANGELOG.md#1100---2026-12-24).
 - **Additional Community Translations**: Non-English JSON locale catalogs (`Resources/Locales/*.json` or external `locales/`).
+
+### Feature Integrations
+- [ ] **Live Foot-Locking IK Pass**: Hook `FootLockingSolver` + `CharacterTrack.FootLocking` into `CharacterStageController` so planted feet are actively pinned in the 3D viewport and exports.
+- [ ] **Audio-Reactive Post-FX & Shader Uniforms**: Extend `AudioReactiveBinding` beyond lights to modulate bloom/glow, exposure, camera FOV pulse, and custom `.gdshader` uniforms.
+- [ ] **Golden-Frame CI Visual Regression Test**: Wire `ImageRegressionComparer` into the Linux `godot-headless-smoke` job to render a tiny synthetic scene (`320×180`) and fail on visual/shader drift.
+- [ ] **Project Doctor Quick-Fixes**: Add one-click "Relink File..." and "Install Missing Pack" actions per issue card inside `ProjectDoctorDialog`.
+
+### Architectural Refactors
+- [ ] **Decompose `SequencerInspectorPanel`**: Convert the 17 eagerly built sections into independent, lazily instantiated section controls.
+- [ ] **Decompose `MainWorkspace` & `CharacterStageController`**: Split out `CliRunner`, `FileDialogCoordinator` (using `FileDialogHelper`), `AutoSaveCoordinator`, and `PhysicsBakeCoordinator`.
+- [ ] **Extract `AtomicJsonStore<T>`**: Consolidate the repeated load/save/cap/error-handling boilerplate across the 9 user/marketplace/plugin JSON stores.
+- [ ] **Extract Embedded Blender Python Scripts**: Move embedded Python string building in `BlenderCyclesBridge.cs` into embedded `.py` resources with JSON-argument passing and linting.
+- [ ] **UI Theming & Responsiveness Cleanup**: Replace remaining hardcoded `AddThemeFontSizeOverride` calls, ad-hoc `StyleBoxFlat` allocations, and `inFlight.Wait(...)` main-thread blocking calls during reset/close.
+
+### Build & CI Polish
+- [ ] **Windows CD Smoke Test**: Add a post-export smoke check for `modular-render.exe` and `modular-render-mcp.exe` in `.github/workflows/cd.yml` (matching Linux).
+- [ ] **Test SDK & Compiler Warning Hygiene**: Bump `Microsoft.NET.Test.Sdk` in `ModularRender.Core.Tests.csproj` to clear the `.NET 11` `VSTEST_ARTIFACTS_DIRECTORY` warning and optionally enable `--warnaserror`.
