@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Text.Json;
+using ModularRender.Core.Packaging;
 
 namespace ModularRender.Core.Marketplace;
 
@@ -13,18 +13,12 @@ public sealed class MarketplaceInstalledStore
 {
     private const int MaxEntries = 1024;
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true
-    };
-
-    private readonly string _filePath;
+    private readonly AtomicJsonStore<List<InstalledMarketplaceItemRecord>> _store;
     private readonly List<InstalledMarketplaceItemRecord> _entries = [];
 
     public MarketplaceInstalledStore(string filePath)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
-        _filePath = filePath;
+        _store = new AtomicJsonStore<List<InstalledMarketplaceItemRecord>>(filePath);
         Load();
     }
 
@@ -123,49 +117,23 @@ public sealed class MarketplaceInstalledStore
     private void Load()
     {
         _entries.Clear();
-        try
+        if (!_store.TryLoad(out var parsed) || parsed is null)
+            return;
+
+        foreach (var entry in parsed)
         {
-            if (!File.Exists(_filePath))
-                return;
-
-            var json = File.ReadAllText(_filePath);
-            var parsed = JsonSerializer.Deserialize<List<InstalledMarketplaceItemRecord>>(json, JsonOptions);
-            if (parsed is null)
-                return;
-
-            foreach (var entry in parsed)
+            if (string.IsNullOrWhiteSpace(entry.Id) ||
+                string.IsNullOrWhiteSpace(entry.FeedId) ||
+                string.IsNullOrWhiteSpace(entry.LocalPath))
             {
-                if (string.IsNullOrWhiteSpace(entry.Id) ||
-                    string.IsNullOrWhiteSpace(entry.FeedId) ||
-                    string.IsNullOrWhiteSpace(entry.LocalPath))
-                {
-                    continue;
-                }
-
-                _entries.Add(entry);
-                if (_entries.Count >= MaxEntries)
-                    break;
+                continue;
             }
-        }
-        catch (Exception)
-        {
-            // Ignore corrupt store files.
+
+            _entries.Add(entry);
+            if (_entries.Count >= MaxEntries)
+                break;
         }
     }
 
-    private void Save()
-    {
-        try
-        {
-            var dir = Path.GetDirectoryName(_filePath);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
-
-            ModularRender.Core.Packaging.AtomicFileWriter.WriteAllText(_filePath, JsonSerializer.Serialize(_entries, JsonOptions));
-        }
-        catch (Exception)
-        {
-            // Ignore persistence errors in read-only environments.
-        }
-    }
+    private void Save() => _store.TrySave(_entries);
 }
