@@ -244,7 +244,7 @@ jobs:
             --display-driver x11 --rendering-driver opengl3 --rendering-method gl_compatibility \
             --audio-driver Dummy --resolution 320x180 --path src/ModularRender.App -- \
             --render /tmp/ci_golden/golden_scene.mrender --out /tmp/ci_golden/frame.png \
-            --fps 10 --width 320 --height 180 --start 0.0 --end 0.1 --format png 2>&1)"
+            --fps 10 --width 320 --height 180 --start 0.0 --end 0.1 --format png --no-vsync 2>&1)"
           echo "$GOLDEN_OUTPUT"
           echo "$GOLDEN_OUTPUT" | grep -q "CLI render complete:"
           echo "$GOLDEN_OUTPUT" | grep -q "renderer=gpu"

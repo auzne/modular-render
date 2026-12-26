@@ -172,6 +172,7 @@ public partial class MainWorkspace : Control
     private string _appVersion = "1.15.1";
     private bool _isHeadless;
     private bool _isCliBatchMode;
+    private bool _disableVSync;
     private AutoSaveCoordinator? _autoSaveCoordinator;
     private string _cleanProjectJson = string.Empty;
     private bool _isProjectDirty;
@@ -225,6 +226,7 @@ public partial class MainWorkspace : Control
         var cliCommands = CliStartupCommands.Parse(cliArgs);
         var isCliBatchMode = cliCommands.IsBatchMode;
         _isCliBatchMode = isCliBatchMode;
+        _disableVSync = cliCommands.DisableVSync;
 
         if (!_isHeadless && !isCliBatchMode)
             GetTree().AutoAcceptQuit = false;

@@ -18,17 +18,32 @@ namespace ModularRender.App;
 public readonly record struct CliStartupCommands(
     CliRenderParseResult Render,
     CliBatchRenderParseResult BatchRender,
-    CliExport3DParseResult Export3D)
+    CliExport3DParseResult Export3D,
+    bool DisableVSync = false)
 {
     public bool IsBatchMode =>
         Render.IsRenderCommand ||
         BatchRender.IsBatchRenderCommand ||
         Export3D.IsExport3DCommand;
 
-    public static CliStartupCommands Parse(string[] cliArgs) => new(
-        CliRenderArguments.Parse(cliArgs),
-        CliBatchRenderArguments.Parse(cliArgs),
-        CliExport3DArguments.Parse(cliArgs));
+    public static CliStartupCommands Parse(string[] cliArgs)
+    {
+        var disableVSync = false;
+        for (var i = 0; i < cliArgs.Length; i++)
+        {
+            if (string.Equals(cliArgs[i], "--no-vsync", StringComparison.OrdinalIgnoreCase))
+            {
+                disableVSync = true;
+                break;
+            }
+        }
+
+        return new(
+            CliRenderArguments.Parse(cliArgs),
+            CliBatchRenderArguments.Parse(cliArgs),
+            CliExport3DArguments.Parse(cliArgs),
+            disableVSync);
+    }
 }
 
 /// <summary>
@@ -82,18 +97,18 @@ public sealed class CliRunner
 
         if (commands.Render.IsRenderCommand)
         {
-            RunRenderAndQuit(commands.Render);
+            RunRenderAndQuit(commands.Render, commands.DisableVSync);
             return true;
         }
 
         return false;
     }
 
-    private async void RunRenderAndQuit(CliRenderParseResult parsed)
+    private async void RunRenderAndQuit(CliRenderParseResult parsed, bool disableVSync)
     {
         try
         {
-            await RunRenderAndQuitCoreAsync(parsed);
+            await RunRenderAndQuitCoreAsync(parsed, disableVSync);
         }
         catch (Exception ex)
         {
@@ -102,7 +117,7 @@ public sealed class CliRunner
         }
     }
 
-    private async Task RunRenderAndQuitCoreAsync(CliRenderParseResult parsed)
+    private async Task RunRenderAndQuitCoreAsync(CliRenderParseResult parsed, bool disableVSync)
     {
         await _hostNode.ToSignal(_hostNode.GetTree(), SceneTree.SignalName.ProcessFrame);
 
@@ -202,7 +217,8 @@ public sealed class CliRunner
         else
         {
             var priorUncap = sceneRenderer.UncapFpsDuringExport;
-            sceneRenderer.UncapFpsDuringExport = false;
+            if (disableVSync)
+                sceneRenderer.UncapFpsDuringExport = false;
             try
             {
                 result = await sceneRenderer.RenderAsync(
