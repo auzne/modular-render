@@ -43,6 +43,7 @@ public sealed partial class ProjectDoctorDialog : Window
         Visible = false;
 
         CloseRequested += Hide;
+        DialogEscapeHelper.Attach(this);
 
         var margin = new MarginContainer();
         margin.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);

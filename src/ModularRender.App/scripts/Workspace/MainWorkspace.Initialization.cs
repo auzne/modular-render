@@ -430,6 +430,7 @@ public partial class MainWorkspace
             _pendingActionAfterSavePrompt = null;
             _awaitingSaveBeforePendingAction = false;
         };
+        DialogEscapeHelper.Attach(_unsavedDialog);
         AddChild(_unsavedDialog);
 
         // 5. Setup Graph Controller, Compatibility Map Spawner, Node Inspector, Timeline, Diagnostics, and Notifications

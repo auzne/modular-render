@@ -107,7 +107,6 @@ public sealed partial class PackCreatorDialog : Window
     private readonly List<DraftAnimation> _draftAnims = [];
     private int _selectedAnimIndex = -1;
     private bool _suppressUiEvents;
-    private FileDialog? _activeFileDialog;
     private readonly bool _isHeadless;
 
     public PackCreatorDialog(
@@ -129,6 +128,7 @@ public sealed partial class PackCreatorDialog : Window
         Transient = true;
         Exclusive = true;
         CloseRequested += Hide;
+        DialogEscapeHelper.Attach(this);
 
         var bg = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         bg.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
@@ -1602,43 +1602,14 @@ public sealed partial class PackCreatorDialog : Window
         string? suggestedFileName,
         Action<string> onSelected)
     {
-        if (_activeFileDialog is not null)
-        {
-            _activeFileDialog.QueueFree();
-            _activeFileDialog = null;
-        }
-
-        var dialog = new FileDialog
-        {
-            Title = title,
-            FileMode = mode,
-            Access = FileDialog.AccessEnum.Filesystem,
-            Filters = filters,
-            UseNativeDialog = !_isHeadless,
-            Exclusive = true,
-            Transient = true,
-            Size = new Vector2I(740, 460)
-        };
-        if (!string.IsNullOrWhiteSpace(suggestedFileName))
-            dialog.CurrentFile = suggestedFileName;
-
-        dialog.FileSelected += path =>
-        {
-            dialog.QueueFree();
-            if (ReferenceEquals(_activeFileDialog, dialog))
-                _activeFileDialog = null;
-            onSelected(path);
-        };
-        dialog.Canceled += () =>
-        {
-            dialog.QueueFree();
-            if (ReferenceEquals(_activeFileDialog, dialog))
-                _activeFileDialog = null;
-        };
-
-        _activeFileDialog = dialog;
-        AddChild(dialog);
-        dialog.PopupCentered();
+        FileDialogHelper.Show(
+            this,
+            title,
+            mode,
+            filters: filters,
+            currentFile: suggestedFileName,
+            onFileSelected: onSelected,
+            size: new Vector2I(740, 460));
     }
 
     private static LineEdit AddFieldRow(GridContainer grid, string label, string initialValue, LineEdit.TextChangedEventHandler? onChanged = null)

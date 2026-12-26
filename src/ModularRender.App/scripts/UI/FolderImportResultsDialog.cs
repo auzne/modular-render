@@ -135,6 +135,7 @@ public sealed partial class FolderImportResultsDialog : Window
         Transient = true;
         Visible = false;
         CloseRequested += HandleCancel;
+        DialogEscapeHelper.Attach(this);
 
         var palette = WorkspaceThemeManager.CurrentPalette;
 
@@ -343,18 +344,10 @@ public sealed partial class FolderImportResultsDialog : Window
         if (!Visible)
             return;
 
-        if (@event is InputEventKey key && key.Pressed && !key.Echo)
+        if (@event is InputEventKey key && key.Pressed && !key.Echo && key.Keycode == Key.F2)
         {
-            if (key.Keycode == Key.Escape)
-            {
-                HandleCancel();
-                GetViewport()?.SetInputAsHandled();
-            }
-            else if (key.Keycode == Key.F2)
-            {
-                BeginRenameSelectedItem();
-                GetViewport()?.SetInputAsHandled();
-            }
+            BeginRenameSelectedItem();
+            GetViewport()?.SetInputAsHandled();
         }
     }
 

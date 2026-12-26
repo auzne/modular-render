@@ -45,7 +45,6 @@ public sealed partial class WebcamMocapDialog : Window
     private Button _stopBtn = null!;
     private Button _closeBtn = null!;
 
-    private FileDialog? _sourceFileDialog;
     private CancellationTokenSource? _captureCts;
     private bool _isCapturing;
     private WebcamMocapEnvironmentStatus? _lastEnvStatus;
@@ -71,6 +70,7 @@ public sealed partial class WebcamMocapDialog : Window
 
         BuildUi();
         CloseRequested += OnCloseRequested;
+        DialogEscapeHelper.Attach(this);
     }
 
     public override void _ExitTree()
@@ -331,17 +331,15 @@ public sealed partial class WebcamMocapDialog : Window
     private void OpenSourceFileDialog()
     {
         var isJson = SelectedSourceMode == WebcamMocapSourceMode.PoseJsonFile;
-        if (_sourceFileDialog is null)
-        {
-            _sourceFileDialog = new FileDialog
-            {
-                FileMode = FileDialog.FileModeEnum.OpenFile,
-                Access = FileDialog.AccessEnum.Filesystem,
-                Exclusive = true,
-                Transient = true,
-                Size = new Vector2I(760, 500)
-            };
-            _sourceFileDialog.FileSelected += path =>
+        FileDialogHelper.Show(
+            this,
+            isJson ? Loc.T("mocap.pick_json_title") : Loc.T("mocap.pick_video_title"),
+            FileDialog.FileModeEnum.OpenFile,
+            filters: isJson
+                ? ["*.mrpose.json, *.json ; 3D Pose Landmarks JSON (.mrpose.json / .json)"]
+                : ["*.mp4, *.mov, *.mkv, *.webm, *.avi ; Video Files (.mp4 / .mov / .mkv / .webm / .avi)"],
+            currentDir: !string.IsNullOrWhiteSpace(_sourceFileEdit.Text) ? Path.GetDirectoryName(_sourceFileEdit.Text) : null,
+            onFileSelected: path =>
             {
                 _sourceFileEdit.Text = path;
                 if (string.IsNullOrWhiteSpace(_clipNameEdit.Text) ||
@@ -353,18 +351,9 @@ public sealed partial class WebcamMocapDialog : Window
                     if (!string.IsNullOrWhiteSpace(stem))
                         _clipNameEdit.Text = stem;
                 }
-            };
-            AddChild(_sourceFileDialog);
-        }
-
-        _sourceFileDialog.UseNativeDialog = !_isHeadless && _useNativeFileDialogs();
-        _sourceFileDialog.Title = isJson
-            ? Loc.T("mocap.pick_json_title")
-            : Loc.T("mocap.pick_video_title");
-        _sourceFileDialog.Filters = isJson
-            ? ["*.mrpose.json, *.json ; 3D Pose Landmarks JSON (.mrpose.json / .json)"]
-            : ["*.mp4, *.mov, *.mkv, *.webm, *.avi ; Video Files (.mp4 / .mov / .mkv / .webm / .avi)"];
-        _sourceFileDialog.PopupCentered();
+            },
+            size: new Vector2I(760, 500),
+            useNativeOverride: _useNativeFileDialogs());
     }
 
     private void OnStartPressed()

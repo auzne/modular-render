@@ -45,7 +45,6 @@ public sealed partial class CharacterImportDialog : Window
     private readonly Button _doneBtn;
     private readonly Button _applyActiveBtn;
     private readonly Button _spawnNewBtn;
-    private FileDialog? _fileDialog;
 
     private string? _inspectedPath;
     private RigBoneMapping? _lastMapping;
@@ -62,6 +61,7 @@ public sealed partial class CharacterImportDialog : Window
         Transient = true;
         Visible = false;
         CloseRequested += Hide;
+        DialogEscapeHelper.Attach(this);
 
         var margin = new MarginContainer();
         margin.SetAnchorsPreset(Control.LayoutPreset.FullRect);
@@ -240,32 +240,22 @@ public sealed partial class CharacterImportDialog : Window
 
     private void OpenFileBrowser()
     {
-        if (_fileDialog is null)
-        {
-            _fileDialog = new FileDialog
-            {
-                Title = Loc.T("char_import.picker_title"),
-                FileMode = FileDialog.FileModeEnum.OpenFile,
-                Access = FileDialog.AccessEnum.Filesystem,
-                UseNativeDialog = !string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase),
-                Exclusive = true,
-                Transient = true,
-                Filters =
-                [
-                    "*.glb, *.gltf, *.vrm, *.fbx, *.pmx, *.pmd, *.dae ; All Rigged Characters (glTF / VRM / FBX / MMD / COLLADA)",
-                    "*.pmx, *.pmd ; MMD Character Models (.pmx / .pmd)",
-                    "*.dae ; COLLADA 1.4.1 Characters (.dae)",
-                    "*.vrm ; VRM Avatars (.vrm)",
-                    "*.fbx ; Autodesk FBX Characters (.fbx)",
-                    "*.glb, *.gltf ; glTF 2.0 Characters (.glb / .gltf)"
-                ],
-                Size = new Vector2I(780, 520)
-            };
-            _fileDialog.FileSelected += path => InspectSelectedFile(path, initialOverrides: null);
-            AddChild(_fileDialog);
-        }
-
-        _fileDialog.PopupCentered();
+        FileDialogHelper.Show(
+            this,
+            Loc.T("char_import.picker_title"),
+            FileDialog.FileModeEnum.OpenFile,
+            filters:
+            [
+                "*.glb, *.gltf, *.vrm, *.fbx, *.pmx, *.pmd, *.dae ; All Rigged Characters (glTF / VRM / FBX / MMD / COLLADA)",
+                "*.pmx, *.pmd ; MMD Character Models (.pmx / .pmd)",
+                "*.dae ; COLLADA 1.4.1 Characters (.dae)",
+                "*.vrm ; VRM Avatars (.vrm)",
+                "*.fbx ; Autodesk FBX Characters (.fbx)",
+                "*.glb, *.gltf ; glTF 2.0 Characters (.glb / .gltf)"
+            ],
+            currentDir: !string.IsNullOrWhiteSpace(_inspectedPath) ? Path.GetDirectoryName(_inspectedPath) : null,
+            onFileSelected: path => InspectSelectedFile(path, initialOverrides: null),
+            size: new Vector2I(780, 520));
     }
 
     private void InspectSelectedFile(

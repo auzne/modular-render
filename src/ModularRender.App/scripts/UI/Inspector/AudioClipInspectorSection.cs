@@ -35,8 +35,6 @@ public sealed partial class AudioClipInspectorSection : SequencerInspectorSectio
     private readonly SpinBox _audioLipSyncGainSpin;
     private readonly Button _deleteAudioClipBtn;
     private readonly List<string?> _audioCharTrackIds = [];
-    private readonly FileDialog _audioFileDialog;
-    private readonly FileDialog _rhubarbFileDialog;
 
     public AudioClipInspectorSection(SequencerInspectorContext context)
         : base(context)
@@ -53,7 +51,17 @@ public sealed partial class AudioClipInspectorSection : SequencerInspectorSectio
         audioPathRow.AddChild(_audioPathEdit);
 
         var browseAudioBtn = new Button { Text = Loc.T("common.browse") };
-        browseAudioBtn.Pressed += () => _audioFileDialog?.PopupCenteredRatio(0.55f);
+        browseAudioBtn.Pressed += () => FileDialogHelper.Show(
+            this,
+            Loc.T("sequencer_inspector.browse_audio_title"),
+            FileDialog.FileModeEnum.OpenFile,
+            filters: ["*.wav ; WAV Audio", "*.ogg ; OGG Audio", "*.mp3 ; MP3 Audio"],
+            currentDir: !string.IsNullOrWhiteSpace(_audioPathEdit.Text) ? System.IO.Path.GetDirectoryName(_audioPathEdit.Text) : null,
+            onFileSelected: path =>
+            {
+                _audioPathEdit.Text = path;
+                ApplyAudioClipFromUi();
+            });
         audioPathRow.AddChild(browseAudioBtn);
         AddChild(MakeRow(Loc.T("sequencer_inspector.field_asset"), audioPathRow));
 
@@ -107,7 +115,17 @@ public sealed partial class AudioClipInspectorSection : SequencerInspectorSectio
         rhubarbRow.AddChild(_audioRhubarbPathEdit);
 
         var browseRhubarbBtn = new Button { Text = Loc.T("common.browse") };
-        browseRhubarbBtn.Pressed += () => _rhubarbFileDialog?.PopupCenteredRatio(0.55f);
+        browseRhubarbBtn.Pressed += () => FileDialogHelper.Show(
+            this,
+            Loc.T("sequencer_inspector.browse_rhubarb_title"),
+            FileDialog.FileModeEnum.OpenFile,
+            filters: ["*.json ; Rhubarb Lip Sync JSON"],
+            currentDir: !string.IsNullOrWhiteSpace(_audioRhubarbPathEdit.Text) ? System.IO.Path.GetDirectoryName(_audioRhubarbPathEdit.Text) : null,
+            onFileSelected: path =>
+            {
+                _audioRhubarbPathEdit.Text = path;
+                ApplyAudioClipFromUi();
+            });
         rhubarbRow.AddChild(browseRhubarbBtn);
 
         var clearRhubarbBtn = new Button { Text = "x", TooltipText = Loc.T("common.clear") };
@@ -122,42 +140,6 @@ public sealed partial class AudioClipInspectorSection : SequencerInspectorSectio
         _audioLipSyncGainSpin = new SpinBox { MinValue = 0.0, MaxValue = 2.0, Step = 0.05, Value = 1.0 };
         _audioLipSyncGainSpin.ValueChanged += _ => ApplyAudioClipFromUi();
         AddChild(MakeRow(Loc.T("sequencer_inspector.lipsync_gain"), _audioLipSyncGainSpin));
-
-        var useNativeDialog = !string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
-
-        _audioFileDialog = new FileDialog
-        {
-            FileMode = FileDialog.FileModeEnum.OpenFile,
-            Access = FileDialog.AccessEnum.Filesystem,
-            UseNativeDialog = useNativeDialog,
-            Exclusive = true,
-            Transient = true,
-            Title = Loc.T("sequencer_inspector.browse_audio_title"),
-            Filters = ["*.wav ; WAV Audio", "*.ogg ; OGG Audio", "*.mp3 ; MP3 Audio"]
-        };
-        _audioFileDialog.FileSelected += path =>
-        {
-            _audioPathEdit.Text = path;
-            ApplyAudioClipFromUi();
-        };
-        AddChild(_audioFileDialog);
-
-        _rhubarbFileDialog = new FileDialog
-        {
-            FileMode = FileDialog.FileModeEnum.OpenFile,
-            Access = FileDialog.AccessEnum.Filesystem,
-            UseNativeDialog = useNativeDialog,
-            Exclusive = true,
-            Transient = true,
-            Title = Loc.T("sequencer_inspector.browse_rhubarb_title"),
-            Filters = ["*.json ; Rhubarb Lip Sync JSON"]
-        };
-        _rhubarbFileDialog.FileSelected += path =>
-        {
-            _audioRhubarbPathEdit.Text = path;
-            ApplyAudioClipFromUi();
-        };
-        AddChild(_rhubarbFileDialog);
 
         _audioDetectBeatsBtn = new Button
         {

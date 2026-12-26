@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Universal `Escape`-to-Close for Dialogs (`DialogEscapeHelper`, `MainWorkspace`, `ProjectLauncherOverlay`, all modal/floating `Window`, `AcceptDialog`, `ConfirmationDialog`, and built-in `FileDialog` views)**: Added reusable `DialogEscapeHelper.Attach(...)` so pressing `Escape` consistently closes every modal and floating dialog (including Character/Motion/Pack Creator/Export/Batch Queue/Theme Editor/Marketplace/Project Doctor/Bone Remapper/Webcam Mocap/Plugin windows, inline prompt/confirm/rename/shader-code dialogs, built-in file dialogs, and the dismissible Project Launcher overlay) while preserving dialog-specific close/cancel guards and letting nested popups, dropdowns, and child dialogs close first.
+
+### Fixed
+- **Resilient Linux Native File/Folder Pickers & Consistent Godot Fallback (`NativeFileDialogCommandBuilder`, `FileDialogHelper`, `FileDialogCoordinator`, `CharacterImportDialog`, `MotionImportDialog`, `PackCreatorDialog`, `AudioClipInspectorSection`, `CustomShaderInspectorSection`, `EnvironmentInspectorSection`, `EnvironmentPostFxSubsection`, `ExportRenderDialog`, `Export3DSceneDialog`, `BatchRenderQueueDialog`, `SaveScenePrefabDialog`, `ThemeEditorDialog`, `WebcamMocapDialog`, `WorkspacePackageController`, `AppSettingsOverlay`, `NativeFileDialogCommandBuilderTests`)**:
+  - Centralized every file and folder picker in the app onto `FileDialogHelper.Show(...)` wired to `AppSettings.UseNativeFileDialogs`, fixing 7 dialogs and inspector sections (including Character Import, Motion Import, Pack Creator, Audio/Rhubarb, Custom Shaders, Environment Skybox, and Post-FX LUTs) that previously ignored the setting and forced native dialogs even when the Godot built-in alternative was selected.
+  - Added a 3-tier native file/folder picker pipeline on Linux (`DisplayServer.FileDialogShow` XDG Desktop Portal → direct `zenity` with `GTK_USE_PORTAL=0` or `kdialog` fallback when the portal errors, fast-fails, or silently drops requests on Wayland compositors like Niri → Godot's built-in `FileDialog`), with normalized filters, valid initial filesystem directory resolution, and pure-C# unit tests.
+
 ### Changed
 - **CI/CD Artifact Actions Upgrade (`.github/workflows/ci.yml`, `.github/workflows/cd.yml`)**: Upgraded `actions/download-artifact` from `v7` to `v8` and `actions/upload-artifact` from `v6` to `v7` to resolve the Node.js `DEP0005` `Buffer()` deprecation warning.
 - **Optional `--no-vsync` CLI Flag for CI/CD (`CliRunner.cs`, `MainWorkspace.cs`, `MainWorkspace.Initialization.cs`, `.github/workflows/ci.yml`)**: Preserved default VSync toggling for interactive and CLI `--render` runs while adding an explicit `--no-vsync` flag passed by the Linux CI golden-frame smoke test to avoid unsupported VSync driver warnings under Xvfb/`llvmpipe`.

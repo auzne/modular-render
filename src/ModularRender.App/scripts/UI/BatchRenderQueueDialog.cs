@@ -88,7 +88,6 @@ public sealed partial class BatchRenderQueueDialog : Window
     private bool _suppressInspectorEvents;
     private bool _suppressTreeEvents;
     private CancellationTokenSource? _runCts;
-    private FileDialog? _activeFileDialog;
     private string? _defaultExportDirectory;
     private bool _useNativeFileDialogs = true;
     private string? _lastOutputDirectory;
@@ -122,6 +121,7 @@ public sealed partial class BatchRenderQueueDialog : Window
         Transient = true;
         Visible = false;
         CloseRequested += OnCloseRequested;
+        DialogEscapeHelper.Attach(this);
 
         var margin = new MarginContainer();
         margin.SetAnchorsPreset(Control.LayoutPreset.FullRect);
@@ -1344,54 +1344,18 @@ public sealed partial class BatchRenderQueueDialog : Window
         Action<string>? onSingleSelected = null,
         Action<string[]>? onMultiSelected = null)
     {
-        if (_activeFileDialog is not null)
-        {
-            _activeFileDialog.QueueFree();
-            _activeFileDialog = null;
-        }
-
-        var dialog = new FileDialog
-        {
-            Title = title,
-            FileMode = mode,
-            Access = FileDialog.AccessEnum.Filesystem,
-            Filters = filters,
-            UseNativeDialog = !_isHeadless && _useNativeFileDialogs,
-            Exclusive = true,
-            Transient = true,
-            Size = new Vector2I(760, 480)
-        };
-
         var dir = ResolveOutputDirectory();
-        if (Directory.Exists(dir))
-            dialog.CurrentDir = dir;
-        if (!string.IsNullOrWhiteSpace(suggestedFileName))
-            dialog.CurrentFile = suggestedFileName;
-
-        dialog.FileSelected += path =>
-        {
-            dialog.QueueFree();
-            if (ReferenceEquals(_activeFileDialog, dialog))
-                _activeFileDialog = null;
-            onSingleSelected?.Invoke(path);
-        };
-        dialog.FilesSelected += paths =>
-        {
-            dialog.QueueFree();
-            if (ReferenceEquals(_activeFileDialog, dialog))
-                _activeFileDialog = null;
-            onMultiSelected?.Invoke(paths);
-        };
-        dialog.Canceled += () =>
-        {
-            dialog.QueueFree();
-            if (ReferenceEquals(_activeFileDialog, dialog))
-                _activeFileDialog = null;
-        };
-
-        _activeFileDialog = dialog;
-        AddChild(dialog);
-        dialog.PopupCentered();
+        FileDialogHelper.Show(
+            this,
+            title,
+            mode,
+            filters: filters,
+            currentDir: Directory.Exists(dir) ? dir : null,
+            currentFile: suggestedFileName,
+            onFileSelected: onSingleSelected,
+            onFilesSelected: onMultiSelected,
+            size: new Vector2I(760, 480),
+            useNativeOverride: _useNativeFileDialogs);
     }
 
     private static HBoxContainer MakeRow(string labelText, Control control)

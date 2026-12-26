@@ -463,6 +463,7 @@ public sealed partial class TimelineSequencerPanel : PanelContainer
         renameVBox.AddChild(_renameEdit);
         _renameDialog.AddChild(renameVBox);
         _renameDialog.Confirmed += CommitPendingRename;
+        DialogEscapeHelper.Attach(_renameDialog);
         AddChild(_renameDialog);
 
         _zoomSlider.ValueChanged += val =>

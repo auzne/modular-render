@@ -41,7 +41,6 @@ public sealed partial class EnvironmentPostFxSubsection : VBoxContainer
     private readonly LineEdit _envLutPathEdit;
     private readonly SpinBox _envLutIntensitySpin;
     private readonly Label _envLutStatusLabel;
-    private readonly FileDialog _envLutFileDialog;
 
     // Environment Cue Post-FX overrides (mounted into EnvironmentInspectorSection's cue fields box)
     private readonly CheckBox _envCueBloomCheck;
@@ -128,7 +127,20 @@ public sealed partial class EnvironmentPostFxSubsection : VBoxContainer
         lutPathRow.AddChild(_envLutPathEdit);
 
         var browseLutBtn = new Button { Text = Loc.T("common.browse") };
-        browseLutBtn.Pressed += () => _envLutFileDialog?.PopupCenteredRatio(0.55f);
+        browseLutBtn.Pressed += () => FileDialogHelper.Show(
+            this,
+            Loc.T("postfx.lut_browse_title"),
+            FileDialog.FileModeEnum.OpenFile,
+            filters: ["*.cube ; Color Grading LUT (.cube)"],
+            currentDir: !string.IsNullOrWhiteSpace(_envLutPathEdit.Text) ? System.IO.Path.GetDirectoryName(_envLutPathEdit.Text) : null,
+            onFileSelected: path =>
+            {
+                _envLutPathEdit.Text = path;
+                var customIdx = Array.IndexOf(LutPresetOrder, BuiltInLutPresetId.CustomCubeFile);
+                if (customIdx >= 0)
+                    _envLutPresetOption.Selected = customIdx;
+                _onEnvironmentChanged();
+            });
         lutPathRow.AddChild(browseLutBtn);
 
         var clearLutBtn = new Button { Text = "x", TooltipText = Loc.T("common.clear") };
@@ -154,27 +166,6 @@ public sealed partial class EnvironmentPostFxSubsection : VBoxContainer
             ThemeTypeVariation = WorkspaceThemeVariations.SecondaryLabel
         };
         AddChild(_envLutStatusLabel);
-
-        var useNativeLutDialog = !string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
-        _envLutFileDialog = new FileDialog
-        {
-            FileMode = FileDialog.FileModeEnum.OpenFile,
-            Access = FileDialog.AccessEnum.Filesystem,
-            UseNativeDialog = useNativeLutDialog,
-            Exclusive = true,
-            Transient = true,
-            Title = Loc.T("postfx.lut_browse_title"),
-            Filters = ["*.cube ; Color Grading LUT (.cube)"]
-        };
-        _envLutFileDialog.FileSelected += path =>
-        {
-            _envLutPathEdit.Text = path;
-            var customIdx = Array.IndexOf(LutPresetOrder, BuiltInLutPresetId.CustomCubeFile);
-            if (customIdx >= 0)
-                _envLutPresetOption.Selected = customIdx;
-            _onEnvironmentChanged();
-        };
-        AddChild(_envLutFileDialog);
 
         // Cue-level Post-FX overrides (shown inside envCueFieldsBox)
         envCueFieldsBox.AddChild(new HSeparator());

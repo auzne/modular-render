@@ -306,6 +306,7 @@ public partial class MainWorkspace
             _textPromptDialog.AddChild(vbox);
             _textPromptDialog.Confirmed += ConfirmTextPromptDialog;
             _textPromptDialog.Canceled += () => _textPromptOnConfirm = null;
+            DialogEscapeHelper.Attach(_textPromptDialog);
             AddChild(_textPromptDialog);
         }
 

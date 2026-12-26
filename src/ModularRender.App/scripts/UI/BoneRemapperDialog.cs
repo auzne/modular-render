@@ -31,6 +31,7 @@ public sealed partial class BoneRemapperDialog : Window
         Transient = true;
         Visible = false;
         CloseRequested += Hide;
+        DialogEscapeHelper.Attach(this);
 
         var margin = new MarginContainer();
         margin.SetAnchorsPreset(Control.LayoutPreset.FullRect);

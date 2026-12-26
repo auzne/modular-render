@@ -141,7 +141,6 @@ public sealed partial class AppSettingsOverlay : Control
     // Footer
     private readonly Button _restartNowButton;
     private ConfirmationDialog? _languageRestartDialog;
-    private FileDialog? _pickerDialog;
     private bool _suppressUiEvents;
 
     public AppSettingsOverlay(AppSettingsStore store, string appVersion)
@@ -1603,6 +1602,7 @@ public sealed partial class AppSettingsOverlay : Control
                 Transient = true
             };
             _languageRestartDialog.Confirmed += () => RestartRequested?.Invoke();
+            DialogEscapeHelper.Attach(_languageRestartDialog);
             AddChild(_languageRestartDialog);
         }
 
@@ -1800,54 +1800,17 @@ public sealed partial class AppSettingsOverlay : Control
         string[]? filters = null,
         string? defaultFileName = null)
     {
-        if (_pickerDialog is not null)
-        {
-            _pickerDialog.QueueFree();
-            _pickerDialog = null;
-        }
-
-        var dialog = new FileDialog
-        {
-            Title = title,
-            FileMode = mode,
-            Access = FileDialog.AccessEnum.Filesystem,
-            UseNativeDialog = !_isHeadless && _store.Current.UseNativeFileDialogs,
-            Exclusive = true,
-            Transient = true,
-            Size = new Vector2I(720, 440)
-        };
-
-        if (filters is { Length: > 0 })
-            dialog.Filters = filters;
-
-        if (!string.IsNullOrWhiteSpace(initialDir) && Directory.Exists(initialDir))
-            dialog.CurrentDir = initialDir;
-
-        if (!string.IsNullOrWhiteSpace(defaultFileName))
-            dialog.CurrentFile = defaultFileName;
-
-        void Cleanup()
-        {
-            dialog.QueueFree();
-            if (_pickerDialog == dialog)
-                _pickerDialog = null;
-        }
-
-        dialog.FileSelected += path =>
-        {
-            onSelected(path);
-            Cleanup();
-        };
-        dialog.DirSelected += dir =>
-        {
-            onSelected(dir);
-            Cleanup();
-        };
-        dialog.Canceled += Cleanup;
-
-        _pickerDialog = dialog;
-        AddChild(dialog);
-        dialog.PopupCentered();
+        FileDialogHelper.Show(
+            this,
+            title,
+            mode,
+            filters: filters,
+            currentDir: initialDir,
+            currentFile: defaultFileName,
+            onFileSelected: onSelected,
+            onDirSelected: onSelected,
+            size: new Vector2I(720, 440),
+            useNativeOverride: _store.Current.UseNativeFileDialogs);
     }
 
     private string FormatActiveRendererBadge()

@@ -176,6 +176,7 @@ public sealed partial class AppSettingsOverlay
                 RefreshPluginsPage();
             }
         };
+        DialogEscapeHelper.Attach(_pluginUninstallDialog);
         AddChild(_pluginUninstallDialog);
 
         return pluginsBox;
@@ -420,23 +421,17 @@ public sealed partial class AppSettingsOverlay
         if (_isHeadless || _pluginManager is null)
             return;
 
-        var dialog = new FileDialog
-        {
-            Title = Loc.T("plugins.install_archive_dialog_title"),
-            FileMode = FileDialog.FileModeEnum.OpenFile,
-            Access = FileDialog.AccessEnum.Filesystem,
-            UseNativeDialog = _store.Current.UseNativeFileDialogs
-        };
-        dialog.AddFilter("*.mrplugin,*.zip", Loc.T("plugins.archive_filter_label"));
-        dialog.FileSelected += path =>
-        {
-            dialog.QueueFree();
-            var result = _pluginManager.InstallFromPath(path);
-            HandlePluginInstallResult(result);
-        };
-        dialog.Canceled += () => dialog.QueueFree();
-        AddChild(dialog);
-        dialog.PopupCenteredRatio(0.6f);
+        FileDialogHelper.Show(
+            this,
+            Loc.T("plugins.install_archive_dialog_title"),
+            FileDialog.FileModeEnum.OpenFile,
+            filters: [$"*.mrplugin, *.zip ; {Loc.T("plugins.archive_filter_label")}"],
+            onFileSelected: path =>
+            {
+                var result = _pluginManager.InstallFromPath(path);
+                HandlePluginInstallResult(result);
+            },
+            useNativeOverride: _store.Current.UseNativeFileDialogs);
     }
 
     private void BrowseAndInstallPluginFolder()
@@ -444,22 +439,16 @@ public sealed partial class AppSettingsOverlay
         if (_isHeadless || _pluginManager is null)
             return;
 
-        var dialog = new FileDialog
-        {
-            Title = Loc.T("plugins.install_folder_dialog_title"),
-            FileMode = FileDialog.FileModeEnum.OpenDir,
-            Access = FileDialog.AccessEnum.Filesystem,
-            UseNativeDialog = _store.Current.UseNativeFileDialogs
-        };
-        dialog.DirSelected += dir =>
-        {
-            dialog.QueueFree();
-            var result = _pluginManager.InstallFromPath(dir);
-            HandlePluginInstallResult(result);
-        };
-        dialog.Canceled += () => dialog.QueueFree();
-        AddChild(dialog);
-        dialog.PopupCenteredRatio(0.6f);
+        FileDialogHelper.Show(
+            this,
+            Loc.T("plugins.install_folder_dialog_title"),
+            FileDialog.FileModeEnum.OpenDir,
+            onDirSelected: dir =>
+            {
+                var result = _pluginManager.InstallFromPath(dir);
+                HandlePluginInstallResult(result);
+            },
+            useNativeOverride: _store.Current.UseNativeFileDialogs);
     }
 
     private void OnCreateSamplePluginPressed()

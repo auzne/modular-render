@@ -38,6 +38,7 @@ public sealed partial class PluginTrustReviewDialog : Window
         Transient = true;
         Visible = false;
         CloseRequested += Hide;
+        DialogEscapeHelper.Attach(this);
 
         _rootPanel = new PanelContainer
         {

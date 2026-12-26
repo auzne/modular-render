@@ -27,12 +27,9 @@ public sealed partial class CustomShaderInspectorSection : VBoxContainer
     private readonly Label _emptyLabel;
     private readonly VBoxContainer _cardsHost;
 
-    private FileDialog? _shaderFileDialog;
-    private FileDialog? _textureFileDialog;
     private AcceptDialog? _codeEditorDialog;
     private CodeEdit? _codeEdit;
     private string? _editingShaderId;
-    private (string ShaderId, string UniformName)? _pendingTextureTarget;
 
     private SceneProject? _project;
     private string _targetId = string.Empty;
@@ -497,23 +494,12 @@ public sealed partial class CustomShaderInspectorSection : VBoxContainer
 
     private void PromptLoadShaderFile()
     {
-        if (_shaderFileDialog is null)
-        {
-            _shaderFileDialog = new FileDialog
-            {
-                Title = Loc.T("custom_shader.dialog_title_load"),
-                FileMode = FileDialog.FileModeEnum.OpenFile,
-                Access = FileDialog.AccessEnum.Filesystem,
-                UseNativeDialog = true,
-                Exclusive = true,
-                Transient = true,
-                Filters = ["*.gdshader ; Godot Shader Files"]
-            };
-            _shaderFileDialog.FileSelected += OnShaderFileSelected;
-            AddChild(_shaderFileDialog);
-        }
-
-        _shaderFileDialog.PopupCenteredRatio(0.6f);
+        FileDialogHelper.Show(
+            this,
+            Loc.T("custom_shader.dialog_title_load"),
+            FileDialog.FileModeEnum.OpenFile,
+            filters: ["*.gdshader ; Godot Shader Files"],
+            onFileSelected: OnShaderFileSelected);
     }
 
     private void OnShaderFileSelected(string filePath)
@@ -543,28 +529,16 @@ public sealed partial class CustomShaderInspectorSection : VBoxContainer
 
     private void PromptLoadTexture(string shaderId, string uniformName)
     {
-        _pendingTextureTarget = (shaderId, uniformName);
-        if (_textureFileDialog is null)
-        {
-            _textureFileDialog = new FileDialog
+        FileDialogHelper.Show(
+            this,
+            Loc.T("custom_shader.dialog_title_texture"),
+            FileDialog.FileModeEnum.OpenFile,
+            filters: ["*.png, *.jpg, *.jpeg, *.webp, *.bmp, *.tga ; Texture Images"],
+            onFileSelected: path =>
             {
-                Title = Loc.T("custom_shader.dialog_title_texture"),
-                FileMode = FileDialog.FileModeEnum.OpenFile,
-                Access = FileDialog.AccessEnum.Filesystem,
-                UseNativeDialog = true,
-                Exclusive = true,
-                Transient = true,
-                Filters = ["*.png, *.jpg, *.jpeg, *.webp, *.bmp, *.tga ; Texture Images"]
-            };
-            _textureFileDialog.FileSelected += path =>
-            {
-                if (_pendingTextureTarget is var (sid, uName) && !string.IsNullOrWhiteSpace(path))
-                    SetUniformValue(sid, uName, ShaderUniformValue.FromTexture(Path.GetFullPath(path)), allowMerge: false);
-            };
-            AddChild(_textureFileDialog);
-        }
-
-        _textureFileDialog.PopupCenteredRatio(0.6f);
+                if (!string.IsNullOrWhiteSpace(path))
+                    SetUniformValue(shaderId, uniformName, ShaderUniformValue.FromTexture(Path.GetFullPath(path)), allowMerge: false);
+            });
     }
 
     private void OpenCodeEditor(string shaderId)
@@ -605,6 +579,7 @@ public sealed partial class CustomShaderInspectorSection : VBoxContainer
             vbox.AddChild(_codeEdit);
             _codeEditorDialog.AddChild(vbox);
             _codeEditorDialog.Confirmed += OnCodeEditorConfirmed;
+            DialogEscapeHelper.Attach(_codeEditorDialog);
             AddChild(_codeEditorDialog);
         }
 

@@ -26,7 +26,6 @@ public sealed class WorkspacePackageController
     private readonly Func<ModularAnimation?> _getSelectedAnimation;
     private readonly bool _isHeadless;
 
-    private FileDialog? _activeDialog;
     private DialogAction _pendingAction;
     private ModularAnimation? _pendingExportAnimation;
     private AnimationPackManifest? _pendingExportPack;
@@ -301,58 +300,32 @@ public sealed class WorkspacePackageController
         string[] filters,
         string? suggestedFileName = null)
     {
-        if (_activeDialog is not null)
-        {
-            _activeDialog.QueueFree();
-            _activeDialog = null;
-        }
-
         _pendingAction = action;
-        var dialog = new FileDialog
-        {
-            Title = title,
-            FileMode = mode,
-            Access = FileDialog.AccessEnum.Filesystem,
-            Filters = filters,
-            UseNativeDialog = !_isHeadless && UseNativeFileDialogs,
-            Exclusive = true,
-            Transient = true,
-            Size = new Vector2I(760, 480)
-        };
-
         var initialDir = !string.IsNullOrWhiteSpace(CurrentProjectPath)
             ? Path.GetDirectoryName(CurrentProjectPath)
             : OS.GetSystemDir(OS.SystemDir.Documents);
-        if (!string.IsNullOrWhiteSpace(initialDir) && Directory.Exists(initialDir))
-            dialog.CurrentDir = initialDir;
 
-        if (!string.IsNullOrWhiteSpace(suggestedFileName))
-            dialog.CurrentFile = suggestedFileName;
-
-        dialog.FileSelected += OnDialogFileSelected;
-        dialog.Canceled += () =>
-        {
-            var wasSave = _pendingAction is DialogAction.SaveProjectDefault or DialogAction.SaveProjectSelfContained;
-            dialog.QueueFree();
-            if (ReferenceEquals(_activeDialog, dialog))
-                _activeDialog = null;
-            if (wasSave)
-                SaveAborted?.Invoke();
-        };
-
-        _activeDialog = dialog;
-        _dialogHost.AddChild(dialog);
-        dialog.PopupCentered();
+        FileDialogHelper.Show(
+            _dialogHost,
+            title,
+            mode,
+            filters: filters,
+            currentDir: !string.IsNullOrWhiteSpace(initialDir) && Directory.Exists(initialDir) ? initialDir : null,
+            currentFile: suggestedFileName,
+            onFileSelected: OnDialogFileSelected,
+            onCanceled: () =>
+            {
+                var wasSave = _pendingAction is DialogAction.SaveProjectDefault or DialogAction.SaveProjectSelfContained;
+                if (wasSave)
+                    SaveAborted?.Invoke();
+            },
+            size: new Vector2I(760, 480),
+            useNativeOverride: UseNativeFileDialogs);
     }
 
     private void OnDialogFileSelected(string selectedPath)
     {
         var action = _pendingAction;
-        if (_activeDialog is not null)
-        {
-            _activeDialog.QueueFree();
-            _activeDialog = null;
-        }
 
         switch (action)
         {

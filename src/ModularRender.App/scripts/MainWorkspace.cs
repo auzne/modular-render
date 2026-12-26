@@ -195,6 +195,8 @@ public partial class MainWorkspace : Control
         _appSettingsStore = new AppSettingsStore(
             ResolveConfigFilePath("app_settings.json"),
             ResolveGodotUserDataFilePath("override.cfg"));
+        FileDialogHelper.GlobalUseNativeFileDialogsProvider =
+            () => _appSettingsStore?.Current.UseNativeFileDialogs ?? true;
         _fileDialogs = new FileDialogCoordinator(
             this,
             _isHeadless,
@@ -317,6 +319,9 @@ public partial class MainWorkspace : Control
 
         if (_settingsOverlay is { Visible: true })
         {
+            if (DialogEscapeHelper.HasVisibleChildWindow(_settingsOverlay))
+                return;
+
             if (_settingsOverlay.TryHandleShortcutCaptureKey(keyEvent))
             {
                 GetViewport().SetInputAsHandled();
@@ -328,10 +333,24 @@ public partial class MainWorkspace : Control
                 _settingsOverlay.FocusSearchInput();
                 GetViewport().SetInputAsHandled();
             }
-            else if (keyEvent.Keycode == Key.Escape)
+            else if (keyEvent.Keycode == Key.Escape &&
+                     !keyEvent.CtrlPressed && !keyEvent.AltPressed && !keyEvent.ShiftPressed && !keyEvent.MetaPressed)
             {
                 if (!_settingsOverlay.TryClearSearchOnEscape())
                     _settingsOverlay.HideSettings();
+                GetViewport().SetInputAsHandled();
+            }
+
+            return;
+        }
+
+        if (_launcherOverlay is { Visible: true })
+        {
+            if (!DialogEscapeHelper.HasVisibleChildWindow(this) &&
+                keyEvent.Keycode == Key.Escape &&
+                !keyEvent.CtrlPressed && !keyEvent.AltPressed && !keyEvent.ShiftPressed && !keyEvent.MetaPressed &&
+                _launcherOverlay.TryDismissOnEscape())
+            {
                 GetViewport().SetInputAsHandled();
             }
 
@@ -364,6 +383,15 @@ public partial class MainWorkspace : Control
         }
 
         if (_viewportTransform is { IsActive: true } && _viewportTransform.HandleKeyInput(keyEvent))
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
+        if (keyEvent.Keycode == Key.Escape &&
+            !keyEvent.CtrlPressed && !keyEvent.AltPressed && !keyEvent.ShiftPressed && !keyEvent.MetaPressed &&
+            !_isViewportFullscreen &&
+            DialogEscapeHelper.TryCloseTopmostVisibleDialog(this))
         {
             GetViewport().SetInputAsHandled();
             return;

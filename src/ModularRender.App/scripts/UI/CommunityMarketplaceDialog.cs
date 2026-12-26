@@ -123,6 +123,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
             CancelActiveOperation();
             Hide();
         };
+        DialogEscapeHelper.Attach(this);
 
         var rootPanel = new PanelContainer();
         rootPanel.SetAnchorsPreset(Control.LayoutPreset.FullRect);
@@ -470,6 +471,7 @@ public sealed partial class CommunityMarketplaceDialog : Window
             _pendingDepPlan = null;
             _depsDialog.Hide();
         };
+        DialogEscapeHelper.Attach(_depsDialog);
         AddChild(_depsDialog);
 
         var depsPanel = new PanelContainer();

@@ -76,7 +76,6 @@ public sealed partial class ExportRenderDialog : Window
     };
 
     private CancellationTokenSource? _renderCts;
-    private FileDialog? _browseDialog;
     private string? _settingsPersistencePath;
     private string? _configuredFfmpegPath;
     private string? _configuredBlenderPath;
@@ -130,6 +129,7 @@ public sealed partial class ExportRenderDialog : Window
         Transient = true;
         Visible = false;
         CloseRequested += OnCloseRequested;
+        DialogEscapeHelper.Attach(this);
 
         var margin = new MarginContainer();
         margin.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
@@ -1071,12 +1071,6 @@ public sealed partial class ExportRenderDialog : Window
 
     private void OnBrowsePressed()
     {
-        if (_browseDialog is not null)
-        {
-            _browseDialog.QueueFree();
-            _browseDialog = null;
-        }
-
         var (kind, _) = GetSelectedFormat();
         string[] filters = kind switch
         {
@@ -1087,87 +1081,55 @@ public sealed partial class ExportRenderDialog : Window
             _ => ["*.mp4 ; MP4 Video"]
         };
 
-        var dialog = new FileDialog
-        {
-            Title = Loc.T("export.browse_title"),
-            FileMode = FileDialog.FileModeEnum.SaveFile,
-            Access = FileDialog.AccessEnum.Filesystem,
-            Filters = filters,
-            UseNativeDialog = !_isHeadless && _useNativeFileDialogs,
-            Exclusive = true,
-            Transient = true,
-            Size = new Vector2I(720, 440)
-        };
-
         var curDir = Path.GetDirectoryName(_outputPathEdit.Text);
-        if (!string.IsNullOrWhiteSpace(curDir) && Directory.Exists(curDir))
-            dialog.CurrentDir = curDir;
-        else if (!string.IsNullOrWhiteSpace(_defaultExportDirectory) && Directory.Exists(_defaultExportDirectory))
-            dialog.CurrentDir = _defaultExportDirectory;
+        var initialDir = !string.IsNullOrWhiteSpace(curDir) && Directory.Exists(curDir)
+            ? curDir
+            : (!string.IsNullOrWhiteSpace(_defaultExportDirectory) && Directory.Exists(_defaultExportDirectory)
+                ? _defaultExportDirectory
+                : null);
 
-        dialog.FileSelected += selected =>
-        {
-            _outputPathEdit.Text = selected;
-            _hasSavedOutputPath = true;
-            TrySavePersistedSettings();
-            dialog.QueueFree();
-            _browseDialog = null;
-        };
-        dialog.Canceled += () =>
-        {
-            dialog.QueueFree();
-            _browseDialog = null;
-        };
-
-        _browseDialog = dialog;
-        AddChild(dialog);
-        dialog.PopupCentered();
+        FileDialogHelper.Show(
+            this,
+            Loc.T("export.browse_title"),
+            FileDialog.FileModeEnum.SaveFile,
+            filters: filters,
+            currentDir: initialDir,
+            currentFile: Path.GetFileName(_outputPathEdit.Text),
+            onFileSelected: selected =>
+            {
+                _outputPathEdit.Text = selected;
+                _hasSavedOutputPath = true;
+                TrySavePersistedSettings();
+            },
+            size: new Vector2I(720, 440),
+            useNativeOverride: _useNativeFileDialogs);
     }
 
     private void OnBrowseBlendPressed()
     {
-        if (_browseDialog is not null)
-        {
-            _browseDialog.QueueFree();
-            _browseDialog = null;
-        }
-
-        var dialog = new FileDialog
-        {
-            Title = Loc.T("export.cycles_browse_blend_title"),
-            FileMode = FileDialog.FileModeEnum.SaveFile,
-            Access = FileDialog.AccessEnum.Filesystem,
-            Filters = ["*.blend ; Blender Scene File"],
-            UseNativeDialog = !_isHeadless && _useNativeFileDialogs,
-            Exclusive = true,
-            Transient = true,
-            Size = new Vector2I(720, 440)
-        };
-
         var curDir = Path.GetDirectoryName(_cyclesBlendPathEdit.Text);
-        if (!string.IsNullOrWhiteSpace(curDir) && Directory.Exists(curDir))
-            dialog.CurrentDir = curDir;
-        else if (!string.IsNullOrWhiteSpace(_defaultExportDirectory) && Directory.Exists(_defaultExportDirectory))
-            dialog.CurrentDir = _defaultExportDirectory;
+        var initialDir = !string.IsNullOrWhiteSpace(curDir) && Directory.Exists(curDir)
+            ? curDir
+            : (!string.IsNullOrWhiteSpace(_defaultExportDirectory) && Directory.Exists(_defaultExportDirectory)
+                ? _defaultExportDirectory
+                : null);
 
-        dialog.FileSelected += selected =>
-        {
-            if (!selected.EndsWith(".blend", StringComparison.OrdinalIgnoreCase))
-                selected += ".blend";
-            _cyclesBlendPathEdit.Text = selected;
-            TrySavePersistedSettings();
-            dialog.QueueFree();
-            _browseDialog = null;
-        };
-        dialog.Canceled += () =>
-        {
-            dialog.QueueFree();
-            _browseDialog = null;
-        };
-
-        _browseDialog = dialog;
-        AddChild(dialog);
-        dialog.PopupCentered();
+        FileDialogHelper.Show(
+            this,
+            Loc.T("export.cycles_browse_blend_title"),
+            FileDialog.FileModeEnum.SaveFile,
+            filters: ["*.blend ; Blender Scene File"],
+            currentDir: initialDir,
+            currentFile: Path.GetFileName(_cyclesBlendPathEdit.Text),
+            onFileSelected: selected =>
+            {
+                if (!selected.EndsWith(".blend", StringComparison.OrdinalIgnoreCase))
+                    selected += ".blend";
+                _cyclesBlendPathEdit.Text = selected;
+                TrySavePersistedSettings();
+            },
+            size: new Vector2I(720, 440),
+            useNativeOverride: _useNativeFileDialogs);
     }
 
     private CyclesRenderSettings BuildCyclesSettingsFromUi()

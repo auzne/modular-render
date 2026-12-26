@@ -57,7 +57,6 @@ public sealed partial class Export3DSceneDialog : Window
     };
 
     private CancellationTokenSource? _exportCts;
-    private FileDialog? _browseDialog;
     private string? _settingsPersistencePath;
     private string? _configuredBlenderPath;
     private string? _defaultExportDirectory;
@@ -104,6 +103,7 @@ public sealed partial class Export3DSceneDialog : Window
         Transient = true;
         Visible = false;
         CloseRequested += OnCloseRequested;
+        DialogEscapeHelper.Attach(this);
 
         var margin = new MarginContainer();
         margin.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
@@ -397,43 +397,32 @@ public sealed partial class Export3DSceneDialog : Window
 
     private void OpenBrowseDialog()
     {
-        if (_browseDialog is not null)
-        {
-            _browseDialog.QueueFree();
-            _browseDialog = null;
-        }
-
         var format = GetSelectedFormat();
         var ext = Scene3DExportSettings.GetFileExtension(format);
-
-        _browseDialog = new FileDialog
-        {
-            Title = Loc.T("export3d.select_output"),
-            FileMode = FileDialog.FileModeEnum.SaveFile,
-            Access = FileDialog.AccessEnum.Filesystem,
-            UseNativeDialog = !_isHeadless && _useNativeFileDialogs,
-            Exclusive = true,
-            Transient = true,
-            Size = new Vector2I(720, 460)
-        };
-        _browseDialog.AddFilter($"*{ext}", $"{format.ToString().ToUpperInvariant()} Scene (*{ext})");
-
         var existingDir = Path.GetDirectoryName(_outputPathEdit.Text);
-        if (!string.IsNullOrWhiteSpace(existingDir) && Directory.Exists(existingDir))
-            _browseDialog.CurrentDir = existingDir;
-        else if (!string.IsNullOrWhiteSpace(_defaultExportDirectory) && Directory.Exists(_defaultExportDirectory))
-            _browseDialog.CurrentDir = _defaultExportDirectory;
+        var initialDir = !string.IsNullOrWhiteSpace(existingDir) && Directory.Exists(existingDir)
+            ? existingDir
+            : (!string.IsNullOrWhiteSpace(_defaultExportDirectory) && Directory.Exists(_defaultExportDirectory)
+                ? _defaultExportDirectory
+                : null);
 
-        _browseDialog.FileSelected += path =>
-        {
-            if (!path.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
-                path += ext;
-            _outputPathEdit.Text = path;
-            _hasSavedOutputPath = true;
-            TrySavePersistedSettings();
-        };
-        AddChild(_browseDialog);
-        _browseDialog.PopupCentered();
+        FileDialogHelper.Show(
+            this,
+            Loc.T("export3d.select_output"),
+            FileDialog.FileModeEnum.SaveFile,
+            filters: [$"*{ext} ; {format.ToString().ToUpperInvariant()} Scene (*{ext})"],
+            currentDir: initialDir,
+            currentFile: Path.GetFileName(_outputPathEdit.Text),
+            onFileSelected: path =>
+            {
+                if (!path.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
+                    path += ext;
+                _outputPathEdit.Text = path;
+                _hasSavedOutputPath = true;
+                TrySavePersistedSettings();
+            },
+            size: new Vector2I(720, 460),
+            useNativeOverride: _useNativeFileDialogs);
     }
 
     private async void OnExportPressed()

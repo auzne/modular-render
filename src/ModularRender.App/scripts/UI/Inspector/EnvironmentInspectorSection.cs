@@ -37,7 +37,6 @@ public sealed partial class EnvironmentInspectorSection : SequencerInspectorSect
     private readonly CheckBox _envSkyboxEnabledCheck;
     private readonly SpinBox _envSkyboxRotSpin;
     private readonly SpinBox _envSkyboxEnergySpin;
-    private readonly FileDialog _envSkyboxFileDialog;
     private readonly Button _deleteCueBtn;
     private readonly EnvironmentPostFxSubsection _postFx;
     private readonly CustomShaderInspectorSection _envCustomShaders;
@@ -131,7 +130,17 @@ public sealed partial class EnvironmentInspectorSection : SequencerInspectorSect
         skyRow.AddChild(_envSkyboxPathEdit);
 
         var browseSkyBtn = new Button { Text = Loc.T("common.browse") };
-        browseSkyBtn.Pressed += () => _envSkyboxFileDialog?.PopupCenteredRatio(0.55f);
+        browseSkyBtn.Pressed += () => FileDialogHelper.Show(
+            this,
+            Loc.T("sequencer_inspector.env_skybox_browse_title"),
+            FileDialog.FileModeEnum.OpenFile,
+            filters: ["*.hdr, *.exr ; HDRI / EXR Environment Maps", "*.png, *.jpg, *.jpeg ; Equirectangular Images"],
+            currentDir: !string.IsNullOrWhiteSpace(_envSkyboxPathEdit.Text) ? System.IO.Path.GetDirectoryName(_envSkyboxPathEdit.Text) : null,
+            onFileSelected: path =>
+            {
+                _envSkyboxPathEdit.Text = path;
+                ApplyEnvironmentFromUi();
+            });
         skyRow.AddChild(browseSkyBtn);
 
         var clearSkyBtn = new Button { Text = "x", TooltipText = Loc.T("common.clear") };
@@ -150,24 +159,6 @@ public sealed partial class EnvironmentInspectorSection : SequencerInspectorSect
         _envSkyboxEnergySpin = new SpinBox { MinValue = 0.0, MaxValue = 10.0, Step = 0.05, Value = 1.0 };
         _envSkyboxEnergySpin.ValueChanged += _ => ApplyEnvironmentFromUi();
         AddChild(MakeRow(Loc.T("sequencer_inspector.env_skybox_energy"), _envSkyboxEnergySpin));
-
-        var useNativeSkyDialog = !string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
-        _envSkyboxFileDialog = new FileDialog
-        {
-            FileMode = FileDialog.FileModeEnum.OpenFile,
-            Access = FileDialog.AccessEnum.Filesystem,
-            UseNativeDialog = useNativeSkyDialog,
-            Exclusive = true,
-            Transient = true,
-            Title = Loc.T("sequencer_inspector.env_skybox_browse_title"),
-            Filters = ["*.hdr, *.exr ; HDRI / EXR Environment Maps", "*.png, *.jpg, *.jpeg ; Equirectangular Images"]
-        };
-        _envSkyboxFileDialog.FileSelected += path =>
-        {
-            _envSkyboxPathEdit.Text = path;
-            ApplyEnvironmentFromUi();
-        };
-        AddChild(_envSkyboxFileDialog);
 
         AddChild(new HSeparator());
         _postFx = new EnvironmentPostFxSubsection(context, _envCueFieldsBox, ApplyEnvironmentFromUi);

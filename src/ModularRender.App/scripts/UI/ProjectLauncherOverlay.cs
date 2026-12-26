@@ -328,6 +328,18 @@ public sealed partial class ProjectLauncherOverlay : Control
     public event Action? NewEmptyProjectRequested;
     public event Action? OpenProjectDialogRequested;
     public event Action<string>? OpenRecentProjectRequested;
+
+    /// <summary>
+    /// Dismisses the launcher back to the active workspace on <c>Escape</c> when returning is allowed.
+    /// </summary>
+    public bool TryDismissOnEscape()
+    {
+        if (!_returnWorkspaceButton.Visible)
+            return false;
+
+        DismissRequested?.Invoke();
+        return true;
+    }
     public event Action<AutoSaveRecoveryEntry>? RecoverSnapshotRequested;
     public event Action<string>? DiscardRecoverySessionRequested;
     public event Action? DiscardAllRecoveryRequested;

@@ -83,7 +83,6 @@ public sealed partial class MotionImportDialog : Window
     private readonly Button _saveLibraryBtn;
     private readonly Button _saveAndAddBtn;
     private readonly Button _applyPackCreatorBtn;
-    private FileDialog? _fileDialog;
 
     // Active clip state
     private string? _currentFilePath;
@@ -119,6 +118,7 @@ public sealed partial class MotionImportDialog : Window
         Transient = true;
         Visible = false;
         CloseRequested += OnCloseRequested;
+        DialogEscapeHelper.Attach(this);
 
         var margin = new MarginContainer();
         margin.SetAnchorsPreset(Control.LayoutPreset.FullRect);
@@ -655,31 +655,21 @@ public sealed partial class MotionImportDialog : Window
 
     private void OpenFileBrowser()
     {
-        if (_fileDialog is null)
-        {
-            _fileDialog = new FileDialog
-            {
-                Title = Loc.T("clip_trimmer.picker_title"),
-                FileMode = FileDialog.FileModeEnum.OpenFile,
-                Access = FileDialog.AccessEnum.Filesystem,
-                UseNativeDialog = !_isHeadless,
-                Exclusive = true,
-                Transient = true,
-                Filters =
-                [
-                    "*.glb, *.gltf, *.fbx, *.vmd, *.vpd, *.bvh ; Motion & Animation Files (glTF / FBX / MMD / BVH)",
-                    "*.bvh ; BVH Motion Capture (.bvh)",
-                    "*.fbx ; Autodesk FBX Animations (.fbx)",
-                    "*.glb, *.gltf ; glTF 2.0 Animations (.glb / .gltf)",
-                    "*.vmd, *.vpd ; MMD Motions & Poses (.vmd / .vpd)"
-                ],
-                Size = new Vector2I(780, 520)
-            };
-            _fileDialog.FileSelected += path => LoadMotionFile(path);
-            AddChild(_fileDialog);
-        }
-
-        _fileDialog.PopupCentered();
+        FileDialogHelper.Show(
+            this,
+            Loc.T("clip_trimmer.picker_title"),
+            FileDialog.FileModeEnum.OpenFile,
+            filters:
+            [
+                "*.glb, *.gltf, *.fbx, *.vmd, *.vpd, *.bvh ; Motion & Animation Files (glTF / FBX / MMD / BVH)",
+                "*.bvh ; BVH Motion Capture (.bvh)",
+                "*.fbx ; Autodesk FBX Animations (.fbx)",
+                "*.glb, *.gltf ; glTF 2.0 Animations (.glb / .gltf)",
+                "*.vmd, *.vpd ; MMD Motions & Poses (.vmd / .vpd)"
+            ],
+            currentDir: !string.IsNullOrWhiteSpace(_currentFilePath) ? Path.GetDirectoryName(_currentFilePath) : null,
+            onFileSelected: path => LoadMotionFile(path),
+            size: new Vector2I(780, 520));
     }
 
     private void LoadMotionFile(

@@ -56,10 +56,8 @@ public sealed partial class SaveScenePrefabDialog : Window
     private readonly Label _validationLabel;
     private readonly Button _saveAndExportBtn;
     private readonly Button _saveBtn;
-    private FileDialog? _exportFileDialog;
 
     private SceneProject? _project;
-    private ScenePrefabDocument? _pendingExportDoc;
     private bool _suppressEvents;
 
     public SaveScenePrefabDialog(
@@ -77,6 +75,7 @@ public sealed partial class SaveScenePrefabDialog : Window
         Transient = true;
         Visible = false;
         CloseRequested += Hide;
+        DialogEscapeHelper.Attach(this);
 
         var margin = new MarginContainer();
         margin.SetAnchorsPreset(Control.LayoutPreset.FullRect);
@@ -586,43 +585,24 @@ public sealed partial class SaveScenePrefabDialog : Window
             return;
         }
 
-        _pendingExportDoc = doc;
-        if (_exportFileDialog is null)
-        {
-            _exportFileDialog = new FileDialog
+        var safeFileName = SanitizeFileName(doc.Name) + ScenePrefabDocument.FileExtension;
+        FileDialogHelper.Show(
+            this,
+            Loc.T("prefabs.export_file_title"),
+            FileDialog.FileModeEnum.SaveFile,
+            filters: [$"*{ScenePrefabDocument.FileExtension} ; Modular Render Scene Prefabs"],
+            currentFile: safeFileName,
+            onFileSelected: path =>
             {
-                Title = Loc.T("prefabs.export_file_title"),
-                FileMode = FileDialog.FileModeEnum.SaveFile,
-                Access = FileDialog.AccessEnum.Filesystem,
-                UseNativeDialog = !_isHeadless && _useNativeFileDialogs(),
-                Exclusive = true,
-                Transient = true,
-                Filters = [$"*{ScenePrefabDocument.FileExtension} ; Modular Render Scene Prefabs"],
-                Size = new Vector2I(740, 480)
-            };
-            _exportFileDialog.FileSelected += path =>
-            {
-                if (_pendingExportDoc is null)
-                    return;
-                var captured = _pendingExportDoc;
-                _pendingExportDoc = null;
                 var normalized = path.EndsWith(ScenePrefabDocument.FileExtension, StringComparison.OrdinalIgnoreCase)
                     ? path
                     : $"{path}{ScenePrefabDocument.FileExtension}";
                 Hide();
-                PrefabSavedToLibrary?.Invoke(captured);
-                PrefabExportedToFile?.Invoke(captured, normalized);
-            };
-            AddChild(_exportFileDialog);
-        }
-        else
-        {
-            _exportFileDialog.UseNativeDialog = !_isHeadless && _useNativeFileDialogs();
-        }
-
-        var safeFileName = SanitizeFileName(doc.Name) + ScenePrefabDocument.FileExtension;
-        _exportFileDialog.CurrentFile = safeFileName;
-        _exportFileDialog.PopupCentered();
+                PrefabSavedToLibrary?.Invoke(doc);
+                PrefabExportedToFile?.Invoke(doc, normalized);
+            },
+            size: new Vector2I(740, 480),
+            useNativeOverride: _useNativeFileDialogs());
     }
 
     private static string SanitizeFileName(string name)

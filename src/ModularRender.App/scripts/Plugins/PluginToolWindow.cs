@@ -29,6 +29,7 @@ public sealed partial class PluginToolWindow : Window
         Visible = false;
 
         CloseRequested += Hide;
+        DialogEscapeHelper.Attach(this);
 
         _rootPanel = new PanelContainer
         {

@@ -70,7 +70,6 @@ public sealed partial class ThemeEditorDialog : Window
     private readonly Button _saveApplyBtn;
 
     private readonly Timer _previewDebounceTimer;
-    private FileDialog? _fileDialog;
     private ConfirmationDialog? _deleteConfirmDialog;
 
     private WorkspaceThemeDefinition _draft = BuiltInWorkspaceThemes.Dark;
@@ -94,6 +93,7 @@ public sealed partial class ThemeEditorDialog : Window
         Transient = true;
         Visible = false;
         CloseRequested += CancelAndClose;
+        DialogEscapeHelper.Attach(this);
 
         _previewDebounceTimer = new Timer
         {
@@ -1139,6 +1139,7 @@ public sealed partial class ThemeEditorDialog : Window
                 Transient = true
             };
             _deleteConfirmDialog.Confirmed += ConfirmDeleteCurrentTheme;
+            DialogEscapeHelper.Attach(_deleteConfirmDialog);
             AddChild(_deleteConfirmDialog);
         }
 
@@ -1210,48 +1211,17 @@ public sealed partial class ThemeEditorDialog : Window
         string? defaultFileName,
         Action<string> onSelected)
     {
-        if (_fileDialog is not null)
-        {
-            _fileDialog.QueueFree();
-            _fileDialog = null;
-        }
-
-        var dialog = new FileDialog
-        {
-            Title = title,
-            FileMode = mode,
-            Access = FileDialog.AccessEnum.Filesystem,
-            UseNativeDialog = !_isHeadless && _useNativeFileDialogs(),
-            Exclusive = true,
-            Transient = true,
-            Size = new Vector2I(720, 440),
-            Filters = filters
-        };
-
         var themesDir = WorkspaceThemeManager.UserThemesDirectory;
-        if (Directory.Exists(themesDir))
-            dialog.CurrentDir = themesDir;
-
-        if (!string.IsNullOrWhiteSpace(defaultFileName))
-            dialog.CurrentFile = defaultFileName;
-
-        void Cleanup()
-        {
-            dialog.QueueFree();
-            if (_fileDialog == dialog)
-                _fileDialog = null;
-        }
-
-        dialog.FileSelected += path =>
-        {
-            onSelected(path);
-            Cleanup();
-        };
-        dialog.Canceled += Cleanup;
-
-        _fileDialog = dialog;
-        AddChild(dialog);
-        dialog.PopupCentered();
+        FileDialogHelper.Show(
+            this,
+            title,
+            mode,
+            filters: filters,
+            currentDir: Directory.Exists(themesDir) ? themesDir : null,
+            currentFile: defaultFileName,
+            onFileSelected: onSelected,
+            size: new Vector2I(720, 440),
+            useNativeOverride: _useNativeFileDialogs());
     }
 
     private void SetStatus(string text, bool isError)
