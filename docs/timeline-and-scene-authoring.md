@@ -35,8 +35,8 @@ Select any character, prop, scenery, or light and transform it directly in 3D:
 
 ### Right-Click Create at Cursor
 Right-click anywhere in the 3D Viewport to open the **Create at Cursor** menu, anchored to the ground reticle under your mouse:
-- **Add Character** (built-in, user library, or *Import Character Here...*)
-- **Add Prop** (Chair, Stool, Table, Door, Couch, Bed, Cushion, Liquid Surface, Liquid Cache, user library, or *Import Prop Here...*)
+- **Add Character** (installed Community Marketplace packs, user library, or *Import Character Here...*)
+- **Add Prop** (`Liquid Surface`, `3D SPH Liquid Volume`, `Liquid Cache`, installed Community Marketplace / user library props, or *Import Prop Here...*)
 - **Add VFX Emitter** (Rain, Snow, Dust Motes, Sparks, Fog/Smoke Cards)
 - **Add Light** (Point, Spot, Area)
 - **Import Scenery Here...**
@@ -62,7 +62,10 @@ Add camera shots on the **Camera Track** using either manual keyframes or built-
 | **Dolly Path** | Curved 3D crane/dolly movement along a **Motion Path Spline** |
 | **Manual Keyframes** | Full custom camera placement, FOV, roll, and cuts |
 
-Each shot supports **Rule-of-Thirds** framing (`Center`, `LeftThird`, `RightThird`), **FOV override**, **Smoothing**, and **Depth of Field** (`Focus Distance` / blur).
+Each shot supports **Rule-of-Thirds** framing (`Center`, `LeftThird`, `RightThird`), **FOV override** (with optional **Audio-Reactive FOV Pulse** on individual shots or the camera track), **Smoothing**, and **Depth of Field** (`Focus Distance` / blur).
+
+### Smart Storyboard Auto-Director
+Run **Command Palette (`Ctrl/Cmd + Shift + P`) → Auto-Direct Cameras** (or the `auto_direct_cameras` MCP tool) to automatically generate a deterministic multi-shot camera storyboard from character animation boundaries, dialogue/lip-sync audio clips, and timeline beat markers — fully undoable (`Ctrl/Cmd + Z`) and editable afterward.
 
 ---
 
@@ -89,17 +92,16 @@ Add timestamped **Character State Cues** directly on a character track to change
 
 ## 6. Props, Sceneries & Contact IK
 
-### Built-In Props
-Modular Render includes ready-to-use parametric props you can drop into any scene:
-- **Furniture**: `Chair`, `Stool`, `Table`, `Door`, `Couch`, `Bed`, `Cushion`
-- **Deformation**: `Couch`, `Bed`, and `Cushion` include built-in deterministic cushion/mattress deformation presets (see [Physics, Deformation, Liquids & VFX](physics-and-vfx.md#5-deformable-props--furniture)).
-- **Effects**: `Liquid Surface`, `Liquid Cache`, and `Particle Emitter`
-- **Custom Meshes**: Import any `.glb`, `.gltf`, or `.fbx` prop or full scenery environment via **File → Import Custom Prop...** / **Import Scenery...**.
+### Simulation, Community & Custom Props
+- **Simulation Effects**: `Liquid Surface`, `3D SPH Liquid Volume`, `Liquid Cache`, and `Particle Emitter` are built directly into the studio.
+- **Studio Furniture & Plush Props**: Official CC0 furniture props (`Chair`, `Stool`, `Table`, `Door`, `Couch`, `Bed`, `Cushion` — with plush deformation presets on couches, beds, and cushions) are available via the **Community Marketplace** (`auzne/modular-render-community`), while legacy parametric furniture props inside existing `.mrender` projects and `.mrprefab.json` files continue to load and render seamlessly.
+- **Custom Meshes**: Import any `.glb`, `.gltf`, `.fbx`, or `.dae` (COLLADA 1.4.1) prop or full scenery environment via **File → Import Custom Prop...** / **Import Scenery...**.
 
-### Prop Anchors & Contact IK
+### Prop Anchors, Contact IK & Foot-Locking
 Props expose spatial **Interaction Anchors** (position, facing yaw, and contact/seat height). Target a prop anchor from a Scene Flow Graph node to enable:
 - **Approach Steering** (`PropSteeringSolver`) — e.g., walk cleanly to a chair's front anchor and align yaw before sitting.
 - **Contact IK** (`ContactIkSolver`) — adjusts seated hip height and runs analytical 2-bone limb IK so hands and feet meet props naturally across different character heights.
+- **Live Foot-Locking IK** (`FootLockingSolver`) — enable per character in **Timeline Properties → Character → Foot-Locking / Ground Contact** (`Enabled`, `Ground Height`, `Lift Threshold`) to pin planted feet and clamp swing floor penetration across viewport playback, renders, and 3D/Cycles exports (see [Physics, Deformation, Liquids & VFX](physics-and-vfx.md#live-foot-locking-ik-pass)).
 
 ---
 
@@ -108,10 +110,11 @@ Props expose spatial **Interaction Anchors** (position, facing yaw, and contact/
 Add audio tracks assigned to mixing bus roles: **`Dialogue`**, **`Music`**, **`SFX`**, or **`Ambience`**.
 
 - **PCM Waveforms & Beat Detection**: Audio clips render visual waveforms directly on the Timeline and support automatic onset/beat detection for snapping cuts and cues to music.
+- **Audio-Reactive Scene Modulation**: Drive studio lights, Post-FX Bloom/Glow & Exposure, Camera Shot/Track FOV pulse, and custom `.gdshader` uniforms deterministically from your audio tracks and beat markers using `RmsEnvelope`, `PeakAmplitude`, or `BeatPulse` modes (see [Lookbooks, Lighting & Shaders](lighting-lookbooks-and-shaders.md)).
 - **Audio-Driven Lip-Sync**:
   - **Built-in WAV Lip-Sync Analyzer** — Generates mouth viseme curves straight from `.wav` dialogue audio (no external tools required).
   - **Rhubarb Lip-Sync Import** — Supports importing external Rhubarb phoneme timing JSON data.
-  - Works seamlessly across built-in CC0 characters, VRM, glTF, ARKit, and MMD morph targets.
+  - Works seamlessly across CC0 starter characters, VRM, glTF, COLLADA, ARKit, and MMD morph targets.
 
 ---
 
@@ -127,9 +130,9 @@ Configure per-character facial acting in **Timeline Properties → Expressions**
 
 ## 9. Reusable Scene Prefabs & Shot Presets
 
-Speed up scene setup with **Asset Browser → Prefabs** (`13` built-in zero-external-asset prefabs) or save your own reusable `.mrprefab.json` templates via **File → Save Scene Prefab / Preset...**.
+Speed up scene setup with **Asset Browser → Prefabs**: install the 13 curated official CC0 prefabs from the **Community Marketplace** (`auzne/modular-render-community`) or save your own reusable `.mrprefab.json` templates via **File → Save Scene Prefab / Preset...**.
 
-| Category | Built-In Prefabs |
+| Category | Official Community CC0 Prefabs |
 | :--- | :--- |
 | **Scene Layouts** *(Lookbook + Lights + Props + Camera)* | *Three-Point Portrait Studio*, *Cozy Lounge Interview*, *Dramatic Noir Spotlight*, *Anime Cel Reflection Stage*, *Soft Bedroom Relaxation Set* |
 | **Shot Presets** *(Camera framing / dolly)* | *Hero Orbit Showcase*, *Cinematic Portrait Close-Up*, *Sweeping Crane Dolly*, *Over-the-Shoulder Dialogue* |

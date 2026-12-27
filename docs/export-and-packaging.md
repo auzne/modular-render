@@ -84,6 +84,8 @@ godot-mono --headless --path src/ModularRender.App -- \
 | `--crf <int>` | No | `18` | Constant Rate Factor (`0`–`51`) for video exports. |
 | `--start <sec>` | No | `0.0` | Start timestamp in seconds. |
 | `--end <sec>` | No | Timeline end | End timestamp in seconds. |
+| `--frame-range <start>:<end>` | No | Full range | Optional 1-based inclusive frame slice (e.g. `1:150`) for chunked multi-machine image sequence rendering. |
+| `--no-vsync` | No | Off | Skips VSync toggling during headless/CI renders (useful under Xvfb / software OpenGL drivers). |
 | `--lookbook <preset>` | No | Timeline default | Lookbook override: `soft_studio_pbr`, `golden_hour_rim`, `high_contrast_noir`, `anime_cel`, or `clay_mannequin`. |
 | `--ffmpeg <path>` | No | Auto-discovered | Explicit path to the `ffmpeg` binary. |
 | `--cycles-preset <name>` | No | `balanced` | Cycles quality preset: `draft` (32 spp), `balanced` (96 spp), `cinematic` (256 spp), or `custom`. |
@@ -141,8 +143,8 @@ Open **File → Export 3D Scene...** (or run headless CLI `--export-3d`) to expo
 ```bash
 # Headless CLI 3D scene export example
 godot-mono --headless --path src/ModularRender.App -- \
-  --export-3d assets/examples/starter_demo.mrender \
-  --out exports/starter_demo.glb --preset blender --fps 30 --sidecar
+  --export-3d path/to/scene.mrender \
+  --out exports/scene.glb --preset blender --fps 30 --sidecar
 ```
 
 ### `--export-3d` CLI Flag Reference
@@ -183,10 +185,11 @@ Automated release packages for **Linux (`x86_64` `.tar.gz`)** and **Windows (`x8
 **macOS (`arm64` Apple Silicon & `x86_64` Intel)** is not built in automated CI/CD to avoid public runner queue timeouts; follow [Building Manually on macOS (`arm64` & `x86_64`)](#building-manually-on-macos-arm64--x86_64) below to build and package locally.
 
 Each package bundles:
-- The exported Godot 4.8 (.NET) desktop executable (`modular-render.x86_64`, `modular-render.exe`, or `ModularRender.app`) and `.pck` / managed assemblies.
-- All built-in CC0 character & animation packs under `assets/builtin-packs/` (embedded inside `ModularRender.app/Contents/Resources/assets/` on macOS so dragging the app to `/Applications` stays self-contained) plus `assets/examples/starter_demo.mrender`.
+- The exported Godot 4.8 (.NET) desktop executable (`modular-render.x86_64`, `modular-render.exe`, or `ModularRender.app`), `.pck` / managed assemblies, and the compiled C++20 native GDExtension (`modular_render_native`).
 - The self-contained AI Toolkit & MCP Server binary under `mcp/modular-render-mcp` (`mcp\modular-render-mcp.exe` on Windows).
 - `LICENSE`, `ASSETS_LICENSE.md`, `README.md`, and `DOCUMENTATION.txt` (linking to the Wiki).
+
+> **Zero Bundled Content Assets:** Release archives ship strictly as the application without embedded starter packs or demo scenes. Install optional CC0 packs, characters, props, prefabs, and demo scenes directly from the in-app **Community Marketplace** (`auzne/modular-render-community`) or import local assets anytime.
 
 ### Building Manually on macOS (`arm64` & `x86_64`)
 

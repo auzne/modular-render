@@ -31,6 +31,7 @@ Add custom studio lights on top of (or alongside) your Lookbook via **Right-Clic
 Each light supports:
 - 3D placement and rotation with **`G` / `R`** gizmos (toggle gizmos via **View → Show 3D Light Gizmos**).
 - **Timed Light Cues** (`SceneLightCue`) to smoothly animate `enabled`, `color`, `energy`, `cast_shadows`, `range`, or `spot_angle_degrees` over any `transition_seconds` window.
+- **Audio-Reactive Modulation**: Bind light intensity deterministically to any audio track or timeline beat markers using **`RmsEnvelope`**, **`PeakAmplitude`**, or **`BeatPulse`** (with per-track audio source selection, sensitivity, smoothing, and min/max clamping).
 - Automatic sync across Godot real-time renders, 3D scene sidecars (`*.mrscene.json`), and headless **Blender Cycles**.
 
 ---
@@ -63,13 +64,13 @@ Blend intensity smoothly from `0%` to `100%` using the LUT Intensity slider or P
 
 Keyframe environment grading smoothly across shots in **Timeline Properties → Post-FX** using sparse **Post-FX Keyframes**:
 
-- **Exposure**
-- **Bloom** (`Intensity` & `Threshold`)
+- **Exposure** *(supports deterministic Audio-Reactive binding)*
+- **Bloom** (`Intensity` & `Threshold`, *supports deterministic Audio-Reactive binding*)
 - **Vignette** (`Intensity` & `Softness`)
 - **Depth of Field** (`Enabled`, `Blur Amount`, `Focus Distance`)
 - **LUT Intensity**
 
-Omitted channels automatically hold or interpolate smoothly from neighboring keyframes (with `SmoothStep` interpolation by default).
+Omitted channels automatically hold or interpolate smoothly from neighboring keyframes (with `SmoothStep` interpolation by default). Camera shots and the Camera Track also support deterministic **Audio-Reactive FOV Pulse** bindings using the same `AudioReactiveBindingEditor`.
 
 ---
 
@@ -94,9 +95,10 @@ Attach custom Godot 4 **`.gdshader`** files to characters, props, scenery, or th
 | **Chromatic Aberration & Grain** | Environment / Post-Process | Subtle RGB fringe and deterministic film grain. |
 | **Stylized Posterize / Scanlines** | Environment / Post-Process | Retro CRT scanlines and color quantization. |
 
-### Auto-Generated Inspector & Deterministic Time
+### Auto-Generated Inspector, Deterministic Time & Audio-Reactive Uniforms
 - `GdShaderUniformParser` reads your `.gdshader` `uniform` declarations (including `source_color` and `hint_range` annotations) and builds live inspector controls automatically.
 - Declare `uniform float u_time = 0.0;` in any custom shader and Modular Render automatically drives it from the exact timeline timestamp `t` so animations scrub and export deterministically.
+- **Audio-Reactive Shader Globals & Per-Uniform Bindings**: Declare optional `uniform float u_audio_rms = 0.0;`, `uniform float u_audio_peak = 0.0;`, or `uniform float u_audio_beat = 0.0;` to receive deterministic audio levels automatically, or attach a per-uniform **`AudioReactiveBinding`** (`RmsEnvelope` / `PeakAmplitude` / `BeatPulse`, with source audio track selection) directly inside the **Custom Shader Inspector**.
 
 ---
 

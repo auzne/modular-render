@@ -37,7 +37,13 @@ Modular Render is an open-source project without paid Windows Authenticode or Ap
 - **Windows**: Click **More info → Run anyway**.
 - **macOS**: Run `xattr -cr ModularRender.app && open ModularRender.app`.
 
-### 7. Diagnostics shows `BODY_PART_CONFLICT` or `POSE_CONTINUITY_HARD_CUT`
+### 7. Missing packs or broken asset paths after moving files
+Run **Command Palette (`Ctrl/Cmd + Shift + P`) → Run Project Doctor** to audit the current project for missing packs, broken character/prop/scenery/skybox/LUT/shader/audio paths, and compile errors. Each broken-path or missing-pack card includes one-click **Relink File...** (undoable) and **Install Missing Pack** (opens the Community Marketplace highlighted on that pack) quick-fixes with automatic live re-scan.
+
+### 8. Linux Wayland / Niri file picker doesn't open or ignores preference
+Modular Render routes every file and folder picker through a resilient 3-tier native pipeline on Linux: XDG Desktop Portal → direct `zenity` (`GTK_USE_PORTAL=0`) or `kdialog` fallback if the portal errors or silently drops requests → Godot's built-in `FileDialog`. You can also switch permanently to the built-in Godot picker in **Settings → Workspace & Controls → Native File Dialogs**.
+
+### 9. Diagnostics shows `BODY_PART_CONFLICT` or `POSE_CONTINUITY_HARD_CUT`
 - **`BODY_PART_CONFLICT`**: Two overlapping, non-muted timeline layers on the same character touch the same body region. This is non-blocking — the higher-priority layer (smaller index; **Timeline `0` is highest**) wins contested bones. Mute or trim one layer, or adjust `affected_body_parts`.
 - **`POSE_CONTINUITY_HARD_CUT`**: A large canonical bone-angle or hip-height jump was detected at a transition boundary. Try increasing `blend_seconds`, choosing a different `neutral_point`, or inserting a bridge clip via the **Compatibility Map / Auto-Connector**.
 
@@ -46,17 +52,17 @@ Modular Render is an open-source project without paid Windows Authenticode or Ap
 ## Frequently Asked Questions
 
 ### Who owns the scenes, images, and videos I create?
-**You do — 100%.** Modular Render's source code is licensed under **GPL-3.0** with an explicit exception confirming that user-created scenes and rendered outputs are *not* bound by the GPL. Built-in characters and animation packs are **CC0 1.0 (Public Domain)** (`ASSETS_LICENSE.md`).
+**You do — 100%.** Modular Render's source code is licensed under **GPL-3.0** with an explicit exception confirming that user-created scenes and rendered outputs are *not* bound by the GPL. Official starter characters, prefabs, props, and animation packs distributed via `auzne/modular-render-community` are **CC0 1.0 (Public Domain)** (`ASSETS_LICENSE.md`).
 
 ### Does Modular Render require an internet connection or account?
-No. Authoring, importing local assets, physics simulation, real-time rendering, 3D export, and Cycles rendering all run completely offline with no accounts required.
+No. Authoring, importing local assets, physics simulation, real-time rendering, 3D export, and Cycles rendering all run completely offline with no accounts required. Opening the optional **Community Marketplace** is strictly user-initiated — zero background network calls happen at startup.
 
 ### Will my `.mrender` projects keep working across updates?
 Yes — within the same **MAJOR** version (e.g., all `v1.x` releases), Modular Render maintains backward compatibility for `.mrender` projects, `.mrpack`/`.mranim` packs, settings, and CLI contracts by default.
 
 ### Should I use normal Save or Save Self-Contained?
-- **Save Project (`Ctrl/Cmd + S`)**: Embeds custom assets/packs while referencing built-in CC0 packs by ID and version (smaller file size).
-- **Save Self-Contained (`Ctrl/Cmd + Shift + S`)**: Bundles built-in packs too, making the `.mrender` archive completely standalone for long-term archival or sharing across different app versions.
+- **Save Project (`Ctrl/Cmd + S`)**: Embeds custom assets/packs while referencing installed official/community packs by ID and version (smaller file size).
+- **Save Self-Contained (`Ctrl/Cmd + Shift + S`)**: Bundles all referenced packs too, making the `.mrender` archive completely standalone for long-term archival or sharing on machines without those packs installed.
 
 ### Why is my newly installed plugin disabled or flagged as Modified?
 Modular Render uses an **opt-in trust model** pinned to each plugin's SHA-256 directory fingerprint (`plugin_trust.json`). Newly installed plugins start disabled until you click **Review & Trust...** in **Settings → Plugins** to inspect their capabilities and files. If any file inside a trusted plugin folder changes on disk, trust is automatically revoked until you re-review the updated files. See [Plugins & Extensions](plugins-and-extensions.md).

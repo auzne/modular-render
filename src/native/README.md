@@ -33,3 +33,11 @@ To force disabling `libav` even when FFmpeg headers are installed:
 ```bash
 cmake -S src/native -B src/native/build -DCMAKE_BUILD_TYPE=Release -DMR_ENABLE_LIBAV=OFF
 ```
+
+## Running Native C++20 Unit Tests
+
+Standalone ABI tests (`tests/mr_native_tests.cpp`) verify SPH bounded grid allocation, time clamping, null/invalid argument handling, and `libav` config validation:
+
+```bash
+ctest --test-dir src/native/build --output-on-failure
+```

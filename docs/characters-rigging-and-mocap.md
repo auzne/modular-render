@@ -34,9 +34,9 @@ Imported characters are mapped to Godot's **`SkeletonProfileHumanoid`** (**53 ca
 
 ### Single Asset Import
 Use the **File** menu (or right-click directly in the 3D Viewport to place at cursor):
-- **File → Import Character Model (.glb / .gltf / .vrm / .fbx / .pmx / .pmd)...**
-- **File → Import Custom Prop (.glb / .gltf / .fbx)...**
-- **File → Import Scenery (.glb / .gltf / .fbx)...**
+- **File → Import Character Model (.glb / .gltf / .vrm / .fbx / .pmx / .pmd / .dae)...**
+- **File → Import Custom Prop (.glb / .gltf / .fbx / .dae)...**
+- **File → Import Scenery (.glb / .gltf / .fbx / .dae)...**
 - **File → Import Motion / Pose (.bvh / .vmd / .vpd / .fbx / .glb)...**
 - **File → Import Baked Liquid Cache (.glb Sequence / .abc)...**
 
@@ -55,6 +55,9 @@ If a custom character uses non-standard bone names (or an unfamiliar rig convent
 - Inspect discovered bones alongside the 53 canonical humanoid slots.
 - Auto-analysis (`BoneRemapperAnalyzer`) suggests likely matches automatically.
 - Override any bone mapping interactively; overrides are saved **per character** so retargeted animations work consistently across all projects.
+
+### Per-Character Foot-Locking / Ground Contact
+Enable **Foot-Locking / Ground Contact** in **Timeline Properties → Character** (`Enabled`, `Ground Height`, `Lift Threshold`) to run the deterministic live **Foot-Locking IK** pass on retargeted motions, preventing foot sliding and floor penetration across viewport playback, renders, and 3D/Cycles exports (see [Physics, Deformation, Liquids & VFX](physics-and-vfx.md#live-foot-locking-ik-pass)).
 
 ---
 

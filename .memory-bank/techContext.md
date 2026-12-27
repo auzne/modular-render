@@ -18,11 +18,11 @@
 - **Video & Image Export**: Parallel `PNG`/`EXR` via Godot `Image` + `AsyncFrameExportQueue<T>`; `MP4`/`WebM`/`MKV` via `IVideoEncoder` supporting direct in-process C++ `libav` (`LibavNativeVideoEncoder` for software video exports when linked) and **FFmpeg CLI** piping (`FfmpegCliVideoEncoder`) with 1-frame probed GPU hardware encoders (`NVENC`, `VA-API`, `AMF`, `QSV`, `VideoToolbox`) + software fallback.
 - **3D Scene Export**: Native `.glb`/`.gltf` (`GltfDocument`), pure-C# OpenUSD `.usda`/`.usdz`, pure-C# Binary FBX 7.4, optional headless Blender CLI conversion, and `*.mrscene.json` sidecar manifests.
 - **Offline Path-Tracing**: Headless **Blender Cycles** bridge (`BlenderCyclesBridge` + `OfflineCyclesRenderer`) consuming exported `.glb` + `*.mrscene.json` with GPU auto-probing (OptiX/CUDA/HIP/oneAPI/Metal + CPU fallback), OIDN/OptiX denoising, AgX/Filmic color management, and FFmpeg video assembly.
-- **Headless CLI & AI Automation**: `--render`, `--render --engine cycles`, `--render-batch`, `--export-3d`, plus `modular-render-mcp` (`src/ModularRender.Mcp/`) providing a zero-dependency MCP JSON-RPC 2.0 `stdio` server and scriptable JSON CLI built on `ModularRender.Core`.
+- **Headless CLI & AI Automation**: `--render` (including `--frame-range <start>:<end>` chunking and `--no-vsync` CI flag), `--render --engine cycles`, `--render-batch`, `--export-3d`, plus `modular-render-mcp` (`src/ModularRender.Mcp/`) providing a zero-dependency MCP JSON-RPC 2.0 `stdio` server and scriptable JSON CLI (incl. `check_project_health`, `auto_direct_cameras`, and `compare-image` golden-frame regression checks) built on `ModularRender.Core`.
 
 ## Verified Dev Toolchain
-- `godot-mono` `4.8` (`Godot.NET.Sdk 4.8.0`), `.NET SDK 11.0.x`, `g++`, `make`/`scons`/`cmake`, `ffmpeg`, `python3`, `git`.
-- *(Note: Remote cloud dev VMs may lack `godot-mono`; verify compilation via `dotnet build ModularRender.sln` and unit tests via `dotnet test`.)*
+- `godot-mono` `4.8` (`Godot.NET.Sdk 4.8.0`), `.NET SDK 11.0.x`, `g++`, `make`/`scons`/`cmake`/`ctest`, `ffmpeg`, `python3`, `git`.
+- *(Note: Remote cloud dev VMs may lack `godot-mono`; verify compilation via `dotnet build ModularRender.sln`, C# unit tests via `dotnet test`, embedded Blender scripts via `./tools/lint_python.py`, and native C++20 ABI tests via `ctest --test-dir src/native/build --output-on-failure`.)*
 
 ## Compatibility & Migration Policy (v1.0.0+)
 - Backward compatibility is maintained for `.mrender` projects, `.mrpack`/`.mranim` packs, settings, and CLI contracts within the same MAJOR version; MAJOR bumps may break it (confirm with the user first).

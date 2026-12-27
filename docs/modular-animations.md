@@ -101,9 +101,9 @@ A single character can stack multiple **Timeline Layers** (for example, a walkin
 
 ---
 
-## 8. Built-In CC0 Packs
+## 8. Official Community CC0 Packs
 
-Modular Render ships with two public-domain (**CC0 1.0**) packs under `assets/builtin-packs/`:
+Modular Render ships strictly as the application without bundled content archives. Official public-domain (**CC0 1.0**) starter packs are available one click away in the **Community Marketplace** ([`auzne/modular-render-community`](https://github.com/auzne/modular-render-community)):
 
 ### Starter Humanoid Pack (`builtin_starter`)
 - **4 sculpted humanoid characters**: *Studio Mannequin*, *Stylized Hero*, *Compact Companion*, and *Studio Bot* (all with facial/lip-sync morphs and 53-bone humanoid rigs).
@@ -111,6 +111,8 @@ Modular Render ships with two public-domain (**CC0 1.0**) packs under `assets/bu
 
 ### Studio Expressive & Action Pack (`builtin_expressive`)
 - **8 modular animations**: `Cheer & Celebrate`, `Nod & Agree` (`any` stance), `Point & Direct`, `Polite Bow`, `Relaxed Jog`, `Standing Hop`, `Seated Talk & Gesture`, and `Thoughtful Pose`.
+
+Installed packs appear in **Asset Browser → Packs**, where you can toggle individual packs **Enabled / Disabled** non-destructively for your workspace without uninstalling them.
 
 ---
 

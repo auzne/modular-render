@@ -14,7 +14,8 @@ All default shortcuts below can be customized, unbound, or reset individually in
 | `Ctrl + ,` | Open Settings (`Ctrl + F` searches inside Settings) |
 | `F11` | Toggle Fullscreen Scene Viewer |
 | `H` | Toggle Fullscreen HUD |
-| *(Unbound)* | Open Project Launcher |
+| `Esc` | Close active modal/floating dialog, popup, or Fullscreen Scene Viewer |
+| *(Unbound)* | Open Project Launcher, Run Project Doctor, Auto-Direct Cameras, Open Community Marketplace |
 
 ## 2. File & Export
 
@@ -93,7 +94,7 @@ Open **Settings** (`Ctrl/Cmd + ,`) to configure software-wide preferences persis
 - **Workspace & Controls**
   - **Integrated Title Bar** (borderless unified header chrome).
   - **Theme**: Built-in **Dark Studio**, **Light Studio**, and **High Contrast** (WCAG AAA accessibility preset), plus **user-defined JSON themes** (`*.mrtheme.json`). Open the **Live Theme Editor** directly from Settings or the Command Palette (`Ctrl/Cmd + Shift + P` → *Open Live Theme Editor...*) to customize colors with real-time workspace preview, live WCAG contrast ratios, import/export, and external JSON reloading.
-  - **Show Launcher on Startup**, **Native File Dialogs**, **Invert Timeline Scroll**, **Confirm Unsaved on Exit**.
+  - **Show Launcher on Startup**, **Native File Dialogs** (wired consistently across every picker in the studio; on Linux uses a resilient 3-tier pipeline: XDG Desktop Portal → direct `zenity`/`kdialog` fallback → Godot built-in `FileDialog`), **Invert Timeline Scroll**, **Confirm Unsaved on Exit**.
   - **Auto-Save**: Enable/disable, interval (`1–60` min, default `3`), max rolling backups (`1–20`, default `5`).
   - **Defaults**: Loop playback, Transition Ghosts, Prop Anchor gizmos, Scene Flow snap-to-grid.
 - **Language & Custom Translations**
@@ -106,16 +107,18 @@ Open **Settings** (`Ctrl/Cmd + ,`) to configure software-wide preferences persis
   - Rebind, unbind, search, and reset any action in the catalog above.
 - **Plugins (Opt-In Trust)**
   - Install `.mrplugin`/`.zip` archives or local plugin folders, create the **Director Notes** sample plugin, inspect capabilities & SHA-256 fingerprints via **Review & Trust...**, and enable/disable, revoke trust, reload, or uninstall plugins. See [Plugins & Extensions](plugins-and-extensions.md).
+- **Community Marketplace**
+  - Manage official (`auzne/modular-render-community`) and custom `https://`/`file://` feeds, clear HTTP `ETag` / feed caches, and toggle **Show NSFW Community Content** (disabled by default; NSFW items are tagged with `[NSFW]` badges and content warnings).
 
 ---
 
-## 9. Configuration, Themes, Plugins & Auto-Save Locations
+## 9. Configuration, Themes, Plugins, Marketplace & Auto-Save Locations
 
-| Platform | Configuration Directory | Auto-Save Directory | Custom Themes | Custom Plugins | Custom Locales |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Linux** | `$XDG_CONFIG_HOME/modular-render` *(default `~/.config/modular-render`)* | `<config>/autosave` | `<config>/themes` | `<config>/plugins` | `<config>/locales` |
-| **Windows** | `%APPDATA%\modular-render` | `<config>\autosave` | `<config>\themes` | `<config>\plugins` | `<config>\locales` |
-| **macOS** | `~/Library/Application Support/modular-render` | `<config>/autosave` | `<config>/themes` | `<config>/plugins` | `<config>/locales` |
+| Platform | Configuration Directory | Auto-Save | Custom Themes | Custom Plugins | Marketplace Data | Custom Locales |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Linux** | `$XDG_CONFIG_HOME/modular-render` *(default `~/.config/modular-render`)* | `<config>/autosave` | `<config>/themes` | `<config>/plugins` | `<config>/marketplace` | `<config>/locales` |
+| **Windows** | `%APPDATA%\modular-render` | `<config>\autosave` | `<config>\themes` | `<config>\plugins` | `<config>\marketplace` | `<config>\locales` |
+| **macOS** | `~/Library/Application Support/modular-render` | `<config>/autosave` | `<config>/themes` | `<config>/plugins` | `<config>/marketplace` | `<config>/locales` |
 
 ### Authoring Custom Themes (`*.mrtheme.json`)
 

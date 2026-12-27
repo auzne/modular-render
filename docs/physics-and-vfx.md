@@ -11,12 +11,23 @@ For every character on the timeline, layers and solvers run in a strict, reprodu
 ```mermaid
 flowchart TD
     A["1. Compiled Animation Layers + clip_overrides"] --> B["2. Prop Steering, Contact IK & Multi-Character Sync"]
-    B --> C["3. Audio Lip-Sync, Expressions & Eye Look-At"]
-    C --> D["4. Character State Cues (Mesh Visibility / Physics Toggles)"]
-    D --> E["5. Baked Bone Physics Cache (Contact Physics / XPBD Ragdoll)"]
-    E --> F["6. Verlet SpringBone (Hair / Cloth / MMD Rigid Bodies)"]
-    F --> G["7. Soft-Tissue Oscillator (+ Boneless Fallback)"]
+    B --> C["3. Live Foot-Locking IK Pass (Pass 1.5)"]
+    C --> D["4. Audio Lip-Sync, Expressions & Eye Look-At"]
+    D --> E["5. Character State Cues (Mesh Visibility / Physics Toggles)"]
+    E --> F["6. Baked Bone Physics Cache (Contact Physics / XPBD Ragdoll)"]
+    F --> G["7. Verlet SpringBone (Hair / Cloth / MMD Rigid Bodies)"]
+    G --> H["8. Soft-Tissue Oscillator (+ Boneless Fallback)"]
 ```
+
+---
+
+## Live Foot-Locking IK Pass
+
+Prevent retargeted feet from sliding or sinking through the studio floor using the deterministic **`FootLockingSolver`** pass (configured per character in **Timeline Properties → Character → Foot-Locking / Ground Contact**):
+
+- **Controls**: `Enabled`, `Ground Height`, and `Lift Threshold` (persisted per `CharacterTrack` inside `.mrender`).
+- **Stance Pinning & Smooth Release**: Detects grounded stance phases, pins horizontal foot drift, preserves planted foot world orientation, auto-detects rest ankle-to-sole offsets, applies forward knee-pole hinting, and clamps swing-phase floor penetration.
+- **Pipeline Parity**: Automatically bypasses during active Ragdoll spans and feeds downstream Soft-Tissue and SpringBone passes — matching identically across 3D viewport scrubbing, video/image renders, and 3D/Cycles exports.
 
 ---
 
@@ -67,7 +78,7 @@ Simulate subtle secondary squash-and-stretch dynamics deterministically via `Sof
 
 ## 5. Deformable Props & Furniture
 
-Built-in plush props (**Couch**, **Bed**, and **Cushion**) — and custom props with deformation enabled — respond physically to character contact and weight:
+Plush furniture props from the **Community Marketplace** (**Couch**, **Bed**, and **Cushion**) — and custom props with deformation enabled — respond physically to character contact and weight:
 
 - **Presets**: `Plush Couch`, `Soft Mattress`, `Memory Foam Cushion`, `Firm Upholstery`, or `Custom`.
 - **Realization Modes**:

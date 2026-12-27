@@ -14,8 +14,8 @@ All user plugins follow a strict **opt-in trust model**:
 
 1. **Disabled by Default**: Newly discovered or installed plugins are never loaded automatically. They appear as **Untrusted — Disabled** in **Settings → Plugins**.
 2. **Explicit Review**: Click **Review & Trust...** to inspect the plugin's metadata, runtime type (**Declarative JSON** vs **Compiled C# Assembly**), declared capabilities with risk badges (`LOW`, `MEDIUM`, `HIGH`), every file inside the plugin directory, and the full **SHA-256 bundle fingerprint**.
-3. **Tamper Detection**: Trust is pinned to the plugin's SHA-256 directory fingerprint (`plugin_trust.json`). If any file in a trusted plugin folder is added, removed, or modified on disk, Modular Render automatically revokes trust and disables the plugin until you re-review and re-trust the updated files.
-4. **Exception Isolation**: Plugin initialization, action execution, and panel rendering are isolated so a misbehaving plugin reports an error rather than crashing the studio.
+3. **Tamper Detection & Archive Safety**: Trust is pinned to the plugin's SHA-256 directory fingerprint (`plugin_trust.json`). If any file in a trusted plugin folder is added, removed, or modified on disk, Modular Render automatically revokes trust and disables the plugin until you re-review and re-trust the updated files. `.mrplugin` archive extraction enforces uncompressed byte/entry caps, symlink checks, path-traversal guards, and rollback-safe directory replacement.
+4. **Exception Isolation & Runtime Error Inspection**: Plugin initialization, action execution, and panel rendering are isolated so a misbehaving plugin reports an error rather than crashing the studio, and `PluginHostRuntime.RuntimeErrors` / `TryGetRuntimeError(...)` expose load/init failure diagnostics to UI tooling.
 
 ---
 
