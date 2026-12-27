@@ -2,11 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using ModularRender.Core.Timeline;
 
 namespace ModularRender.Mcp;
 
@@ -15,7 +15,7 @@ namespace ModularRender.Mcp;
 /// <c>stdio</c>. Supports <c>initialize</c>, <c>ping</c>, <c>tools/list</c>, <c>tools/call</c>,
 /// <c>resources/list</c>, <c>resources/read</c>, <c>prompts/list</c>, and <c>prompts/get</c>.
 /// </summary>
-public sealed class McpServer
+public sealed partial class McpServer
 {
     public const string ServerName = "modular-render-mcp";
     public const string DefaultProtocolVersion = "2025-03-26";
@@ -100,7 +100,6 @@ public sealed class McpServer
             var method = methodElem.GetString() ?? string.Empty;
             var hasParams = root.TryGetProperty("params", out var paramsElem);
 
-            // Notifications (no "id") receive no response per JSON-RPC 2.0.
             if (!hasId)
             {
                 if (!string.Equals(method, "notifications/initialized", StringComparison.Ordinal) &&
@@ -162,7 +161,7 @@ public sealed class McpServer
                 name = ServerName,
                 version = _serverVersion
             },
-            instructions = "Modular Render MCP Server: inspect animation packs, author or edit .mrender scenes, run deterministic TimelineCompiler diagnostics, and invoke headless --render or --export-3d."
+            instructions = "Modular Render MCP Server: inspect packs/shaders/themes/plugins/marketplace, author and edit .mrender scenes (animations, Foot-Locking IK, physics, ragdoll, expressions, splines, audio-reactive lighting/Post-FX/FOV/shaders, Smart Storyboard), run Project Doctor & relinking, analyze WAV beats, verify renders with compare_images, and invoke headless --render, --render-batch, or --export-3d."
         };
     }
 
@@ -224,6 +223,10 @@ public sealed class McpServer
                 GetOptInt(args, "seed") ?? 0),
 
             "list_lookbooks_and_prefabs" => _toolkit.ListLookbooksAndPrefabs(),
+            "list_shader_templates" => _toolkit.ListShaderTemplates(),
+            "list_themes" => _toolkit.ListThemes(),
+            "list_installed_plugins" => _toolkit.ListInstalledPlugins(),
+            "list_marketplace_state" => _toolkit.ListMarketplaceState(),
 
             "create_project" => _toolkit.CreateProject(
                 GetReqString(args, "output_path"),
@@ -232,11 +235,34 @@ public sealed class McpServer
                 GetOptString(args, "lookbook"),
                 GetOptBool(args, "self_contained") ?? false),
 
+            "update_project_settings" => _toolkit.UpdateProjectSettings(
+                GetReqString(args, "project_path"),
+                GetOptString(args, "name"),
+                GetOptInt(args, "frame_rate"),
+                GetOptFloat(args, "duration_override_seconds"),
+                GetOptBool(args, "clear_duration_override") ?? false,
+                GetOptString(args, "save_path")),
+
             "inspect_project" => _toolkit.InspectProject(
+                GetReqString(args, "project_path")),
+
+            "inspect_project_files" => _toolkit.InspectProjectFiles(
                 GetReqString(args, "project_path")),
 
             "check_project_health" => _toolkit.CheckProjectHealth(
                 GetReqString(args, "project_path")),
+
+            "relink_project_asset" => _toolkit.RelinkProjectAsset(
+                GetReqString(args, "project_path"),
+                GetReqString(args, "broken_path"),
+                GetReqString(args, "replacement_path"),
+                GetOptString(args, "save_path")),
+
+            "remove_scene_object" => _toolkit.RemoveSceneObject(
+                GetReqString(args, "project_path"),
+                GetReqString(args, "object_kind"),
+                GetReqString(args, "object_id"),
+                GetOptString(args, "save_path")),
 
             "auto_direct_cameras" => _toolkit.AutoDirectCameras(
                 GetReqString(args, "project_path"),
@@ -255,6 +281,20 @@ public sealed class McpServer
                 GetOptFloat(args, "z") ?? 0f,
                 GetOptFloat(args, "yaw_degrees") ?? 0f,
                 GetOptFloat(args, "scale") ?? 1f,
+                GetOptString(args, "save_path"),
+                GetOptString(args, "custom_asset_path"),
+                GetOptBool(args, "foot_locking_enabled"),
+                GetOptFloat(args, "ground_height") ?? 0f,
+                GetOptFloat(args, "weight_kg")),
+
+            "add_character_layer" => _toolkit.AddCharacterLayer(
+                GetReqString(args, "project_path"),
+                GetReqString(args, "track_id"),
+                GetReqString(args, "name"),
+                GetOptFloat(args, "start_offset_seconds") ?? 0f,
+                GetOptBool(args, "loop_layer") ?? false,
+                GetOptBool(args, "muted") ?? false,
+                GetOptInt(args, "insert_index"),
                 GetOptString(args, "save_path")),
 
             "add_animation_sequence" => _toolkit.AddAnimationSequence(
@@ -265,6 +305,94 @@ public sealed class McpServer
                 GetOptFloat(args, "speed") ?? 1f,
                 GetOptInt(args, "loop_count"),
                 GetOptString(args, "travel_direction"),
+                GetOptString(args, "save_path"),
+                GetOptString(args, "layer_id"),
+                GetOptBool(args, "mirror") ?? false,
+                GetOptFloat(args, "blend_seconds"),
+                GetOptString(args, "prop_anchor_target")),
+
+            "configure_character_foot_locking" => _toolkit.ConfigureCharacterFootLocking(
+                GetReqString(args, "project_path"),
+                GetReqString(args, "track_id"),
+                GetOptBool(args, "enabled") ?? true,
+                GetOptFloat(args, "ground_height"),
+                GetOptFloat(args, "foot_sole_offset"),
+                GetOptFloat(args, "lift_height_threshold"),
+                GetOptFloat(args, "lock_speed_threshold"),
+                GetOptFloat(args, "blend_seconds"),
+                GetOptBool(args, "clamp_floor_penetration"),
+                GetOptString(args, "save_path")),
+
+            "configure_character_physics" => _toolkit.ConfigureCharacterPhysics(
+                GetReqString(args, "project_path"),
+                GetReqString(args, "track_id"),
+                GetOptBool(args, "spring_bone_enabled"),
+                GetOptBool(args, "contact_physics_enabled"),
+                GetOptString(args, "contact_reaction_mode"),
+                GetOptFloat(args, "mass_kg"),
+                GetOptFloat(args, "impact_multiplier"),
+                GetOptBool(args, "soft_tissue_enabled"),
+                GetOptString(args, "soft_tissue_preset"),
+                GetOptString(args, "soft_tissue_fallback_mode"),
+                GetOptString(args, "save_path")),
+
+            "add_ragdoll_span" => _toolkit.AddRagdollSpan(
+                GetReqString(args, "project_path"),
+                GetReqString(args, "track_id"),
+                GetOptFloat(args, "start_time") ?? 0f,
+                GetOptFloat(args, "duration_seconds") ?? 3f,
+                GetOptBool(args, "hold_until_end") ?? false,
+                GetOptFloat(args, "blend_out_seconds") ?? 0.35f,
+                GetOptFloat(args, "muscle_stiffness") ?? 0f,
+                GetOptFloat(args, "impulse_x") ?? 0f,
+                GetOptFloat(args, "impulse_y") ?? 0f,
+                GetOptFloat(args, "impulse_z") ?? 0f,
+                GetOptString(args, "impulse_target"),
+                GetOptString(args, "label"),
+                GetOptString(args, "save_path")),
+
+            "add_expression_cue" => _toolkit.AddExpressionCue(
+                GetReqString(args, "project_path"),
+                GetReqString(args, "track_id"),
+                GetOptFloat(args, "start_time"),
+                GetOptString(args, "expression"),
+                GetOptFloat(args, "intensity") ?? 1f,
+                GetOptFloat(args, "transition_seconds") ?? 0.25f,
+                GetOptBool(args, "auto_blink_enabled"),
+                GetOptFloat(args, "blink_override"),
+                GetOptString(args, "look_at_mode"),
+                GetOptString(args, "look_at_target_id"),
+                GetOptFloat(args, "look_at_x"),
+                GetOptFloat(args, "look_at_y"),
+                GetOptFloat(args, "look_at_z"),
+                GetOptString(args, "label"),
+                GetOptString(args, "save_path")),
+
+            "add_character_state_cue" => _toolkit.AddCharacterStateCue(
+                GetReqString(args, "project_path"),
+                GetReqString(args, "track_id"),
+                GetOptFloat(args, "start_time") ?? 0f,
+                GetOptStringList(args, "show_mesh_parts"),
+                GetOptStringList(args, "hide_mesh_parts"),
+                GetOptBool(args, "physics_enabled"),
+                GetOptStringList(args, "enable_physics_chains"),
+                GetOptStringList(args, "disable_physics_chains"),
+                GetOptString(args, "label"),
+                GetOptString(args, "save_path")),
+
+            "add_path_spline" => _toolkit.AddPathSpline(
+                GetReqString(args, "project_path"),
+                GetReqString(args, "owner_kind"),
+                GetReqString(args, "owner_id"),
+                GetReqWaypointList(args, "waypoints"),
+                GetOptFloat(args, "start_time") ?? 0f,
+                GetOptFloat(args, "duration_seconds") ?? 4f,
+                GetOptString(args, "curve_kind"),
+                GetOptString(args, "easing"),
+                GetOptString(args, "loop_mode"),
+                GetOptBool(args, "orient_to_path") ?? true,
+                GetOptBool(args, "closed_loop") ?? false,
+                GetOptString(args, "label"),
                 GetOptString(args, "save_path")),
 
             "add_camera_shot" => _toolkit.AddCameraShot(
@@ -275,7 +403,11 @@ public sealed class McpServer
                 GetOptString(args, "target_character_track_id"),
                 GetOptString(args, "label"),
                 GetOptFloat(args, "fov_degrees"),
-                GetOptString(args, "save_path")),
+                GetOptString(args, "save_path"),
+                GetOptString(args, "framing"),
+                GetOptBool(args, "depth_of_field") ?? false,
+                GetOptFloat(args, "distance_override"),
+                GetOptFloat(args, "orbit_speed_degrees_per_second")),
 
             "add_prop" => _toolkit.AddProp(
                 GetReqString(args, "project_path"),
@@ -286,6 +418,21 @@ public sealed class McpServer
                 GetOptFloat(args, "z") ?? 0f,
                 GetOptFloat(args, "yaw_degrees") ?? 0f,
                 GetOptFloat(args, "scale") ?? 1f,
+                GetOptString(args, "save_path"),
+                GetOptString(args, "custom_asset_path"),
+                GetOptString(args, "particle_preset"),
+                GetOptString(args, "liquid_preset")),
+
+            "add_scenery" => _toolkit.AddScenery(
+                GetReqString(args, "project_path"),
+                GetReqString(args, "asset_path"),
+                GetOptString(args, "display_name"),
+                GetOptFloat(args, "x") ?? 0f,
+                GetOptFloat(args, "y") ?? 0f,
+                GetOptFloat(args, "z") ?? 0f,
+                GetOptFloat(args, "yaw_degrees") ?? 0f,
+                GetOptFloat(args, "scale") ?? 1f,
+                GetOptBool(args, "hide_reference_floor") ?? true,
                 GetOptString(args, "save_path")),
 
             "add_light" => _toolkit.AddLight(
@@ -296,6 +443,39 @@ public sealed class McpServer
                 GetOptFloat(args, "y") ?? 2.4f,
                 GetOptFloat(args, "z") ?? 1.8f,
                 GetOptFloat(args, "energy"),
+                GetOptString(args, "save_path"),
+                GetOptString(args, "color_hex"),
+                GetOptFloat(args, "range"),
+                GetOptBool(args, "cast_shadows"),
+                GetOptFloat(args, "spot_angle_degrees"),
+                GetOptFloat(args, "area_width"),
+                GetOptFloat(args, "area_height")),
+
+            "add_light_cue" => _toolkit.AddLightCue(
+                GetReqString(args, "project_path"),
+                GetReqString(args, "light_id"),
+                GetOptFloat(args, "start_time") ?? 0f,
+                GetOptFloat(args, "transition_seconds") ?? 0.35f,
+                GetOptBool(args, "enabled"),
+                GetOptFloat(args, "energy"),
+                GetOptString(args, "color_hex"),
+                GetOptFloat(args, "range"),
+                GetOptFloat(args, "spot_angle_degrees"),
+                GetOptString(args, "label"),
+                GetOptString(args, "save_path")),
+
+            "add_audio_track" => _toolkit.AddAudioTrack(
+                GetReqString(args, "project_path"),
+                GetReqString(args, "name"),
+                GetOptString(args, "role"),
+                GetOptString(args, "audio_file_path"),
+                GetOptFloat(args, "start_time") ?? 0f,
+                GetOptFloat(args, "duration_seconds"),
+                GetOptFloat(args, "volume") ?? 1f,
+                GetOptString(args, "target_character_track_id"),
+                GetOptString(args, "lip_sync_mode"),
+                GetOptString(args, "lip_sync_data_path"),
+                GetOptString(args, "track_id"),
                 GetOptString(args, "save_path")),
 
             "set_lookbook" => _toolkit.SetLookbook(
@@ -303,6 +483,57 @@ public sealed class McpServer
                 GetReqString(args, "preset"),
                 GetOptFloat(args, "add_cue_at_time"),
                 GetOptFloat(args, "transition_seconds") ?? 0.5f,
+                GetOptString(args, "save_path")),
+
+            "configure_post_fx" => _toolkit.ConfigurePostFx(
+                GetReqString(args, "project_path"),
+                GetOptString(args, "lut_preset"),
+                GetOptString(args, "lut_file_path"),
+                GetOptFloat(args, "lut_intensity"),
+                GetOptFloat(args, "exposure"),
+                GetOptFloat(args, "bloom_intensity"),
+                GetOptFloat(args, "bloom_threshold"),
+                GetOptFloat(args, "vignette_intensity"),
+                GetOptFloat(args, "vignette_softness"),
+                GetOptBool(args, "dof_enabled"),
+                GetOptFloat(args, "dof_blur_amount"),
+                GetOptFloat(args, "dof_focus_distance"),
+                GetOptString(args, "custom_skybox_path"),
+                GetOptFloat(args, "custom_skybox_rotation_degrees"),
+                GetOptFloat(args, "custom_skybox_energy"),
+                GetOptFloat(args, "add_keyframe_at_time"),
+                GetOptString(args, "keyframe_label"),
+                GetOptString(args, "save_path")),
+
+            "add_custom_shader" => _toolkit.AddCustomShader(
+                GetReqString(args, "project_path"),
+                GetReqString(args, "target_kind"),
+                GetOptString(args, "target_id"),
+                GetOptString(args, "template_id"),
+                GetOptString(args, "shader_file_path"),
+                GetOptString(args, "inline_shader_code"),
+                GetOptString(args, "pass_mode"),
+                GetOptString(args, "display_name"),
+                GetOptString(args, "target_mesh_part"),
+                GetOptFloatMap(args, "float_uniforms"),
+                GetOptStringMap(args, "color_uniforms"),
+                GetOptString(args, "save_path")),
+
+            "configure_audio_reactive" => _toolkit.ConfigureAudioReactive(
+                GetReqString(args, "project_path"),
+                GetReqString(args, "target_kind"),
+                GetOptString(args, "target_id"),
+                GetOptString(args, "uniform_name"),
+                GetOptBool(args, "enabled") ?? true,
+                GetOptString(args, "mode"),
+                GetOptString(args, "audio_track_id"),
+                GetOptFloat(args, "min_output") ?? 0f,
+                GetOptFloat(args, "max_output") ?? 1f,
+                GetOptFloat(args, "threshold") ?? 0.05f,
+                GetOptFloat(args, "gain") ?? 1f,
+                GetOptFloat(args, "window_seconds") ?? 0.06f,
+                GetOptFloat(args, "beat_decay_seconds") ?? 0.18f,
+                GetOptFloat(args, "curve_exponent") ?? 1f,
                 GetOptString(args, "save_path")),
 
             "add_marker" => _toolkit.AddMarker(
@@ -323,6 +554,34 @@ public sealed class McpServer
                 GetReqString(args, "project_path"),
                 GetOptFloat(args, "evaluate_at_seconds")),
 
+            "analyze_audio_wav" => _toolkit.AnalyzeAudioWav(
+                GetReqString(args, "wav_file_path"),
+                GetOptFloat(args, "beat_sensitivity") ?? 0.5f,
+                GetOptFloat(args, "min_beat_spacing_seconds") ?? 0.25f,
+                GetOptInt(args, "max_beats") ?? 200),
+
+            "compare_images" => _toolkit.CompareImages(
+                GetReqString(args, "expected_png_path"),
+                GetReqString(args, "actual_png_path"),
+                GetOptDouble(args, "max_mae"),
+                GetOptDouble(args, "min_psnr_db"),
+                GetOptInt(args, "max_dhash"),
+                GetOptDouble(args, "min_luma_stddev")),
+
+            "create_batch_render_queue" => _toolkit.CreateBatchRenderQueue(
+                GetReqString(args, "output_queue_path"),
+                GetReqString(args, "mode"),
+                GetReqString(args, "output_directory"),
+                GetOptString(args, "project_path"),
+                GetOptStringList(args, "project_paths"),
+                GetOptString(args, "file_prefix"),
+                GetOptString(args, "format"),
+                GetOptInt(args, "width") ?? 1280,
+                GetOptInt(args, "height") ?? 720,
+                GetOptInt(args, "fps") ?? 30,
+                GetOptString(args, "engine"),
+                GetOptBool(args, "stop_on_error") ?? false),
+
             "render_scene" => _toolkit.InvokeRender(
                 GetReqString(args, "project_path"),
                 GetReqString(args, "output_path"),
@@ -338,7 +597,23 @@ public sealed class McpServer
                 GetOptFloat(args, "start_seconds"),
                 GetOptFloat(args, "end_seconds"),
                 GetOptBool(args, "dry_run") ?? false,
-                GetOptInt(args, "timeout_seconds") ?? 600),
+                GetOptInt(args, "timeout_seconds") ?? 600,
+                GetOptString(args, "frame_range"),
+                GetOptBool(args, "no_vsync") ?? false,
+                GetOptInt(args, "crf"),
+                GetOptString(args, "codec"),
+                GetOptString(args, "cycles_device"),
+                GetOptString(args, "denoiser"),
+                GetOptString(args, "color_management"),
+                GetOptBool(args, "transparent_bg") ?? false,
+                GetOptBool(args, "motion_blur") ?? false,
+                GetOptString(args, "save_blend_path")),
+
+            "render_batch_queue" => _toolkit.InvokeBatchRender(
+                GetReqString(args, "queue_file_path"),
+                GetOptBool(args, "stop_on_error"),
+                GetOptBool(args, "dry_run") ?? false,
+                GetOptInt(args, "timeout_seconds") ?? 1800),
 
             "export_3d_scene" => _toolkit.InvokeExport3D(
                 GetReqString(args, "project_path"),
@@ -351,7 +626,14 @@ public sealed class McpServer
                 GetOptFloat(args, "start_seconds"),
                 GetOptFloat(args, "end_seconds"),
                 GetOptBool(args, "dry_run") ?? false,
-                GetOptInt(args, "timeout_seconds") ?? 300),
+                GetOptInt(args, "timeout_seconds") ?? 300,
+                GetOptBool(args, "include_floor") ?? false,
+                GetOptBool(args, "no_characters") ?? false,
+                GetOptBool(args, "no_props") ?? false,
+                GetOptBool(args, "no_scenery") ?? false,
+                GetOptBool(args, "no_camera") ?? false,
+                GetOptBool(args, "no_lights") ?? false,
+                GetOptBool(args, "no_blendshapes") ?? false),
 
             _ => throw new KeyNotFoundException($"Unknown tool '{name}'.")
         };
@@ -371,6 +653,10 @@ public sealed class McpServer
         {
             "mrender://packs" => _toolkit.ListPacks(),
             "mrender://lookbooks" => _toolkit.ListLookbooksAndPrefabs(),
+            "mrender://shaders" => _toolkit.ListShaderTemplates(),
+            "mrender://themes" => _toolkit.ListThemes(),
+            "mrender://marketplace" => _toolkit.ListMarketplaceState(),
+            "mrender://plugins" => _toolkit.ListInstalledPlugins(),
             "mrender://workspace/projects" => new
             {
                 workspace_root = _toolkit.Environment.WorkspaceRootFull,
@@ -422,8 +708,46 @@ public sealed class McpServer
                             type = "text",
                             text = $"Create a Modular Render scene at '{GetOptString(args, "output_path") ?? "scene.mrender"}'. " +
                                    "First call list_packs and list_lookbooks_and_prefabs to inspect available animations and presets, " +
-                                   "then call create_project, add_character, add_animation_sequence (with auto_bridge: true), " +
-                                   "add_camera_shot, and compile_project to verify zero errors."
+                                   "then call create_project, add_character (with foot_locking_enabled: true), add_animation_sequence (with auto_bridge: true), " +
+                                   "auto_direct_cameras (or add_camera_shot), and compile_project to verify zero errors."
+                        }
+                    }
+                }
+            },
+            "music-video-scene" => new
+            {
+                description = "Guided workflow to author a beat-synced, audio-reactive scene from a WAV music track.",
+                messages = new object[]
+                {
+                    new
+                    {
+                        role = "user",
+                        content = new
+                        {
+                            type = "text",
+                            text = $"Analyze '{GetOptString(args, "wav_file_path") ?? "music.wav"}' using analyze_audio_wav to extract beat timestamps. " +
+                                   $"Create or open '{GetOptString(args, "output_path") ?? "music_video.mrender"}', attach the track via add_audio_track, " +
+                                   "drop timeline markers on key beats via add_marker, attach a studio light + custom shader (list_shader_templates), " +
+                                   "bind beat_pulse modulation via configure_audio_reactive on lights, post_fx_bloom, camera_track_fov, and shader_uniform, " +
+                                   "run auto_direct_cameras, and verify with compile_project."
+                        }
+                    }
+                }
+            },
+            "fix-project-health" => new
+            {
+                description = "Run Project Doctor, inspect missing assets, and relink broken files.",
+                messages = new object[]
+                {
+                    new
+                    {
+                        role = "user",
+                        content = new
+                        {
+                            type = "text",
+                            text = $"Run check_project_health and inspect_project_files on '{GetOptString(args, "project_path") ?? "scene.mrender"}'. " +
+                                   "Report missing packs (quick_fix_kind: InstallMissingPack) and broken file paths (quick_fix_kind: RelinkFile), " +
+                                   "and use relink_project_asset where replacement files exist in the workspace, then re-run check_project_health."
                         }
                     }
                 }
@@ -439,7 +763,7 @@ public sealed class McpServer
                         content = new
                         {
                             type = "text",
-                            text = $"Inspect '{GetOptString(args, "project_path") ?? "scene.mrender"}' with inspect_project and compile_project. " +
+                            text = $"Inspect '{GetOptString(args, "project_path") ?? "scene.mrender"}' with inspect_project, check_project_health, and compile_project. " +
                                    "Summarize total duration, active animations, any BodyPartConflict entries, and all Error/Warning diagnostics with suggested fixes."
                         }
                     }
@@ -457,7 +781,7 @@ public sealed class McpServer
                         {
                             type = "text",
                             text = $"Compile '{GetOptString(args, "project_path") ?? "scene.mrender"}' via compile_project first. " +
-                                   "If valid, run render_scene with dry_run: true to inspect the exact command, then execute render_scene or export_3d_scene."
+                                   "If valid, run render_scene with dry_run: true to inspect the exact command, then execute render_scene or export_3d_scene (and verify frames with compare_images if a golden reference exists)."
                         }
                     }
                 }
@@ -465,277 +789,6 @@ public sealed class McpServer
             _ => throw new KeyNotFoundException($"Unknown prompt '{name}'.")
         };
     }
-
-    private static object[] BuildResourceDefinitions() =>
-    [
-        new
-        {
-            uri = "mrender://packs",
-            name = "Loaded Animation Packs",
-            description = "JSON catalog of all loaded built-in and user modular animation packs, characters, stances, and tags.",
-            mimeType = "application/json"
-        },
-        new
-        {
-            uri = "mrender://lookbooks",
-            name = "Lookbooks, Film LUTs & Scene Prefabs",
-            description = "Built-in Lookbook lighting/shading presets, color grading LUTs, and reusable Scene Prefabs.",
-            mimeType = "application/json"
-        },
-        new
-        {
-            uri = "mrender://workspace/projects",
-            name = "Workspace .mrender Projects",
-            description = "List of .mrender project archives discovered inside the configured workspace root.",
-            mimeType = "application/json"
-        }
-    ];
-
-    private static object[] BuildPromptDefinitions() =>
-    [
-        new
-        {
-            name = "author-scene",
-            description = "Step-by-step instructions to create, animate, light, and compile a new .mrender scene.",
-            arguments = new object[]
-            {
-                new { name = "output_path", description = "Target .mrender path inside the workspace.", required = false }
-            }
-        },
-        new
-        {
-            name = "diagnose-scene",
-            description = "Inspect and compile a .mrender scene to analyze duration, graph transitions, and diagnostics.",
-            arguments = new object[]
-            {
-                new { name = "project_path", description = "Path to the .mrender or .json project.", required = true }
-            }
-        },
-        new
-        {
-            name = "render-scene",
-            description = "Compile-check a scene and invoke headless video render or 3D export.",
-            arguments = new object[]
-            {
-                new { name = "project_path", description = "Path to the .mrender project.", required = true }
-            }
-        }
-    ];
-
-    public static object[] BuildToolDefinitions() =>
-    [
-        Tool("list_packs", "Inspect loaded animation packs, characters, modular animations, stances, and tags.",
-            new Dictionary<string, object>
-            {
-                ["pack_id"] = Prop("string", "Optional substring filter on pack_id."),
-                ["tag"] = Prop("string", "Optional animation tag filter."),
-                ["stance"] = Prop("string", "Optional entry or exit stance filter (e.g. standing, sitting).")
-            }),
-        Tool("find_animation_path", "Find a compatible transition path between two modular animations using AutoConnector.",
-            new Dictionary<string, object>
-            {
-                ["from_animation_id"] = Prop("string", "Source animation ID."),
-                ["to_animation_id"] = Prop("string", "Target animation ID."),
-                ["mode"] = Prop("string", "shortest_path (default) or random_bridge."),
-                ["max_hops"] = Prop("integer", "Maximum intermediate bridge animations (0..8, default 3)."),
-                ["seed"] = Prop("integer", "Deterministic RNG seed for random_bridge mode.")
-            },
-            ["from_animation_id", "to_animation_id"]),
-        Tool("list_lookbooks_and_prefabs", "List built-in Lookbook presets, Film LUTs, and reusable Scene Prefabs.",
-            new Dictionary<string, object>()),
-        Tool("create_project", "Create a new Modular Render .mrender archive (or standalone .json project).",
-            new Dictionary<string, object>
-            {
-                ["output_path"] = Prop("string", "Destination file path (.mrender or .json)."),
-                ["name"] = Prop("string", "Scene title."),
-                ["frame_rate"] = Prop("integer", "Frames per second (1..240, default 30)."),
-                ["lookbook"] = Prop("string", "Optional Lookbook preset (soft_studio_pbr, golden_hour_rim, high_contrast_noir, anime_cel, clay)."),
-                ["self_contained"] = Prop("boolean", "Bundle all packs into the .mrender archive.")
-            },
-            ["output_path"]),
-        Tool("inspect_project", "Read and summarize an existing .mrender or .json scene (characters, graphs, shots, props, lights, markers).",
-            new Dictionary<string, object>
-            {
-                ["project_path"] = Prop("string", "Path to the .mrender or .json project.")
-            },
-            ["project_path"]),
-        Tool("check_project_health", "Run Project Doctor diagnostics on a .mrender or .json project to detect missing packs, broken asset/skybox/LUT paths, compile errors, and scene issues.",
-            new Dictionary<string, object>
-            {
-                ["project_path"] = Prop("string", "Path to the .mrender or .json project.")
-            },
-            ["project_path"]),
-        Tool("auto_direct_cameras", "Generate a deterministic multi-shot Smart Storyboard camera track from character animations, dialogue clips, and timeline beat markers.",
-            new Dictionary<string, object>
-            {
-                ["project_path"] = Prop("string", "Input .mrender or .json project path."),
-                ["replace_existing"] = Prop("boolean", "Replace existing camera shots if true (default false)."),
-                ["min_shot_seconds"] = Prop("number", "Minimum shot duration in seconds (default 1.5)."),
-                ["max_shot_seconds"] = Prop("number", "Maximum shot duration in seconds (default 4.5)."),
-                ["save_path"] = Prop("string", "Optional alternate output path.")
-            },
-            ["project_path"]),
-        Tool("add_character", "Add a humanoid character track and SceneFlowGraph to a project.",
-            new Dictionary<string, object>
-            {
-                ["project_path"] = Prop("string", "Input .mrender or .json project path."),
-                ["display_name"] = Prop("string", "Character display name."),
-                ["character_id"] = Prop("string", "Optional pack-qualified character ID (from list_packs)."),
-                ["track_id"] = Prop("string", "Optional explicit track_id."),
-                ["x"] = Prop("number", "World X position in meters."),
-                ["y"] = Prop("number", "World Y position in meters."),
-                ["z"] = Prop("number", "World Z position in meters."),
-                ["yaw_degrees"] = Prop("number", "Initial facing yaw in degrees."),
-                ["scale"] = Prop("number", "Uniform character scale (default 1.0)."),
-                ["save_path"] = Prop("string", "Optional alternate output path (defaults to overwriting project_path).")
-            },
-            ["project_path", "display_name"]),
-        Tool("add_animation_sequence", "Append modular animations to a character's SceneFlowGraph with optional automatic stance bridging.",
-            new Dictionary<string, object>
-            {
-                ["project_path"] = Prop("string", "Input .mrender or .json project path."),
-                ["track_id"] = Prop("string", "Target character track_id."),
-                ["animation_ids"] = new { type = "array", items = new { type = "string" }, description = "Ordered list of animation IDs to append." },
-                ["auto_bridge"] = Prop("boolean", "Automatically insert AutoConnector bridge clips when stances differ (default true)."),
-                ["speed"] = Prop("number", "Playback speed multiplier (0.1..5.0, default 1.0)."),
-                ["loop_count"] = Prop("integer", "Optional loop count override."),
-                ["travel_direction"] = Prop("string", "Optional locomotion direction (forward, up_slope, down_slope, straight_up, straight_down, backward)."),
-                ["save_path"] = Prop("string", "Optional alternate output path.")
-            },
-            ["project_path", "track_id", "animation_ids"]),
-        Tool("add_camera_shot", "Add a Director Assist or manual CameraShot to a project's camera track.",
-            new Dictionary<string, object>
-            {
-                ["project_path"] = Prop("string", "Input .mrender or .json project path."),
-                ["start_time"] = Prop("number", "Shot start time in seconds."),
-                ["duration_seconds"] = Prop("number", "Shot duration in seconds."),
-                ["preset"] = Prop("string", "Director preset (establishing_wide, medium_tracking, over_the_shoulder, close_up_portrait, hero_orbit, manual_keyframes)."),
-                ["target_character_track_id"] = Prop("string", "Optional character track_id to frame."),
-                ["label"] = Prop("string", "Optional shot label."),
-                ["fov_degrees"] = Prop("number", "Optional vertical FOV override in degrees."),
-                ["save_path"] = Prop("string", "Optional alternate output path.")
-            },
-            ["project_path"]),
-        Tool("add_prop", "Add a built-in studio prop (chair, table, couch, bed, cushion, liquid_surface, particle_emitter, sph_liquid_volume).",
-            new Dictionary<string, object>
-            {
-                ["project_path"] = Prop("string", "Input .mrender or .json project path."),
-                ["display_name"] = Prop("string", "Optional prop name."),
-                ["kind"] = Prop("string", "Prop preset kind (default chair)."),
-                ["x"] = Prop("number", "World X position."),
-                ["y"] = Prop("number", "World Y position."),
-                ["z"] = Prop("number", "World Z position."),
-                ["yaw_degrees"] = Prop("number", "Yaw rotation in degrees."),
-                ["scale"] = Prop("number", "Uniform scale."),
-                ["save_path"] = Prop("string", "Optional alternate output path.")
-            },
-            ["project_path"]),
-        Tool("add_light", "Add a placeable studio light (point, spot, area) to the scene.",
-            new Dictionary<string, object>
-            {
-                ["project_path"] = Prop("string", "Input .mrender or .json project path."),
-                ["display_name"] = Prop("string", "Optional light name."),
-                ["kind"] = Prop("string", "Light kind: point, spot, or area."),
-                ["x"] = Prop("number", "World X position."),
-                ["y"] = Prop("number", "World Y position."),
-                ["z"] = Prop("number", "World Z position."),
-                ["energy"] = Prop("number", "Optional light intensity/energy."),
-                ["save_path"] = Prop("string", "Optional alternate output path.")
-            },
-            ["project_path"]),
-        Tool("set_lookbook", "Set the scene's default Lookbook preset or add a timed EnvironmentCue transition.",
-            new Dictionary<string, object>
-            {
-                ["project_path"] = Prop("string", "Input .mrender or .json project path."),
-                ["preset"] = Prop("string", "Lookbook preset (soft_studio_pbr, golden_hour_rim, high_contrast_noir, anime_cel, clay)."),
-                ["add_cue_at_time"] = Prop("number", "Optional timestamp in seconds to insert an EnvironmentCue instead of changing default."),
-                ["transition_seconds"] = Prop("number", "Transition blend duration for cues (default 0.5)."),
-                ["save_path"] = Prop("string", "Optional alternate output path.")
-            },
-            ["project_path", "preset"]),
-        Tool("add_marker", "Add a timeline beat or director note marker at a specific timestamp.",
-            new Dictionary<string, object>
-            {
-                ["project_path"] = Prop("string", "Input .mrender or .json project path."),
-                ["time_seconds"] = Prop("number", "Timestamp in seconds."),
-                ["label"] = Prop("string", "Marker label."),
-                ["notes"] = Prop("string", "Optional notes."),
-                ["save_path"] = Prop("string", "Optional alternate output path.")
-            },
-            ["project_path", "label"]),
-        Tool("apply_prefab", "Apply a built-in Scene Prefab (lighting setup, shot preset, or layout) to a project.",
-            new Dictionary<string, object>
-            {
-                ["project_path"] = Prop("string", "Input .mrender or .json project path."),
-                ["prefab_id"] = Prop("string", "Prefab ID from list_lookbooks_and_prefabs."),
-                ["mode"] = Prop("string", "merge (default), replace, or insert_at_playhead."),
-                ["playhead_seconds"] = Prop("number", "Timestamp for insert_at_playhead mode."),
-                ["save_path"] = Prop("string", "Optional alternate output path.")
-            },
-            ["project_path", "prefab_id"]),
-        Tool("compile_project", "Run deterministic TimelineCompiler diagnostics, check body-part conflicts, and optionally sample world state at a timestamp.",
-            new Dictionary<string, object>
-            {
-                ["project_path"] = Prop("string", "Path to .mrender or .json project."),
-                ["evaluate_at_seconds"] = Prop("number", "Optional explicit timestamp in seconds to evaluate character/camera/lookbook state.")
-            },
-            ["project_path"]),
-        Tool("render_scene", "Validate and invoke headless --render (Godot real-time or Blender Cycles) to export video or PNG/EXR sequences.",
-            new Dictionary<string, object>
-            {
-                ["project_path"] = Prop("string", "Path to .mrender project archive."),
-                ["output_path"] = Prop("string", "Output video file (.mp4/.webm/.mkv) or image sequence directory."),
-                ["format"] = Prop("string", "Optional explicit format (mp4, webm, mkv, png, exr)."),
-                ["width"] = Prop("integer", "Render width in pixels (default 1280)."),
-                ["height"] = Prop("integer", "Render height in pixels (default 720)."),
-                ["fps"] = Prop("integer", "Output frame rate (default 30)."),
-                ["engine"] = Prop("string", "godot (default) or cycles."),
-                ["lookbook"] = Prop("string", "Optional Lookbook preset override."),
-                ["encoder"] = Prop("string", "Optional encoder backend (auto, cpu, nvenc, vaapi, amf, qsv, videotoolbox)."),
-                ["cycles_preset"] = Prop("string", "Optional Cycles preset (draft, balanced, cinematic)."),
-                ["samples"] = Prop("integer", "Optional Cycles sample count."),
-                ["start_seconds"] = Prop("number", "Optional start time."),
-                ["end_seconds"] = Prop("number", "Optional end time."),
-                ["dry_run"] = Prop("boolean", "Validate arguments and return the exact headless command without running it."),
-                ["timeout_seconds"] = Prop("integer", "Max execution time in seconds (default 600).")
-            },
-            ["project_path", "output_path"]),
-        Tool("export_3d_scene", "Validate and invoke headless --export-3d to export animated glTF/GLB, OpenUSD (.usda/.usdz), or Binary FBX.",
-            new Dictionary<string, object>
-            {
-                ["project_path"] = Prop("string", "Path to .mrender project archive."),
-                ["output_path"] = Prop("string", "Destination 3D file (.glb, .gltf, .usda, .usdz, .fbx)."),
-                ["format"] = Prop("string", "Optional format override (glb, gltf, usda, usdz, fbx)."),
-                ["preset"] = Prop("string", "Target preset (generic, blender, unreal, unity)."),
-                ["backend"] = Prop("string", "native (default) or blender."),
-                ["fps"] = Prop("integer", "Baked animation sample rate (default 30)."),
-                ["write_sidecar"] = Prop("boolean", "Also emit *.mrscene.json sidecar manifest."),
-                ["start_seconds"] = Prop("number", "Optional start time."),
-                ["end_seconds"] = Prop("number", "Optional end time."),
-                ["dry_run"] = Prop("boolean", "Validate arguments and return the exact command without running it."),
-                ["timeout_seconds"] = Prop("integer", "Max execution time in seconds (default 300).")
-            },
-            ["project_path", "output_path"])
-    ];
-
-    private static object Tool(
-        string name,
-        string description,
-        Dictionary<string, object> properties,
-        string[]? required = null) =>
-        new
-        {
-            name,
-            description,
-            inputSchema = new
-            {
-                type = "object",
-                properties,
-                required = required ?? Array.Empty<string>()
-            }
-        };
-
-    private static object Prop(string type, string description) => new { type, description };
 
     private static string BuildSuccessResponse(JsonNode? id, object result)
     {
@@ -780,11 +833,19 @@ public sealed class McpServer
 
     private static IReadOnlyList<string> GetReqStringList(JsonElement args, string key)
     {
+        var list = GetOptStringList(args, key);
+        if (list is null || list.Count == 0)
+            throw new ArgumentException($"Missing required non-empty string array argument '{key}'.");
+        return list;
+    }
+
+    private static IReadOnlyList<string>? GetOptStringList(JsonElement args, string key)
+    {
         if (args.ValueKind != JsonValueKind.Object ||
             !args.TryGetProperty(key, out var prop) ||
             prop.ValueKind != JsonValueKind.Array)
         {
-            throw new ArgumentException($"Missing required string array argument '{key}'.");
+            return null;
         }
 
         var list = new List<string>();
@@ -793,10 +854,76 @@ public sealed class McpServer
             if (item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()))
                 list.Add(item.GetString()!);
         }
-
-        if (list.Count == 0)
-            throw new ArgumentException($"Array argument '{key}' must contain at least one non-empty string.");
         return list;
+    }
+
+    private static IReadOnlyList<SceneVec3> GetReqWaypointList(JsonElement args, string key)
+    {
+        if (args.ValueKind != JsonValueKind.Object ||
+            !args.TryGetProperty(key, out var prop) ||
+            prop.ValueKind != JsonValueKind.Array)
+        {
+            throw new ArgumentException($"Missing required waypoint array argument '{key}'.");
+        }
+
+        var points = new List<SceneVec3>();
+        foreach (var item in prop.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.Array && item.GetArrayLength() >= 3)
+            {
+                var x = item[0].GetSingle();
+                var y = item[1].GetSingle();
+                var z = item[2].GetSingle();
+                points.Add(new SceneVec3(x, y, z));
+            }
+            else if (item.ValueKind == JsonValueKind.Object)
+            {
+                var x = GetOptFloat(item, "x") ?? 0f;
+                var y = GetOptFloat(item, "y") ?? 0f;
+                var z = GetOptFloat(item, "z") ?? 0f;
+                points.Add(new SceneVec3(x, y, z));
+            }
+        }
+
+        if (points.Count < 2)
+            throw new ArgumentException($"Array argument '{key}' must contain at least 2 3D waypoints ([x,y,z] or {{x,y,z}}).");
+        return points;
+    }
+
+    private static IReadOnlyDictionary<string, float>? GetOptFloatMap(JsonElement args, string key)
+    {
+        if (args.ValueKind != JsonValueKind.Object ||
+            !args.TryGetProperty(key, out var prop) ||
+            prop.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var map = new Dictionary<string, float>(StringComparer.Ordinal);
+        foreach (var entry in prop.EnumerateObject())
+        {
+            if (entry.Value.ValueKind == JsonValueKind.Number && entry.Value.TryGetSingle(out var f))
+                map[entry.Name] = f;
+        }
+        return map;
+    }
+
+    private static IReadOnlyDictionary<string, string>? GetOptStringMap(JsonElement args, string key)
+    {
+        if (args.ValueKind != JsonValueKind.Object ||
+            !args.TryGetProperty(key, out var prop) ||
+            prop.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var entry in prop.EnumerateObject())
+        {
+            if (entry.Value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(entry.Value.GetString()))
+                map[entry.Name] = entry.Value.GetString()!;
+        }
+        return map;
     }
 
     private static int? GetOptInt(JsonElement args, string key)
@@ -824,6 +951,23 @@ public sealed class McpServer
             return f;
         if (prop.ValueKind == JsonValueKind.String &&
             float.TryParse(prop.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
+        {
+            return parsed;
+        }
+
+        return null;
+    }
+
+    private static double? GetOptDouble(JsonElement args, string key)
+    {
+        if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty(key, out var prop))
+            return null;
+
+        if (prop.ValueKind == JsonValueKind.Number && prop.TryGetDouble(out var d) && double.IsFinite(d))
+            return d;
+        if (prop.ValueKind == JsonValueKind.String &&
+            double.TryParse(prop.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) &&
+            double.IsFinite(parsed))
         {
             return parsed;
         }

@@ -12,7 +12,7 @@ namespace ModularRender.Mcp;
 /// Dual-mode entrypoint for <c>modular-render-mcp</c>:
 /// <list type="bullet">
 /// <item><description>Default / <c>serve</c>: runs the Model Context Protocol JSON-RPC 2.0 server on <c>stdio</c>.</description></item>
-/// <item><description>Direct CLI subcommands (<c>inspect-packs</c>, <c>inspect-project</c>, <c>create-project</c>, <c>compile</c>, <c>find-path</c>, <c>render</c>, <c>export-3d</c>): execute toolkit actions and output JSON to <c>stdout</c>.</description></item>
+/// <item><description>Direct CLI subcommands (<c>inspect-packs</c>, <c>list-lookbooks</c>, <c>list-shaders</c>, <c>list-ecosystem</c>, <c>find-path</c>, <c>create-project</c>, <c>inspect-project</c>, <c>inspect-files</c>, <c>check-health</c>, <c>relink-asset</c>, <c>auto-direct</c>, <c>analyze-audio</c>, <c>compile</c>, <c>render</c>, <c>render-batch</c>, <c>export-3d</c>, <c>compare-image</c>): execute toolkit actions and output JSON to <c>stdout</c>.</description></item>
 /// </list>
 /// </summary>
 public static class Program
@@ -77,6 +77,19 @@ public static class Program
                 result = toolkit.ListLookbooksAndPrefabs();
                 break;
 
+            case "list-shaders":
+                result = toolkit.ListShaderTemplates();
+                break;
+
+            case "list-ecosystem":
+                result = new
+                {
+                    themes = toolkit.ListThemes(),
+                    plugins = toolkit.ListInstalledPlugins(),
+                    marketplace = toolkit.ListMarketplaceState()
+                };
+                break;
+
             case "find-path":
             {
                 var fromId = GetPositional(args, 0) ?? GetFlag(args, "--from")
@@ -113,6 +126,59 @@ public static class Program
                 break;
             }
 
+            case "inspect-files":
+            {
+                var projPath = GetPositional(args, 0) ?? GetFlag(args, "--project")
+                    ?? throw new ArgumentException("inspect-files requires <scene.mrender>.");
+                result = toolkit.InspectProjectFiles(projPath);
+                break;
+            }
+
+            case "check-health":
+            {
+                var projPath = GetPositional(args, 0) ?? GetFlag(args, "--project")
+                    ?? throw new ArgumentException("check-health requires <scene.mrender>.");
+                result = toolkit.CheckProjectHealth(projPath);
+                break;
+            }
+
+            case "relink-asset":
+            {
+                var projPath = GetPositional(args, 0) ?? GetFlag(args, "--project")
+                    ?? throw new ArgumentException("relink-asset requires <scene.mrender> --broken <path> --replacement <path>.");
+                var broken = GetFlag(args, "--broken")
+                    ?? throw new ArgumentException("relink-asset requires --broken <path>.");
+                var replacement = GetFlag(args, "--replacement")
+                    ?? throw new ArgumentException("relink-asset requires --replacement <path>.");
+                result = toolkit.RelinkProjectAsset(projPath, broken, replacement, GetFlag(args, "--save"));
+                break;
+            }
+
+            case "auto-direct":
+            {
+                var projPath = GetPositional(args, 0) ?? GetFlag(args, "--project")
+                    ?? throw new ArgumentException("auto-direct requires <scene.mrender>.");
+                result = toolkit.AutoDirectCameras(
+                    projPath,
+                    HasFlag(args, "--replace"),
+                    GetFloatFlag(args, "--min-shot") ?? 1.5f,
+                    GetFloatFlag(args, "--max-shot") ?? 4.5f,
+                    GetFlag(args, "--save"));
+                break;
+            }
+
+            case "analyze-audio":
+            {
+                var wavPath = GetPositional(args, 0) ?? GetFlag(args, "--wav")
+                    ?? throw new ArgumentException("analyze-audio requires <audio.wav>.");
+                result = toolkit.AnalyzeAudioWav(
+                    wavPath,
+                    GetFloatFlag(args, "--sensitivity") ?? 0.5f,
+                    GetFloatFlag(args, "--min-spacing") ?? 0.25f,
+                    GetIntFlag(args, "--max-beats") ?? 200);
+                break;
+            }
+
             case "compile":
             {
                 var projPath = GetPositional(args, 0) ?? GetFlag(args, "--project")
@@ -142,7 +208,35 @@ public static class Program
                     startSeconds: GetFloatFlag(args, "--start"),
                     endSeconds: GetFloatFlag(args, "--end"),
                     dryRun: HasFlag(args, "--dry-run"),
-                    timeoutSeconds: GetIntFlag(args, "--timeout") ?? 600);
+                    timeoutSeconds: GetIntFlag(args, "--timeout") ?? 600,
+                    frameRange: GetFlag(args, "--frame-range"),
+                    noVsync: HasFlag(args, "--no-vsync"),
+                    crf: GetIntFlag(args, "--crf"),
+                    codec: GetFlag(args, "--codec"),
+                    cyclesDevice: GetFlag(args, "--cycles-device"),
+                    denoiser: GetFlag(args, "--denoiser"),
+                    colorManagement: GetFlag(args, "--color-management"),
+                    transparentBg: HasFlag(args, "--transparent-bg"),
+                    motionBlur: HasFlag(args, "--motion-blur"),
+                    saveBlendPath: GetFlag(args, "--save-blend"));
+                Console.WriteLine(JsonSerializer.Serialize(exec, CliJsonOptions));
+                return exec.Succeeded ? 0 : 1;
+            }
+
+            case "render-batch":
+            {
+                var queuePath = GetPositional(args, 0) ?? GetFlag(args, "--queue")
+                    ?? throw new ArgumentException("render-batch requires <queue.mrbatch.json>.");
+                bool? stopOnError = HasFlag(args, "--stop-on-error")
+                    ? true
+                    : HasFlag(args, "--continue-on-error")
+                        ? false
+                        : null;
+                var exec = toolkit.InvokeBatchRender(
+                    queuePath,
+                    stopOnError,
+                    dryRun: HasFlag(args, "--dry-run"),
+                    timeoutSeconds: GetIntFlag(args, "--timeout") ?? 1800);
                 Console.WriteLine(JsonSerializer.Serialize(exec, CliJsonOptions));
                 return exec.Succeeded ? 0 : 1;
             }
@@ -164,7 +258,14 @@ public static class Program
                     startSeconds: GetFloatFlag(args, "--start"),
                     endSeconds: GetFloatFlag(args, "--end"),
                     dryRun: HasFlag(args, "--dry-run"),
-                    timeoutSeconds: GetIntFlag(args, "--timeout") ?? 300);
+                    timeoutSeconds: GetIntFlag(args, "--timeout") ?? 300,
+                    includeFloor: HasFlag(args, "--include-floor"),
+                    noCharacters: HasFlag(args, "--no-characters"),
+                    noProps: HasFlag(args, "--no-props"),
+                    noScenery: HasFlag(args, "--no-scenery"),
+                    noCamera: HasFlag(args, "--no-camera"),
+                    noLights: HasFlag(args, "--no-lights"),
+                    noBlendshapes: HasFlag(args, "--no-blendshapes"));
                 Console.WriteLine(JsonSerializer.Serialize(exec, CliJsonOptions));
                 return exec.Succeeded ? 0 : 1;
             }
@@ -347,8 +448,15 @@ public static class Program
             var token = args[i];
             if (token.StartsWith('-'))
             {
-                if (token is not ("--dry-run" or "--sidecar" or "--self-contained"))
+                if (token is not (
+                    "--dry-run" or "--sidecar" or "--self-contained" or "--replace" or
+                    "--no-vsync" or "--transparent-bg" or "--motion-blur" or
+                    "--stop-on-error" or "--continue-on-error" or "--include-floor" or
+                    "--no-characters" or "--no-props" or "--no-scenery" or
+                    "--no-camera" or "--no-lights" or "--no-blendshapes"))
+                {
                     i++;
+                }
                 continue;
             }
 
@@ -388,19 +496,27 @@ public static class Program
             Commands:
               serve                              Run MCP JSON-RPC 2.0 server over stdin/stdout (default)
               inspect-packs [--pack ID] [--tag T] [--stance S]
-              list-lookbooks                     List built-in Lookbooks, Film LUTs, and Scene Prefabs
+              list-lookbooks                     List Lookbooks, Film LUTs, Scene Prefabs & presets
+              list-shaders                       List built-in .gdshader templates & parsed uniforms
+              list-ecosystem                     List themes, user plugins, and Community Marketplace state
               find-path <from_id> <to_id> [--mode shortest_path|random_bridge] [--max-hops N] [--seed N]
               create-project <out.mrender> [--name N] [--fps 30] [--lookbook L] [--self-contained]
-              inspect-project <scene.mrender>    Inspect characters, graphs, shots, props, lights, markers
+              inspect-project <scene.mrender>    Inspect characters, layers, physics, shots, Post-FX, shaders, audio
+              inspect-files <scene.mrender>      List all tracked files and report missing assets
+              check-health <scene.mrender>       Run Project Doctor diagnostics with quick-fix metadata
+              relink-asset <scene.mrender> --broken <path> --replacement <path> [--save <out>]
+              auto-direct <scene.mrender> [--replace] [--min-shot 1.5] [--max-shot 4.5] [--save <out>]
+              analyze-audio <audio.wav> [--sensitivity 0.5] [--min-spacing 0.25] [--max-beats 200]
               compile <scene.mrender> [--at SEC] Run deterministic TimelineCompiler diagnostics & sample
-              render <scene.mrender> --out <path> [--engine godot|cycles] [--width W] [--height H] [--fps F] [--dry-run]
+              render <scene.mrender> --out <path> [--engine godot|cycles] [--width W] [--height H] [--fps F] [--frame-range S:E] [--no-vsync] [--dry-run]
+              render-batch <queue.mrbatch.json> [--stop-on-error|--continue-on-error] [--dry-run]
               export-3d <scene.mrender> --out <path> [--format glb|usda|usdz|fbx] [--preset blender|unreal|unity] [--dry-run]
               compare-image <expected.png> <actual.png> [--max-mae 6.0] [--min-psnr 28.0] [--max-dhash 4] [--min-luma-stddev 2.0]
 
             Global Options:
               --workspace <dir>                  Workspace root directory boundary (default: current directory)
               --allow-any-path                   Allow reading/writing project paths outside --workspace
-              --packs-dir <dir>                  Explicit directory containing built-in animation packs
+              --packs-dir <dir>                  Explicit directory containing animation packs
               --extra-pack <path>                Additional pack directory or .mrpack/.mranim archive
               --no-user-packs                    Skip user-imported packs from config directory
               --app-bin <path>                   Path to packaged Modular Render executable

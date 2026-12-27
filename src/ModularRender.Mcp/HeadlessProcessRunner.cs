@@ -235,7 +235,17 @@ public static class HeadlessProcessRunner
         string? cyclesPreset = null,
         int? samples = null,
         float? startSeconds = null,
-        float? endSeconds = null)
+        float? endSeconds = null,
+        string? frameRange = null,
+        bool noVsync = false,
+        int? crf = null,
+        string? codec = null,
+        string? cyclesDevice = null,
+        string? denoiser = null,
+        string? colorManagement = null,
+        bool transparentBg = false,
+        bool motionBlur = false,
+        string? saveBlendPath = null)
     {
         var args = new List<string> { "--render", projectPath, "--out", outputPath };
         if (!string.IsNullOrWhiteSpace(format))
@@ -273,6 +283,16 @@ public static class HeadlessProcessRunner
             args.Add("--encoder");
             args.Add(encoder.Trim());
         }
+        if (!string.IsNullOrWhiteSpace(codec))
+        {
+            args.Add("--codec");
+            args.Add(codec.Trim());
+        }
+        if (crf is int c)
+        {
+            args.Add("--crf");
+            args.Add(c.ToString(CultureInfo.InvariantCulture));
+        }
         if (!string.IsNullOrWhiteSpace(cyclesPreset))
         {
             args.Add("--cycles-preset");
@@ -282,6 +302,30 @@ public static class HeadlessProcessRunner
         {
             args.Add("--samples");
             args.Add(s.ToString(CultureInfo.InvariantCulture));
+        }
+        if (!string.IsNullOrWhiteSpace(cyclesDevice))
+        {
+            args.Add("--cycles-device");
+            args.Add(cyclesDevice.Trim());
+        }
+        if (!string.IsNullOrWhiteSpace(denoiser))
+        {
+            args.Add("--denoiser");
+            args.Add(denoiser.Trim());
+        }
+        if (!string.IsNullOrWhiteSpace(colorManagement))
+        {
+            args.Add("--color-management");
+            args.Add(colorManagement.Trim());
+        }
+        if (transparentBg)
+            args.Add("--transparent-bg");
+        if (motionBlur)
+            args.Add("--motion-blur");
+        if (!string.IsNullOrWhiteSpace(saveBlendPath))
+        {
+            args.Add("--save-blend");
+            args.Add(saveBlendPath.Trim());
         }
         if (startSeconds is float st)
         {
@@ -293,7 +337,26 @@ public static class HeadlessProcessRunner
             args.Add("--end");
             args.Add(en.ToString("0.###", CultureInfo.InvariantCulture));
         }
+        if (!string.IsNullOrWhiteSpace(frameRange))
+        {
+            args.Add("--frame-range");
+            args.Add(frameRange.Trim());
+        }
+        if (noVsync)
+            args.Add("--no-vsync");
 
+        return args;
+    }
+
+    public static IReadOnlyList<string> BuildBatchRenderAppArguments(
+        string queueFilePath,
+        bool? stopOnError = null)
+    {
+        var args = new List<string> { "--render-batch", queueFilePath };
+        if (stopOnError is true)
+            args.Add("--stop-on-error");
+        else if (stopOnError is false)
+            args.Add("--continue-on-error");
         return args;
     }
 
@@ -306,7 +369,14 @@ public static class HeadlessProcessRunner
         int? fps = null,
         bool writeSidecar = false,
         float? startSeconds = null,
-        float? endSeconds = null)
+        float? endSeconds = null,
+        bool includeFloor = false,
+        bool noCharacters = false,
+        bool noProps = false,
+        bool noScenery = false,
+        bool noCamera = false,
+        bool noLights = false,
+        bool noBlendshapes = false)
     {
         var args = new List<string> { "--export-3d", projectPath, "--out", outputPath };
         if (!string.IsNullOrWhiteSpace(format))
@@ -331,6 +401,20 @@ public static class HeadlessProcessRunner
         }
         if (writeSidecar)
             args.Add("--sidecar");
+        if (includeFloor)
+            args.Add("--include-floor");
+        if (noCharacters)
+            args.Add("--no-characters");
+        if (noProps)
+            args.Add("--no-props");
+        if (noScenery)
+            args.Add("--no-scenery");
+        if (noCamera)
+            args.Add("--no-camera");
+        if (noLights)
+            args.Add("--no-lights");
+        if (noBlendshapes)
+            args.Add("--no-blendshapes");
         if (startSeconds is float st)
         {
             args.Add("--start");
