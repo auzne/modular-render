@@ -6,9 +6,10 @@ The application source code, Godot 4.8+ (.NET 11) desktop studio, C++20 GDExtens
 
 ## Links
 - **Repository**: https://github.com/auzne/modular-render
+- **Community Marketplace (`modular-render-community`)**: https://github.com/auzne/modular-render-community
 - **Latest Release**: https://github.com/auzne/modular-render/releases/latest
 - **All Releases**: https://github.com/auzne/modular-render/releases
-- **Documentation (`master`)**: https://github.com/auzne/modular-render/blob/master/docs/README.md
+- **Documentation (Wiki)**: https://github.com/auzne/modular-render/wiki
 - **Application Changelog (`master`)**: https://github.com/auzne/modular-render/blob/master/CHANGELOG.md
 - **Website Changelog (`github/pages`)**: [CHANGELOG.md](CHANGELOG.md)
 
