@@ -322,9 +322,13 @@ public static class NativeFileDialogCommandBuilder
 
         if (request.Mode == NativeFileDialogMode.SaveFile && !string.IsNullOrEmpty(file))
         {
-            return !string.IsNullOrEmpty(dir)
-                ? Path.Combine(dir, file)
-                : file;
+            if (string.IsNullOrEmpty(dir))
+                return file;
+
+            var trimmedDir = dir.TrimEnd('/', '\\');
+            return string.IsNullOrEmpty(trimmedDir)
+                ? "/" + file
+                : trimmedDir + "/" + file;
         }
 
         if (string.IsNullOrEmpty(dir))
