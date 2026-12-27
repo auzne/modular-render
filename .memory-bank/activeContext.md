@@ -1,8 +1,8 @@
 # Active Context
 
 ## Current Stage
-**Phase 8 Complete (`v1.15.1` + `[Unreleased]` UI/CI polish)**:
-- **`[Unreleased]`**:
+**Phase 8 Complete (`v1.16.0`)**:
+- **v1.16.0**:
   - **Expanded AI Toolkit & MCP Server (`ModularRender.Mcp`)**: Upgraded `modular-render-mcp` to 43 MCP tools, 7 resources, 5 prompts, and 17 JSON CLI subcommands covering full scene authoring/editing (Foot-Locking IK, physics/ragdoll, expressions, state cues, path splines, sceneries, audio tracks, Post-FX/skybox/LUTs, `.gdshader` templates, Audio-Reactive bindings), Project Doctor relinking & file inventory, WAV beat detection, `compare_images`, `.mrbatch.json` queues, `--frame-range`/`--no-vsync` render args, and theme/plugin/marketplace inspection; verified with `dotnet build --warnaserror` (`0` warnings/errors) and `363/363` unit tests.
   - **Universal `Escape`-to-Close for Dialogs**: Added `DialogEscapeHelper.Attach(...)` across all modal/floating `Window`, `AcceptDialog`, `ConfirmationDialog`, built-in `FileDialog`, and `ProjectLauncherOverlay` views while respecting nested popups and close/cancel guards.
   - **Resilient Linux Native File/Folder Pickers**: Centralized every file/folder picker onto `FileDialogHelper.Show(...)` obeying `AppSettings.UseNativeFileDialogs`, backed by a 3-tier Linux pipeline (`DisplayServer.FileDialogShow` XDG Desktop Portal → `zenity` with `GTK_USE_PORTAL=0` / `kdialog` fallback via `NativeFileDialogCommandBuilder` → Godot built-in `FileDialog`).

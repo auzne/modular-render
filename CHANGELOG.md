@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-27
+
 ### Added
 - **Expanded AI Toolkit & MCP Server (`ModularRender.Mcp`, `ModularRenderToolkit.{cs,Authoring.cs,Operations.cs}`, `McpServer.{cs,Schema.cs}`, `HeadlessProcessRunner.cs`, `Program.cs`, `McpToolkitTests.cs`, `docs/ai-toolkit-and-mcp.md`)**:
   - Expanded `modular-render-mcp` from 17 to **43 MCP tools**, **7 MCP resources** (adding `mrender://shaders`, `mrender://themes`, `mrender://marketplace`, `mrender://plugins`), **5 MCP prompts** (adding `music-video-scene` and `fix-project-health`), and **17 direct JSON CLI subcommands**.
