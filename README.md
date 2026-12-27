@@ -2,7 +2,7 @@
 
 Static website source for **[modular-render](https://github.com/auzne/modular-render)**, maintained on the `github/pages` branch.
 
-The application source code, Godot 4.8+ (.NET 11) desktop studio, built-in CC0 packs, and documentation live on the [`master`](https://github.com/auzne/modular-render/tree/master) branch. Do not copy application source files or assets from `master` into this branch.
+The application source code, Godot 4.8+ (.NET 11) desktop studio, C++20 GDExtension, MCP server, and documentation live on the [`master`](https://github.com/auzne/modular-render/tree/master) branch (while optional CC0 starter packs, prefabs, props, and scenes live in [`auzne/modular-render-community`](https://github.com/auzne/modular-render-community)). Do not copy application source files or assets from `master` into this branch.
 
 ## Links
 - **Repository**: https://github.com/auzne/modular-render
